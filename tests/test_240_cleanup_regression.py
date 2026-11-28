@@ -310,7 +310,20 @@ class TestN5ForeignImageAperture(unittest.TestCase):
 
 
 class TestReReviewFixes(unittest.TestCase):
-    """Second Fable review (28 Nov): S1 and nits 1-5."""
+    """Second Fable review (28 Nov): S1 and nits 1-5; third check's nits (an already-dotted base)."""
+
+    def test_marker_at_after_a_period_or_not(self):
+        said = []
+        a = types.SimpleNamespace(_edge_note=lambda role, xy: DRIFT_NOTE, status=types.SimpleNamespace(set=lambda t: 0),
+                                  log=lambda t, **k: said.append(t), _place_finding=lambda r, t: 0, _slot_notes={},
+                                  comp4_name=_Var("X"), update_star_panel=lambda: 0)
+        a._comp_edge_unused_words = lambda role, xy: App._comp_edge_unused_words(a, role, xy)
+        for base in ("X placed on X; type its magnitude.  Marker at (1, 2).", "X  V = 12.6 (APASS DR9)  Marker at (1, 2)."):
+            said.clear()
+            App._say_edge_unused(a, "comp4", (1, 2), base, base)
+            self.assertIn(". Marker at (1, 2).", said[0])
+            self.assertNotIn("..", said[0])
+            self.assertNotIn("  Marker", said[0])
 
     def test_m5_load_over_load_behaviour(self):
         f = clearv_app.series_slot_names_after_load

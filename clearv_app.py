@@ -15096,8 +15096,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if base.startswith(f"{role_label(role)}: "):
             base = base[len(role_label(role)) + 2:]
         # re-review nit 3: "(APASS DR9)  Marker at (42, 696)." reads "(APASS DR9). Marker at (42, 696)." in this line
-        import re
-        base = re.sub(r"(?<=[^.\s])\s{2,}(Marker at \()", r". \1", base)
+        base = _re.sub(r"\.?\s{2,}(?=Marker at \()", ". ", base)
         line = (f"⚠ {role_label(role)}: {base.rstrip('. ')}. It will be left out of the whole night: {why}.")
         self.status.set(line)
         self.log(line, finding=False, keep_status=True)
