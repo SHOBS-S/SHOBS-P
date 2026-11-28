@@ -358,11 +358,12 @@ class TestNits(unittest.TestCase):
                      "planet": {"name": "HD 189733 b", "host": "HD 189733", "period": 2.2186, "k": 0.15}}
         try:
             self.assertFalse(tu.NebWindow.report_of_another_star(tp))
-            with mock.patch.object(tu.messagebox, "showinfo") as box, mock.patch.object(tu, "Toplevel") as top:
+            # 2.4.0 fit-in F4 (m856): an error box now, leading with what to do
+            with mock.patch.object(tu.messagebox, "showerror") as box, mock.patch.object(tu, "Toplevel") as top:
                 tu.NebWindow(app, tp)
             top.assert_not_called()
             words = box.call_args[0][1]
-            self.assertIn("needs the target's RA/Dec", words)
+            self.assertIn("needs the target's RA and Dec. On the Input page press Look up", words)
             self.assertNotIn("The report shown is of", words)
         finally:
             tp.report = None
@@ -393,14 +394,17 @@ class TestMicroObservatoryPixel(unittest.TestCase):
     def _setup(self, header):
         app = self.app
         app._own_setup = None
+        # 2.4.0 fit-in F3 (A1): no question any more; the Log line carries the optics words
         asked = []
-        with mock.patch.object(self.ca.messagebox, "askyesno", side_effect=lambda t, text, *a, **k:
-                               asked.append(text) or True):
+        with mock.patch.object(self.ca.messagebox, "askyesno") as box, \
+                mock.patch.object(app, "log", side_effect=lambda t, *a, **k: asked.append(str(t))):
             app._setup_microobservatory(header, 78)
+            box.assert_not_called()
+        asked = ["\n".join(t for t in asked if t.startswith("MicroObservatory setup:"))]
         app.preview_header = header
         solve_scale = float(app.pixel_um.get()) / float(app.focal_mm.get()) * 206.265 \
             * self.ca.solve_camera_bin(header)
-        return [ln for ln in asked[0].splitlines() if "Optics" in ln][0], float(app.pixel_um.get()), solve_scale
+        return [ln for ln in asked[0].splitlines() if "optics" in ln][0], float(app.pixel_um.get()), solve_scale
 
     def test_current_headers_xbinning_2(self):
         head = {"TELESCOP": "Cecilia", "OBSERVAT": "Whipple Observatory", "LATITUDE": 31.68, "LONGITUD": -110.88,
@@ -409,7 +413,7 @@ class TestMicroObservatoryPixel(unittest.TestCase):
         line, pixel, scale = self._setup(head)
         self.assertAlmostEqual(pixel, 6.8, places=1)
         self.assertAlmostEqual(scale, 5.0, delta=0.05)
-        self.assertIn("pixel 6.8 µm (the camera's pixel; the camera bins 2x2, so about 5.0\"/px)", line)
+        self.assertIn("6.80 µm (from the header scale; camera pixel, binned 2x2 by the camera, 5.01\"/px)", line)
         self.assertAlmostEqual(self.app._optics_scale_arcsec(), scale, places=6)   # the field image's scale too
 
     def test_older_headers_without_binning(self):
@@ -417,7 +421,7 @@ class TestMicroObservatoryPixel(unittest.TestCase):
         line, pixel, scale = self._setup(head)
         self.assertAlmostEqual(pixel, 13.6, places=1)
         self.assertAlmostEqual(scale, 5.0, delta=0.05)
-        self.assertIn("pixel 13.6 µm (about 5.0\"/px)", line)
+        self.assertIn("13.60 µm (from the header scale, 5.01\"/px)", line)
         head = dict(head, XBINNING=1)
         self.assertAlmostEqual(self._setup(head)[2], 5.0, delta=0.05)
 
@@ -427,7 +431,7 @@ class TestMicroObservatoryPixel(unittest.TestCase):
             line, pixel, scale = self._setup(head)
             self.assertAlmostEqual(pixel, want_pixel, places=1)
             self.assertAlmostEqual(scale, 13.6 / 560 * 206.265, places=3)   # about 5.0"/px either way
-            self.assertIn("Solve refines it", line)
+            self.assertIn("(approximate", line)
 
 
 if __name__ == "__main__":

@@ -93,6 +93,29 @@
   {
    "section": "Anywhere",
    "patterns": [
+    "UI thread slow: N pauses of 1-3 s in the last minute or so (longest … s, … s in all); other threads during one: …"
+   ],
+   "todo": "Nothing. If it comes often, send the log file with your report."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
+    "Fit helper process could not start (…); fits run in the window's process (the window may be slow while one runs).",
+    "… could not take the fit …",
+    "Fit helper process stopped during the fit (…); the fit runs again in the window's process …"
+   ],
+   "todo": "Nothing; the results are the same either way. If the window freezes during fits, send the log file."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
+    "The fit helper is not running, so this fit runs in the window's own process and the window may be slow until it ends (the log file says why)."
+   ],
+   "todo": "Nothing; the results are the same. If you see it, send the log file."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
     "Earth orientation table (IERS-A): … loaded in the background.",
     "… no download and no cached copy; using the one bundled with astropy.",
     "… not usable (…); using the one bundled with astropy."
@@ -109,6 +132,35 @@
   {
    "section": "Anywhere",
    "patterns": [
+    "(Calibrate) or",
+    "(Photometry):"
+   ],
+   "todo": "Nothing. The button wakes up when a job starts."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
+    "… already exists: saved as …_2 instead."
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
+    "Saved ExoClock_…_SHOBS-P: upload the .txt inside (what to pick on the form is in ExoClock_info.txt)."
+   ],
+   "todo": "Upload the ExoClock_<planet>_<date>.txt in that folder (chapter 17)."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
+    "ExoClock files written to ….part, but the folder could not be renamed to … (a file in it was still open)."
+   ],
+   "todo": "Rename the folder yourself, or press Save for ExoClock… again."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
     "Another step is still running. Press it again when that one has finished."
    ],
    "todo": "Press it again when the busy bar is gone."
@@ -116,9 +168,63 @@
   {
    "section": "Anywhere",
    "patterns": [
-    "Something went wrong: … Details were written to ….shobs_p.log."
+    "Something went wrong: … The step may not have finished: run it again. If it happens again, send the log file with a bug report: ….shobs_p.log",
+    "Something went wrong: …"
    ],
-   "todo": "Note what you were doing and see 24. Troubleshooting."
+   "todo": "Run the step again. If it happens again, send .shobs_p.log with a bug report: see 24. Troubleshooting."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
+    "The FITS FILTER is 'Ha', which SHOBS-P cannot calibrate … These frames are reported as clear (CV) with V comps. If it is B, V, R or a Sloan filter, pick it in the Filter box (Calibrate page); for clear, L or narrowband, CV is right."
+   ],
+   "todo": "Pick the real filter in the Filter box if it is B, V, R or a Sloan filter; otherwise nothing."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
+    "Camera type not answered: Bayer pattern left at … for now. Calibrate asks again before it starts …",
+    "Calibration not started: SHOBS-P needs to know the camera type. …"
+   ],
+   "todo": "Answer Color camera or Monochrome camera, or pick the pattern in the Camera box (Calibrate page)."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
+    "… not found (…): check the spelling and press Look up again, or type the values.",
+    "Planet lookup failed"
+   ],
+   "todo": "Check the spelling and press Look up again, or type the values."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
+    "Color images: the green channel is measured from now on (AAVSO filter TG, comps in V).",
+    "Run Calibrate again to see it in the preview."
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
+    "Comps are now taken in B: the labeled catalog stars (in V) were dropped with the magnitudes filled from them. Solving again to fetch B comps.",
+    "… Solve again to fetch B comps."
+   ],
+   "todo": "Nothing when it says Solving again; otherwise press Solve again."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
+    "The flat shows no color mask (…), so the camera looks monochrome, but the Bayer pattern was set by hand; left as it is. If the camera is monochrome, set the pattern to MONO (Calibrate page): a monochrome camera run with a Bayer pattern is reported as TG/TR/TB and loses three quarters of its pixels."
+   ],
+   "todo": "Set MONO if the camera is monochrome; leave it for a color camera (camera-binned color frames can look like this)."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
+    "Could not write the demo set: … Choose another folder, one you can write to (for example in Documents)."
+   ],
+   "todo": "Pick another folder."
   },
   {
    "section": "Anywhere",
@@ -151,6 +257,14 @@
   {
    "section": "Input",
    "patterns": [
+    "Could not read the first light: …. Check the file opens in another program, set it aside if it is damaged, then press Scan folders again.",
+    "Could not read the first light (…): press Scan folders."
+   ],
+   "todo": "Open it in another program; if it is damaged, move it out of the folder and press Scan folders again."
+  },
+  {
+   "section": "Input",
+   "patterns": [
     "Could not look up … (…). Type RA/Dec, or let the plate solution fill them, or press Look up again."
    ],
    "todo": "Check the spelling (the Input page may suggest the AAVSO spelling: Use it), or type RA/Dec."
@@ -179,9 +293,9 @@
   {
    "section": "Input",
    "patterns": [
-    "These 78 lights look like MicroObservatory frames … Use that telescope's setup for these frames? … Optics: focal length 560 mm, pixel 6.8 µm (the camera's pixel; the camera bins 2x2, so about 5.0\"/px)"
+    "MicroObservatory setup: site …, … (…); optics 560 mm, 6.80 µm (from the header scale; camera pixel, binned 2x2 by the camera, 5.01\"/px); monochrome, CV, saturation 4000 ADU. In use for these frames only; your own setup comes back when you scan your own lights."
    ],
-   "todo": "Yes for these frames; your own setup comes back when you scan your own lights. See 5. Input."
+   "todo": "Nothing. Use my own setup in the Setup for these frames box puts your site and optics back. See 5. Input."
   },
   {
    "section": "Input",
@@ -302,6 +416,27 @@
   {
    "section": "Input",
    "patterns": [
+    "Lights: OBJECT … is the Star ID, but they point N° from the RA/Dec on the Input page, so … is looked up again (the RA/Dec is replaced by what SIMBAD or VSX gives)."
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "Lights: OBJECT … is the Star ID, but they point N° from its RA/Dec, also after looking it up again. …"
+   ],
+   "todo": "Check the Star ID (is it the star in these frames?), or type the field's RA/Dec on the Input page."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "The camera binned these frames (XBINNING=2) by mixing the red, green and blue pixels: the colour channels are identical … Capture unbinned and set Binning here instead; for these frames use them as unfiltered (CV) data."
+   ],
+   "todo": "Capture unbinned next time and set Binning in SHOBS-P. Do not use B-V or V-R from these frames."
+  },
+  {
+   "section": "Input",
+   "patterns": [
     "TOI-2046: SIMBAD and VSX did not answer within 60 s — type RA/Dec, or Look up again."
    ],
    "todo": "Type RA/Dec, or press Look up again later. If the answer still comes in, it is used. For a planet the line is under the planet boxes and says … the NASA Exoplanet Archive did not answer within 60 s — type the values or Look up again."
@@ -309,16 +444,30 @@
   {
    "section": "Input",
    "patterns": [
-    "Darks 60 s, lights 120 s: the master dark is scaled ×2 …"
+    "Plan: lights = light − bias − (dark − bias); flats = flat − dark flat."
+   ],
+   "todo": "Nothing, unless a ⚠ or ✖ line follows it."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "… Darks 60 s, lights 120 s: the master dark is scaled ×2; 120 s darks are better."
    ],
    "todo": "Point Dark at darks of the lights' exposure if you have them."
   },
   {
    "section": "Input",
    "patterns": [
-    "No bias and no dark flats: darks can't be scaled correctly without bias or dark flats (110 s darks to 55 s lights scales the camera's offset too). …"
+    "Darks can't be scaled correctly without bias or dark flats: add bias frames or dark flats, or use 55 s darks."
    ],
    "todo": "Add bias frames or dark flats (Dark flats row), or use darks at the lights' exposure. See 7. Calibrate."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "Flats 0.5 s, darks 55 s and no bias: the master flat comes out wrong. Put dark flats in the Dark flats box, or add bias frames."
+   ],
+   "todo": "Put dark flats in the Dark flats row, or add bias frames."
   },
   {
    "section": "Input",
@@ -337,9 +486,23 @@
   {
    "section": "Input",
    "patterns": [
+    "The NASA Exoplanet Archive lists no planet for …. If the planet is listed under another name of the star, type the planet's name."
+   ],
+   "todo": "Type the planet's name in Planet if the star has one under another name. See 16. Prepare for a transit night."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "…: the NASA Exoplanet Archive did not answer, so its planets could not be listed. Press Look up again on the Star ID in a minute, or type the planet's name."
+   ],
+   "todo": "Press Look up again in a minute, or type the planet's name."
+  },
+  {
+   "section": "Input",
+   "patterns": [
     "No planets found for … at the NASA Exoplanet Archive (none listed under that name, or the Archive did not answer). Type the planet's name, or press Look up again on the Star ID."
    ],
-   "todo": "Type the planet's name in Planet, or look up again later. See 16. Prepare for a transit night."
+   "todo": "Type the planet's name in Planet, or look up again later."
   },
   {
    "section": "Input",
@@ -366,16 +529,138 @@
   {
    "section": "Input",
    "patterns": [
-    "These lights come from …, another telescope than the last frames you measured (…). The Telescope aperture box still says … mm from those frames. Is … mm right for this telescope?"
+    "These lights come from …, another telescope than the last frames you measured (…). The Telescope aperture box still says … mm from those frames. Type this telescope's aperture in mm …, or press OK if … mm is right."
    ],
-   "todo": "Yes keeps the value; No puts the cursor in the Telescope aperture (mm) box: type the aperture."
+   "todo": "Type the aperture and press OK (or just OK when the value shown is right). Cancel leaves it to the Telescope aperture (mm) box: the status bar and the log then say These lights are from …: type its aperture in the Optics box (Input page); it still says … mm from the last frames."
   },
   {
    "section": "Input",
    "patterns": [
-    "These lights were taken at latitude …, longitude …, N km from your site."
+    "Setup for these frames",
+    "(2.4.0; before, the question"
    ],
-   "todo": "Yes uses their site and optics for these frames only; your own come back with your own frames."
+   "todo": "Nothing for someone else's frames. Save as my setup if they are your own (first night, or you moved). Use my own setup to use your saved site and optics for them after all. See 5. Input."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "Using the site and optics in these frames: …, … (N km from your site). In use for these frames only; nothing is saved as yours. Save as my setup and Use my own setup are on the Input page."
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "… Elevation is not in the header: type it in the Elevation box.",
+    "Elevation not in the header: type it on the Input page."
+   ],
+   "todo": "Type the elevation. After a photometry run it comes back by itself for that telescope's frames."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "Setup for these frames"
+   ],
+   "todo": "Save as my setup to keep them (SHOBS-SCHED reads them too); or type your own value in the box."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "Setup for these frames",
+    "(2.4.0; before, the question"
+   ],
+   "todo": "Nothing if yours are right. Use the header values puts the header's in the boxes for these frames; Save as my setup then keeps them."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "Setup for these frames"
+   ],
+   "todo": "Use the frames' setup to go back to the header's site and optics."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "Saved as your setup: site …; focal length …, pixel …; … mount. SHOBS-SCHED reads it too."
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "The lights' header gives latitude 0, longitude 0: not a real site, so it is not used. The Site boxes are used for these frames."
+   ],
+   "todo": "Check the Site boxes (Input page). For someone else's frames, type their site; SHOBS-P then asks whether it is yours or for these frames only. Set the site in your capture program for next time."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "Setup for these frames"
+   ],
+   "todo": "Nothing. Use my own setup goes to your saved site; scanning another Lights folder starts from that folder's header again."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "Using the site you typed over this telescope's header before, …, … (the header says …, …), and the optics in these frames … In use for these frames only; nothing is saved as yours. …"
+   ],
+   "todo": "Nothing. To go back to the header's site, type its numbers in the Latitude and Longitude boxes."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "Setup for these frames"
+   ],
+   "todo": "Type the site, or press Scan folders."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "Setup for these frames"
+   ],
+   "todo": "Nothing to work on the series. Press Scan folders before measuring the lights in the Lights row."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "Values the last lights' header had put in empty Site/Optics boxes are taken out: these lights come from another telescope or folder."
+   ],
+   "todo": "Nothing if this header gives the value (the log says Filled from the lights' FITS header …). Otherwise type the focal length and pixel size for this telescope."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "Bayer pattern back to … (it was MONO for the MicroObservatory frames)."
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "Transit fit: frame … is no longer among the points being fit (trimmed away, or left out by another setting), so it is no longer counted as left out as an outlier."
+   ],
+   "todo": "Nothing. If you clear the trim, the point is fitted again and offered again when it is still an outlier."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "Save as my setup"
+   ],
+   "todo": "Nothing for MicroObservatory frames; else fill in the Site boxes."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "Star not changed (…): a step is still running. Choose the star again when it finishes."
+   ],
+   "todo": "Choose the star again when the busy bar is gone."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "Kept … (the lights' FITS OBJECT says '…')."
+   ],
+   "todo": "Nothing."
   },
   {
    "section": "Input",
@@ -450,9 +735,16 @@
   {
    "section": "Calibrate",
    "patterns": [
-    "The Flat folder mixes camera angles: …"
+    "Flats: 20 of 40 used for the master flat, the ones taken at the lights' camera angle (30°). Left out: 2° (20 files)."
    ],
-   "todo": "Keep only the flats taken at the lights' angle."
+   "todo": "Nothing. Move the other flats to their own folder if you like."
+  },
+  {
+   "section": "Calibrate",
+   "patterns": [
+    "The Flat folder mixes camera angles: … Fewer than 3 of them were taken at the lights' angle (…°), too few for a master flat of their own."
+   ],
+   "todo": "Stop (the default) and take or pick flats at the lights' angle; Use all these flats goes on with a master that matches none exactly."
   },
   {
    "section": "Calibrate",
@@ -488,9 +780,31 @@
   {
    "section": "Calibrate",
    "patterns": [
-    "No light frames found."
+    "No light frames found: the Lights folder is empty (or holds no FITS files), or every frame is rejected in Blink. …"
    ],
-   "todo": "Check the folder and the Blink page."
+   "todo": "Pick the folder that holds the lights on the Input page, or un-reject frames on the Blink page."
+  },
+  {
+   "section": "Calibrate",
+   "patterns": [
+    "The flat shows a color mask (its 2x2 pixel planes differ by 38%), but the Bayer pattern is MONO. Calibrating a color camera as monochrome gives wrong photometry: the colors are never separated. Which camera took these frames?",
+    "The lights' sky background shows …"
+   ],
+   "todo": "Color camera (RGGB) sets RGGB and goes on (check the pattern in the Camera box). It is monochrome keeps MONO and is not asked again for this Lights folder. Cancel (the default) stops. See 7. Calibrate."
+  },
+  {
+   "section": "Calibrate",
+   "patterns": [
+    "the flat shows a color mask (…), but the Bayer pattern is MONO. For a color camera, pick its pattern (often RGGB) on the Calibrate page; Calibrate asks before it starts."
+   ],
+   "todo": "Pick the camera's pattern in the Camera box, or answer the question when you calibrate."
+  },
+  {
+   "section": "Calibrate",
+   "patterns": [
+    "Calibration not started: pick the camera's Bayer pattern in the Camera box (Calibrate page), MONO for a monochrome camera, then press Calibrate again."
+   ],
+   "todo": "Do what it says."
   },
   {
    "section": "Calibrate",
@@ -554,6 +868,27 @@
   {
    "section": "Photometry",
    "patterns": [
+    "Too few stars found on the reference frame to align frames. Positions will not follow drift. Use a frame with more stars as the reference (reject this one on the Blink page), or check the focus and exposure."
+   ],
+   "todo": "Reject that frame on the Blink page so the next one becomes the reference, or check the focus and exposure."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Photometry stopped by an error (…). Nothing was added to the series. Press Run photometry again; if it stops again, send the log file (Show log) with a bug report."
+   ],
+   "todo": "Press Run photometry again. If it stops again, send the log file with a bug report."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Comps left out of the night: the magnitudes could not be worked out again without them (…). Run photometry again; if it comes back, leave that comp out with Use comps… (Output page)."
+   ],
+   "todo": "Run photometry again; if it comes back, leave that comp out with Use comps… on the Output page."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
     "No flats, and the sky dominates the target's aperture: the star is only N % of the light in it (under 20 %). …"
    ],
    "todo": "Take flats for this setup. For this night, try a smaller aperture (Suggest…) and compare results with care."
@@ -561,21 +896,21 @@
   {
    "section": "Photometry",
    "patterns": [
-    "Series updated to the new star format; the original is kept as …_backup.cvseries."
+    "… is in the older star format: it is converted to the new one when the series is next saved (the original is kept as …_backup.cvseries)."
    ],
    "todo": "Nothing. The names, magnitudes and points are the same."
   },
   {
    "section": "Photometry",
    "patterns": [
-    "Series updated to the new star format; the original is already kept as …_backup.cvseries."
+    "… is in the older star format: it is converted to the new one when the series is next saved (the original is already kept as …_backup.cvseries)."
    ],
    "todo": "Nothing."
   },
   {
    "section": "Photometry",
    "patterns": [
-    "Series updated to the new star format in memory; a backup of the original could not be written (…), so the first save keeps it as …_prev.cvseries instead."
+    "… is in the older star format: it is converted to the new one when the series is next saved; a backup of the original could not be written (…), so that save keeps it as …_prev.cvseries instead."
    ],
    "todo": "Nothing, if the folder is writable by the time you save. Otherwise copy the series file somewhere safe first."
   },
@@ -702,9 +1037,173 @@
   {
    "section": "Photometry",
    "patterns": [
-    "Calibrate first (Calibrate page). Star positions are measured on the calibrated, debayered image."
+    "Calibrate first (Calibrate page): star positions are measured on the calibrated, debayered image."
    ],
    "todo": "Calibrate."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "All 10 comparison stars are marked. Right-click one to remove it first."
+   ],
+   "todo": "Right-click a comp marker to free a slot."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Not taken as a comp: the star is only … px from the frame edge, so its sky ring (out to … px) runs past the edge and it would be left out of the whole night. Pick a star further in."
+   ],
+   "todo": "Click a star further in."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Comp 2: 1 other star inside the aperture (r = 8 px); its light will be added to comp 2's. Choose another star, or a smaller aperture."
+   ],
+   "todo": "Pick another star, or make the aperture smaller (Suggest…)."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Solve can't start: Focal length is empty. Type it in the Optics box (Input page), then Solve again.",
+    "Field not solved: …",
+    "Pixel size is …",
+    "RA '…' is not a number …",
+    "Dec '…' is not a number …",
+    "Check RA, Dec, focal length, and pixel size: …"
+   ],
+   "todo": "Fill in that box, then Solve again."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "This is the catalog services, not your RA/Dec or Optics values. Press Solve again in a few minutes. …",
+    "Check RA/Dec (Input page) and the Optics values, then press Solve again. …"
+   ],
+   "todo": "As the box says. You can mark stars meanwhile and type magnitudes by hand."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Not solved: the catalog stars did not lock onto this frame.",
+    "Not solved: the star catalogs did not answer.",
+    "The numbers: … of … catalog stars matched (… needed); …"
+   ],
+   "todo": "Follow the first paragraph: usually the Optics values or Binning, or a catalog outage."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "No catalog returned stars for this field. Check RA/Dec on the Input page (is it this field?), then Solve again."
+   ],
+   "todo": "Check RA/Dec, then Solve again."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Reference: a new frame, and the markers' image could not be lined up with it, so these markers were taken off: … Click again after the solve: Target, W2.",
+    "… Nothing to click again: wait for the solve.",
+    "Reference: frame … replaces … and the two could not be aligned …"
+   ],
+   "todo": "Click the named ones again once the solve has landed."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Target: … is too close to the edge of this frame to measure (at (x, y)); no marker placed. Click it by hand to measure it anyway, or use frames where it sits farther in."
+   ],
+   "todo": "As the line says."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "… has no V in APASS; type its V or pick another star"
+   ],
+   "todo": "Type the magnitude, or pick another star."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "✓ placed after the solve",
+    "✓ placed after the solve; magnitude … from the catalog (the slot had none): check it."
+   ],
+   "todo": "Nothing; check the magnitude when the line says so."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "… has no catalog V. Type its V in the box next to the name, or pick another star"
+   ],
+   "todo": "Type the magnitude, or pick another star."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Aperture test not done: … The aperture boxes are unchanged; press Test again, or set the sizes by hand.",
+    "Aperture test canceled."
+   ],
+   "todo": "Press the test button again, or set the sizes by hand."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "The color fit could not be made (…), so the night goes on without the color term: the magnitudes are not color-corrected. Run photometry again; if it fails again, untick Also measure R and B."
+   ],
+   "todo": "Run again; if it fails again, untick Also measure R and B."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Could not save the color term for later nights (…). Tonight's results are not affected. Check that this file can be written: ….shiloh_photometry_colorcal.json."
+   ],
+   "todo": "Check the file is not read-only."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Could not apply the chosen comps to …: … The night keeps the comps it was measured with; open Use comps… (Output page) and pick comps this night has."
+   ],
+   "todo": "Open Use comps… and pick comps the night has."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "…: the cloud / transmission-loss check failed (…), so every frame below the cloud limit is flagged cloud (N frames). Cloud limit on the Output page changes which frames those are."
+   ],
+   "todo": "Change Cloud limit on the Output page if too many frames are flagged."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Scan color: the … color fit could not be made (…); the scan goes on without that color.",
+    "Variable-star check: not made (…); the stars found are not checked against VSX or SIMBAD. Scan again later before reporting a candidate.",
+    "The scan of the stacks was skipped (…); the per-frame scan is complete."
+   ],
+   "todo": "For the variable-star check: scan again later before reporting a candidate. Otherwise nothing."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "No night has frames in a predicted planet transit. …"
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "scintillation not included (no airmass: RA/Dec or site unknown; set them on the Input page and run again)",
+    "… (telescope aperture not set: type it in the Optics box, Input page)",
+    "… (switched off)"
+   ],
+   "todo": "Set what the line names and run again, unless you switched it off."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Kept the marked stars: … and … are the same star (their catalog positions agree).",
+    "… are different stars (their catalog positions are more than 1° apart): the comps, check star and watch stars marked for the other star are cleared."
+   ],
+   "todo": "Nothing."
   },
   {
    "section": "Photometry",
@@ -720,6 +1219,32 @@
     "Run photometry"
    ],
    "todo": "Fix the red box."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Not ready: The masters were built at bin 1: Calibrate again (or set Binning back to 1).",
+    "Not ready: The aperture sizes must be in order …",
+    "Ready: Run photometry."
+   ],
+   "todo": "Do what the line says; it changes to Ready: Run photometry."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "The aperture sizes must be in order: Aperture r < sky in < sky out.",
+    "Mark at least one comparison star (Comps, then click the star).",
+    "… has no catalog magnitude in this band: type it in the box next to the name, or pick another star."
+   ],
+   "todo": "Do what the message says."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Bayer pattern '…' is not one SHOBS-P knows. Pick the camera's pattern in the Bayer pattern box (Calibrate page).",
+    "Unsupported Bayer pattern …"
+   ],
+   "todo": "Pick your camera's pattern on the Calibrate page."
   },
   {
    "section": "Photometry",
@@ -777,14 +1302,22 @@
    "patterns": [
     "Aperture r = … px (kept from before) is … × the stars' FWHM (… px) on this image: a large aperture adds sky noise and neighbors. Suggest… gives r = …, sky …–… px."
    ],
-   "todo": "Press Suggest… (or type the suggested sizes). The finding goes away once the sizes fit (2.4.0)."
+   "todo": "Press Suggest… (or type the suggested sizes)."
   },
   {
    "section": "Photometry",
    "patterns": [
-    "Defocused stars: the aperture clips the ring — use r ≥ … px (now r = …; Suggest… gives r = …, sky …–…)."
+    "Defocused stars: r = … px (kept from before) clips the ring; Suggest… gives r = …, sky …–… px."
    ],
-   "todo": "Press Suggest…; the finding goes away once the aperture holds the ring."
+   "todo": "Press Suggest…"
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Aperture re-fitted to this field: r = 8 px was kept from the last field, and it is 3.5 × the stars' FWHM here (2.3 px). Now r 4.1, sky 8–12 px. The comp survey tries the sizes around it …",
+    "… and it clips the ring of these defocused stars …"
+   ],
+   "todo": "Nothing; the boxes are yours to change."
   },
   {
    "section": "Photometry",
@@ -817,6 +1350,13 @@
   {
    "section": "Photometry",
    "patterns": [
+    "The Target marker was on a neighboring star: the chart locked with the target N px away, and the marker was moved there (x, y). Check it is your star; click with Target to move it back."
+   ],
+   "todo": "Look at the marker. If it is not your star, pick Target and click the right one."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
     "There is no star under the Target marker at (x, y)."
    ],
    "todo": "No, and click the star again."
@@ -824,9 +1364,23 @@
   {
    "section": "Photometry",
    "patterns": [
-    "These have a name in the Stars panel but no marker on this image …"
+    "These have a name but no marker on this image, so they would not be measured: …"
    ],
-   "todo": "Yes clears the names; Cancel lets you mark them."
+   "todo": "Stop to mark them (the default) lets you click the stars; Run without them (names cleared) clears those names and runs. From 2.4.0 there are two answers; before, a third one ran and left the names."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "no marker on this image: click the star, or ✕ to clear the name"
+   ],
+   "todo": "Click the star, or press ✕ to clear the name."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "raw peak … ADU is over the linear limit (…): … — pick a fainter comp.   also: only 12 px from the frame edge; B−V 1.21 against the target's 0.62   V from APASS DR9"
+   ],
+   "todo": "Act on the first reason (its own row in this table says how); the also: ones usually go away with the same new pick."
   },
   {
    "section": "Photometry",
@@ -907,7 +1461,7 @@
   {
    "section": "Photometry",
    "patterns": [
-    "Not on this frame, so taken out of tonight's comps (not measured): C2 …"
+    "Not on this frame, so taken out of tonight's comps (not measured): C2 … Click another star to add a comp if you need one."
    ],
    "todo": "Nothing, if the other comps are enough. Click another star to add a comp if you need one. Without a series open the line is a plain Cleared, left from an earlier run …"
   },
@@ -921,9 +1475,11 @@
   {
    "section": "Photometry",
    "patterns": [
-    "No transit of … is predicted during these lights …"
+    "No transit of … is predicted during these lights (the nearest is … h before them). Check the planet and the frames' date. …",
+    "…, and … is a known variable …",
+    "No planet is entered on the Input page, and …"
    ],
-   "todo": "Check the planet and date; use Variables mode for a variability run."
+   "todo": "Switch to Variables mode for a variability run; Run in Transits mode anyway; Cancel (the default) to check the planet and the date first."
   },
   {
    "section": "Photometry",
@@ -935,9 +1491,31 @@
   {
    "section": "Photometry",
    "patterns": [
-    "… marker at (x, y) is N px from the center of the star there …"
+    "Comp 2 marker re-centred on its star before the run: moved 4.2 px, from (…) to (…)."
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "The Check marker at (x, y) is N px from the nearest star, at (…). That is further than the aperture radius (… px), so it may be another star than the one you meant. Move the marker onto that star?"
+   ],
+   "todo": "Move it onto that star if that is your star. Leave it measures where it is marked."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "… marker at (x, y) is N px from the center of the star there … Left where it is, as chosen: the frames are measured beside the star, so it reads faint. …"
    ],
    "todo": "Clear the marker, zoom in and click the star again, unless you meant it."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Binning changed: 3 markers moved to the same stars on the new image (x2) and re-centred.",
+    "No star was found under Comp 2 on the new image …"
+   ],
+   "todo": "Nothing. For a marker with no star under it, Run photometry re-centres it or asks."
   },
   {
    "section": "Photometry",
@@ -988,7 +1566,32 @@
    "patterns": [
     "AAVSO sequence did not answer (503 from apps.aavso.org); asking again in the background …"
    ],
-   "todo": "Wait: the log says if it answers, and then Solve again uses it."
+   "todo": "Nothing: when it answers, its stars are put to use by themselves."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "… did not answer (…); its stars are missing for now. It is asked again by itself in about 45 s; its stars are added then, with nothing to press.",
+    "Variable-star check: VSX and SIMBAD could not be reached …"
+   ],
+   "todo": "Nothing. You can go on marking stars meanwhile."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "AAVSO sequence answered on retry 2, 31 s after it was first asked: 12 sequence stars (chart …); they are put to use now, by themselves.",
+    "Gaia DR3: the deep part (VizieR, to G 19) arrived after the solve … Kept for this field; they are put to use now, by themselves.",
+    "Catalog answers arrived after the solve: solving again by itself to use them (nothing is asked twice)."
+   ],
+   "todo": "Nothing. Before 2.4.0 you had to press Solve again."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "… It did not answer after 3 more tries by itself; it is asked again at the next solve.",
+    "Solve: the catalog request failed (…). … Press Solve again (top right) to try now."
+   ],
+   "todo": "Go on without its stars, or press Solve again later."
   },
   {
    "section": "Photometry",
@@ -1054,6 +1657,35 @@
     "Comp survey skipped: the loaded series' comps are all placed on this image, so Run photometry can start at once (Comp health after the run shows how they did)."
    ],
    "todo": "Nothing."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Comp 2: now TYC 4006-956-1. Magnitude was 11.23, now 10.87; the marker moved 212 px to that star.",
+    "…; the same star, so the marker stays."
+   ],
+   "todo": "Check the two magnitudes are what you expect."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "✓ Comp 2 renamed to …; the marker stays where it is and the magnitude is unchanged (the name is not a star this image knows; ✕ clears the marker, then Enter looks the name up)."
+   ],
+   "todo": "To use another star: ✕, then type its name and press Enter, or click it."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Zenith keyhole: 3 of the 10 frames taken above 85° altitude are smeared (stars up to 1.6 × longer than wide; the night's usual is 1.08): frames 19–21. …"
+   ],
+   "todo": "Look at the named frames on the Blink page, reject the bad ones, and run photometry again."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Comp survey and comp suggestions skipped: a series is loaded, and a series keeps its own comps (Comp health after the run shows how they did). … is not on this image tonight, so it is not measured; the name stays in the series."
+   ],
+   "todo": "Nothing. To change the series' comps use Use comps… on the Output page."
   },
   {
    "section": "Photometry",
@@ -1131,9 +1763,33 @@
   {
    "section": "Photometry",
    "patterns": [
-    "only … px from the frame edge: its sky ring … needs the star at least … px in …"
+    "only … px from the frame edge: its sky ring (out to … px) runs past the edge, so it would be left out of the whole night — pick a star further in"
    ],
    "todo": "Pick a star further in (for the check, the line may name a green ring S1, S2 … farther in)."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "… It will be left out of the whole night: it … — pick a star further in.",
+    "Comp 4: Gaia DR3 353351430505421312 V = 12.659 (APASS DR9). Marker at (42, 696). It will be left out of the whole night: it drifts to the frame edge later in the night, and its sky ring (out to 43 px) runs past the edge on frames 2, 38, … — pick a star further in.",
+    "… it is only 12 px from the frame edge, and its sky ring … runs past the edge — pick a star further in."
+   ],
+   "todo": "Pick a star further in (right-click the comp to clear it)."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Series closed: its stars taken out of Comp 1, Check (they had no marker on this image, which is another field).",
+    "Series closed: its stars taken out of … (no image is open)."
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "… px from the frame edge on this frame (its sky ring needs … px); a comp whose sky ring runs past the edge on any frame is left out of the whole night; stars at least … px in (3 × the sky-out radius) stay clear of the edge and the weakest part of the flat"
+   ],
+   "todo": "Nothing, or pick a star further in. Once the drift is known the line says whether the night takes its ring past the edge."
   },
   {
    "section": "Photometry",
@@ -1146,8 +1802,9 @@
   {
    "section": "Photometry",
    "patterns": [
-    "drifts off the frame later in the night: it is off the frame edge on frames … , so it is not measured there — pick a star further in",
-    "… drifts to the frame edge later in the night: its sky ring … runs past the edge on frames …"
+    "drifts to the frame edge later in the night: its sky ring (out to … px) runs past the edge on frames …, so it would be left out of the whole night — pick a star further in",
+    "drifts off the frame later in the night: it is off the frame edge on frames … , so it is not measured there …",
+    "… its sky ring … runs past the edge on frames …"
    ],
    "todo": "Pick a star further in."
   },
@@ -1250,6 +1907,13 @@
   {
    "section": "Photometry",
    "patterns": [
+    "The pointing moved at frames 95–97 (64″) but held for fewer than 5 frames, so it is not a re-center segment of its own: those frames stay with the pointing before them, and a step there is not lined up. A move that short is usually a bad alignment or the end of the night."
+   ],
+   "todo": "Look at those frames' points; reject them in Blink if they step."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
     "Re-centers were not looked for: no plate scale is known (solve the image, or fill the Optics boxes on the Input page)."
    ],
    "todo": "Solve the image, or fill in pixel size and focal length in the Optics boxes, and run the night (or the scan) again."
@@ -1275,21 +1939,41 @@
    "patterns": [
     "After the meridian flip the … apertures were off their stars by about (…) px together, while the target's was not …"
    ],
-   "todo": "See 12. Flags and bad data. Look at the positions in the light-curve CSV."
+   "todo": "See 12. Flags and bad data: reject the frames on one side of the flip on the Blink page and run each side on its own."
   },
   {
    "section": "Photometry",
    "patterns": [
-    "Linear limit … ADU: raw peak at or above it in … frames …"
+    "Linear limit … ADU: raw peak at or above it in … frames … Shorter exposures or more defocus next time; a comp over the limit is left out of the night by itself."
    ],
-   "todo": "Check Comp health…'s Over linear limit column; prefer stars that stay under it."
+   "todo": "Shorter exposures or more defocus next time. For the check star, pick a fainter one."
   },
   {
    "section": "Photometry",
    "patterns": [
-    "C3 left out of 14 frames (off the frame edge; frames 27–40); those frames use the other comps."
+    "C3 left out of the whole night: its sky ring runs past the frame edge in 14 of 40 frames; frames 27–40.",
+    "… missing from 14 of 40 frames (off the frame or its edge) …",
+    "The night uses C1, C2 in every frame.",
+    "… over the linear limit in 3 frames.",
+    "… not measured in 3 of 40 frames"
    ],
-   "todo": "Nothing; pick a comp further in next time. See \"Comps near the frame edge\" in 8. Photometry page basics."
+   "todo": "Nothing. Pick a comp further in, or a fainter one, next time. See \"Comps near the frame edge\" in 8. Photometry page basics."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "That leaves only C1 for the night. Add a comp that stays on the frame and under the linear limit all night (a spare comp with Use comps…, Output page), then press Run photometry.",
+    "… leaves no comp …",
+    "No comp was measured in every frame: the night stands on C2, and the frames without it have no magnitude. …"
+   ],
+   "todo": "Add a comp that stays on the frame all night: Use comps… on the Output page can bring in a spare."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "C3 left out of 14 frames (off the frame edge; frames 27–40); those frames use the other comps. Leave it out with Use comps… (Output page)."
+   ],
+   "todo": "Take the comp out with Use comps… if the night shows steps, or reduce the night again: 2.4.0 leaves such a comp out of the whole night."
   },
   {
    "section": "Photometry",
@@ -1301,16 +1985,18 @@
   {
    "section": "Photometry",
    "patterns": [
-    "check star left out of 18 frames (off the frame edge; …); no check value there."
+    "check star left out of 18 frames (off the frame edge; …); no check value there. A better check star stays farther in: … Pick it as the check next time.",
+    "check star left out of … (…); no check value there. Pick a check star at least … px in next time."
    ],
-   "todo": "Nothing; those frames have no check value."
+   "todo": "Those frames have no check value. Pick the named star as the check next time."
   },
   {
    "section": "Photometry",
    "patterns": [
-    "check … comes within … px of (or reaches) the frame edge … The check star was off the frame in N frames (…). A better check star stays farther in: … Pick it as the check next time."
+    "…: comp … comes within … px of the frame edge (stars at least … px in are safe); it was measured in every frame.",
+    "Consider leaving it out of this night's comps"
    ],
-   "todo": "Pick that star as the check next time."
+   "todo": "Nothing now. If Comp health shows that star stepping or drifting, leave it out with Use comps…; pick stars further in next time."
   },
   {
    "section": "Photometry",
@@ -1331,7 +2017,7 @@
    "section": "Photometry",
    "patterns": [
     "N frames were skipped because of …, which is no longer a comp — Run photometry again to measure them.",
-    "… — open that night's frames and Run photometry again …"
+    "N frames of … were skipped because of …, which is no longer a comp — Run photometry on that night's frames again to measure them."
    ],
    "todo": "Open that night's frames and press Run photometry."
   },
@@ -1345,9 +2031,10 @@
   {
    "section": "Photometry",
    "patterns": [
-    "The field turned by 180° between frames … — that looks like a meridian flip. Is the Mount set right (German equatorial)? …"
+    "The field turned by 180° between frames … and …: a meridian flip. The frames on the other side of it are treated as after a flip, as on a German equatorial mount (Mount is set to Alt-az; …).",
+    "N frames marked as the flip segment."
    ],
-   "todo": "If it was a flip, set Mount to German equatorial (Input page, Optics box) and run photometry again."
+   "todo": "Nothing. Set Mount to German equatorial (Input page, Optics box) if that is what this mount is."
   },
   {
    "section": "Photometry",
@@ -1387,9 +2074,10 @@
   {
    "section": "Photometry",
    "patterns": [
-    "That makes only K stacks; a field scan needs at least 10. Use a smaller N."
+    "That makes only K stacks; a field scan needs at least 10. Use a smaller N: N = 4 is the largest that gives 10 or more.",
+    "… No N gives that many with these frames: scan the frames one by one."
    ],
-   "todo": "Use a smaller N."
+   "todo": "Type the N the message names in Stack N and press Stack again."
   },
   {
    "section": "Photometry",
@@ -1424,7 +2112,14 @@
    "patterns": [
     "The frames are centered at …, 26.4° from … (…). The target isn't in this night's frames. …"
    ],
-   "todo": "Check the telescope's target coordinates (its plan entry) and the target on the Input page. Blink cannot help."
+   "todo": "Check the telescope's target coordinates (its plan entry) and the target on the Input page."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "HIP 115622 is not on the image now on the Photometry page (it is centered 12.5° away): the target is looked for when its own lights are solved."
+   ],
+   "todo": "Nothing. Load the target's lights (or its series) and Calibrate."
   },
   {
    "section": "Photometry",
@@ -1444,9 +2139,12 @@
   {
    "section": "Photometry",
    "patterns": [
-    "Solve: the Input page target (…) is not in these lights …"
+    "The Input page target (…) is not on these frames (the target is 4′ beyond the north edge): check the Star ID or RA/Dec on the Input page.",
+    "… is not on these frames; the chart is placed from the plate solution alone: check …",
+    "Solve: the Input page target (…) is not in these lights …",
+    "Target: … is not on this frame by its plate solution …; click the target by hand …"
    ],
-   "todo": "Check the target on the Input page, or the Lights folder."
+   "todo": "Check the Star ID or RA/Dec on the Input page, or the Lights folder."
   },
   {
    "section": "Photometry",
@@ -1467,10 +2165,10 @@
   {
    "section": "Photometry",
    "patterns": [
-    "Could not save the series …",
+    "Series not saved (…). Save series… to another folder before closing.",
     "Could not auto-save the series …"
    ],
-   "todo": "Fix the cause and press Save series."
+   "todo": "Fix the cause and press Save series, or save it to another folder, before you close SHOBS-P."
   },
   {
    "section": "Photometry",
@@ -1508,6 +2206,20 @@
     "Photon noise: … so the gain is measured from the night's sky: … electrons per image unit (from … frame pairs, …; read + dark noise … units from the darks, …). Method: background model and source mask, idea by Mike Fitzgerald."
    ],
    "todo": "Nothing. See \"The gain behind the error bars\" in 8. Photometry basics."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Photon noise: the header gives EGAIN … e-/ADU (about … electrons per image unit), but the night's sky measures … (… x that; …). That is over 2x off, so the sky's gain is used for the error bars and EGAIN is not (…)."
+   ],
+   "todo": "Nothing. Check what your capture program writes as EGAIN."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Photon noise: the headers give no EGAIN …, and tonight's sky could not measure the gain (…), so the gain the sky measured with this camera before is used: … e-/ADU (…)."
+   ],
+   "todo": "Nothing."
   },
   {
    "section": "Photometry",
@@ -1599,9 +2311,9 @@
   {
    "section": "Output, Variables mode",
    "patterns": [
-    "… frames of … lost light …, but every measured star … faded by the same amount …: transmission loss (dew/haze?), not cloud. Use these points in the light curve …, or leave them out?"
+    "… frames of … lost light …, but every measured star … faded by the same amount …: transmission loss (dew/haze?), not cloud. Use these points in the light curve, or leave them out?"
    ],
-   "todo": "Leave them out (the default) leaves them flagged; Use these points keeps them. See 12. Flags and bad data."
+   "todo": "Leave them out (the default) leaves them flagged; Use these points keeps them, with larger error bars. See 12. Flags and bad data."
   },
   {
    "section": "Output, Variables mode",
@@ -1671,9 +2383,103 @@
   {
    "section": "Output, Variables mode",
    "patterns": [
-    "Before you upload: • AAVSO observer code is empty …"
+    "WebObs will reject this file: • the AAVSO observer code is empty (Input page) … Save the report anyway?",
+    "Before you upload: …"
    ],
-   "todo": "Fix the listed items and save again."
+   "todo": "No (the default), fix the listed items and save again. See 15. Submit to AAVSO."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Save AAVSO report",
+    "), and a red",
+    "Observer code"
+   ],
+   "todo": "Fill the box (or mark a check star and run again); the line and the red go away."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "AAVSO report: the series mixes filters; each row carries its own.",
+    "AAVSO report: a comp has no star name (the report calls it “comp1”)."
+   ],
+   "todo": "Report each filter separately if you want one per file; give the comp its catalog name."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Report not saved: it needs the check star's name (its AUID or catalog name). Press Save AAVSO report again and type the name."
+   ],
+   "todo": "Press Save AAVSO report again and type the check star's AUID or catalog name."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Report not saved: 5–6 Oct 2019 was reduced by an early version of SHOBS-P that binned before the debayer, so the filter and colors of that night are not real. …"
+   ],
+   "todo": "Run photometry on that night again (or use Remove night…), or choose another night in the Saving box."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "… has night(s) reduced by an early version of SHOBS-P that binned before the debayer: …",
+    "…: 1 night (…) reduced by an early version that binned before the debayer; their filter and colors are not real. …"
+   ],
+   "todo": "Run photometry on those nights again before reporting them."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Series names and magnitudes used for 2 stars measured under another name tonight (same star; the Log lists them)."
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Saving: night 5–6 Oct 2026",
+    "Saving: whole series (8 nights)"
+   ],
+   "todo": "Open the box to choose the other. The status line after a save names what the file holds."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Star ID written the way AAVSO spells it: HD 219134 (was hd219134)."
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Loaded N points from M night(s). Reduce the new night, then choose Add; the series' comps and check are placed after the solve.",
+    "Loading NAME… reading the file",
+    "… the stars and settings",
+    "… the period search",
+    "… drawing the light curve"
+   ],
+   "todo": "Point Input at the new night's frames and run the flow; check the placed comps before Run photometry."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "… not saved (…). Save it to another folder, or close the program that has the file open."
+   ],
+   "todo": "Close the program that has the file open (a spreadsheet, often), or save to another folder."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "…: the series' catalog V 11.203 is used for this night, not tonight's 11.251 (the night moves −0.048 mag), so every night stays on one zero point; Use comps… (Output page) can re-derive the series with other comps."
+   ],
+   "todo": "Nothing, or Use comps… to re-derive the series with other comps."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Refit period"
+   ],
+   "todo": "Loosen the cloud limit (Apply), untick Leave flagged points out, or add a night."
   },
   {
    "section": "Output, Variables mode",
@@ -1751,29 +2557,55 @@
   {
    "section": "Output, Variables mode",
    "patterns": [
-    "No reliable period …",
-    "No significant period …"
+    "Period  Reliable: … d (FAP … %)"
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Period  ⚠ Doubtful: … d — near a day alias; depends on … alone",
+    "No reliable period …"
+   ],
+   "todo": "Do not report it yet. See 13. Look for a period."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Period  None: no significant period: the star looks constant at this precision …",
+    "… one short night covers under two cycles of the best peak …",
+    "… needs at least 8 usable points.",
+    "… no search: the min period must be above 0 and below the max period; correct the two Period search boxes. Check the Period search range."
    ],
    "todo": "See 13. Look for a period."
   },
   {
    "section": "Output, Variables mode",
    "patterns": [
-    "Too short for a period search: one night of … h covers under two cycles of even the shortest period searched …"
+    "Period  None: too short for a period search: one night of … h covers under two cycles of even the shortest period searched …"
    ],
    "todo": "Add nights, or observe longer."
   },
   {
    "section": "Output, Variables mode",
    "patterns": [
-    "This night's meridian-flip step is … mag ⚠ … Save … with this night now?"
+    "Bins    every point used (10-min bins too coarse for 0.039 d)"
    ],
-   "todo": "No keeps the file on disk unchanged; Save series keeps the night later. See 9. Reduce a variable-star night."
+   "todo": "Nothing."
   },
   {
    "section": "Output, Variables mode",
    "patterns": [
-    "… is held (flip step ⚠), not in the file: Save series adds it, Remove night… drops it."
+    "This night's meridian-flip step is … mag ⚠ … Save … with this night now?",
+    "This night's re-center step is … mag ⚠ (the frames after the re-center read …) …"
+   ],
+   "todo": "No keeps the file on disk unchanged; Not auto-saved: the night's flip step (re-center step) is … goes in the Log. Save series keeps the night later, Remove night… takes it out."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "… is held (flip step ⚠), not in the file: Save series adds it, Remove night… drops it.",
+    "(re-center step ⚠)"
    ],
    "todo": "Press Save series when you want it in the file, or Remove night…"
   },
@@ -1850,6 +2682,198 @@
     "Elements from VSX"
    ],
    "todo": "For an O − C, type the missing value (this night's own Tmax is a good first epoch). The error needs nothing more."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Range   searched 0.02–28 d: widened from 0.02–20 d to cover VSX 22.1 d",
+    "… the saved times' … d",
+    "Period search 0.02–28 d: widened from …",
+    "row, a ⚠ line",
+    "Search … d instead"
+   ],
+   "todo": "Nothing. To search another range, type it in the boxes; a range that leaves the known period out is widened again."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Range   VSX 332 d is outside the search: these points span 3.0 d, under two cycles, too short to test it. Add nights."
+   ],
+   "todo": "Add nights."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Edge    The best period (… d) is at the long end of the search (max … d), and no known period says where to look. …",
+    "… at the short end of the search (min … d) …"
+   ],
+   "todo": "Raise the max period (or lower the min period) and press Refit period. Longer periods need more nights."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Period  None: no significant period: the star does change (0.08 mag within 5–6 Oct 2026; point scatter 0.006 mag), but these nights do not pin a period down. Add nights.",
+    "… the star looks constant at this precision"
+   ],
+   "todo": "Add nights; then look again."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Power   0.93   FAP < 1e-99 (points), …",
+    "… 1.4e-03 (the lowest 6 nights can show) counting nights"
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Period search: the min period must be above 0 and below the max period; correct the two Period search boxes"
+   ],
+   "todo": "Type a smaller number in the first box than in the second, then press Enter."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Epoch '…' is not a Julian Date: type it as 2461353.81255 (a leading JD, HJD or BJD is fine). No O−C until then.",
+    "Epoch … is not a full Julian Date (2 400 000 to 2 600 000). …",
+    "Period is not a number of days. …"
+   ],
+   "todo": "Correct the box and press Measure again. The time and its error do not need the elements."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "O−C of N saved times of … stored against P …, E … (HJD) in …_times_of_extremum.csv; the file as it was is kept as …_before_oc_YYYYMMDD_HHMMSS.csv.",
+    "O−C not stored: …"
+   ],
+   "todo": "Nothing. The copy beside the file is the CSV as it was; delete it when you no longer want it."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Input page: your own latitude, longitude, observer code are back (the closed series had …)."
+   ],
+   "todo": "Nothing. Check the Site box if you really are at the series' site."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Load series stopped: …. The series may be only partly loaded: load it again."
+   ],
+   "todo": "Press Load series again. If it happens again, send the log file."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Could not save the series to …: …. Save it to another folder, or close the program that has the file open, then press Save series again. The points are still open here.",
+    "Could not save: …"
+   ],
+   "todo": "Save to another folder, or close the program that holds the file, and save again."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Color term not kept for later nights (…): … could not be written. This night's colors are not affected.",
+    "Could not save the color term"
+   ],
+   "todo": "Nothing, unless a later night needs it: then reduce this night again when the folder can be written."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Could not apply the chosen comps to the added file: …. Its nights keep the comps they were saved with: open Use comps… (Output page) and press Apply to put every night on the same comps.",
+    "… ⚠ Its nights keep their own comps: expect an offset. Open Use comps… and press Apply."
+   ],
+   "todo": "Open Use comps… and press Apply."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "2 nights (…) reduced by an older version of SHOBS-P keep the old, larger error bars (image units taken as electrons, plus 0.005 mag); run photometry on them again for error bars that match the other nights."
+   ],
+   "todo": "Nothing has to be done. Run photometry on those nights again if you want their error bars to match."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Same-star names: could not re-derive this night with the series' magnitudes: …. The night keeps tonight's catalog magnitudes, so it may sit off the other nights: open Use comps… (Output page) and press Apply."
+   ],
+   "todo": "Open Use comps… and press Apply."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "The health check needs at least two stars (two comps, or a comp and a check star). Mark a second comp or a check star on the Photometry page and run photometry again."
+   ],
+   "todo": "Mark a second comp or a check star and run photometry again."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Airmass not checked (no site or RA/Dec)"
+   ],
+   "todo": "Type the site (Input page) and the target's RA/Dec, or use frames with pointing in their headers, to have the check made."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Airmass check of the period not done (…). The period stands as found, without that check."
+   ],
+   "todo": "Nothing. If it happens every time, send the log file."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "No catalog magnitude for …. Type its magnitude in the Catalog mag column, or untick that star."
+   ],
+   "todo": "Type one in the table, or untick the star."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "No usable points to report for that choice: every point of it is flagged, trimmed or inside a planet's transit. Choose another night or the whole series in the Saving box, or untick Leave flagged points out."
+   ],
+   "todo": "Choose another night or the whole series, or keep the flagged points."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Could not write …_times_of_extremum.csv: …. Close the program that has the file open (a spreadsheet?), then press Save again; the measured time is still in this window."
+   ],
+   "todo": "Close the spreadsheet (or other program) and press Save to times CSV again."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "The times could not be converted to …: …. HJD and BJD need the target's RA/Dec and the site (Input page); JD needs neither."
+   ],
+   "todo": "Fill them in on the Input page, or export in JD."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Planet transits: the NASA Exoplanet Archive lists no transiting planet with an ephemeris for …, so there is nothing to leave out.",
+    "… was found … (or the NASA Exoplanet Archive could not be reached)"
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Planet transits: the NASA Exoplanet Archive did not answer, so …'s planets could not be checked. Press Planet transits… again in a minute."
+   ],
+   "todo": "Press Planet transits… again later."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "N nights have frames in a predicted planet transit. Which night do you want to look at?",
+    "N nights have transmission loss … Which night do you want to look at?",
+    "Choose this night",
+    "(2.4.0; before: a box"
+   ],
+   "todo": "Choose the night and press Choose this night; the usual question for that night follows."
   },
   {
    "section": "Output, Transits mode",
@@ -2005,6 +3029,20 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
+    "One point stands far from the fit: frame 27 (….fits), 21:48 local time (UTC−4), BJD_TDB … is 8.9 % above the fit, 6.1σ … Leave it out and refit takes it out; nothing is left out unless you press it."
+   ],
+   "todo": "Look at the frame in Blink if you can. If it is bad, press Leave it out and refit; if you trust it, do nothing. Chapter 17, One point far from the fit."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Left out of the fit as a single-point outlier: frame 27 (….fits), … Put it back refits with it."
+   ],
+   "todo": "Nothing. Put it back refits with the point in."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
     "Fitting the transit: choosing the detrend… 2 of 6",
     "… looking up the published sizes…",
     "… prayer-bead check of the errors…"
@@ -2014,7 +3052,7 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "The NEB check needs the target's RA/Dec: the Input page has none for it yet (press Lookup, or type them)"
+    "The NEB check needs the target's RA and Dec. On the Input page press Look up (or type RA and Dec), then open the NEB check again."
    ],
    "todo": "Press Lookup on the Input page, or type the RA and Dec, then open the check again."
   },
@@ -2106,7 +3144,57 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
+    "goes to … . The light curve does not hold the published shape. First look at Comp health, then trim a cloudy end."
+   ],
+   "todo": "Open Comp health…; trim a cloudy end; see 18. Inconclusive or none."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Shape: left free, Rp/R\\",
+    "…); the reported values lean on the published a/R\\"
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Coverage: little or no baseline after egress (… min before, … min after); egress not observed (data end … min before it); a …-min gap inside the transit. …"
+   ],
+   "todo": "Take more baseline next time; treat the depth and Tc with care."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "This fit includes N frames flagged cloud, error bars ×2. Without them: depth … %, Tc …."
+   ],
+   "todo": "Compare the two before reporting."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Comps limit the noise (the target scatters … % per point against the comps, … % against the check star; …). Pick brighter, steadier comps …"
+   ],
+   "todo": "Open Comp health… (the link after the note); pick brighter, steadier comps and run photometry again."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
     "Gain measured from the night's sky, … e- per image unit (…)"
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Gain measured from the night's sky, … e- per image unit (…); the header EGAIN … e-/ADU is over 2x off it and was not used"
+   ],
+   "todo": "Nothing. Check the EGAIN your capture program writes (12/14-bit data stored as 16-bit, a pedestal, binning)."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Gain as the sky measured it with this camera before, … e-/ADU, … e- per image unit (measured on …; no EGAIN in the headers, and this night's sky could not measure it)"
    ],
    "todo": "Nothing."
   },
@@ -2123,6 +3211,142 @@
     "Gain 1 e-/ADU assumed (no EGAIN in the headers, no usable sky estimate) …"
    ],
    "todo": "Add EGAIN to the headers if you know the camera's gain."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Transit fit failed: only 14 usable points; a transit fit needs at least 20"
+   ],
+   "todo": "Put flagged frames back (Refit with flagged frames), trim less, or reduce more frames of the night."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Transit fit failed: the least-squares fit did not converge …"
+   ],
+   "todo": "Check the planet's values on the Input page (period, T0, depth, a/R\\*, b), trim a bad stretch, or pick a simpler Detrend, and fit again."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Transit fit failed: the starting fit is outside the priors or bounds"
+   ],
+   "todo": "Check Rp/R\\* or depth, a/R\\* and b on the Input page: look up again, or type the value."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "The report's times are …, which SHOBS-P does not convert (it converts HJD_UTC and JD_UTC to BJD_TDB): Tc is given in …, as the report has it, and no O − C is stated. Save the report again with BJD_TDB times in the program that wrote it."
+   ],
+   "todo": "Save the report again with BJD_TDB times."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "The scatter is about …x the per-point error bars (reduced χ² …); the fit widened its error bars to match."
+   ],
+   "todo": "Nothing: the fit's uncertainties already include it."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "… the catalog entry has no period: type the period in the Planet boxes on the Input page"
+   ],
+   "todo": "Type the period (days) in the Planet boxes on the Input page."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Could not save the PNG / the fit CSV / the corner plot: … Save to another folder, or close the program that has the file open.",
+    "The AAVSO exoplanet report could not be saved: …"
+   ],
+   "todo": "Do what it says, then save again."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "The AAVSO exoplanet report saved earlier (AAVSO_…_SHOBS-P.txt) is of the fit before this one: press Save AAVSO exoplanet report… to save this fit's."
+   ],
+   "todo": "Press Save AAVSO exoplanet report… if you want the report of the new fit too (it is saved under the next number, the earlier one is kept)."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Comps checked: depth 1.84 ± 0.05 (stat) ± 0.04 (comps) %; Tc ± 0.52 (stat) ± 0.31 (comps) min (all comps 1.84 %; without each 1.80–1.88 %)",
+    "Comps checked: depth spread …, Tc spread …"
+   ],
+   "todo": "Nothing when (comps) is the smaller one. When it is larger, look at the comps (Comp health…)."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Open Use comps, untick …"
+   ],
+   "todo": "Press it: Use comps… opens with that comp unticked; Apply there fits the transit without it."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "… is unticked here because the Transit fit moves most when it is left out. Press Apply to use the other comps (the transit is then fitted again), or tick it again to keep it."
+   ],
+   "todo": "Apply, or tick the comp again."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "This fit used the priors saved in …_settings.txt (period, T0, a/R\\"
+   ],
+   "todo": "Nothing; press Fit with the current priors to go back."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "… holds no fit inputs. Choose the …_settings.txt that SHOBS-P 2.4.0 or later saved beside a report …"
+   ],
+   "todo": "Choose the settings file (or the fit CSV) of a fit saved with 2.4.0 or later."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "The priors in … are for a planet with period … d; the planet here has … d. Use them anyway?"
+   ],
+   "todo": "No (the default) unless you mean it."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Transit fit: saved priors (…) no longer in use: the night, the report or the planet changed."
+   ],
+   "todo": "Press Fit with saved priors… again if you want them for the new one."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "The report's times are JD_UTC: SHOBS-P is looking up its star's position to convert them to BJD_TDB…",
+    "The report's times are JD_UTC; SHOBS-P converted them to BJD_TDB at the position of its star, looked up from the planet (NASA Exoplanet Archive)."
+   ],
+   "todo": "Nothing. Fit transit pressed meanwhile waits for the lookup."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "The report's times are JD_UTC, not BJD_TDB, and the star's position is not known: Tc is in JD_UTC, up to ±8 min from BJD_TDB, with no usable O − C. Enter the star on the Input page (Look up, or type RA/Dec) and open the report again to have them converted."
+   ],
+   "todo": "Enter the star on the Input page and open the report again."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Transit fit: the Night box now shows …, the night just added."
+   ],
+   "todo": "Nothing; pick the other night in the Night box if you want it."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "… The table gives the larger prayer-bead error for Tc (± 0.62 min) and depth (± 0.050 %); these panels show the MCMC's spread"
+   ],
+   "todo": "Nothing: quote the table's error."
   },
   {
    "section": "Output, Transits mode",
@@ -2198,9 +3422,124 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
+    "The nights scatter about their own linear ephemeris more than their error bars allow (χ²ν …); outlier nights: …. Its errors are scaled by √χ²ν = …."
+   ],
+   "todo": "Look at the named nights (a partial transit, red noise); without them the line may fit."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Night … is more than 3σ from the nights' own ephemeris."
+   ],
+   "todo": "Look at that night's fit."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "No airmass in the file for …: their baseline is fitted against time instead (Auto picks none, a time slope or a time curve for each, as the Transit fit page does).",
+    "… gets a time slope in place of the airmass term."
+   ],
+   "todo": "Nothing. To give such a night airmass, save its fit CSV again with a current SHOBS-P (Save light-curve CSV…)."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "ready (no airmass in the file: baseline fitted against time)"
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Nights in 2 filters (CV, SR): each filter gets its own depth and limb darkening; a/R\\"
+   ],
+   "todo": "Nothing; untick the box for one depth for all (the note then ends … one depth and one limb darkening, as chosen.)."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "ready (filter SR: its own depth and limb darkening)",
+    "ready (filter SR, most nights CV: one depth for all, as chosen)"
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Fit failed: …: the night alone could not be fitted (…). Leave that night out (Leave out / put back) and fit again; fit it alone on the Transit fit page to see what is wrong with it."
+   ],
+   "todo": "Leave it out and fit again."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Fit failed: the joint least-squares fit did not converge. Check the planet's values on the Input page …"
+   ],
+   "todo": "Check the planet's values, or leave out the weakest night, and fit again."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Save timing CSV…",
+    "Save plot PNG…"
+   ],
+   "todo": "Press Fit nights."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "times are …, which SHOBS-P does not convert (it reads BJD_TDB, HJD_UTC and JD_UTC): save the report with one of those"
+   ],
+   "todo": "Save that report again with BJD_TDB times."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "the CSV has no fitted rows (every row is trimmed or has no error): save the fit CSV again from the Transit fit page"
+   ],
+   "todo": "Fit that night on the Transit fit page and save its light-curve CSV again."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "not a SHOBS-P transit-fit CSV (it needs time, rel_flux and rel_flux_err columns)"
+   ],
+   "todo": "Add the …_transit_fit.csv that SHOBS-P saved beside the report."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "… times are JD_UTC and the star's RA/Dec is not known, so they cannot be put on BJD_TDB: look the planet up on the Input page (or in this window)"
+   ],
+   "todo": "Look the planet up, then add the file again (or untick and tick the page's night)."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Alternative ephemeris not used: … . Type T0 as a BJD_TDB (for example 2460123.45678) and the period in days, each with its ± (leave a ± empty when the source gives none)."
+   ],
+   "todo": "Type it in that form and press Apply again."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
     "No published ephemeris: epochs counted from the first night."
    ],
    "todo": "Nothing; type an alternative ephemeris to see O − C against it. The ⚠ form (… ; Look up.) means no lookup answered."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Check the time system of every night first (BJD_TDB, and the ephemeris in BJD_TDB too): against the input ephemeris (…) the nights are late by +6.2 ± 0.8 min (fit errors only), more than that ephemeris's own uncertainty (±1.1 min at these epochs). A real period change needs many more epochs to show."
+   ],
+   "todo": "Check each night's time system and the PC clock of those nights, then the ephemeris's. If all are right, keep observing: a period change needs many more epochs."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Against the alternative ephemeris (…) the nights are late by … min (fit errors only), and …. That ephemeris states no uncertainty, so this cannot tell an out-of-date ephemeris from a timing problem. Compare with one that gives its ±: read the line for the input ephemeris, or type Exoplanet Watch's or ExoClock's (with its ±) as the alternative."
+   ],
+   "todo": "Read the line for the other ephemeris, or type one with its ± as the alternative and press Apply."
   },
   {
    "section": "Discovery mode",
@@ -2223,9 +3562,24 @@
   {
    "section": "Discovery mode",
    "patterns": [
+    "Scan errors: flat-field floor 0.003 mag and scintillation 0.0021 mag (median of 97 frames) added to every point's photon and sky noise.",
+    "Scintillation not added: it needs the telescope aperture (Input page), the site and the field's position."
+   ],
+   "todo": "Nothing. For the scintillation part, fill in Telescope aperture, the site and the field's RA/Dec on the Input page. See 20. Scan a field."
+  },
+  {
+   "section": "Discovery mode",
+   "patterns": [
     "buttons before a scan:"
    ],
    "todo": "Press Scan field on the Photometry page."
+  },
+  {
+   "section": "Discovery mode",
+   "patterns": [
+    "V1 is already a watch star. Its row is highlighted in the Watch stars box."
+   ],
+   "todo": "Nothing."
   },
   {
    "section": "Discovery mode",
@@ -2237,9 +3591,39 @@
   {
    "section": "Discovery mode",
    "patterns": [
-    "Fewer than 8 stars found in the frame; a field scan needs more."
+    "… not found at SIMBAD or VSX (…): check the spelling, or click the star with Watch."
+   ],
+   "todo": "Check the spelling, or pick Watch and click the star on the image."
+  },
+  {
+   "section": "Discovery mode",
+   "patterns": [
+    "Fewer than 8 stars found in the frame; a field scan needs more. Lower the Detection threshold (σ) in Scan settings, and check that the frame is calibrated and in focus."
    ],
    "todo": "Check focus and exposure, or lower Detection threshold (σ)."
+  },
+  {
+   "section": "Discovery mode",
+   "patterns": [
+    "Fewer than 2 frames can be stacked (of 40 frames: 31 flagged, 8 could not be aligned). Use the per-frame points, or un-flag frames on the Output page (Leave flagged points out) and press Stack again."
+   ],
+   "todo": "Work with the per-frame points, or keep more frames and press Stack again."
+  },
+  {
+   "section": "Discovery mode",
+   "patterns": [
+    "No stack produced a magnitude: the most common reason was could not align (7 of 9 stacks skipped). The points stay per frame. Try a smaller Stack N, or carry on with the per-frame points.",
+    "… every stack was skipped for the same reason, …"
+   ],
+   "todo": "Try a smaller Stack N, or use the per-frame points. The Log has each stack's reason."
+  },
+  {
+   "section": "Discovery mode",
+   "patterns": [
+    "Photometry on the stacks stopped by an error: … The points stay per frame. Press Stack to try again, or carry on with the per-frame points.",
+    "Photometry on the stacks stopped by an error (…); the points stay per frame. Press Stack to try again."
+   ],
+   "todo": "Press Stack again; if it fails again, use the per-frame points and send the log file."
   },
   {
    "section": "Discovery mode",
@@ -2266,9 +3650,20 @@
   {
    "section": "Discovery mode",
    "patterns": [
+    "Limits: brightest 800 measured (limit reached; raise Most stars to measure to go fainter).",
+    "Field scan done: …",
+    "Limits of this scan: …",
     "Field scan: the 800-star limit was reached …"
    ],
-   "todo": "Raise Most stars to measure."
+   "todo": "Raise Most stars to measure and scan again to go fainter."
+  },
+  {
+   "section": "Discovery mode",
+   "patterns": [
+    "Limits: … crowding not tested: check suspects on the image.",
+    "Field scan: crowding test skipped (…)."
+   ],
+   "todo": "Look at each suspect on the image (Show on image) and with Check neighbors… before you trust it."
   },
   {
    "section": "Discovery mode",
@@ -2445,9 +3840,57 @@
   {
    "section": "Discovery mode",
    "patterns": [
-    "VSX period outside the search (…): …"
+    "at the frame edge on N frames (not judged by its own errors there): check its light curve"
    ],
-   "todo": "Press Search … d instead."
+   "todo": "Look at its light curve on those frames: a step there is the edge, not the star."
+  },
+  {
+   "section": "Discovery mode",
+   "patterns": [
+    "Searched over a wider range to cover the VSX period: V1 0.9 d (0.02–1.1 d).",
+    "VSX period outside the search (…)",
+    "Search … d instead"
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Discovery mode",
+   "patterns": [
+    "VSX period too long for this scan to test (under two cycles): V2 40 d."
+   ],
+   "todo": "Nothing; it needs more nights."
+  },
+  {
+   "section": "Discovery mode",
+   "patterns": [
+    "Lomb-Scargle   no period (drift)  (the peak is at the edge of the search)"
+   ],
+   "todo": "Look at the light curve. To test a longer or shorter period, change the Period search boxes above the table."
+  },
+  {
+   "section": "Discovery mode",
+   "patterns": [
+    "1 star picked on the scatter plot: Mark on image shows it.",
+    "N stars picked …",
+    "No star picked on the scatter plot.",
+    "N star(s) picked"
+   ],
+   "todo": "Press Mark on image to see them on the frame."
+  },
+  {
+   "section": "Discovery mode",
+   "patterns": [
+    "Stacking failed: …. The points stay per frame. Press Stack to try again, or carry on with the per-frame points."
+   ],
+   "todo": "Press Stack again, or work with the per-frame points."
+  },
+  {
+   "section": "Discovery mode",
+   "patterns": [
+    "Could not apply the chosen comps to the stack points: …. They keep the comps they were measured with: open Use comps… (Output page) and press Apply.",
+    "… the changed catalog magnitudes …"
+   ],
+   "todo": "Open Use comps… and press Apply."
   }
  ]
 }

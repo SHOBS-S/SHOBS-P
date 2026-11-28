@@ -73,7 +73,7 @@ the same, in the same order, on both pages:
 | **Fit** | **MCMC**, **Fit transit**, **Cancel** | **Period search (days)**, **Period from**, **Refit period** |
 | **Comps** | **Comp health…**, **Use comps…** | **Comp health…**, **Use comps…** |
 | **Analysis** | **Nearby-binary (NEB) check…**, **Multi-night…**, **Fit the series' nights…** | **Watch stars…**, **Time of max/min…** |
-| **View** | **credible bands**, **Plot bins** | **Time axis**, **Bin**, **Mark periods** and **Show**, **Airmass-corrected night means** |
+| **View** | **credible bands**, **Plot bins** | **Time axis**, **Plot bins**, **Mark periods** and **Show**, **Airmass-corrected night means** |
 
 - **Points** and **Corrections** hold the settings that feed the result. Hover over a row's label to read what the
   row is for.
@@ -176,14 +176,15 @@ its own bar in its lower left, chapter 17.)
 From 2.4.0, every ⚠ and ✖ that SHOBS-P writes to the log also goes on a list called **Findings**, so you never have to dig for one in the log. While
 anything is on it, an amber underlined link sits at the right end of the status line, for example **⚠ 3 to look at**
 (**✖ …** when one of them is an error). Later messages never replace it. Click it, or click the status line when it
-says *⚠ N things need a look (click to see them)*, to open the **Findings** window:
+says *⚠ N things need a look (click to see them)*, to open the **Findings** window. After a photometry run that left a comp or the check out of more than 10 % of the night's frames, skipped more than 10 % of the night, or found a field turn or a zero-point problem, the window opens by itself (from 2.4.0; before, a warning box came up):
 
 - one entry per finding: its ⚠ or ✖, the message itself, the time, and the step that found it (for example
   *Photometry on 165 lights*);
 - **What to do**, for the messages listed in [23. Messages explained](23-messages-explained.md), in the same words as
   that chapter;
 - **✓ Done** beside each entry takes it off the list; **Clear all** empties it; **Show log** shows the log (the
-  Photometry page's, when that page is in front, otherwise the Calibrate page's); **Close** closes the window and
+  Photometry page's or the Calibrate page's, when one of those pages is in front; from any other page, from 2.4.0,
+  the Log opens in a window of its own and the page you are on stays where it is); **Close** closes the window and
   keeps the list.
 
 Running a step again replaces that step's findings from last time, so the list is always about your latest runs; a

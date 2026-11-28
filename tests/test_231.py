@@ -199,7 +199,8 @@ class TestInApp(unittest.TestCase):
         self.assertIn("another telescope", msg)
         self.assertIn("152 mm", msg)
         self.assertEqual(app.aperture_mm.get(), "152")   # asks only; never changed behind the user's back
-        self.assertIn("Optics box", app.status.get())
+        # 2.4.0 fit-in F3 (m146): one Log line (it is the status line too); the separate status wording is gone
+        self.assertIn("type its aperture in the Optics box (Input page)", self.logged[-1])
         # a value typed since that run (the box no longer holds the old one): no question
         self.boxes["askyesno"].reset_mock()
         app.aperture_mm.set("203")
@@ -302,15 +303,19 @@ class TestInApp(unittest.TestCase):
         app.use_scint.set(True)
         self._run()
         night = app.observations[0].night
-        warns = [c[0][1] for c in self.boxes["showwarning"].call_args_list if "frame edge" in c[0][1]]
-        self.assertEqual(len(warns), 1, [c[0][1] for c in self.boxes["showwarning"].call_args_list])
-        text = warns[0]
-        self.assertIn("check K", text)
-        self.assertRegex(text, r"check K (comes within \d+ px of|reaches) the frame edge")   # review S1; step 6c (e)
-        self.assertIn("The check star was off the frame in 20 frames", text)
+        # 2.4.0 fit-in F3 (area F, m471): no box after the run. The check's ONE line (it lost frames at the edge)
+        # names the frames and the better spare; before, a "left out" line, a second "near the frame edge" line and
+        # a warning box said it three times.
+        self.assertEqual([c[0][1] for c in self.boxes["showwarning"].call_args_list if "frame edge" in c[0][1]], [])
+        lines = [t for t in self.logged if "check star left out of" in t]
+        self.assertEqual(len(lines), 1, self.logged)
+        text = lines[0]
+        self.assertIn("⚠ check star left out of 20 frames (off the frame edge; frames ", text)
+        self.assertIn("no check value there.", text)
         self.assertNotIn(" .", text)
         self.assertIn("A better check star stays farther in: FAR", text)
         self.assertNotIn("spare EDGE", text)   # spares near the edge: log only
+        self.assertFalse(any("check K" in t and "frame edge" in t for t in self.logged), self.logged)   # no twin
         # 2.4.0 step 6b (John 19 Nov): a spare near the edge is not on the page at all (the log file only)
         self.assertFalse(any("spare EDGE" in t for t in self.logged), self.logged)
         with open(ca.LOG_FILE, encoding="utf-8") as fh:
@@ -340,14 +345,16 @@ class TestInApp(unittest.TestCase):
         for errors, counts, want, not_want in (
                 ({"Gaia DR3": "HTTP 503"}, {"APASS DR9": 0, "Tycho-2": 2}, "Gaia DR3 (HTTP 503)", "Check that the Target"),
                 ({}, {"Gaia DR3": 800, "APASS DR9": 60, "Tycho-2": 9}, "Check that the Target", "outage")):
-            self.boxes["showinfo"].reset_mock()
+            self.boxes["showerror"].reset_mock()   # 2.4.0 fit-in F4 (m308): an error box, cause first
             app._chart_diag = {"auto": False, "catalog_errors": errors, "catalogs": counts, "sources": 80,
                                "scale": 1.25, "camera_bin": 1, "target": (100.0, 110.0)}
             stars = [{"bright": 10.0 + k} for k in range(3)]
             app._label_done("Gaia DR3", "", stars, stars, {"hits": 0}, [], "V", None)
-            msg = self.boxes["showinfo"].call_args[0][1]
+            msg = self.boxes["showerror"].call_args[0][1]
             self.assertIn(want, msg)
             self.assertNotIn(not_want, msg)
+            self.assertTrue(msg.startswith("Not solved: "), msg)
+            self.assertLess(msg.index(want), msg.index("The numbers:"))
 
     # ---- item 4: one night too short for any searched period ---------------------------------------------------
     def test_short_night_period_box(self):
@@ -368,7 +375,8 @@ class TestInApp(unittest.TestCase):
         with mock.patch.object(app, "_fill_summary", side_effect=grab):
             app.draw_output()
         self.assertEqual(len(got["period"]), 1, got["period"])
-        self.assertTrue(got["period"][0].startswith("Too short for a period search"), got["period"])
+        # 2.4.0 fit-in F3 (area J): the one line leads with the verdict ("Period  None: …"), same words after it
+        self.assertTrue(got["period"][0].startswith("Period  None: too short for a period search"), got["period"])
         self.assertFalse(any("⚠" in c or "day alias" in c for c in got["cautions"]), got["cautions"])
         self.assertEqual(app.out_ax2.get_title(), "Too short for a period search")
         # a night long enough for the shortest period, but not for its best peak: still the old wording, no ⚠
@@ -378,7 +386,8 @@ class TestInApp(unittest.TestCase):
         app._refresh_period()
         with mock.patch.object(app, "_fill_summary", side_effect=grab):
             app.draw_output()
-        self.assertFalse(got["period"][0].startswith("Too short for a period search"), got["period"])
+        self.assertNotIn("too short for a period search", got["period"][0])
+        self.assertTrue(got["period"][0].startswith("Period  "), got["period"])
 
 
 if __name__ == "__main__":

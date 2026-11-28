@@ -28,8 +28,10 @@ example **Local time (UTC−4)** before the US change on 1 Nov 2026 and **Local 
 and files do not depend on the time zone.
 
 > **Tip:** If your capture program writes the site into the FITS headers (keywords such as `SITELAT` and `SITELONG`),
-> SHOBS-P offers to fill the Site box from them when you press **Scan folders**. It always asks before saving a
-> header's site as yours, because the frames may come from someone else's telescope.
+> SHOBS-P uses that site for those frames when you press **Scan folders** and your Site boxes are empty, and the
+> **Setup for these frames** box on the Input page says so (from 2.4.0). Nothing is saved as yours until you press
+> **Save as my setup** there, because the frames may come from someone else's telescope. Press it once on your own
+> frames and the site, optics and mount are yours from then on (SHOBS-SCHED reads them too).
 
 ## Enter your optics
 
@@ -52,11 +54,14 @@ knows a telescope by the header's TELESCOP, INSTRUME and focal length). When you
   log says so: *"Telescope aperture set to 203 mm, as last used with … (the box said 152 mm)."* Type another value in
   the box if that one is wrong; it is used from the next run, and a value you typed for these lights is never
   replaced when you scan them again. (This sets the scintillation part of the error bars.)
-- from another telescope than the last frames you measured, it asks whether the box's value is right: *"These lights
+- from another telescope than the last frames you measured, it asks for this telescope's aperture: *"These lights
   come from …, another telescope than the last frames you measured (…). The Telescope aperture box still says
-  152 mm from those frames. Is 152 mm right for this telescope?"* **No** puts the cursor in the box.
+  152 mm from those frames. Type this telescope's aperture in mm …, or press OK if 152 mm is right."* Type the
+  number and press **OK** (2.4.0; before, a Yes/No question). **Cancel** puts the cursor in the box. The **Setup for
+  these frames** box on the Input page shows where the aperture in use comes from, for example *aperture 152 mm
+  (still from the last frames, …: check it)*.
 
-Apart from that one case (a telescope it already knows), the box changes only when you answer Yes or type a new
+Apart from that one case (a telescope it already knows), the box changes only when you press OK or type a new
 value, and the same question is not asked again for the same telescope and value. Each night records the box's aperture when it was measured (the settings file's
 **Telescope aperture box when the night was measured** line). The error bars use the box's value when the report is
 saved; the settings file's **Scintillation** line says which.
@@ -65,8 +70,10 @@ Leave **Include scintillation (atmospheric twinkling) in the error bars** ticked
 real scatter, especially for bright stars and short exposures.
 
 > **Tip:** A new install starts with **Focal length (mm)** and **Pixel size (µm)** empty. If your capture program
-> writes `FOCALLEN` and `XPIXSZ` into the headers, **Scan folders** fills them in while the boxes are empty, and asks
-> if your own values differ from the header's. If your headers don't have them, type them before you solve: with
+> writes `FOCALLEN` and `XPIXSZ` into the headers, **Scan folders** fills them in for these frames while the boxes are
+> empty, and the **Setup for these frames** box lists any of your own values that differ from the header's. A value
+> filled from a header is not saved until you press **Save as my setup** (from 2.4.0; before, it was saved without
+> asking); a value you type is saved as always. If your headers don't have them, type them before you solve: with
 > neither the boxes nor a plate solution in the header, the solve stops and says the boxes are empty. Once set, both are
 > remembered. Wrong values are the most common reason a solve fails, so check them once. Optics read from a loaded
 > series or from another telescope's frames are never saved as yours.

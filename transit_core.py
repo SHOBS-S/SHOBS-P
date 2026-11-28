@@ -15,15 +15,25 @@ from datetime import datetime, timezone
 import numpy as np
 
 # ---- Transit model ------------------------------------------------------------------------------
-# Limb-darkened transit by direct integration over the stellar disk: the star is cut into thin
-# annuli (denser near the limb, where the intensity changes fastest), and for each annulus the
-# fraction of its circumference covered by the planet is exact. This gives the Mandel & Agol (2002)
-# light curve for any limb-darkening law, including grazing transits, to better than 1e-5 in flux.
+# 2.4.0 fit-in F3: the limb-darkened transit is the exact closed form for quadratic limb darkening (Mandel & Agol
+# 2002, ApJ 580, L171), written here from the paper in NumPy. With I(mu) = 1 - u1 (1 - mu) - u2 (1 - mu)^2 and
+# mu^2 = 1 - r^2, the intensity is  (1 - u1 - 2 u2) + (u1 + 2 u2) mu + u2 r^2,  so the light the planet blocks is
+# the sum of three pieces over the part of the star it covers:
+#   uniform disk  -> the area of overlap of two circles (elementary);
+#   r^2 term      -> elementary as well (arcs and one square root);
+#   mu term       -> complete elliptic integrals of the first, second and third kind.
+# The elliptic integrals are computed together by Bulirsch's (1969) "cel" recurrence, a few arithmetic-geometric
+# mean passes on the whole array, to full double precision. No step size, no tables: the only error is rounding.
+# The model before 2.4.0 fit-in F3 (the star cut into 200 annuli) is kept below as occultation_annulus_reference,
+# for the tests only; the two agree to 0.6 ppm for planets up to 0.15 of the star, about 10 ppm at worst for a
+# planet half the star's size or larger (the difference is the old model's: it shrinks as annuli are added).
 
 _NR = 200
 _theta_edges = np.linspace(0.0, math.pi / 2, _NR + 1)
-_RE = np.sin(_theta_edges)                     # annulus edges, dense near the limb
+_RE = np.sin(_theta_edges)                     # annulus edges, dense near the limb (reference model only)
 _RM = 0.5 * (_RE[1:] + _RE[:-1])
+_OCC_TINY = 1e-12                              # how far z is moved off z = 0 and z = k (flux is continuous there)
+_OCC_AGM_TOL = 1e-6                            # arithmetic-geometric mean stop; the error left is its square
 
 
 def _overlap_area(r, z, k):
@@ -44,22 +54,156 @@ def _overlap_area(r, z, k):
     return out
 
 
-def occultation(z: np.ndarray, k: float, u1: float, u2: float) -> np.ndarray:
-    """Relative flux for planet-star separation z (in stellar radii), radius ratio k, quadratic limb darkening.
+def occultation_annulus_reference(z: np.ndarray, k: float, u1: float, u2: float, n_annuli: int = _NR) -> np.ndarray:
+    """The transit model used before 2.4.0 fit-in F3, kept ONLY as a reference for the tests.
 
-    The star is cut into 200 annuli (denser near the limb); the planet's overlap with each is the exact
-    circle-overlap area, so only the smooth limb-darkening profile is approximated (Mandel & Agol 2002
-    light curve to about 1e-5 in flux, including grazing transits)."""
+    The star is cut into n_annuli annuli (denser near the limb); the planet's overlap with each is the exact
+    circle-overlap area, so only the smooth limb-darkening profile is approximated (about 1e-5 in flux at worst
+    with the default 200 annuli; more annuli come closer to the exact curve)."""
     z = np.asarray(z, dtype=float)
     out = np.ones_like(z)
     hit = z < 1.0 + k
     if not hit.any() or k <= 0:
         return out
-    mu = np.sqrt(np.clip(1.0 - _RM * _RM, 0.0, 1.0))
+    if n_annuli == _NR:
+        re_, rm_ = _RE, _RM
+    else:
+        re_ = np.sin(np.linspace(0.0, math.pi / 2, int(n_annuli) + 1))
+        rm_ = 0.5 * (re_[1:] + re_[:-1])
+    mu = np.sqrt(np.clip(1.0 - rm_ * rm_, 0.0, 1.0))
     intensity = 1.0 - u1 * (1.0 - mu) - u2 * (1.0 - mu) ** 2
-    total = np.sum(intensity * math.pi * (_RE[1:] ** 2 - _RE[:-1] ** 2))
-    area = _overlap_area(_RE[None, :], z[hit][:, None], k)
+    total = np.sum(intensity * math.pi * (re_[1:] ** 2 - re_[:-1] ** 2))
+    area = _overlap_area(re_[None, :], z[hit][:, None], k)
     out[hit] = 1.0 - np.sum(intensity * (area[:, 1:] - area[:, :-1]), axis=1) / total
+    return out
+
+
+def occultation(z: np.ndarray, k: float, u1: float, u2: float) -> np.ndarray:
+    """Relative flux for planet-star separation z (in stellar radii), radius ratio k, quadratic limb darkening.
+
+    Exact closed form of Mandel & Agol (2002, ApJ 580, L171) for I(mu) = 1 - u1 (1 - mu) - u2 (1 - mu)^2:
+    circle-overlap area for the uniform part, an elementary term for the r^2 part, and complete elliptic
+    integrals of the first, second and third kind for the mu part (their lambda_e, eta_d and lambda_d). The
+    elliptic integrals come from Bulirsch's (1969, Numer. Math. 13, 305) cel recurrence, vectorised over z.
+    Covers every geometry: no overlap (1), ingress/egress, planet wholly on the disk, a planet larger than the
+    star (down to 0 when it covers the star), z = 0, z = k, z = |1 - k| and z = 1 + k. z may have any shape
+    (a negative z counts as |z|); k, u1, u2 are single numbers. Accuracy: rounding only (about 1e-9 in flux)."""
+    z = np.abs(np.asarray(z, dtype=float))
+    out = np.ones_like(z)
+    p = float(k)
+    # A NaN k also lands here (NaN > 1e-8 is False) and gives all 1.0, not NaN: the fits keep k inside finite
+    # bounds, so this only ever answers a caller's bad input with "no transit".
+    if not p > 1e-8:                                  # no planet (or a dip below double precision)
+        return out
+    hit = z < 1.0 + p
+    if p >= 1.0:                                      # a planet as large as the star can cover it completely
+        covered = z <= p - 1.0
+        if covered.any():
+            out[covered] = 0.0
+            hit &= ~covered
+    zz = z[hit]
+    n = zz.size
+    if n == 0:
+        return out
+    c1 = u1 + 2.0 * u2                                # intensity = c0 + c1 mu + u2 r^2
+    c0 = 1.0 - c1
+    total = c0 + 2.0 * c1 / 3.0 + 0.5 * u2            # the whole star, over pi
+    p2 = p * p
+    # z = 0 and z = k are removable singular points of the formulas (the flux itself is smooth there)
+    zz = np.maximum(zz, _OCC_TINY)
+    d = zz - p
+    ad = np.abs(d)
+    if ad.min() < _OCC_TINY:
+        zz = np.where(ad < _OCC_TINY, p + _OCC_TINY, zz)
+        d = zz - p
+        ad = np.abs(d)
+    z2 = zz * zz
+    a = d * d                                         # Mandel & Agol's a = (z - p)^2 and b = (z + p)^2
+    one_a = (1.0 - d) * (1.0 + d)                     # 1 - a, without cancellation near the fourth contact
+    b_one = (zz + (p - 1.0)) * (zz + (p + 1.0))       # b - 1: below 0 when the planet is wholly on the disk
+    q = -d * (zz + p)                                 # p^2 - z^2, without cancellation near z = p
+    pz = p * zz
+    w = z2 + (7.0 * p2 - 4.0)
+    ins = b_one < 0.0
+    n_ins = int(np.count_nonzero(ins))
+    # The mu term is  [A K + B E - 3 (q / a) Pi] / scale  (+ 2/3 when z < p), with modulus and coefficients that
+    # differ between "wholly on the disk" (their lambda_2) and "crossing the limb" (their lambda_1).
+    if n_ins == n:
+        kc2 = -b_one / one_a                          # complementary modulus squared, 1 - m
+        coef_k = (1.0 - 5.0 * z2 + p2) + q * q
+        coef_e = one_a * w
+        pi_p = (zz + p) / ad                          # sqrt(1 - n) of the third-kind integral
+        scale = (4.5 * math.pi) * np.sqrt(one_a)
+    else:
+        kc2 = b_one / (4.0 * pz)
+        coef_k = -b_one * (2.0 * b_one + a - 1.0) - 3.0 * q * (b_one - 1.0)
+        coef_e = 4.0 * pz * w
+        pi_p = 1.0 / ad
+        scale = (9.0 * math.pi) * np.sqrt(pz)
+        if n_ins:
+            oa = one_a[ins]
+            qi = q[ins]
+            kc2[ins] = -b_one[ins] / oa
+            coef_k[ins] = (1.0 - 5.0 * z2[ins] + p2) + qi * qi
+            coef_e[ins] = oa * w[ins]
+            pi_p[ins] = (zz[ins] + p) / ad[ins]
+            scale[ins] = (4.5 * math.pi) * np.sqrt(oa)
+    kc2 = np.minimum(np.maximum(kc2, 1e-24), 1.0)     # exactly at second/third contact K and Pi cancel (finite)
+    kc = np.sqrt(kc2)
+    # Bulirsch's cel(kc, p, a, b), both integrals in one go: row 0 = coef_k K + coef_e E, row 1 = Pi.
+    # The number of passes is set by the smallest kc (the slowest to converge), found with plain floats.
+    k_s = float(kc.min())
+    e_s, m_s, passes = k_s, 1.0, 1
+    while abs(m_s - k_s) > m_s * _OCC_AGM_TOL and passes < 40:
+        m_s, k_s = k_s + m_s, 2.0 * math.sqrt(e_s)
+        e_s = k_s * m_s
+        passes += 1
+    pp = np.empty((2, n))
+    pp[0] = 1.0
+    pp[1] = pi_p
+    aa = np.empty((2, n))
+    aa[0] = coef_k + coef_e
+    aa[1] = 1.0
+    bb = np.empty((2, n))
+    bb[0] = coef_k + coef_e * kc2
+    bb[1] = 1.0 / pi_p
+    kk = kc
+    e = kc
+    m = 1.0
+    t = np.empty((2, n))
+    g = np.empty((2, n))
+    for it in range(passes):                          # in place: aa, bb, t swap roles, nothing is allocated
+        np.divide(bb, pp, out=t)
+        t += aa                                       # new a = b / p + a
+        np.divide(e, pp, out=g)
+        aa *= g
+        aa += bb
+        aa += aa                                      # new b = 2 (a e / p + b)
+        pp += g
+        m = kk + m
+        aa, bb, t = t, aa, bb
+        if it == passes - 1:
+            break
+        kk = 2.0 * np.sqrt(e)
+        e = kk * m
+    cel = (aa * m + bb) / (m * (m + pp))              # times pi / 2, applied below
+    lam_d = (0.5 * math.pi) * (cel[0] - 3.0 * (q / a) * cel[1]) / scale
+    lam_d += (2.0 / 3.0) * (d < 0.0)
+    h = p2 * (p2 + 2.0 * z2)
+    if n_ins == n:
+        blocked = (c0 * p2 + c1 * lam_d + (0.5 * u2) * h) / total
+    else:
+        # crossing the limb: arcs of the two circles, with arctan2 (accurate right up to the contact points)
+        root = np.sqrt(np.maximum(one_a * b_one, 0.0))
+        k0 = np.arctan2(root, p2 + z2 - 1.0)
+        k1 = np.arctan2(root, 1.0 - p2 + z2)
+        lam_e = (p2 * k0 + k1 - 0.5 * root) * (1.0 / math.pi)
+        eta = (k1 + h * k0 - 0.25 * (1.0 + 5.0 * p2 + z2) * root) * (0.5 / math.pi)
+        if n_ins:
+            lam_e[ins] = p2
+            eta[ins] = 0.5 * h[ins]
+        blocked = (c0 * lam_e + c1 * lam_d + u2 * eta) / total
+    out[hit] = 1.0 - np.minimum(np.maximum(blocked, 0.0), 1.0)   # rounding only: never above 1 or below 0
     return out
 
 
@@ -555,6 +699,10 @@ def prepare_priors(planet: dict, a_start: float | None = None) -> dict:
 
     Sigmas are floored so a tight catalog value still lets the data speak a little: a/R* at least 3%, b at least
     0.04. An a/R* derived from the duration (no published value) gets a loose 25% prior; a missing b gets none."""
+    saved = (planet.get("saved_priors") or {}).get("priors")
+    if saved is not None:
+        # 2.4.0 fit-in F4 (#93): "Fit with saved priors": the shape priors exactly as an earlier fit used them
+        return {name: (float(m), float(sd)) for name, (m, sd) in saved.items()}
     priors = {}
     a_rs, b = planet.get("a_rs"), planet.get("b")
     if a_rs and not planet.get("a_rs_derived"):
@@ -757,6 +905,10 @@ def _setup_fit(t, flux, err, airmass, planet: dict, detrend_airmass=True, after_
     med = np.median(flux)
     flux, err = flux / med, err / med
     u1g, u2g = limb_darkening_guess(planet.get("teff"), planet.get("ld_band"))   # 2.2.17 (item 1): band-aware
+    ld_sigma = 0.1
+    saved_ld = (planet.get("saved_priors") or {}).get("ld")
+    if saved_ld:   # 2.4.0 fit-in F4 (#93): the limb-darkening prior exactly as the earlier fit used it
+        u1g, u2g, ld_sigma = float(saved_ld[0]), float(saved_ld[1]), float(saved_ld[2])
     q1, q2 = u_to_kipping(u1g, u2g)
     # Predicted mid-transit nearest the data.
     # 2.2.12: without an ephemeris the start guess (the lowest point) is only a start; it is never reported as a
@@ -797,7 +949,8 @@ def _setup_fit(t, flux, err, airmass, planet: dict, detrend_airmass=True, after_
             starts += [{"step": 0.02}, {"step": -0.02}]
     return {"t": t, "t_abs": t_abs, "t_ref": t_ref, "flux": flux, "err": err, "am": am, "flagged": fmask,
             "med": float(med), "period": period, "priors": prepare_priors(planet, a0), "start": start,
-            "free": ("tc", "k", "a_rs", "b", "q1", "q2", "c0", "c_am", "c_t", "c_t2", "step"), "ld": (u1g, u2g, 0.1),
+            "free": ("tc", "k", "a_rs", "b", "q1", "q2", "c0", "c_am", "c_t", "c_t2", "step"),
+            "ld": (u1g, u2g, ld_sigma),
             "cadence": cadence, "starts": starts, "t_flip": t_flip, "flip_gap_min": flip_gap, "n": n,
             "tc_pred": tc_pred, "tc_pred_err": tc_pred_err, "tc_start": tc_start, "eph_err_known": eph_err_known,
             "has_eph": bool(tc0), "flip_gated": flip_step is None}
@@ -1089,8 +1242,20 @@ def detrend_choice_text(choice: dict, ascii_only: bool = False) -> str:
     others = [f"{r['label']} {d} {r['dbic']:+.1f}" for r in choice["rows"] if r["key"] != choice["key"]]
     flip = ""
     if any("kept" in r for r in choice["rows"]):
-        kept = [r["label"] for r in choice["rows"] if r.get("kept")]
-        flip = ("; flip step kept with " + (", ".join(kept) if kept else "none of them"))
+        # 2.4.0 cleanup (F4 card 4, H): "flip step kept with none" read as "kept with the detrend none" or "kept
+        # with no detrend": say the chosen detrend's own answer, with its ΔBIC, and which others kept one
+        mine = next((r for r in choice["rows"] if r["key"] == choice["key"]), {})
+        dbs = mine.get("dbic_step")
+        known = isinstance(dbs, float) and math.isfinite(dbs)
+        if mine.get("kept"):
+            flip = "; flip step kept" + (f" (it lowers the BIC by {dbs:.1f})" if known else "")
+        elif known and dbs > 0:
+            flip = f"; flip step not needed (it lowers the BIC by only {dbs:.1f}; {FLIP_STEP_DBIC:g} is needed)"
+        else:
+            flip = "; flip step not needed" + (" (it does not lower the BIC)" if known else "")
+        also = [r["label"] for r in choice["rows"] if r.get("kept") and r["key"] != choice["key"]]
+        if also and not mine.get("kept"):
+            flip += f" (it would be kept with {', '.join(also)})"
     simpler = any(r["dbic"] < 0 for r in choice["rows"])
     text = (f"Detrend {DETREND_AUTO_LABEL}: {choice['label']}"
             + (f" (fewer terms; any choice within {DETREND_TIE:g} of the lowest BIC counts as just as good)"
@@ -1557,8 +1722,9 @@ def _odd_one_out(shifts) -> int | None:
     return j
 
 
-# 2.3.5 (#88): the same rule as photometry_core.night_ensemble (2.3.0, #50), on a points x comps matrix, so the
-# leave-one-comp-out refits use the frames the main fit uses. The two must stay in step (tests/test_235.py).
+# 2.4.0 fit-in F4 (#79 item 4): the same rule as photometry_core.night_ensemble / night_set, on a points x comps
+# matrix: ONE comp set, the comps measured in every frame. The two must stay in step (tests/test_235.py,
+# tests/test_240_fitin4_1a.py). The two numbers below are the 2.3.0 (#50) tie-in's; kept as names, no longer used.
 COMP_TIE_MIN_FRAMES = 5
 COMP_NIGHT_SHARE = 0.5
 
@@ -1570,43 +1736,36 @@ def _omean(values) -> float:
     return math.fsum(vals) / len(vals) if vals else float("nan")
 
 
-def tied_ensemble(cm) -> np.ndarray:
-    """2.3.5 (#88): the comp ensemble per frame on the night's scale, from cm (points x comps, NaN = not measured).
-
-    A frame with every comp keeps the plain mean (so a night with no missing comp gives exactly np.mean). A frame
-    without some comps gets the mean the full set would have had: each comp's offset a_j (its median above the
-    frame level) is taken out of the comps present and the mean offset put back, as night_ensemble does. Comps
-    measured in fewer than COMP_TIE_MIN_FRAMES frames, or in fewer than COMP_NIGHT_SHARE of them, are left out of
-    the whole night (as the photometry does); when that would leave none, they are kept where measured."""
+def set_ensemble(cm) -> np.ndarray:
+    """2.4.0 fit-in F4 (#79 item 4; John 14 and 26 Nov): the comp ensemble per frame from cm (points x comps
+    instrumental magnitudes, NaN = not measured): the plain mean of the comps measured in EVERY frame (frames with
+    no comp at all do not count, and get NaN). A comp missing from any frame is left out of all of them, so the set
+    is the same from the first frame to the last and nothing is tied in (2.3.5 #88 / 2.3.0 #50 did that). When no
+    comp is in every frame, the comps in the most frames are used and the frames without them are NaN."""
     m = np.asarray(cm, dtype=float)
     n = m.shape[0]
     if m.ndim != 2 or n == 0 or m.shape[1] == 0:
         return np.full(n, np.nan)
-    counts = np.isfinite(m).sum(axis=0)
-    keep = [j for j, c in enumerate(counts) if c > 0 and not (c < min(COMP_TIE_MIN_FRAMES, n)
-                                                               or c < COMP_NIGHT_SHARE * n)]
-    if not keep:
-        keep = [j for j, c in enumerate(counts) if c > 0]
+    ok = np.isfinite(m)
+    rows = ok.any(axis=1)
+    miss = (~ok[rows]).sum(axis=0)
+    measured = [j for j in range(m.shape[1]) if ok[:, j].any()]
+    keep = [j for j in measured if miss[j] == 0]
+    if not keep and measured:
+        best = min(int(miss[j]) for j in measured)
+        keep = [j for j in measured if miss[j] == best]
     if not keep:
         return np.full(n, np.nan)
     mk = m[:, keep]
-    ok = np.isfinite(mk)
-    a = np.zeros(len(keep))
-    with np.errstate(invalid="ignore"):
-        for _ in range(12):
-            level = np.array([_omean(mk[f, ok[f]] - a[ok[f]]) if ok[f].any() else np.nan for f in range(n)])
-            new_a = np.array([float(np.median(mk[ok[:, j], j] - level[ok[:, j]])) for j in range(len(keep))])
-            new_a -= _omean(new_a)
-            if np.allclose(new_a, a, atol=1e-7):
-                a = new_a
-                break
-            a = new_a
+    full = np.isfinite(mk).all(axis=1)
     ens = np.full(n, np.nan)
     for f in range(n):
-        if not ok[f].any():
-            continue
-        ens[f] = _omean(mk[f]) if ok[f].all() else _omean(mk[f, ok[f]] - a[ok[f]]) + _omean(a)   # step 6c: order-free
+        if full[f]:
+            ens[f] = _omean(mk[f])   # step 6c: order-free
     return ens
+
+
+tied_ensemble = set_ensemble   # the 2.3.5 name (nothing is tied in any more); kept for old callers
 
 
 def leave_one_comp_out(t, flux, err, airmass, comp_mags, names, planet: dict, main_summary: dict,
@@ -1640,9 +1799,9 @@ def leave_one_comp_out(t, flux, err, airmass, comp_mags, names, planet: dict, ma
     kw = dict(detrend_airmass=detrend_airmass, detrend_time=detrend_time, after_flip=after_flip,
               flagged_mask=flagged_mask, flip_step=None if flip_gated else flip_step, detrend_curve=detrend_curve)
     ref_kw = dict(kw, flip_step=flip_step)
-    # 2.3.5 (#88): np.mean made the ensemble NaN in every frame where any comp was missing (a comp off the frame
-    # edge), so each refit lost those frames while the main fit kept them.
-    ens_all = tied_ensemble(cm)
+    # 2.4.0 fit-in F4 (#79 item 4): the comps measured in every frame (set_ensemble), as the photometry's night
+    # set; the page hands in the night's set already, so this is the plain mean.
+    ens_all = set_ensemble(cm)
     try:
         ref = lsq_fit(t, flux, err, airmass, planet, **ref_kw)
     except Exception as exc:
@@ -1671,7 +1830,7 @@ def leave_one_comp_out(t, flux, err, airmass, comp_mags, names, planet: dict, ma
         if progress is not None:
             progress(j + 1, m)
         with np.errstate(invalid="ignore", over="ignore"):
-            ens = tied_ensemble(np.delete(cm, j, axis=1))
+            ens = set_ensemble(np.delete(cm, j, axis=1))
             factor = 10 ** (0.4 * (ens - ens_all))
         # Shift expected from this comp's own white noise alone: the main fit's (least-squares) sigma scaled by the
         # noise the swap adds relative to the light curve's own point-to-point noise.
@@ -1768,8 +1927,74 @@ def leave_one_comp_out(t, flux, err, airmass, comp_mags, names, planet: dict, ma
         note += f" No comp moves the depth or Tc by more than {COMP_LOO_SIGMA:g}σ beyond its own noise."
     out["note"] = note
     out["flags"] = flags + [("info", note)]
+    out["comp_err"] = comp_error(out)   # 2.4.0 fit-in F4 (#35): the second error term
     out["text"] = comp_systematic_text(out)
     return out
+
+
+# ---- 2.4.0 fit-in F4 (#35, m755 m754 m793): the comp choice as a second error term --------------------------
+# The leave-one-comp-out refits say how far the depth and Tc move with the comp set. That spread is now carried on
+# the result as its own error term beside the statistical one: "depth 1.84 ± 0.05 (stat) ± 0.04 (comps) %". The
+# two are never added together (the MCMC's ± stays the statistical error, unchanged, in every file's result
+# fields); the comps term is half the full range over the full ensemble and every leave-one-out refit, the same
+# "± spread" the robustness check uses, so it reads like a ±.
+def comp_error(loo: dict | None) -> dict | None:
+    """{"depth": ± (fraction), "tc": ± (days), "depth_all", "depth_min", "depth_max" (without each comp), "driver":
+    the one comp that drives the spread (the leave-one-out's named comp) or ""}; None without a comp check."""
+    if not loo or not loo.get("fits"):
+        return None
+    ref = loo.get("ref") or {}
+    d_all, t_all = ref.get("depth"), ref.get("tc")
+    depths = [f["depth"] for f in loo["fits"]]
+    tcs = [f["tc"] for f in loo["fits"]]
+    dd = depths + ([d_all] if d_all is not None and math.isfinite(d_all) else [])
+    tt = tcs + ([t_all] if t_all is not None and math.isfinite(t_all) else [])
+    flagged = [f["name"] for f in loo["fits"] if f.get("flagged")]
+    return {"depth": (max(dd) - min(dd)) / 2.0, "tc": (max(tt) - min(tt)) / 2.0,
+            "depth_all": d_all, "depth_min": min(depths), "depth_max": max(depths),
+            "driver": flagged[0] if len(flagged) == 1 else "", "n_comps": int(loo.get("n_comps") or len(depths))}
+
+
+def comp_reference_text(loo: dict | None, ascii_only: bool = False) -> str:
+    """m793: 'all comps 1.84 %; without each 1.79–1.88 %' ('' without a comp check)."""
+    ce = (loo or {}).get("comp_err") or comp_error(loo)
+    if not ce or ce.get("depth_all") is None:
+        return ""
+    dash = "-" if ascii_only else "–"
+    return (f"all comps {ce['depth_all'] * 100:.2f} %; without each {ce['depth_min'] * 100:.2f}{dash}"
+            f"{ce['depth_max'] * 100:.2f} %")
+
+
+def two_term_text(result: dict | None, ascii_only: bool = False, with_tc: bool = True) -> str:
+    """m755: 'depth 1.84 ± 0.05 (stat) ± 0.04 (comps) %; Tc ± 0.52 (stat) ± 0.31 (comps) min' from the fit's summary
+    and its comp check ('' when there is no comp check). The depth is the MCMC's, the first ± its statistical error."""
+    r = result or {}
+    ce = r.get("comp_err") or comp_error(r.get("comp_loo"))
+    s = r.get("summary") or {}
+    if not ce or "depth" not in s:
+        return ""
+    pm = "+/-" if ascii_only else "±"
+    text = (f"depth {s['depth'][0] * 100:.2f} {pm} {s['depth'][1] * 100:.2f} (stat) {pm} {ce['depth'] * 100:.2f} "
+            "(comps) %")
+    if with_tc and "tc" in s:
+        text += f"; Tc {pm} {s['tc'][1] * 1440:.2f} (stat) {pm} {ce['tc'] * 1440:.2f} (comps) min"
+    return text
+
+
+def comp_error_line(result: dict | None, ascii_only: bool = False) -> str:
+    """One line for the page, the Log, the settings file, the fit file, the fit CSV and (ASCII) the report NOTES:
+    the two error terms and the reference beside them."""
+    r = result or {}
+    two = two_term_text(r, ascii_only)
+    if not two:
+        return ""
+    loo = r.get("comp_loo") or {}
+    ref = comp_reference_text(loo, ascii_only)
+    n = (r.get("comp_err") or loo.get("comp_err") or {}).get("n_comps")
+    return (two + (f" ({ref})" if ref else "")
+            + f". (comps) = half the range over the full set and each of the {n} comps left out in turn (least "
+              "squares); it is not added to the statistical error"
+            + (", and with 2 comps each refit rests on a single comp" if loo.get("single") else "") + ".")
 
 
 # ---- 2.4.0 step 6b (#35): the robustness check -------------------------------------------------------------
@@ -1920,11 +2145,11 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
     if cm is not None and cm.ndim == 2 and cm.shape[1] >= 2 and cm.shape[0] == t.size:
         names = [str(n_) for n_ in (comp_names or [])][:cm.shape[1]]
         names += [f"comp {k + 1}" for k in range(len(names), cm.shape[1])]
-        ens_all = tied_ensemble(cm)
+        ens_all = set_ensemble(cm)
         for j in range(cm.shape[1]):
             def one(j_=j):
                 with np.errstate(invalid="ignore", over="ignore"):
-                    factor = 10 ** (0.4 * (tied_ensemble(np.delete(cm, j_, axis=1)) - ens_all))
+                    factor = 10 ** (0.4 * (set_ensemble(np.delete(cm, j_, axis=1)) - ens_all))
                 ok = np.isfinite(factor)
                 return fit(t[ok], (flux * factor)[ok], (err * factor)[ok], _cut(am, ok), _cut(after_flip, ok),
                            _cut(flagged_mask, ok))
@@ -2040,6 +2265,23 @@ def robustness_text(rob: dict | None, ascii_only: bool = False) -> str:
     if ascii_only:
         txt = txt.replace("–", "-").replace("Δ", "d").replace("±", pm)
     return txt
+
+
+def err_scaled_note(result: dict | None) -> str:
+    """2.4.0 fit-in F4 (nit, 14 Nov): what the ERR column of an export holds, in ASCII: the measured error times the
+    fit's error scale S = sqrt(max(reduced chi-square, 1)) x red-noise beta (never scaled down). '' without a fit."""
+    r = result or {}
+    try:
+        S, rchi, beta = float(r["error_scale"]), float(r["rchi2"]), float(r["beta"])
+    except (KeyError, TypeError, ValueError):
+        return ""
+    if not all(math.isfinite(v) for v in (S, rchi, beta)):
+        return ""
+    if abs(S - 1.0) < 5e-4:
+        return (f"ERR is each point's measured error, not scaled (raw reduced chi-square {rchi:.2f}, red-noise beta "
+                f"{beta:.2f}; errors are never scaled down)")
+    return (f"ERR is each point's measured error x {S:.3f}, scaled to the scatter and the red noise (raw reduced "
+            f"chi-square {rchi:.2f}, red-noise beta {beta:.2f})")
 
 
 def comp_systematic_text(loo: dict | None) -> str:
@@ -2460,14 +2702,18 @@ def transit_flags(r: dict) -> list[tuple[str, str]]:
     best = r["best"]
     period = r["period"]
     k = best["k"]
+    # 2.4.0 fit-in F3 (m756/m759): one "Shape" note. A fitted a/R* or b more than 3σ from the published value and
+    # "left free, Rp/R* goes elsewhere" are one symptom (the data do not hold the published shape): said once, ⚠
+    # only when the fit itself pulls away; the free-shape test alone is a plain note (added below, where the free
+    # fit is read).
+    shape_off = []
     for name, label in (("a_rs", "a/R*"), ("b", "b")):
         if name in r["priors"] and name in s:
             mean, sigma = r["priors"][name]
             dev = (s[name][0] - mean) / sigma
             if abs(dev) > 3:
-                flags.append(("warn", f"{label} = {s[name][0]:.3g} is {abs(dev):.1f}σ from the published "
-                                      f"{mean:.3g} ± {sigma:.2g}. The light curve pulls hard against the known shape: "
-                                      "look for a trend, a bad comp, or clouds."))
+                shape_off.append(f"{label} = {s[name][0]:.3g} is {abs(dev):.1f}σ from the published "
+                                 f"{mean:.3g} ± {sigma:.2g}")
     if best["b"] > 1.0 - k:
         flags.append(("info", f"Grazing geometry (b {best['b']:.2f} > 1 − Rp/R* {1 - k:.2f}): the planet's disk "
                               "crosses the star's edge, so size and impact parameter trade off and Rp/R* depends "
@@ -2507,12 +2753,18 @@ def transit_flags(r: dict) -> list[tuple[str, str]]:
             flags.append(("info", f"With the shape left free the fit is not constrained ({ff['unconstrained']}): "
                                   "this light curve alone cannot fix a/R* and b, so the Free shape column is left "
                                   "empty. The reported values use the published a/R* and b."))
-    elif ff:
+    free_goes = ""
+    if ff and not ff.get("unconstrained"):
         dk = ff["p"]["k"] - k
         if "k" in s and s["k"][1] > 0 and abs(dk) > 2 * s["k"][1]:
-            flags.append(("warn", f"With the shape left free, Rp/R* goes to {ff['p']['k']:.3f} (b {ff['p']['b']:.2f}, "
-                                  f"a/R* {ff['p']['a_rs']:.1f}). The data alone do not pin the shape; the reported "
-                                  "values lean on the published a/R* and b."))
+            free_goes = (f"left free, Rp/R* goes to {ff['p']['k']:.3f} (b {ff['p']['b']:.2f}, "
+                         f"a/R* {ff['p']['a_rs']:.1f})")
+    if shape_off:
+        flags.insert(0, ("warn", "Shape: " + "; ".join(shape_off + ([free_goes] if free_goes else []))
+                         + ". The light curve does not hold the published shape. First look at Comp health, then "
+                         "trim a cloudy end."))
+    elif free_goes:
+        flags.append(("info", f"Shape: {free_goes}; the reported values lean on the published a/R* and b."))
     t = r["t"]
     t14 = s.get("t14", (total_duration(period, best["a_rs"], best["b"], k), 0))[0]
     t1, t4 = best["tc"] - t14 / 2, best["tc"] + t14 / 2
@@ -2520,15 +2772,17 @@ def transit_flags(r: dict) -> list[tuple[str, str]]:
     post = (t > t4).sum()
     pre_min = (t1 - t.min()) * 1440 if pre else 0.0
     post_min = (t.max() - t4) * 1440 if post else 0.0
+    # 2.4.0 fit-in F3 (m760-m764): one "Coverage" note joins what applies (baseline, ingress / egress not observed,
+    # a gap), where a partial night used to get up to four ⚠ lines.
+    cover, cover_why, cover_tail = [], "", []
     if pre_min < 20 or post_min < 20:
         side = "before ingress" if pre_min < 20 else "after egress"
         if pre_min < 20 and post_min < 20:
             side = "before ingress or after egress"
         # 2.2.13: say when flagged frames (cloud) left out of the fit are what emptied that side.
-        why = excluded_baseline_text(r.get("excluded"), t1, t4, pre_min < 20, post_min < 20, pre_min, post_min)
-        flags.append(("warn", (why + " " if why else "") +
-                      f"Little or no baseline {side} ({pre_min:.0f} min before, {post_min:.0f} min after). "
-                      "A one-sided baseline lets a trend imitate depth or shift Tc."))
+        cover_why = excluded_baseline_text(r.get("excluded"), t1, t4, pre_min < 20, post_min < 20, pre_min, post_min)
+        cover.append(f"little or no baseline {side} ({pre_min:.0f} min before, {post_min:.0f} min after)")
+        cover_tail.append("A one-sided baseline lets a trend imitate depth or shift Tc.")
     ts = np.sort(t)
     inside = ts[(ts >= t1) & (ts <= t4)]
     if inside.size >= 2:
@@ -2540,18 +2794,25 @@ def transit_flags(r: dict) -> list[tuple[str, str]]:
         if (ts > t4).any():
             seq = seq + [t4]
         big = float(np.diff(seq).max()) * 1440 if len(seq) > 1 else 0.0
-        if big > max(10.0, 0.2 * t14 * 1440):
-            flags.append(("warn", f"A {big:.0f}-minute gap in the data inside the transit. Ingress, egress, or the "
-                                  "bottom may be missing, so the shape and Tc are less certain."))
+        missing = False
         if not (ts < t1).any() and (inside.min() - t1) * 1440 > 10:
-            flags.append(("warn", f"The data start {(inside.min() - t1) * 1440:.0f} min after the fitted ingress: "
-                                  "ingress was not observed."))
+            cover.append(f"ingress not observed (data start {(inside.min() - t1) * 1440:.0f} min after it)")
+            missing = True
         if not (ts > t4).any() and (t4 - inside.max()) * 1440 > 10:
-            flags.append(("warn", f"The data end {(t4 - inside.max()) * 1440:.0f} min before the fitted egress: "
-                                  "egress was not observed."))
-    else:
-        flags.append(("warn", "Almost no points inside the predicted transit window: the transit was missed "
-                              "(clouds, a gap, or the ephemeris)."))
+            cover.append(f"egress not observed (data end {(t4 - inside.max()) * 1440:.0f} min before it)")
+            missing = True
+        if big > max(10.0, 0.2 * t14 * 1440):
+            cover.append(f"a {big:.0f}-min gap inside the transit")
+            missing = True
+        if missing:
+            cover_tail.append("The shape and Tc are less certain.")
+    elif (r.get("verdict") or {}).get("state") != "none":
+        # (m764) with the verdict "no transit measured" this adds nothing: the verdict says it
+        cover.append("almost no points inside the predicted transit window: the transit was missed (clouds, a gap, "
+                     "or the ephemeris)")
+    if cover:
+        flags.append(("warn", (cover_why + " " if cover_why else "") + "Coverage: " + "; ".join(cover) + "."
+                      + (" " + " ".join(cover_tail) if cover_tail else "")))
     step = (r.get("verdict") or {}).get("step")
     if step and not step["explains"]:
         flags.append(("info", f"Step check: a {abs(step['step']) * 100:.1f}% jump at the {step['gap_min']:.0f}-minute "
@@ -2570,12 +2831,9 @@ def transit_flags(r: dict) -> list[tuple[str, str]]:
                               "its uncertainties are on the safe side (too wide)."))
     elif r.get("rchi2") is not None and r["rchi2"] > RCHI2_HIGH:
         ratio = math.sqrt(r["rchi2"])
+        # 2.4.0 fit-in F4 (m767): one line; the causes are in the manual (chapters 18 and 23)
         flags.append(("info", f"The scatter is about {ratio:.1f}x the per-point error bars (reduced χ² "
-                              f"{r['rchi2']:.2f}): noise the error model leaves out, such as thin cloud or dew, "
-                              "tracking or seeing changes (red noise), calibration, or a noisy comp; or a camera gain "
-                              "(EGAIN) too large for the stored values (12/14-bit data scaled to 16 bits; see the "
-                              "photometry log's Photon noise line). The fit scales its error bars up to match, so its "
-                              "uncertainties include it."))
+                              f"{r['rchi2']:.2f}); the fit widened its error bars to match."))
     if r.get("tc_pred") is not None and r.get("tc_pred_err") is not None:
         o = oc_summary(r)   # 2.2.19 (#29): predicted Tc with its propagated error, O − C in min and in sigma
         oc, sig = o["oc_min"], o["sigma_min"]
@@ -2628,12 +2886,8 @@ def transit_flags(r: dict) -> list[tuple[str, str]]:
         flags.append(("info", f"Meridian flip: the step test (with/without a step, ΔBIC) could not be done "
                               f"({r['flip_gate_error']}), so this fit has no step term. If the light curve shows a "
                               "jump at the flip, fit again or check the frames around it."))
-    if ft and not ft.get("kept"):
-        # 2.3.0 (#8): the step was tested (BIC) and left out: the fit has no step term.
-        rel_h = (ft["t_flip"] - best["tc"]) * 24
-        flags.append(("info", f"Meridian flip at BJD_TDB {ft['t_flip']:.5f} ({rel_h:+.2f} h from mid-transit): "
-                              + flip_step_line(r) + f". The step is kept only at ΔBIC {FLIP_STEP_DBIC:g} or more, so "
-                              "this fit has no step term."))
+    # 2.4.0 fit-in F3 (m775): a step that was tested (BIC) and not needed is good news; the result line and the
+    # table's "Flip step not needed: …" row say it, so it is no longer repeated among the cautions.
     if flip:
         rel_h = (flip["t_flip"] - best["tc"]) * 24
         st, se = flip["step"]
@@ -2647,29 +2901,32 @@ def transit_flags(r: dict) -> list[tuple[str, str]]:
                      f"(least squares); ΔBIC {ns['dbic']:+.0f} "
                      + ("in favor of the step." if ns["dbic"] >= 0 else "against the step."))
         flags.append(("info", text))
+        # 2.4.0 fit-in F3 (m776/m778): on a detected transit the verdict line gives these two reasons itself
+        # ("depth unreliable …" / "Inconclusive … the flip step"), so they are not repeated as ⚠ notes. With
+        # another verdict (which does not carry them) they stay, as plain notes.
+        in_verdict = (r.get("verdict") or {}).get("state") == "detected"
         c = flip.get("corr")
         if c is not None and math.isfinite(c):
             if abs(c) > FLIP_CORR_WARN:
-                flags.append(("warn", f"Step–depth correlation {c:+.2f} (MCMC): the step and the depth trade off; "
-                                      "depth not measurable from this night."))
+                if not in_verdict:
+                    flags.append(("info", f"Step–depth correlation {c:+.2f} (MCMC): the step and the depth trade "
+                                          "off; depth not measurable from this night."))
             else:
                 flags.append(("info", f"Step–depth correlation {c:+.2f} (MCMC); its uncertainty is part of the depth's."))
-        if not flip.get("baseline_ok", True):
+        if not flip.get("baseline_ok", True) and not in_verdict:
             sd = flip["sides"]
-            flags.append(("warn", f"Out-of-transit baseline on each side of the flip: {sd['before'][0]:.0f} min "
+            flags.append(("info", f"Out-of-transit baseline on each side of the flip: {sd['before'][0]:.0f} min "
                                   f"({_frames(sd['before'][1])}) before, {sd['after'][0]:.0f} min "
                                   f"({_frames(sd['after'][1])}) after. Each side needs at least {FLIP_MIN_OOT_MIN:.0f} min and "
-                                  f"{FLIP_MIN_OOT_FRAMES} frames to tell the step from the depth, so "
-                                  + ("neither the depth nor the timing is trusted (the step trades off against both)."
-                                     if FLIP_NO_BASELINE_VERDICT == "inconclusive" else
-                                     "the depth is not trusted; the timing is.")))
+                                  f"{FLIP_MIN_OOT_FRAMES} frames to tell the step from the depth."))
     for bf in r.get("bound_flags") or []:
         flags.append((bf.get("level", "warn"), bf["text"]))   # 2.2.19 (#31); b against 0 is a note (review)
     wf = r.get("with_flagged")
     if wf:
-        flags.append(("warn", f"This fit includes {wf['n']} frame{'s' if wf['n'] != 1 else ''} flagged {wf['label']}, "
-                              f"with their error bars ×{wf['factor']:g}. Compare it with the fit without them (Fit "
-                              "transit) before reporting it."))
+        # 2.4.0 fit-in F3 (m779): plain (the user pressed Refit with flagged frames, and the verdict line starts
+        # with it). The page adds "Without them: depth …, Tc …" when that fit is still at hand (transit_ui).
+        flags.append(("info", f"This fit includes {wf['n']} frame{'s' if wf['n'] != 1 else ''} flagged {wf['label']}, "
+                              f"error bars ×{wf['factor']:g}."))
     return flags
 
 
@@ -2834,9 +3091,24 @@ def nea_resolve(name: str) -> dict | None:
            + urllib.parse.urlencode({"objname": clean}))
     try:
         data = json.loads(_http_get(url, timeout=30).decode("utf-8", "replace"))
-        return _parse_alias_reply(data)
+        info = _parse_alias_reply(data)
+        # 2.4.0 fit-in F4 (m070, m448): the Archive answered; whether it knows the name is kept for the message
+        _NEA_LAST[clean.lower()] = "ok" if info is not None else "unknown"
+        return info
     except Exception:
+        _NEA_LAST[clean.lower()] = "no answer"
         return None   # unreachable, or a reply in an unexpected shape: fall back to the old name guesses
+
+
+_NEA_LAST: dict = {}   # name (lower case) -> "ok" | "unknown" | "no answer": how the last alias lookup of it ended
+
+
+def nea_last_status(name: str) -> str:
+    """2.4.0 fit-in F4 (m070, m448): how the last nea_resolve of this name ended: "ok" (the Archive knows it),
+    "unknown" (the Archive answered and does not list it), "no answer" (not reached, or an unreadable reply), or ""
+    (never asked). Lets a message say "no planet listed" or "the Archive did not answer", not both at once."""
+    clean = " ".join(str(name or "").strip().replace("'", "").split())
+    return _NEA_LAST.get(clean.lower(), "")
 
 
 def _parse_alias_reply(data) -> dict | None:
@@ -3266,7 +3538,8 @@ def exofop_ids(planet: dict | None, *names: str) -> tuple[str, str]:
 def complete_planet(p: dict) -> dict:
     """Fill what can be derived: k from depth, b from inclination, a/R* from duration."""
     if p.get("period") is None:
-        raise ValueError("the catalog entry has no period")
+        # 2.4.0 fit-in F4 (x256): with what to do
+        raise ValueError("the catalog entry has no period: type the period in the Planet boxes on the Input page")
     if p.get("k") is None and p.get("depth"):
         p["k"] = math.sqrt(p["depth"])
     if p.get("k"):
@@ -3638,7 +3911,9 @@ def exofop_notes(result: dict, meta: dict, mono: bool = False) -> str:
             f"{s['depth'][0] * 1e6:.0f} ± {s['depth'][1] * 1e6:.0f} ppm\n"
             # 2.2.16 (item 6): the comp-choice spread, beside the statistical errors above.
             + (f"  Comp-choice check (diagnostic): {comp_systematic_text(result['comp_loo'])}\n"
-               if result.get("comp_loo") else ""))
+               if result.get("comp_loo") else "")
+            # 2.4.0 fit-in F4 (#35): the same spread as a second error term beside the statistical one
+            + (f"  Result with both error terms: {comp_error_line(result)}\n" if comp_error_line(result) else ""))
 
 
 def _full(v, unit: str = "") -> str:
@@ -3707,6 +3982,10 @@ def fit_inputs_lines(result: dict) -> list:
         out.append("Fit input shape priors used: " + ", ".join(f"{name} {_full(m)} +/- {_full(sd)}"
                                                                for name, (m, sd) in pri.items())
                    + " (published values with the sigma floors)")
+    sv = pl.get("saved_priors")
+    if sv:   # 2.4.0 fit-in F4 (#93): this fit was made with the inputs stored in another fit's settings
+        out.append(f"Fit input saved priors: the values above were read from {sv.get('file') or 'a saved fit'} "
+                   "(Fit with saved priors), not looked up")
     pb = r.get("prayer_bead")   # 2.4.0 (#62)
     if pb:
         mc = pb.get("mcmc") or {}
@@ -3743,6 +4022,137 @@ def fit_inputs_lines(result: dict) -> list:
         when += "; typed over on the Input page after it: " + ", ".join(pl["typed_over"])
     out.append(f"Fit input lookup: {when}")
     return [_ascii_line(x) for x in out]
+
+
+# ---- 2.4.0 fit-in F4 (#93): "Fit with saved priors" ---------------------------------------------------------
+# fit_inputs_lines writes the fit's exact inputs into the settings file (and the fit CSV and fit file). These two
+# read them back, so a report or a night can be fitted again with exactly the priors an earlier fit used, whatever
+# the catalogs say today.
+_NUM = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
+
+
+def parse_fit_inputs(text: str) -> dict | None:
+    """The 'Fit input …' lines of a settings file, a fit CSV's comments or a fit file's 'Fit inputs (full
+    precision)' block. Returns {"planet": {period, period_err, t0, t0_err, a_rs, a_rs_err, a_rs_derived, b, b_err,
+    b_assumed, k, k_err, depth, t14, teff}, "priors": {"a_rs": (mean, sigma), "b": (mean, sigma)} (the shape priors
+    as used), "ld": (u1, u2, width) or None, "n": lines read}; None when the text holds no fit inputs."""
+    planet, priors, ld, n = {}, None, None, 0
+    block = False
+
+    def pm(body):
+        m = re.match(rf"\s*({_NUM})(?:\s*\+/-\s*({_NUM}))?", body)
+        if not m:
+            return None, None
+        return float(m.group(1)), (float(m.group(2)) if m.group(2) else None)
+
+    for raw in str(text or "").splitlines():
+        line = raw.strip().lstrip("#").strip()
+        if line.lower().startswith("fit inputs (full precision)"):
+            block = True
+            continue
+        if line.startswith("Fit input "):
+            line = line[len("Fit input "):]
+        elif not (block and raw.startswith("  ") and ":" in line):
+            if block and not raw.startswith("  "):
+                block = False
+            continue
+        name, _sep, body = line.partition(":")
+        name, body = name.strip().lower(), body.strip()
+        if name == "period":
+            v, e = pm(body)
+            if v:
+                planet.update(period=v, period_err=e)
+                n += 1
+        elif name == "t0":
+            v, e = pm(body)
+            planet.update(t0=v, t0_err=e)
+            n += 1
+        elif name == "a/r*":
+            v, e = pm(body)
+            if v is not None:
+                planet.update(a_rs=v, a_rs_err=e, a_rs_derived="derived from the duration" in body)
+                n += 1
+        elif name == "b":
+            v, e = pm(body)
+            if v is not None:
+                planet.update(b=v, b_err=e, b_assumed="(assumed)" in body)
+                n += 1
+        elif name == "published rp/r*":
+            v, e = pm(body)
+            if v is not None:
+                planet.update(k=v, k_err=e)
+            m = re.search(rf"depth\s+({_NUM})", body)
+            if m:
+                planet["depth"] = float(m.group(1))
+            n += 1
+        elif name == "t14":
+            v, _e = pm(body)
+            if v is not None:
+                planet["t14"] = v
+                n += 1
+        elif name == "teff for limb darkening":
+            v, _e = pm(body)
+            if v is not None:
+                planet["teff"] = v
+            n += 1
+        elif name == "limb darkening prior":
+            m = re.search(rf"u1\s+({_NUM}),\s*u2\s+({_NUM}),\s*width\s+({_NUM})", body)
+            if m:
+                ld = tuple(float(g) for g in m.groups())
+                n += 1
+        elif name == "shape priors used":
+            priors = {}
+            for nm, mean, sd in re.findall(rf"(a_rs|b)\s+({_NUM})\s*\+/-\s*({_NUM})", body):
+                priors[nm] = (float(mean), float(sd))
+            n += 1
+    if not n or not planet.get("period"):
+        return None
+    return {"planet": planet, "priors": priors, "ld": ld, "n": n}
+
+
+def apply_saved_inputs(planet: dict | None, saved: dict, file: str = "") -> dict:
+    """The planet a fit is made with when the user asks for saved priors: the page's planet (name, host, source) with
+    the saved period, T0, a/R*, b, Rp/R*, depth, T14 and Teff in place of today's, and the saved shape and
+    limb-darkening priors exactly as the earlier fit used them (prepare_priors and _setup_fit read "saved_priors").
+    A settings file from before the shape-priors line existed gives the priors by the usual rule from its values."""
+    out = dict(planet or {})
+    for key, value in (saved.get("planet") or {}).items():
+        if value is not None or key in ("t0", "t0_err", "period_err", "a_rs_err", "b_err", "k_err"):
+            out[key] = value
+    sp_ = {"file": str(file or "")}
+    if saved.get("priors") is not None:
+        sp_["priors"] = dict(saved["priors"])
+    if saved.get("ld"):
+        sp_["ld"] = tuple(saved["ld"])
+    out["saved_priors"] = sp_
+    out["eph_source"] = f"the saved fit's inputs ({file})" if file else "a saved fit's inputs"
+    return out
+
+
+# 2.4.0 fit-in F4 (sheet sweep, house rule: an error says what to do): the fit's own errors, with the way out.
+FIT_FAILED_HELP = (
+    ("usable points", "Put flagged frames back (Refit with flagged frames), trim less, or reduce more frames of "
+                      "this night."),
+    ("did not converge", "Check the planet's values on the Input page (period, T0, depth, a/R*, b), trim a bad "
+                         "stretch, or pick a simpler Detrend, and fit again."),
+    ("outside the priors or bounds", "Check the planet's values on the Input page (Rp/R* or depth, a/R*, b): one of "
+                                     "them is outside what a transit can have. Look up again, or type the value."),
+    ("could not start the MCMC", "Fit again; if it happens again, trim a bad stretch or pick a simpler Detrend."),
+    ("could not be fitted", "Leave that night out (Leave out / put back) and fit again; fit it alone on the Transit "
+                            "fit page to see what is wrong with it."),
+    ("at least two usable nights", "Add nights, or put a left-out night back (Leave out / put back)."),
+    ("period is not known", "Press Look up, or enter the planet on the Input page."),
+)
+
+
+def fit_failed_help(error: str) -> str:
+    """What to do about a fit error ('' when the error is not one of the fit's own): for the Transit fit page's box
+    and the Multi-night window's line."""
+    low = str(error or "").lower()
+    for key, words in FIT_FAILED_HELP:
+        if key in low:
+            return words
+    return ""
 
 
 def _ascii_line(text: str) -> str:
@@ -3814,6 +4224,8 @@ def fit_text(result: dict, meta: dict) -> str:
     if result.get("comp_loo"):
         # 2.2.16 (item 6)
         lines.append("Comp-choice check (diagnostic) " + comp_systematic_text(result["comp_loo"]))
+        if comp_error_line(result):   # 2.4.0 fit-in F4 (#35)
+            lines.append("Both error terms " + comp_error_line(result))
     if result.get("robust"):
         lines.append("Robustness check " + robustness_text(result["robust"], ascii_only=True)
                      .replace("Robustness check ", "", 1))   # 2.4.0 step 6b (#35)
@@ -3930,3 +4342,75 @@ def flip_from_gap(t, min_gap_min: float = FLIP_GAP_MIN_MIN) -> float | None:
         return None
     return float(t[k] + dt[k] / 2)
 
+
+
+# ---- 2.4.0 fit-in F3 (#117): single-point outliers in the transit fit ----------------------------------------------
+# Joanna's WASP-39 b night (MicroObservatory, 31 Mar 2022): one frame at mid-transit +8.9 % high (a cosmic ray or a
+# satellite) made up much of the night's scatter and so of the scaled-up error bars. The fit never drops a point by
+# itself: find_point_outliers only names the points; the Transit fit page offers to leave them out.
+OUTLIER_NSIGMA = 5.0    # a point this many robust sigmas from the fit is named (John, decision 9)
+OUTLIER_MAX_RUN = 1     # John 26 Nov: strictly isolated points only; 2 or more in a row are real structure: none named
+MAD_TO_SIGMA = 1.4826   # the median absolute deviation of a Gaussian, times this, is its sigma
+
+
+def robust_sigma(values) -> float:
+    """The robust scatter of values: 1.4826 x the median absolute deviation about their median (nan when none)."""
+    v = np.asarray(values, dtype=float)
+    v = v[np.isfinite(v)]
+    if not v.size:
+        return float("nan")
+    return float(MAD_TO_SIGMA * np.median(np.abs(v - np.median(v))))
+
+
+def find_point_outliers(t, resid, nsigma: float = OUTLIER_NSIGMA, max_run: int = OUTLIER_MAX_RUN, skip=None,
+                        min_points: int = 20) -> dict:
+    """2.4.0 fit-in F3 (#117): the single points whose residual is more than nsigma robust sigmas (MAD x 1.4826) from
+    the median residual of a finished fit. Points are taken in time order; up to max_run such points next to each
+    other count as single points (max_run 1: strictly isolated points only), a longer run is real structure and none
+    of it is named. skip (one flag per point)
+    marks points never named (flagged frames the user put back): they still count in the scatter, and one standing
+    beyond the limit still counts toward a run. Nothing is changed or dropped here.
+
+    Returns {"index": positions in the arrays as given (time order), "nsigma": each one's signed distance in robust
+    sigmas, "sigma": the robust sigma, "median": the median residual, "limit": nsigma, "runs_ignored": how many
+    longer runs were left alone}. index is empty when nothing stands out, or with fewer than min_points points."""
+    t = np.asarray(t, dtype=float)
+    r = np.asarray(resid, dtype=float)
+    out = {"index": [], "nsigma": [], "sigma": float("nan"), "median": float("nan"), "limit": float(nsigma),
+           "runs_ignored": 0}
+    if t.shape != r.shape or t.ndim != 1:
+        return out
+    ok = np.isfinite(t) & np.isfinite(r)
+    if int(ok.sum()) < min_points:
+        return out
+    med = float(np.median(r[ok]))
+    sigma = robust_sigma(r[ok])
+    out.update(sigma=sigma, median=med)
+    if not (math.isfinite(sigma) and sigma > 0):
+        return out
+    z = np.where(ok, (r - med) / sigma, 0.0)
+    far = ok & (np.abs(z) > nsigma)
+    if not far.any():
+        return out
+    skip = np.asarray(skip, dtype=bool) if skip is not None and np.shape(skip) == t.shape else np.zeros(t.shape, bool)
+    order = [int(k) for k in np.argsort(t, kind="stable") if ok[k]]
+    run = []
+
+    def close():
+        if not run:
+            return
+        if len(run) > max_run:
+            out["runs_ignored"] += 1
+        else:
+            for k in run:
+                if not skip[k]:
+                    out["index"].append(k)
+                    out["nsigma"].append(float(z[k]))
+        run.clear()
+    for k in order:
+        if far[k]:
+            run.append(k)
+        else:
+            close()
+    close()
+    return out

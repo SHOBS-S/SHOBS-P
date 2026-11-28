@@ -31,13 +31,16 @@ rows you filled in), calibrates the first light so you can see it, and then move
 You normally do not need **Next: Photometry**: a successful calibration takes you there.
 
 To stop a calibration, press **Cancel**. SHOBS-P stops after the current frame, and any masters you had before are
-left unchanged.
+left unchanged. **Cancel** is greyed while nothing is running (from 2.4.0; hovering says *Nothing is running.*), and
+so is **Cancel run** on the Photometry page.
 
 ## What happens
 
 1. **The plan.** Before the masters are built, one log line says how the lights and flats will be calibrated, for
    example *"Calibration: lights = light − dark (the darks match the lights' exposure, so no bias is needed); flats =
-   flat − dark flat."* Indented notes and ⚠ warnings may follow it (see "Dark flats" below).
+   flat − dark flat."* Indented notes and ⚠ warnings may follow it (see "Dark flats" below). From 2.4.0 the Input
+   page shows the same sentence under the Frames box as soon as the folders are filled (*Plan: lights = …*, chapter
+   5), with a short ⚠ line under it when something is wrong.
 2. **Masters.** For each of bias, dark, dark flat and flat, SHOBS-P either reuses the master it saved last time, or
    median-combines the raw frames into a new one and saves it in the `SHOBS-P masters` subfolder of that folder. The
    log says which, for example "Using saved master flat …" or "Median-combining 30 flat frames".
@@ -216,9 +219,12 @@ On an **alt-az** mount without a derotator there is no flip, so readings 180° a
 the flats and lights are more than 5° apart. With a derotator it never asks: the log says **Flats taken with the
 derotator at sky angle …, lights at …°. That is fine: …**
 
-**The Flat folder mixes camera angles.** One master built from flats at several angles matches none of them exactly.
-**Stop** (the default) stops so you can keep only the flats taken at the lights' angle; **Use all these flats** goes
-on.
+**The Flat folder holds flats from more than one camera angle.** From 2.4.0 SHOBS-P builds the master flat only
+from the flats taken at the lights' angle (a meridian flip counts as the same angle) and says so in the log:
+*"Flats: 20 of 40 used for the master flat, the ones taken at the lights' camera angle (30°). Left out: 2° (20
+files)."* Nothing is asked. A night that used to be calibrated with all the flats can come out a little
+different. Only when fewer than 3 flats match the lights' angle does it ask, as before: **Stop** (the default)
+stops so you can take or pick flats at the lights' angle; **Use all these flats** goes on.
 
 **The lights look already calibrated.** If the lights were calibrated by another program (file names with `cal` or
 PixInsight's `_c`, floating-point pixels, or calibration keywords in the header), SHOBS-P asks **Skip bias, dark, and
@@ -244,8 +250,10 @@ You may see these after calibration. None stops you; they explain what SHOBS-P n
   counts as a move, never as a flip.
 - **"Mount: Alt-az …"** (written when you scan the folders): which mount is used for these lights, and whether it came
   from the headers or the **Mount** box.
-- **"Zenith keyhole: the field reached altitude …"** (also written at the scan): on an alt-az mount the field went above 85°, where the mount's
-  azimuth speed and the field rotation get extreme. Check those frames on the Blink page.
+- **"⚠ Zenith keyhole: 3 of the 10 frames taken above 85° altitude are smeared … frames 19–21."** (from the
+  photometry run, from 2.4.0): on an alt-az mount the field went above 85°, where the mount turns too fast to
+  track, and the named frames show it. It is said only when frames up there really are smeared; the altitude
+  alone gives no line any more. Look at those frames on the Blink page and reject the bad ones.
 - **"The camera binned these frames (XBINNING=2) …"**: your color camera did the binning. Some capture
   programs mix red, green and blue when they bin a color sensor; capture unbinned and set **Binning** in SHOBS-P
   instead. (Not shown for MicroObservatory frames, which are binned by design, or for a monochrome camera.)
@@ -261,7 +269,7 @@ common messages:
 
 | Message | What to do |
 |---|---|
-| **No light frames found.** | Check the **Lights** row on the Input page, and that the frames are FITS or XISF. |
+| **No light frames found: the Lights folder is empty (or holds no FITS files), or every frame is rejected in Blink.** | Check the **Lights** row on the Input page, that the frames are FITS or XISF, and the Blink page. |
 | **The masters do not fit these lights: …** | A master of another size or binning. Pick the matching calibration frames, set **Binning** back, or tick **Rebuild masters (ignore saved ones)**. |
 | **… is not a master SHOBS-P built.** | A row points at another program's master. Choose the folder of raw frames instead. |
 | **… is a master dark, not a master flat.** (or similar) | A row points at the wrong kind of master. Pick the right one with **Master file…**. |
@@ -273,6 +281,24 @@ The full details are always in the log on this page.
 > monochrome camera?** when you press **Scan folders**. If you skipped the scan, **Build masters and calibrate** runs
 > its checks first (from 2.3.2), so the question comes then; still check that **Bayer pattern** says **MONO** before
 > calibrating, or every frame is split as if it had a color mask.
+
+**A color camera set to MONO** (from 2.4.0). When the flat (or, without flats, the lights' sky background) shows a
+color mask while **Bayer pattern** says **MONO**, **Build masters and calibrate** stops before it builds anything and
+asks:
+
+> The flat shows a color mask (its 2x2 pixel planes differ by 38%), but the Bayer pattern is MONO.
+>
+> Calibrating a color camera as monochrome gives wrong photometry: the colors are never separated.
+>
+> Which camera took these frames?
+
+- **Color camera (RGGB)** sets the pattern to RGGB and goes on. Check that RGGB is your camera's pattern in the Camera
+  box; pick the right one and calibrate again if it is not.
+- **It is monochrome** keeps MONO and goes on. You are not asked again for this Lights folder.
+- **Cancel** (the default) stops, so you can pick the pattern yourself.
+
+When the frames were binned in the camera, the question adds that a color sensor binned 2x2 also looks like this.
+Before 2.4.0 this was only a ⚠ line in the log, and the calibration went on as monochrome.
 
 ---
 

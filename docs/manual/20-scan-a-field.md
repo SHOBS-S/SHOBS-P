@@ -85,7 +85,7 @@ The **Scan settings** box on the right holds:
 | **Detection threshold (σ)** | 5.0 | How far above the sky noise a star must be to be measured. Lower finds fainter stars, and more noise. |
 | **Suspect at (× normal)** | 3.0 | How many times more than normal a star must scatter to be a suspect. |
 | **or at (χ²ν × normal)** | 2.5 | The second test: how many times more than normal a star's scatter against its own error bars (χ²ν) must be. 0 or blank switches this test off. |
-| **Most stars to measure** | 800 | The brightest stars first, up to this number. The log says when the limit is reached; raise it to go fainter. |
+| **Most stars to measure** | 800 | The brightest stars first, up to this number. When the limit is reached, the scan's result says so (*Limits: brightest 800 measured …* on the status line, in the log's *Field scan done* line and at the start of the text above the table, from 2.4.0); raise it to go fainter. |
 | **Period search (days)** | 0.02 to 20 | The period range of the suspects' periodograms. Remembered between sessions. (A range left at the old default, 0.05, moves to 0.02 once.) |
 | **Leave out crowded stars (neighbor in the aperture or sky ring)** | on | Skip stars where a neighbor's light reaching the aperture is 1 % or more of the star's own. |
 
@@ -100,7 +100,8 @@ A star is a suspect when it passes **either** test:
 1. **× normal**: its scatter is at least 3 times the typical scatter of stars as bright. This is the scan's first test,
    and needs no error model.
 2. **χ²ν × normal**: SHOBS-P predicts each star's error bar on each frame (photon noise from the camera gain, the sky
-   noise in the aperture, and that frame's zero-point error) and works out the star's χ²ν: how much it scatters
+   noise in the aperture, that frame's zero-point error and, from 2.4.0, an error floor: see below) and works out
+   the star's χ²ν: how much it scatters
    against its own error bars (1 = exactly as much as the error bars say). The star is then compared with stars as
    bright that night. At 2.5 or more, it is a suspect.
 
@@ -112,6 +113,33 @@ off, haze) lifts every star alike and does not flood the list. One wild point (a
 most as a 5 σ point, so it cannot make a star a suspect by itself. From 2.4.0 the 5 σ is measured against the noise
 stars as bright really show that night: each star's error bars are first widened by the χ²ν of its brightness
 (never narrowed), then each point is capped.
+
+**The error floor (from 2.4.0).** Photon and sky noise alone make the brightest stars' error bars far too small:
+what really limits a bright star is the twinkling of the air (scintillation) and what the flat field leaves behind.
+So every point's error bar now also holds the frame's scintillation (worked out from the **Telescope aperture**, the
+frame's airmass and exposure and the site's elevation; the same formula as the Variables and Transits error bars)
+and a flat-field floor of 0.003 mag. The Log says what was added, for example *"Scan errors: flat-field floor 0.003
+mag and scintillation 0.0021 mag (median of 97 frames) added to every point's photon and sky noise."* Without a
+telescope aperture, a site or a position for the field, the scintillation part is left out and the line says so.
+Because each star is still compared with stars as bright, the floor changes a star's **χ²ν × normal** only a little;
+a scan made again with 2.4.0 can still list a star or two more or fewer.
+
+**Why 2.5.** The level was checked on two real nights of the S033 field (13–14 and 14–15 Nov 2026, 97 frames of
+180 s each, about 710 ordinary stars a night: not saturated, not a known variable, under 2 × normal). Half of them
+read under 1.0, 99 in 100 under 2.1, and stars that never come near a frame edge 199 in 200 under 2.1 on both nights.
+At 2.5 the second test alone listed 7 and 3 ordinary stars (four of the first night's had drifted to the edge of the
+frame). S033 read 4.3 and 5.9, and the field's known short-period variables 3.4 or more, on both nights. A higher
+level (3.0) would have dropped only three ordinary stars from the first night and none from the second, and S033
+reads as low as 2.7 to 3.0 on the first night, depending on which frames are in. So the level stays 2.5.
+
+**Stars at the frame edge (2.4.0).** On the frames where a star's sky ring runs past the edge of the frame (the
+field drifted it there), the second test leaves that star's points out: it is judged by its own errors only on the
+frames where it is clear of the edge, about its own middle value there. A star clear of the edge on fewer than 10
+frames, or on under a third of its frames, is not judged by this test at all. Its scatter, its light curve and the
+3 × normal test keep every point. Such a
+star gets the caution *at the frame edge on N frames (not judged by its own errors there): check its light curve*
+in the **Check first** column. On the first S033 night, four of the seven ordinary stars the second test listed
+were such edge stars.
 
 On a short run the level rises by itself, because χ²ν scatters more from noise alone when there are few points: a
 star needs at least 1 + 5 × √(2 / (n − 1)) on n points, which is 3.36 on 10 points and 2.89 on 15 (a scan of stacks
@@ -153,7 +181,10 @@ next one.
 Before measuring each star's scatter, SHOBS-P lines its light curve up across any meridian flip or rotator move,
 so a flip cannot pass for a variable star. From 2.4.0 it does the same across a re-center: the field moved by at
 least 20″ and 10 pixels between two frames with no flip, and stayed there for at least 5 frames (chapter 12; the
-same test as a photometry run). The Log says how many and how far. Without a plate scale (no solve, empty Optics
+same test as a photometry run). The Log says how many and how far, and the text above the scan's table says, for
+example, *Each star's light curve was lined up across 1 re-center first.* A move that held for fewer than 5 frames
+(the end of the night, or one bad alignment) is not a segment; the Log says so in one plain line (*The pointing
+moved at frames 95–97 (64″) but held for fewer than 5 frames …*). Without a plate scale (no solve, empty Optics
 boxes) re-centers are not looked for, and the text above the scan's table says so. On an alt-az mount there are no flips: the frames are aligned following
 the field rotation.
 
@@ -167,7 +198,7 @@ than that.
 
 To scan the stacks, set **Stack N** and press **Stack**. SHOBS-P makes the stacks, then runs the field scan on them
 instead of the single frames. A scan needs at least 10 stacks; with fewer, **Stack** says *"That makes only K stacks;
-a field scan needs at least 10. Use a smaller N."* The per-frame scan is kept: the **Points** box (**Per frame** /
+a field scan needs at least 10. Use a smaller N: N = 4 is the largest that gives 10 or more."* The per-frame scan is kept: the **Points** box (**Per frame** /
 **Stacked**) on the Stack row switches between the two scans.
 
 ![The Discovery Photometry page with the optional Stacking line](img/20-discovery-stack-row.png)
@@ -223,9 +254,13 @@ Click a row to draw that star. You can select several rows. Click the selected r
 the selection.
 
 > **Tip:** The period search range comes from the **Period search (days)** boxes in **Scan settings** (0.02 to 20
-> days by default). See "The scan settings" above. When a known variable in the list has a VSX period outside that
-> range, an orange line under the table says so (**⚠ VSX period outside the search (…): …**), with a button such as
-> **Search 0.02–40 d instead** to widen it in one click.
+> days by default). See "The scan settings" above. From 2.4.0 the search follows the known period: when a known
+> variable in the list has a VSX period outside that range (or right at its edge), SHOBS-P searches that one star
+> again over a range that holds its VSX period, and a plain line under the table says so, for example **Searched over
+> a wider range to cover the VSX period: V1 0.9 d (0.02–1.1 d).** Only that star's **Best period** and periodogram
+> change; the scan's range and the other stars stay as they are. A VSX period longer than half the scan (under two
+> cycles) cannot be tested by any range; the line then reads **VSX period too long for this scan to test (under two
+> cycles): …**. There is no ⚠ and no button any more.
 
 ### Check first
 
@@ -235,7 +270,8 @@ The **Check first** column lists warnings that often explain a suspect away:
 - **clipped on 1 frame: check linearity**: the star's raw core reached saturation on one frame (or a few, for a star
   not counted as saturated).
 - **blended neighbor: check**: a neighbor's light reaches the aperture (see "The scan settings").
-- **VSX period … d outside the search**: a known variable whose period the search could not find.
+- **Searched over a wider range to cover the VSX period: …** / **VSX period too long for this scan to test …**
+  (a plain line under the table, from 2.4.0): see the Tip above.
 - **change begins at flip: check** / **change begins at re-center: check** / **change begins after a gap: check**:
   the light curve changes level at a flip, rotator move, re-center or gap, which points at the instrument rather
   than the star.
@@ -286,8 +322,12 @@ Tick **Suspects only** in the **View** box to hide everything else on the image.
 - **Known variables measured…** lists every VSX and SIMBAD variable in the frame and what the scan saw for each, in
   the column **In this scan**: **VARIED: a scan suspect**, **steady tonight, within the noise**, **somewhat more
   scatter than normal**, **measured on too few frames**, **saturated: clipped, so not usable tonight**, or **not
-  measured (faint, saturated, blended, or not detected)**. It is a quick way to see whether your setup catches the
-  variables you know are there.
+  measured: …** with the reason: *too near the frame edge*, *left out as crowded* (untick **Leave out crowded
+  stars** to measure it), *left out by hand (Exclude)*, *fainter than the brightest N stars the scan measured* (raise
+  **Most stars to measure**), or *not detected on the reference frame*. It is a quick way to see whether your setup
+  catches the variables you know are there. From 2.4.0 each star has **one row**: when VSX and SIMBAD (or two VSX
+  entries) list the same star, the row carries every name ("GSC 03308-00462 / ATO J041.8228+50.7518") and both
+  sources, and the count above the table counts it once.
 - **Hide known variables** removes known variables from the table, the plot and the marks on the image, so the new
   ones stand out. Their rank numbers are kept, so the table may jump from #1 to #3, matching the marks on the image.
   It also works when the field's variable-star check finishes after the scan.
@@ -320,14 +360,17 @@ The **Results** row holds the buttons below. Before the first scan the page show
 *Scan the field first (Scan field on the Photometry page).*); they come live when a scan lands.
 
 - **Save plot PNG…**: the three plots with a one-line summary, `<field>_<filter>_<date>_SHOBS-P_scan.png`
-  (`<field>` is the Input page's Star ID if one is left from another mode, otherwise `field`).
+  (from 2.4.0 `<field>` is the field folder's name, the same as in the night's suspects file: the folder that holds
+  the night's folder, as in `W:\Variables\<field>\<night>\Output`; otherwise `field`. A Star ID left over from
+  another mode no longer names Discovery's files).
 - **Save CSV…**: one row per measured star (position, magnitude, scatter, expected scatter, excess, excess χ²ν,
   suspect rank and kind, period, VSX name).
 - **Export suspects CSV…**: one row per suspect, with both test values, why it is a suspect, its Gaia DR3 ID, how many
   nights it was a suspect, color and VSX period, `field_scan_suspects.csv`.
 - **Export all light curves CSV…**: every star's light curve, one row per star per frame,
   `field_scan_lightcurves.csv`.
-- **Back** returns to the Photometry page.
+- **Back** returns to the Photometry page. (From 2.4.0 it is the only **Back** on this page; a second one under the
+  Results row is gone.)
 
 See [21. Check a suspect](21-follow-a-candidate.md) for what to do with them.
 

@@ -18,7 +18,7 @@ If you want to add this night to nights you already have, load the series *befor
 
 > **Tip:** Reducing a different star than last time? Press **New reduction** on the Input page first (chapter 5). It clears the old star's comps, check star and other settings, and puts the Output page's **Notes** back to the default (**OSC reduced; not transformed**), so the old star's notes do not slip into this star's report.
 
-> **Tip:** If an amber line appears under Star ID saying how AAVSO spells the name (for example **AAVSO spells this “HD 219134”**), press **Use it**. WebObs matches reports to stars by name, so the AAVSO spelling saves trouble later.
+> **Tip:** WebObs matches reports to stars by name. When you type a name that differs from AAVSO's spelling only in spacing or capitals (**hd219134**), the lookup switches the Star ID to AAVSO's spelling by itself and says so in the Log (**Star ID written the way AAVSO spells it: HD 219134 (was hd219134).**).
 
 Then point the Input page at your frames, blink them, and calibrate, as in chapters 5 to 7.
 
@@ -47,7 +47,7 @@ Why several comps? With two or more, SHOBS-P averages them into an *ensemble*. O
 What to aim for:
 
 - Within about 1 magnitude of the target. A ⚠ note in the panel tells you when a comp is much brighter or fainter. If the field has only much fainter comps, see "Stacking when comps are weak" in chapter 8.
-- Not too close to the frame edge. A comp that drifts off the edge is left out of those frames only (chapter 8, "Comps near the frame edge"), but a comp missing in most frames is left out of the whole night. From 2.4.0 the green rings S1, S2 … never include a star that the night's drift takes near the edge, and the Stars panel line of a star you click says when the field drifts it toward or off the edge in later frames (chapter 8, "How S1–S4 are chosen").
+- Not too close to the frame edge. A comp that drifts off the edge in any frame is left out of the whole night (chapter 8, "Comps near the frame edge"). From 2.4.0 the green rings S1, S2 … never include a star that the night's drift takes near the edge, and the Stars panel line of a star you click says when the field drifts it toward or off the edge in later frames (chapter 8, "How S1–S4 are chosen").
 - Similar color (B−V within about 0.3; from 2.3.4 the ⚠ note and the suggestions both use 0.3). A comp of another color dims differently with airmass and leaves a slow trend.
 - Not a known variable. If you click one, SHOBS-P asks whether to use it anyway. Answer **No** unless you have a good reason.
 
@@ -83,7 +83,7 @@ Press **Edit…** only when the comparison magnitudes come from an AAVSO chart t
 SHOBS-P may ask a few questions before it starts. The ones you will meet most in Variables mode:
 
 - **With N comps the AAVSO report is an ensemble, and AAVSO requires a check star…** You have no check star marked. Answer **No** and mark one, unless you will never report this night.
-- **These have a name in the Stars panel but no marker on this image…** A name is left over from an earlier night. **Yes** clears those names, **Cancel** lets you mark the stars.
+- **These have a name but no marker on this image…** A name is left over from an earlier night. **Stop to mark them** (the default) lets you click the stars; **Run without them (names cleared)** clears those names and runs.
 - **These stars of the series have no marker on this image…** (from 2.4.0) The solve could not place a comp or the check of the open series. **Go on without them** (the default) keeps their names in the series; **Stop, so I can mark them** lets you click them first (chapter 8).
 - **… is a known or suspected variable …** about a comp or the check. See above.
 - **Run in Transits mode instead?**, if your target hosts a known transiting planet (from the **Planet (Transits)** box, or looked up in the NASA Exoplanet Archive after the Star ID lookup) and a transit is predicted during your frames. You do not need to have used Transits mode first. For variable-star work, answer **No** (run in Variables mode anyway).
@@ -95,8 +95,8 @@ After the run, SHOBS-P may ask more questions:
 
 - **Add these N points as the night of …** appears only if a series is open. See chapter 10.
 - A question about dew or haze, or about frames during a planet transit. See chapter 12, [Flags and bad data](12-flags-and-bad-data.md).
-- A warning box listing frames skipped, comps left out of some frames because they went off the frame edge, and a comp or the check near the frame edge or a weak part of the flat (it says how far in a star must be to be safe, and for the check, which spare would have been better). The skipped-frame lines stay on the Photometry page. A few skipped frames (10 % of the night or less) are a plain note: they go in the Log and on that page line, and get no box of their own. See chapter 8, "Comps near the frame edge", and chapter 12, "Stars near the frame edge".
-- **This night's meridian-flip step is … mag ⚠ …** appears only when a series is open and saves itself, and the night has a large step at the flip that looks like an aperture problem rather than the star: the check star steps too, or the comp and check apertures jumped together at the flip (or, with no check star, the step is far beyond the night's scatter). **Yes** saves the night into the series file. **No** (the default) keeps the night on screen but out of the file: the night is *held*. Automatic saves after that (a note, a sent mark, changed comps, a night removed or added) still write everything else; the held night stays as the file had it (not at all for a new night, its earlier version if this run replaced one). The series line on the Input page says *"… is held (flip step ⚠), not in the file"*. Press **Save series** to keep it, or **Remove night…** to take it out. Chapter 12 explains flip steps.
+- From 2.4.0 there is no warning box after the run. When a comp in use or the check was left out of more than 10 % of the night's frames (it went off the frame edge, for example), or more than 10 % of the night was skipped, the **Findings** list opens by itself with one line per star, and each line says what to do (for the check, which spare would have been better). The same lines are in the Log and stay on the Photometry page. A few skipped frames, or a star left out of a few frames (10 % of the night or less), are a plain note in the Log and on that page line. See chapter 8, "Comps near the frame edge", and chapter 12, "Stars near the frame edge".
+- **This night's meridian-flip step is … mag ⚠ …** (from 2.4.0 also **This night's re-center step is … mag ⚠ …**, for a re-center without a flip, chapter 12) appears only when a series is open and saves itself, and the night has a large step at the flip (or re-center) that looks like an aperture problem rather than the star: the check star steps too, or the comp and check apertures jumped together at the flip (or, with no check star, the step is far beyond the night's scatter). **Yes** saves the night into the series file. **No** (the default) keeps the night on screen but out of the file: the night is *held*. Automatic saves after that (a note, a sent mark, changed comps, a night removed or added) still write everything else; the held night stays as the file had it (not at all for a new night, its earlier version if this run replaced one). The series line on the Input page says *"… is held (flip step ⚠), not in the file"* (or *re-center step ⚠*). Press **Save series** to keep it, or **Remove night…** to take it out. Chapter 12 explains flip steps.
 
 Then the **Output – Variability** page opens.
 
@@ -125,7 +125,7 @@ From 2.4.0 the controls are grouped by what they do, in the same rows and the sa
 | **Fit** | **Period search (days)**, **Period from**, and the colored **Refit period** button (chapter 13) |
 | **Comps** | **Comp health…**, **Use comps…** (chapter 11) |
 | **Analysis** | **Watch stars…**, **Time of max/min…** (chapters 21 and 14) |
-| **View** | **Time axis**, **Bin**, **Mark periods (days)** with **Show**, **Airmass-corrected night means**. These change only how the plots are drawn. |
+| **View** | **Time axis**, **Plot bins** (called **Bin** until 2.4.0; it bins the plot only), **Mark periods (days)** with **Show**, **Airmass-corrected night means**. These change only how the plots are drawn. |
 
 Hover over a row's label to read what the row is for. A button that cannot work yet is greyed, and hovering over it says why (from 2.4.0): with no light curve, every button that needs one (**Save series**, the saves under the plots, **Export…**, **Comp health…**, **Use comps…**, **Time of max/min…**) is greyed; **Night notes…** and **Remove night…** wait for a night chosen in the night table; and while a step runs (the busy bar), the buttons that start or change one are greyed until it ends. A setting in **Points**, **Corrections** or **Fit** runs the period search again by itself; when the result changes, the **Period** box is highlighted for a moment and its title reads **Period: updated**, so you can see that it did. On a narrow window a row wraps onto a second line.
 
@@ -161,11 +161,11 @@ Two lines can appear under the table: the spread of the nightly means (with two 
 
 ![One night of a ten-night series, clicked in the night table](img/10-night-zoom.png)
 
-> **Caution:** While a night is highlighted, **Save AAVSO report** and **Save light-curve CSV** ask whether to save that night only or the whole series, and **Save plot PNG** saves what is on screen. Click the row again when you want the whole series.
+> **Caution:** While a night is highlighted, **Save AAVSO report** and **Save light-curve CSV** save that night only: the first box on the **Results** row says **Saving: night …** (open it to choose the whole series instead; chapter 15), and **Save plot PNG** saves what is on screen. Click the row again when you want the whole series.
 
 ### The four plots
 
-- **Top left, the light curve.** One color per night. Gray **×** are flagged points, left out. Points ringed **○** come after a meridian flip. If you choose a **Bin** (for example **Night** or **30 min**), black **◆** show the binned means. The **Time axis** box switches between **JD**, **UTC** and **Local time**. Local time is the site's (the **Time zone** in the Site box), and the axis says its offset, for example **Local time (UTC−5)**. Hover over a point to see its details.
+- **Top left, the light curve.** One color per night. Gray **×** are flagged points, left out. Points ringed **○** come after a meridian flip. If you choose **Plot bins** (for example **Night** or **30 min**), black **◆** show the binned means. The **Time axis** box switches between **JD**, **UTC** and **Local time**. Local time is the site's (the **Time zone** in the Site box), and the axis says its offset, for example **Local time (UTC−5)**. Hover over a point to see its details.
 - **Top right, the phase plot.** The used points folded on the best period from the periodogram. Its title says **Folded** only when the period is significant; otherwise it says **Best peak (not significant)**. Chapter 13 explains.
 - **Bottom left, the check star.** It should be flat. Its title gives its scatter and catalog magnitude.
 - **Bottom right, the periodogram** (Lomb-Scargle). See chapter 13.

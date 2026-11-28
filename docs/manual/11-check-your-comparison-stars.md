@@ -42,6 +42,7 @@ Click a row in the table to highlight that star's curve.
 ### Verdicts
 
 - **steady** — good. On one night: **steady tonight (one night)**.
+- **over the linear limit in 12 of 99 frames (left out of those nights)** — the star's brightest raw pixel reached the linear limit, where the camera's response bends, so it is not called steady whatever its scatter (from 2.4.0). A comp over the limit in any frame of a night is left out of that whole night (chapter 8). Without a linear limit set, the verdict reads **over the saturation level in …**. A SUSPECT verdict follows after a semicolon when the star also drifts or jumps.
 - **SUSPECT: drifts night to night** — its level moves between nights more than the others'. Replace it.
 - **SUSPECT: jumps … at the flip** — it changes at the meridian flip while the others do not. Often a flat-field problem at its position on one side of the pier.
 - **SUSPECT: noisier than the others tonight** — perhaps a faint star, a close neighbor, or a bad pixel.
@@ -63,7 +64,7 @@ If a spare looks interesting, select its row and press **Watch selected spare**.
 SHOBS-P stores each comp's and spare's measurement in every frame. **Use comps…** recomputes every point of the series from a different set of comps, in seconds.
 
 1. On the Output page, press **Use comps…**.
-2. The **Comparison stars in use** window lists every comp and spare with its **Catalog mag**, **Nights measured** (for example `7 of 8`), **Night offset**, **Scatter in night** and **Comp health** verdict (SUSPECT in red).
+2. The **Comparison stars in use** window lists every comp and spare with its **Catalog mag**, **Nights measured** (for example `7 of 8`), **Night offset**, **Scatter in night** and **Comp health** verdict (SUSPECT in red). When a night has a meridian flip, a **Flip step** column (from 2.4.0) gives each star's jump against the other stars at the flip, for example `+65 mmag` (the largest over the nights; `—` when it could not be measured). Two comps that step opposite ways cancel while both are in use; leave one out and the Transit fit may need a flip step.
 3. Tick the stars you want in the comparison. Untick a SUSPECT comp; tick a steady spare measured on every night.
 4. Press **Apply**. It is greyed while no star is ticked (from 2.4.0), and, like **Back to the original comps**, while a
    step is running.
@@ -78,11 +79,11 @@ To return to the comps the nights were reduced with, open **Use comps…** again
 
 Things to know:
 
-- Pick stars measured on **every** night. A frame missing only some of the chosen comps is kept: its point is worked out from the chosen comps that are there, put on the night's scale, so no step appears. Only frames with none of the chosen comps (or nights that never measured a chosen star) are flagged `nocomp` and left out; SHOBS-P tells you how many before it applies. The log line *"Comps in use: … N points re-derived"* adds *"(M of them from the comps present in that frame)"*.
+- Pick stars measured on **every** night, in every frame. From 2.4.0 each night has one comp set: a chosen comp that is missing from any frame of a night (off the frame edge), or over the linear limit in any frame, is left out of that whole night, and the log names it. A frame where a comp gave no light above the sky (a cloud) does not count: that frame alone gets no comparison. The linear limit used is the one on the page now, for every night of the series when you press **Use comps…** or remove a comp, so an older night from another camera can lose a comp by tonight's limit (the log names it). A night where a chosen star was never measured at all gets no magnitudes (flag `nocomp`), as before.
 - **A series comp that is off tonight's frame.** From 2.4.0 the comp keeps its name and magnitude in its row (the row says **not on this frame tonight**) and is simply not measured that night; it is back the next night the frame holds it (chapter 10). Nights measured with different comp sets are compared here like any others.
 - **A comp that drifted off the edge.** From 2.4.0 the suggested comps (green rings S1, S2 …) never include a star that the night's drift takes out of the safe edge margin (chapter 8, "How S1–S4 are chosen"), and a star you pick yourself says so on its Stars panel line. If a comp you picked did drift off the edge in some frames, the comp set changes partway through the night; untick it here to measure the whole night with the same comps.
 - **Dropping a comp that cost frames.** If the run skipped frames because every comp was lost in them (for example a one-comp night whose comp drifted off the frame edge) and your new choice drops those comps, Use comps only recalculates frames that were measured. When that night's frames are in the Lights folder and its image is loaded, the status line says so in a plain line, for example *"Comps in use: C1, C2. 6 skipped frames can be measured now:"*, with a **Measure skipped frames** button beside it (2.4.0; the Photometry page's line has the same button). Nothing is measured until you press it; it then measures the skipped frames with the comps now in use and adds them to the night (on a stacked night it first switches to **Points: Per frame** and drops the stacks; its hover note says so). When the frames are not here, the line keeps its ⚠: *"⚠ N frames … were skipped because of …, which is no longer a comp — open that night's frames and Run photometry again to measure them."* (chapter 8).
-- Every chosen star needs a catalog magnitude. If one has none, you get **No catalog magnitude for …**. You can type
+- Every chosen star needs a catalog magnitude. If one has none, you get **No catalog magnitude for …**, which also says what to do: type its magnitude in the **Catalog mag** column, or untick the star. You can type
   one in its **Catalog mag** box (below).
 - The check star cannot be a comp.
 - Colors (B−V) stay tied to the comps each night was reduced with.

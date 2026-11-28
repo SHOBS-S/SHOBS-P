@@ -8,6 +8,7 @@ import re as _re
 import math
 import os
 import sys
+import warnings
 
 # 2.2.12: UI fonts per platform. Segoe UI and Consolas exist only on Windows; elsewhere Tk falls back to its
 # default (proportional) font, which breaks the lined-up Series and Period boxes. Menlo ships with every Mac.
@@ -374,11 +375,34 @@ def read_xisf(path: str, header_only: bool = False):
     return data, header
 
 
+def need_astropy(what: str) -> RuntimeError:
+    """2.4.0 fit-in F3 (x136 / x140 / x169 / x189 / x237): the one message for a missing astropy, with the repair a
+    SHOBS-P user has (the start file installs the packages); what = the thing that cannot be done."""
+    return RuntimeError(f"A package SHOBS-P needs (astropy) is missing, so {what} cannot be done. Run Create "
+                        "shortcuts.bat (Mac/Linux: the start file) again; it repairs the packages.")
+
+
+def _bad_pattern(pattern) -> ValueError:
+    """2.4.0 fit-in F3 (x143 / x148): one message for a Bayer pattern SHOBS-P does not know, with what to do."""
+    return ValueError(f"Bayer pattern '{pattern}' is not one SHOBS-P knows. Pick the camera's pattern in the Bayer "
+                      "pattern box (Calibrate page).")
+
+
+# 2.4.0 fit-in F3 (x144, x149, x203, x063): the backstops behind the Photometry page's own checks use the page's words
+APERTURE_ORDER_TEXT = "The aperture sizes must be in order: Aperture r < sky in < sky out."
+NO_COMP_TEXT = "Mark at least one comparison star (Comps, then click the star)."
+
+
+def no_catalog_mag_text(name: str) -> str:
+    return (f"{name} has no catalog magnitude in this band: type it in the box next to the name, or pick another "
+            "star.")
+
+
 def read_fits(path: str) -> tuple[np.ndarray, dict]:
     if path.lower().endswith(".xisf"):
         return read_xisf(path)
     if fits is None:
-        raise RuntimeError("astropy is required. Install with: pip install astropy")
+        raise need_astropy("reading frames")
     with fits.open(path, memmap=False) as hdul:
         hdu = hdul[0]
         if hdu.data is None:
@@ -627,8 +651,34 @@ def camera_binning(path: str, header: dict) -> tuple[int, int, str]:
     return 1, 1, "assumed"
 
 
+def site_is_real(lat, lon) -> bool:
+    """2.4.0 fit-in F3 (review M1): False for a site no telescope stands at: not a number, latitude outside +-90,
+    longitude outside +-360, or exactly 0 / 0 (what a capture program writes when no site was set)."""
+    try:
+        lat, lon = float(lat), float(lon)
+    except (TypeError, ValueError):
+        return False
+    if not (math.isfinite(lat) and math.isfinite(lon)):
+        return False
+    if abs(lat) > 90 or abs(lon) > 360:
+        return False
+    return not (lat == 0 and lon == 0)
+
+
 def header_site(header: dict):
-    """(lat, lon east-positive, elevation m) from common FITS site keywords, or None."""
+    """(lat, lon east-positive, elevation m) from common FITS site keywords, or None. None too when the header's
+    numbers are not a real site (site_is_real; 2.4.0 fit-in F3 review M1: they were used for the airmass and BJD
+    without a question). header_site_raw gives the numbers as written."""
+    site = header_site_raw(header)
+    if site is None or not site_is_real(site[0], site[1]):
+        return None
+    if site[2] is not None and not math.isfinite(site[2]):
+        return site[0], site[1], None
+    return site
+
+
+def header_site_raw(header: dict):
+    """(lat, lon, elevation m) as the FITS site keywords give them, unchecked, or None when one is missing."""
     def num(*keys):
         for key in keys:
             v = header.get(key)
@@ -1055,7 +1105,7 @@ def _master_cards(kind: str, binning: int, paths: list[str], headers: list[dict]
 def write_master(path: str, data: np.ndarray, cards: dict) -> None:
     """Write a master as 32-bit float FITS with its SHOBS-P stamp."""
     if fits is None:
-        raise RuntimeError("astropy is required to save masters")
+        raise need_astropy("saving masters")
     hdr = fits.Header()
     for key, value in cards.items():
         val, comment = value if isinstance(value, tuple) else (value, "")
@@ -1157,14 +1207,15 @@ def calibration_plan(have_bias: bool, have_dark: bool, have_flat: bool, have_dar
                      darkflats_in_bias: bool = False, flats_calibrated: bool = False) -> dict:
     """2.3.0 (item 11): how the lights and flats are calibrated from the boxes given, in plain words for the Log.
     {"lights": text, "flats": text ('' without flats), "pedestal": "bias" / "darkflat" / "", "notes": [...],
-    "warnings": [...]}.
+    "warnings": [...], "short": [...]}. "short" (2.4.0 fit-in F3, area B) holds each warning in one short sentence
+    for the Input page's plan line (the Log keeps the full ones).
     - A bias is the pedestal of the lights and darks (as always).
     - No bias, dark flats given: the dark flats are the pedestal: L - DF - (D - DF) t_L / t_D, which is L - D exactly
       when the darks match the lights' exposure (no bias needed, no warning).
     - The dark flats always win for the flats: F - DF.
     - No bias and no dark flats: a dark scaled to another exposure scales the pedestal it holds too (ccdproc
       scale=True): the lights (and the flats) keep a wrong part of the offset. Warned."""
-    notes, warns = [], []
+    notes, warns, short = [], [], []
     pedestal = "bias" if have_bias else ("darkflat" if have_darkflat else "")
     lights_scaled = have_dark and exposures_match(dark_exp, light_exp) is False
     if darkflats_in_bias:
@@ -1190,6 +1241,8 @@ def calibration_plan(have_bias: bool, have_dark: bool, have_flat: bool, have_dar
                          "(pedestal) inside them is scaled too, so the lights keep a wrong offset. The sky ring takes "
                          "most of it out in photometry, but the flat correction and the photon-noise check do not. Add "
                          f"bias frames or dark flats, or use {light_exp:g} s darks.")
+            short.append("Darks can't be scaled correctly without bias or dark flats: add bias frames or dark flats, "
+                         f"or use {light_exp:g} s darks.")
     elif have_bias:
         lights = "light − bias"
     elif have_darkflat:
@@ -1205,6 +1258,8 @@ def calibration_plan(have_bias: bool, have_dark: bool, have_flat: bool, have_dar
             warns.append(f"The dark flats are {darkflat_exp:g} s and the flats {flat_exp:g} s. Dark flats should match "
                          "the flats' exposure; they are taken off as they are (the offset still comes off; the flats' "
                          f"dark current is a little off). Take dark flats at {flat_exp:g} s.")
+            short.append(f"Dark flats {darkflat_exp:g} s, flats {flat_exp:g} s: dark flats should match the flats' "
+                         f"exposure. Take dark flats at {flat_exp:g} s.")
         if have_bias:
             notes.append("Bias and dark flats are both given: the dark flats are taken off the flats; the bias is used "
                          "for the lights and darks.")
@@ -1218,9 +1273,12 @@ def calibration_plan(have_bias: bool, have_dark: bool, have_flat: bool, have_dar
                          f"{flat_exp / dark_exp:.3g}, and with no bias that scales the camera's offset too, so the "
                          "wrong amount of offset comes off and the master flat is wrong. Put dark flats (darks at the flats' "
                          "exposure) in the Dark flats box, or add bias frames.")
+            short.append(f"Flats {flat_exp:g} s, darks {dark_exp:g} s and no bias: the master flat comes out wrong. "
+                         "Put dark flats in the Dark flats box, or add bias frames.")
     elif have_flat:
         flats = "nothing subtracted from the flats (no bias, darks or dark flats)"
-    return {"lights": lights, "flats": flats, "pedestal": pedestal, "notes": notes, "warnings": warns}
+    return {"lights": lights, "flats": flats, "pedestal": pedestal, "notes": notes, "warnings": warns,
+            "short": short}
 
 
 def find_saved_master(paths: list[str], kind: str, binning: int, depends: dict, exptime: float | None = None):
@@ -1597,7 +1655,7 @@ def debayer(img: np.ndarray, pattern: str, mode: str = "luminance") -> np.ndarra
         "GBRG": {(0, 0): "G", (0, 1): "B", (1, 0): "R", (1, 1): "G"},
     }
     if pattern not in positions:
-        raise ValueError(f"Unsupported Bayer pattern {pattern}")
+        raise _bad_pattern(pattern)
     h = img.shape[0] // 2 * 2
     w = img.shape[1] // 2 * 2
     img = img[:h, :w]
@@ -1894,7 +1952,8 @@ def measure_aperture(
 ) -> dict:
     """photutils circular aperture with a 3-sigma-clipped median sky annulus."""
     if not (0 < radius < sky_inner < sky_outer):
-        raise ValueError("Need 0 < aperture radius < sky inner < sky outer")
+        # 2.4.0 fit-in F3 (x144): the backstop says what the Photometry page says (its red boxes, x070)
+        raise ValueError(APERTURE_ORDER_TEXT)
     aperture = CircularAperture((x, y), r=radius)
     annulus = CircularAnnulus((x, y), r_in=sky_inner, r_out=sky_outer)
     bad = ~np.isfinite(img)
@@ -2095,6 +2154,27 @@ def aperture_clip_reason(shape, x: float, y: float, radius: float, sky_inner: fl
     if total and (ring & inside).sum() < SKY_RING_MIN_ON_FRAME * total:
         return "sky ring mostly off the frame edge"
     return ""
+
+
+RING_PAST_EDGE = "sky ring runs past the frame edge"   # 2.4.0 cleanup (#119): reduce_frame's comp_drop reason
+
+
+def edge_distance(shape, x: float, y: float) -> float:
+    """Pixels from (x, y) to the nearest frame edge (rows, cols shape); NaN position -> NaN."""
+    h, w = int(shape[0]), int(shape[1])
+    if not (math.isfinite(x) and math.isfinite(y)):
+        return float("nan")   # review nit: a NaN x or y alike (min() ignored a NaN y)
+    return float(min(x, y, (w - 1) - x, (h - 1) - y))
+
+
+def sky_ring_past_edge(shape, x: float, y: float, sky_out: float) -> bool:
+    """2.4.0 cleanup (#119, John 27 Nov): THE edge rule for comps. True when the star's sky ring (out to sky_out px)
+    runs past the frame edge at (x, y): any part of the ring off the frame. A comp for which this is true on ANY
+    frame of a night is out for that whole night (reduce_frame drops it from the frame with RING_PAST_EDGE, and the
+    night's one comp set, night_ensemble, then leaves it out of every frame). The star panel, a comp click (m027),
+    the end-of-run note (m028) and the scan's own-errors test (scan_near_edge) all use this one test."""
+    d = edge_distance(shape, x, y)
+    return not (d >= float(sky_out))   # NaN position counts as past the edge
 
 
 def light_centroid(img: np.ndarray, x: float, y: float, window: float, sky_in: float | None = None,
@@ -3470,6 +3550,11 @@ def _mag_variance(flux: float, variance: float) -> float:
 # The old fixed 0.005 mag added to every point is gone: the real 60 s nights scatter LESS than 0.005 per point.
 E_PER_ADU_RANGE = (0.01, 100.0)   # plausible camera gains in e-/ADU; anything else is not a gain
 MEAS_CHECK = 1.5                 # 2.4.0 (#104): EGAIN vs the gain measured from the sky, either way, before a caution
+# 2.4.0 fit-in F4 (m473, #79 item 8g; RESULTS-CHANGING for the error bars): when the gain MEASURED from the night's sky
+# is over this many times off what EGAIN gives, either way, with its whole 16-84 % spread beyond the mark, the sky's
+# gain is used for the error bars and EGAIN is not (between MEAS_CHECK and this, the caution of #104 stays and EGAIN is
+# used). Too high a sky reading on a faint sky is not trusted downwards (SKY_CHECK_E), as in the caution.
+MEAS_OVERRIDE = 2.0
 SKY_CHECK_E = 100.0               # sky electrons per image pixel above which read noise cannot hide a gain mismatch
 OLD_ERR_FLOOR = 0.005             # the fixed term of the pre-2.2.17 model (kept only for points measured with it)
 
@@ -3499,6 +3584,52 @@ def header_e_per_adu(header: dict | None) -> float | None:
     return float(v)
 
 
+def cfa_channels_identical(mosaic: np.ndarray, n_stars: int = 30, box: int = 4) -> dict:
+    """2.4.0 fit-in F4 (m191): were a colour camera's binned frames made by mixing the red, green and blue pixels?
+    Then the four Bayer positions of the mosaic all hold the same mix: every star has the same "colour" between
+    them and the sky is equally bright in each. Measured on the brightest stars (sky-subtracted light in a small
+    box, per Bayer position): "spread" = the robust scatter, over the stars, of the magnitude difference between
+    the two diagonal positions (0,0) and (1,1) (red and blue on any Bayer pattern), and "sky" = the two positions'
+    sky ratio. identical: True when spread < 0.03 mag and the sky ratio is within 2 % of 1 (real colour data
+    show 0.1 mag or more between stars); False when the channels differ; None when it cannot be told (fewer than
+    8 usable stars). Returns {"identical", "spread", "sky", "n"}."""
+    out = {"identical": None, "spread": float("nan"), "sky": float("nan"), "n": 0}
+    m = np.asarray(mosaic, dtype=np.float32)
+    if m.ndim != 2 or min(m.shape) < 64:
+        return out
+    h, w = (m.shape[0] // 2) * 2, (m.shape[1] // 2) * 2
+    a, b = m[0:h:2, 0:w:2], m[1:h:2, 1:w:2]
+    lum = a + b
+    try:
+        found = detect_sources(lum, max_sources=n_stars * 3, nsigma=12.0, min_sep=3.0 * box)
+    except Exception:
+        return out
+    sky_a, sky_b = float(np.nanmedian(a)), float(np.nanmedian(b))
+    top = float(np.nanpercentile(lum, 99.999))
+    diffs = []
+    for x, y in found:
+        xi, yi = int(round(x)), int(round(y))
+        if not (box <= xi < a.shape[1] - box and box <= yi < a.shape[0] - box):
+            continue
+        pa = a[yi - box:yi + box + 1, xi - box:xi + box + 1]
+        pb = b[yi - box:yi + box + 1, xi - box:xi + box + 1]
+        if float(np.nanmax(pa + pb)) >= 0.95 * top and len(found) > 2 * n_stars:
+            continue   # the very brightest may be clipped
+        fa, fb = float(np.nansum(pa - sky_a)), float(np.nansum(pb - sky_b))
+        if fa > 0 and fb > 0:
+            diffs.append(-2.5 * math.log10(fa / fb))
+        if len(diffs) >= n_stars:
+            break
+    out["n"] = len(diffs)
+    if sky_b:
+        out["sky"] = sky_a / sky_b
+    if len(diffs) < 8:
+        return out
+    out["spread"] = float(robust_sigma(np.array(diffs)))
+    out["identical"] = bool(out["spread"] < 0.03 and math.isfinite(out["sky"]) and abs(out["sky"] - 1.0) < 0.02)
+    return out
+
+
 def debayer_weights(pattern: str, mode: str) -> dict:
     """2.2.17 (item 8): the weight of each 2x2 Bayer position (iy, ix) in one superpixel of debayer(pattern, mode);
     {(0, 0): 1.0} for a monochrome camera."""
@@ -3512,7 +3643,7 @@ def debayer_weights(pattern: str, mode: str) -> dict:
         "GBRG": {(0, 0): "G", (0, 1): "B", (1, 0): "R", (1, 1): "G"},
     }.get(pattern)
     if positions is None:
-        raise ValueError(f"Unsupported Bayer pattern {pattern}")
+        raise _bad_pattern(pattern)
     per_color = {"luminance": {"R": 0.299, "G": 0.587 / 2, "B": 0.114}, "green": {"R": 0.0, "G": 0.5, "B": 0.0},
                  "red": {"R": 1.0, "G": 0.0, "B": 0.0}, "blue": {"R": 0.0, "G": 0.0, "B": 1.0}}
     w = per_color.get(mode, per_color["luminance"])
@@ -3626,7 +3757,8 @@ def _sky_meas_brief(meas: dict | None) -> dict | None:
 
 def photon_noise_setup(header: dict | None, binning: int, pattern: str, mode: str, flat=None,
                        bias_removed: bool = True, precalibrated: bool = False, sky_k: float = float("nan"),
-                       sky_level: float = float("nan"), sky_meas: dict | None = None) -> dict:
+                       sky_level: float = float("nan"), sky_meas: dict | None = None,
+                       remembered: dict | None = None) -> dict:
     """2.2.17 (item 8): how the photon noise is converted to electrons for a run. Returns {"electrons": number or map,
     "e_per_adu": EGAIN or None, "source": "EGAIN" / "sky" / "assumed", "note": the log line(s), "warning": '' or a
     caution, "k_median", "sky_k"}.
@@ -3643,7 +3775,11 @@ def photon_noise_setup(header: dict | None, binning: int, pattern: str, mode: st
     takes the place of sky_k everywhere: as the gain without EGAIN, in the camera-binning choice, and in the EGAIN
     cross-check, which then compares with a measurement and is tighter (1.5x either way, beyond the measurement's own
     16-84 % spread, instead of 2x up / 0.5x down). Without it, sky_k (the single-frame lower limit) is used as before
-    and the words say it is a lower limit. The result's "sky_method" is "measured" or "lower limit"."""
+    and the words say it is a lower limit. The result's "sky_method" is "measured" or "lower limit".
+    2.4.0 fit-in F4 (#79 item 8g): remembered = sky_gain.recall(header), the gain the sky measured on earlier nights
+    with this camera ({"e_per_adu", "nights", "last"}). Without EGAIN and without a measurement tonight it is used
+    in place of the one-frame lower limit and of the assumed 1 e-/ADU ("sky_method" "remembered"). m473: with EGAIN,
+    a measurement over MEAS_OVERRIDE (2x) off it takes EGAIN's place ("egain_ignored" = the header's value)."""
     b = max(int(binning or 1), 1)
     meas = sky_meas if (sky_meas and sky_meas.get("ok") and bias_removed
                         and math.isfinite(float(sky_meas.get("k", float("nan")))) and sky_meas["k"] > 0) else None
@@ -3717,6 +3853,23 @@ def photon_noise_setup(header: dict | None, binning: int, pattern: str, mode: st
         stored_gain = gain * cam_bin * cam_bin if binned == "averaged" else gain
         warning = ""
         if meas is not None:
+            # 2.4.0 fit-in F4 (m473): over 2x off, measured: the sky's gain is used, EGAIN is not
+            lo_, hi_ = float(meas.get("k_lo", sky_k)), float(meas.get("k_hi", sky_k))
+            sky_e_ = sky_level * at if math.isfinite(sky_level) else float("nan")
+            too_small = sky_k > MEAS_OVERRIDE * at and lo_ > MEAS_OVERRIDE * at
+            too_large = (sky_k < at / MEAS_OVERRIDE and hi_ < at / MEAS_OVERRIDE and math.isfinite(sky_e_)
+                         and sky_e_ > SKY_CHECK_E)
+            if too_small or too_large:
+                why_ = ("EGAIN may be too small for the stored values, or the frames carry a pedestal"
+                        if too_small else
+                        "EGAIN may be per native ADU of 12/14-bit data stored as 16-bit, or for unsummed binning")
+                return {"electrons": float(sky_k), "e_per_adu": None, "source": "sky", "k_median": float(sky_k),
+                        "sky_k": sky_k, "warning": "", **extra, "egain_ignored": float(gain),
+                        "camera_bin": cam_bin, "camera_bin_mode": binned,
+                        "note": f"Photon noise: the header gives EGAIN {gain:.3g} e-/ADU (about {at:.3g} electrons "
+                                f"per image unit), but the night's sky measures {sky_k:.3g} ({sky_k / at:.2f} x "
+                                f"that; {meas_words}). That is over {MEAS_OVERRIDE:g}x off, so the sky's gain is "
+                                f"used for the error bars and EGAIN is not ({why_})." + ll_note}
             # 2.4.0 (#104): a measurement, so the check is tighter (see the docstring)
             note += (f" The night's sky measures {sky_k:.3g} electrons per image unit ({sky_k / at:.2f} x that; "
                      f"from {meas['n_pairs']} frame pairs).") + ll_note
@@ -3758,6 +3911,29 @@ def photon_noise_setup(header: dict | None, binning: int, pattern: str, mode: st
                 "note": f"Photon noise: {why}, so the gain is measured from the night's sky: {meas_words}. Method: "
                         f"{_sg.METHOD_WORDS if _sg else 'background model and source mask'}."
                         + (f" {ptc_words}" if ptc_words else "") + ll_note + ped_note}
+    # 2.4.0 fit-in F4 (#79 item 8g): the gain the sky measured on earlier nights with this camera, before the
+    # one-frame lower limit and the assumed 1 e-/ADU (not for pre-calibrated frames: their values may be rescaled)
+    rem = remembered if (remembered and not precalibrated) else None
+    try:
+        rem_g = float(rem["e_per_adu"]) if rem else float("nan")
+    except (KeyError, TypeError, ValueError):
+        rem_g = float("nan")
+    if rem is not None and math.isfinite(rem_g) and rem_g > 0:
+        k = electrons_per_unit(rem_g, b, pattern, mode, flat)
+        at = float(np.nanmedian(k)) if np.ndim(k) else float(k)
+        why_not = str((sky_meas or {}).get("why") or "")
+        nn = int(rem.get("nights") or 1)
+        return {"electrons": k, "e_per_adu": None, "source": "sky", "k_median": at, "sky_k": sky_k, "warning": "",
+                **dict(extra, sky_method="remembered"),
+                "remembered": {"e_per_adu": rem_g, "nights": nn, "last": str(rem.get("last") or "")},
+                "note": f"Photon noise: {why}"
+                        + (f", and tonight's sky could not measure the gain ({why_not})" if why_not else
+                           ", and tonight's sky could not measure the gain")
+                        + f", so the gain the sky measured with this camera before is used: {rem_g:.3g} e-/ADU "
+                          f"(about {at:.3g} electrons per image unit; "
+                        + (f"the median of {nn} nights, the last {rem.get('last')}" if nn > 1 and rem.get("last")
+                           else f"measured on {rem.get('last')}" if rem.get("last") else "from an earlier night")
+                        + ")." + ped_note}
     if bias_removed and math.isfinite(sky_k) and sky_k > 0:
         why_not = str((sky_meas or {}).get("why") or "")
         safe = ("a lower limit: error bars on the safe side" if not (precalibrated or pedestal)
@@ -3805,10 +3981,10 @@ def reduce_frame(
     exp = header_exptime(header)
     jd = mid_jd(header)
     if not comps:
-        raise ValueError("At least one comparison star is required")
+        raise ValueError(NO_COMP_TEXT)   # 2.4.0 fit-in F3 (x149, x203): the page's words
     for comp in comps:
         if comp.catalog_mag is None or not math.isfinite(comp.catalog_mag):
-            raise ValueError(f"{comp.name} needs a catalog magnitude in the band you are measuring")
+            raise ValueError(no_catalog_mag_text(comp.name))
 
     if donut is not None:
         # 2.2.19 (#30): the run's decision holds for this frame (recenter asks field_defocus, which reads the cache)
@@ -3851,6 +4027,10 @@ def reduce_frame(
         # 2.3.0 (#50): a comp off the edge (or clipped, or with no flux) is left out of this frame only; the frame is
         # measured with the other comps (before, the whole frame was thrown away: TrES-3 b lost 64 of 206 frames).
         why = aperture_clip_reason(img.shape, cx, cy, radius, sky_inner, sky_outer)
+        if not why and sky_ring_past_edge(img.shape, cx, cy, sky_outer):
+            # 2.4.0 cleanup (#119, the one edge rule): a comp with part of its sky ring off the frame is a partial
+            # sky; it is not measured here, so the night's one comp set leaves it out of the whole night
+            why = RING_PAST_EDGE
         measured = None
         if not why:
             try:
@@ -6668,6 +6848,64 @@ def _night_perm_fap(t_mean: np.ndarray, y_mean: np.ndarray, f_lo: float, f_hi: f
     return float((np.sum(powers >= observed - 1e-12) + 1) / (NIGHT_PERM_RANDOM + 1))
 
 
+def in_night_changes(jd, values, nights, min_points: int = 20, chunks: int = 6, nsigma: float = 5.0,
+                     min_mag: float = 0.01) -> list:
+    """2.4.0 fit-in F4 (nit, MP UMa 17 Nov): nights on which the star clearly changes, though no period is
+    significant. The Period box said "the star looks constant at this precision" for a W UMa star that moved
+    0.08 mag in one night, because two short nights cannot pin its period down. For each night with min_points or
+    more points: the point-to-point noise (from the differences of neighbours, so a slow change does not count as
+    noise), the night cut into `chunks` parts in time, and the range of their means. A night changes when that
+    range is over nsigma times the error of a difference of two such means, and over min_mag.
+    Returns [{"night", "range", "noise"}] (largest range first); [] when no night qualifies. Display only."""
+    t = np.asarray(jd, dtype=float)
+    y = np.asarray(values, dtype=float)
+    labels = np.asarray(list(nights))
+    out = []
+    for night in dict.fromkeys(labels.tolist()):
+        sel = (labels == night) & np.isfinite(t) & np.isfinite(y)
+        if int(sel.sum()) < max(min_points, 3 * chunks):
+            continue
+        order = np.argsort(t[sel])
+        yy = y[sel][order]
+        d = np.diff(yy)
+        noise = float(1.4826 * np.median(np.abs(d - np.median(d))) / math.sqrt(2.0))
+        if not (math.isfinite(noise) and noise > 0):
+            continue
+        parts = [p for p in np.array_split(yy, chunks) if p.size >= 3]
+        if len(parts) < 3:
+            continue
+        means = np.array([float(np.mean(p)) for p in parts])
+        n_part = min(p.size for p in parts)
+        rng = float(means.max() - means.min())
+        if rng > max(min_mag, nsigma * noise * math.sqrt(2.0 / n_part)):
+            out.append({"night": night, "range": rng, "noise": noise})
+    return sorted(out, key=lambda r: -r["range"])
+
+
+FAP_SHOWN_FLOOR = 1e-99   # below this a false-alarm probability is printed as "< 1e-99" (it read "0.0e+00")
+
+
+def fap_text(fap, floor=None, nights=None) -> str:
+    """2.4.0 fit-in F4 (nit, John 15 Nov): a false-alarm probability as text. A value too small for the number format
+    (it underflows to 0 on thousands of points) reads "< 1e-99", never "0.0e+00". floor / nights: the permutation
+    test on nightly means cannot go below 1/k!; a value sitting on that floor says so."""
+    try:
+        fap = float(fap)
+    except (TypeError, ValueError):
+        return ""
+    if not math.isfinite(fap):
+        return ""
+    if fap < FAP_SHOWN_FLOOR:
+        return "< 1e-99"
+    text = f"{fap:.1e}"
+    try:
+        if floor is not None and math.isfinite(floor) and fap <= floor * (1 + 1e-9):
+            text += f" (the lowest {int(nights)} nights can show)" if nights else " (the lowest this test can show)"
+    except (TypeError, ValueError):
+        pass
+    return text
+
+
 def period_night_fap(jd, values, nights, best: dict, min_period: float, max_period: float) -> dict:
     """2.2.17 (item 10; review): a false-alarm probability that counts nights, as a conservative heuristic next to
     the point FAP (points of a night share offsets from clouds, extinction and calibration, so ten nights cannot give
@@ -6707,6 +6945,10 @@ def period_night_fap(jd, values, nights, best: dict, min_period: float, max_peri
         y_mean = np.array([float(np.mean(y[labels == n])) for n in names])
         f_hi = min(1.0 / min_period, 1.0 / max(2.0 * night_span, 1e-6))
         out.update(method="nightly means", n_eff=float(k), fap=_night_perm_fap(t_mean, y_mean, 1.0 / max_period, f_hi))
+        # 2.4.0 fit-in F4 (nit): the lowest value this test can give (every ordering of k nights, or the random
+        # orderings above 7 nights), so the page can say "the lowest 6 nights can show" beside a FAP that sits on it
+        out["floor"] = (1.0 / math.factorial(k) if 4 <= k and math.factorial(k) <= NIGHT_PERM_EXACT
+                        else 1.0 / (NIGHT_PERM_RANDOM + 1) if k >= 4 else float("nan"))
         return out
     yc = y.copy()
     for n in names:
@@ -6802,7 +7044,9 @@ def lomb_scargle(jd: np.ndarray, mag: np.ndarray, min_period: float, max_period:
     if len(t) < 8:
         return None
     if not (0 < min_period < max_period):
-        raise ValueError("Period search needs 0 < min period < max period")
+        # 2.4.0 fit-in F4 (sheet sweep): shown after "Period search: " on the status line; says what to fix
+        raise ValueError("the min period must be above 0 and below the max period; correct the two Period search "
+                         "boxes")
     ls = LombScargle(t, y, normalization="standard")
     frequency, power = ls.autopower(
         minimum_frequency=1.0 / max_period,
@@ -6944,17 +7188,21 @@ def recenter_segments(regs: list, scale_arcsec: float | None = None, px_factor: 
           is no re-center: its frames stay in the segment they sit beside, so no segment has under min_hold frames;
       (b) a run that holds within the limits of an EARLIER segment of the same side (where that segment ended, or its
           middle) rejoins it under the same number instead of opening a new one;
+      (a2) (2.4.0 fit-in F4, step 8 nit N1) a short run that already sits at the pointing of the NEXT run that holds
+          (and away from the one it left) takes that run's number: one bad registration just after a re-center no
+          longer leaves 1-4 frames of the new pointing under the old number;
       (c) with no plate scale nothing is looked for ("checked" False): pixels alone cannot tell a dither from a
           re-center.
     Returns {"labels": each frame's segment number (0 = the first pointing; the same number means the same pointing),
     "recenters": [{"index": the first frame of the run that moved, "from": the last frame of the pointing it left,
     "px", "arcsec", "dx", "dy" (stored pixels, from where the old segment ended), "returned": True when it rejoined an
-    earlier segment}], "checked": bool}."""
+    earlier segment}], "checked": bool, "short": [moves that did not hold (2.4.0 cleanup, F4 card 2 E):
+    {"index": first frame, "frames": [frames], "px", "arcsec" (from where the segment it sits beside ended)}]}."""
     n = len(regs)
     labels = [0] * n
     scale, factor = _recenter_scale(scale_arcsec, px_factor)
     if scale is None:
-        return {"labels": labels, "recenters": [], "checked": False}
+        return {"labels": labels, "recenters": [], "checked": False, "short": []}
     min_hold = max(int(min_hold), 1)
     xy = [_reg_xy(r) for r in regs]
     user = [sides[k] if sides is not None else None for k in range(n)]
@@ -6980,8 +7228,10 @@ def recenter_segments(regs: list, scale_arcsec: float | None = None, px_factor: 
         prev = k
     segs: dict[tuple, list] = {}   # (side, number) -> the frames of its runs that held
     found = []
+    short = []   # 2.4.0 cleanup (E): a real move that held under min_hold frames (GSC 13 Nov frames 95-97, 64")
     done = [False] * n
     carry, cur, pending = 0, None, []
+    loose = []   # 2.4.0 fit-in F4 (step 8 nit N1): short runs given the segment they left, until the next run that holds
 
     def give(frames, label):
         for k in frames:
@@ -6992,7 +7242,7 @@ def recenter_segments(regs: list, scale_arcsec: float | None = None, px_factor: 
         if new_block:
             for fr in pending:   # a block without a run that held: no re-center in it
                 give(fr, carry)
-            cur, pending = None, []
+            cur, pending, loose = None, [], []
         head = frames[:min_hold]
         start = middle(head)
         if len(frames) < min_hold or any(far(xy[k], start) for k in head):
@@ -7000,6 +7250,12 @@ def recenter_segments(regs: list, scale_arcsec: float | None = None, px_factor: 
                 pending.append(frames)
             else:
                 give(frames, cur)   # (a) an excursion stays with the segment it left
+                loose.append(frames)
+                was = middle(segs[(run_side, cur)][-min_hold:])
+                if far(start, was):
+                    d = math.hypot(start[0] - was[0], start[1] - was[1])
+                    short.append({"index": frames[0], "frames": list(frames), "px": d * factor, "arcsec": d * scale,
+                                  "side": run_side, "label": cur})
             continue
         best = None
         for (seg_side, label), seg_frames in segs.items():
@@ -7023,11 +7279,21 @@ def recenter_segments(regs: list, scale_arcsec: float | None = None, px_factor: 
             d = math.hypot(ddx, ddy)
             found.append({"index": frames[0], "from": segs[(run_side, cur)][-1], "px": d * factor, "arcsec": d * scale,
                           "dx": ddx * factor, "dy": ddy * factor, "returned": best is not None})
+        if cur is not None and label != cur:
+            # step 8 nit N1: 1-4 frames cut off from this run by one bad registration (B B [bad] B B B B B after a
+            # re-center) already sit at the new pointing: they take its number, not the number of the one they left
+            old = (middle(segs[(run_side, cur)][-min_hold:]), middle(segs[(run_side, cur)]))
+            for fr in loose:
+                if all(not far(xy[k], start) for k in fr) and all(far(xy[k], e) for k in fr for e in old):
+                    give(fr, label)
+                    short[:] = [x for x in short if x["frames"] != fr]   # (it is this re-center's start, not a move)
+                    if found:   # this run's own record (appended just above): the move starts at these frames
+                        found[-1]["index"] = min(found[-1]["index"], fr[0])
         segs.setdefault((run_side, label), []).extend(frames)
         give(frames, label)
         for fr in pending:
             give(fr, label)
-        cur, carry, pending = label, label, []
+        cur, carry, pending, loose = label, label, [], []
     for fr in pending:
         give(fr, carry)
     # a frame that was not aligned takes the number of the measured frame before it on its side, else the one after
@@ -7038,11 +7304,31 @@ def recenter_segments(regs: list, scale_arcsec: float | None = None, px_factor: 
         if near is None:
             near = next((m for m in range(k + 1, n) if done[m] and xy[m] is not None and user[m] == user[k]), None)
         labels[k] = labels[near] if near is not None else 0
-    return {"labels": labels, "recenters": found, "checked": True}
+    short = [{k_: v for k_, v in x.items() if k_ not in ("side", "label")} for x in short]
+    return {"labels": labels, "recenters": found, "checked": True, "short": short}
+
+
+def short_move_text(moves: list, frame_no=None, min_hold: int = RECENTER_HOLD) -> str:
+    """2.4.0 cleanup (F4 card 2, E): one plain line for the pointing moves that held under min_hold frames (not a
+    re-center segment of their own; their frames stay with the pointing they sit beside). frame_no(k) turns a frame
+    index into the number shown to the user (default k + 1). '' when there is none."""
+    if not moves:
+        return ""
+    num = frame_no or (lambda k: k + 1)
+    parts = []
+    for m in moves:
+        fr = [num(k) for k in m["frames"]]
+        where = f"frame {fr[0]}" if len(fr) == 1 else f"frames {fr[0]}–{fr[-1]}"
+        parts.append(f"{where} ({m['arcsec']:.0f}″)")
+    n = len(moves)
+    return (f"The pointing moved at {', '.join(parts)} but held for fewer than {min_hold} frames, so "
+            + ("it is" if n == 1 else "they are") + " not a re-center segment of "
+            + ("its" if n == 1 else "their") + " own: those frames stay with the pointing before them, and a step "
+            "there is not lined up. A move that short is usually a bad alignment or the end of the night.")
 
 
 def mark_recenters(observations: list[Obs], regs: list, scale_arcsec: float | None = None,
-                   px_factor: float = 1.0) -> list[dict]:
+                   px_factor: float = 1.0, out_short: list | None = None) -> list[dict]:
     """Set each point's `jump` (the number of its re-center segment in the night, 0 = the first pointing) from the
     frames' registrations and return the re-centers found: recenter_segments' records plus "before" / "after" (the
     Obs on each side). observations: one night's measured points; regs: their registrations, in the same order. A
@@ -7055,7 +7341,10 @@ def mark_recenters(observations: list[Obs], regs: list, scale_arcsec: float | No
     res = recenter_segments([regs[k] for k in order], scale_arcsec, px_factor, sides=[o.segment or "" for o in pts])
     for o, label in zip(pts, res["labels"]):
         o.jump = int(label)
-    return [dict(j, before=pts[j["from"]], after=pts[j["index"]]) for j in res["recenters"]]
+    found = [dict(j, before=pts[j["from"]], after=pts[j["index"]]) for j in res["recenters"]]
+    if out_short is not None:   # 2.4.0 cleanup (E): the moves that did not hold, with their points
+        out_short.extend(dict(m, points=[pts[k] for k in m["frames"]]) for m in res.get("short") or [])
+    return found
 
 
 def frame_jump(reg, segment: str, others: list, scale_arcsec: float | None = None, px_factor: float = 1.0):
@@ -7129,7 +7418,7 @@ def night_steps(observations: list[Obs], values: list[float], use: list[bool] | 
                     prev, prev_t = cand, max(before)
             pkey, ppts = prev
             med = float(np.median([p[1] for p in pts]))
-            steps.append({"kind": STEP_FLIP if key[0] != pkey[0] else STEP_RECENTER, "part": key,
+            steps.append({"kind": STEP_FLIP if key[0] != pkey[0] else STEP_RECENTER, "part": key, "prev": pkey,
                           "offset": med - float(np.median([p[1] for p in ppts])), "shift": med - first,
                           "n_before": len(ppts), "n_after": len(pts)})
         out[night] = steps
@@ -7344,90 +7633,178 @@ def ensemble_merr(obs: Obs, selection: list[str], comp_names: list[str], aliases
     return math.sqrt(obs.target_var + total / len(selection) ** 2 + floor)
 
 
-# 2.3.0 (#50): a comp measured in fewer frames of a night than this cannot be tied to the other comps (its own offset
-# from them is not known well enough), so it is left out of that whole night; the night's level then comes from the
-# other comps.
+# 2.4.0 fit-in F4 (#79 item 4, m218; John 14 and 26 Nov): ONE COMP SET PER NIGHT. A chosen comp that is not measured
+# in every frame of a night (off the frame edge, clipped, no flux), or whose raw peak reaches the linear limit in
+# any frame, is left out of that WHOLE night; the night stands on the comps measured in every frame. This replaces
+# the 2.3.0 (#50) tie-in, which kept a part-night comp by putting each frame on the night's scale.
+# The two old numbers stay as names only (transit_core keeps the same pair; tests/test_235.py).
 COMP_TIE_MIN_FRAMES = 5
-COMP_NIGHT_SHARE = 0.5   # measured in fewer than this share of a night's frames: left out of that whole night
+COMP_NIGHT_SHARE = 0.5
+NIGHT_SET_MIN = 2        # fewer comps than this left for a night is worth a ⚠ (one comp has no cross-check)
+
+
+def night_set(m: np.ndarray, over=None, rows=None, soft=None) -> dict:
+    """2.4.0 fit-in F4 (#79 item 4): the one comp set of a night from m (frames x comps instrumental magnitudes, NaN
+    = not measured in that frame). over: optional frames x comps booleans (raw peak at or over the linear limit).
+
+    Frames that count: `rows` (booleans; the frames with the target measured) when given, else those with at
+    least one of the comps measured. A comp counts for the night only when it is measured in every such frame and
+    is over the limit in none. When that leaves no comp at all (every comp is missing somewhere), the comps
+    measured in the most frames are kept ("few") and the frames without them get no comparison.
+    Returns {"keep": [column numbers], "missing": {column: frames missing}, "over": {column: frames over},
+    "few": [columns kept although not in every frame], "frames": the frames that count}.
+    F4 review S1: soft (frames x comps booleans) marks a comp missing from a frame for that frame's own reason (no
+    flux above sky: a cloud frame, a faint comp), not because it left the frame. Such a frame does not put the comp
+    out of the night: it stays in the set and that frame gets no comparison (as any frame without all the comps)."""
+    m = np.asarray(m, dtype=float)
+    if m.ndim != 2 or m.shape[0] == 0 or m.shape[1] == 0:
+        return {"keep": [], "missing": {}, "over": {}, "few": [], "frames": 0}
+    ok = np.isfinite(m)
+    rows = ok.any(axis=1) if rows is None else (np.asarray(rows, dtype=bool) | ok.any(axis=1))
+    n_rows = int(rows.sum())
+    lost = ~ok
+    if soft is not None:
+        sf = np.asarray(soft, dtype=bool)
+        if sf.shape == m.shape:
+            lost = lost & ~sf
+    miss = {j: int(lost[rows, j].sum()) for j in range(m.shape[1])}
+    hot = {j: 0 for j in range(m.shape[1])}
+    if over is not None:
+        ov = np.asarray(over, dtype=bool)
+        if ov.shape == m.shape:
+            hot = {j: int(ov[:, j].sum()) for j in range(m.shape[1])}
+    measured = [j for j in range(m.shape[1]) if ok[:, j].any()]
+    keep = [j for j in measured if miss[j] == 0 and hot[j] == 0]
+    few = []
+    if not keep:
+        # no comp is clean in every frame: stand on the best there is, and say so
+        cand = [j for j in measured if hot[j] == 0] or measured
+        if cand:
+            best = min(miss[j] for j in cand)
+            few = [j for j in cand if miss[j] == best]
+            keep = list(few)
+    return {"keep": keep, "missing": {j: c for j, c in miss.items() if c and j in measured},
+            "over": {j: c for j, c in hot.items() if c}, "few": few, "frames": n_rows}
+
+
+def night_set_reason(missing: int, over: int, frames: int, edge: bool = True, ring: bool = False) -> str:
+    """2.4.0 fit-in F4: why a comp is out for the night, in plain words. F4 review S1: edge=False when SHOBS-P has no
+    reason on file for the missing frames (a night reduced before 2.3.0): it does not say the star left the frame.
+    2.4.0 cleanup (#119): ring=True when every missing frame is the one edge rule's (sky ring past the edge)."""
+    parts = []
+    if missing and edge and ring:
+        parts.append(f"its sky ring runs past the frame edge in {missing} of {frames} frame{'s' if frames != 1 else ''}")
+    elif missing and edge:
+        parts.append(f"missing from {missing} of {frames} frame{'s' if frames != 1 else ''} (off the frame or "
+                     "its edge)")
+    elif missing:
+        parts.append(f"not measured in {missing} of {frames} frame{'s' if frames != 1 else ''}")
+    if over:
+        parts.append(f"over the linear limit in {over} frame{'s' if over != 1 else ''}")
+    return " and ".join(parts)
+
+
+def _edge_drop_reason(reason: str) -> bool:
+    """F4 review S1: a comp_drop reason that means the comp left the frame (aperture_clip_reason and
+    reduce_frame's outside-the-frame words), not a reason of that frame alone (no flux above sky)."""
+    r = str(reason or "").lower()
+    return "edge" in r or "outside the frame" in r or "off the frame" in r
 
 
 def night_ensemble(points: list[Obs], selection: list[str], comp_names: list[str], aliases: dict | None = None,
-                   absent_out: bool = False, min_frames: int = COMP_TIE_MIN_FRAMES) -> dict:
-    """2.3.0 (#50): the comp ensemble frame by frame for ONE night, when a comp is missing from some frames (off the
-    frame edge, clipped, no flux).
+                   absent_out: bool = False, min_frames: int = COMP_TIE_MIN_FRAMES,
+                   linear_limit: float | None = None) -> dict:
+    """The comp ensemble frame by frame for ONE night.
 
-    A frame with every chosen comp keeps the plain mean of their instrumental magnitudes. A frame without some of
-    them gets the mean the full set would have had: each comp j is put on the night's scale by its own offset a_j
-    (its median, over the night, above the frame's level P_f), the frame's level P_f is the mean of (inst - a_j) over
-    the comps present, and the ensemble is P_f + mean(a_j). So the ensemble (and the light curve) has no step when a
-    comp leaves or comes back; only the noise grows a little. A full frame gives exactly mean(inst) whatever the a_j.
+    2.4.0 fit-in F4 (#79 item 4, m218): one comp set per night (night_set). A chosen comp missing from any frame
+    of the night, or (with linear_limit, raw ADU) with its raw peak at or over the limit in any frame, is "out":
+    left out of the whole night. Every frame is then the plain mean of the same comps, so nothing has to be tied
+    and the light curve cannot step when a comp leaves the frame. (2.3.0 #50 tied a part-night comp in; min_frames
+    is kept for old callers and no longer used.)
 
     Comps with no measurement on the night are "absent" (absent_out False: every frame of the night is left without
-    a comparison, as before #50; True: treated like the untied comps below). Comps measured in fewer than min_frames
-    frames are "out": left out of the whole night (too few frames to tie them).
+    a comparison, as before; True: left out like the others).
     Returns {"ens": [ensemble inst mag per point, NaN = no comp], "present": [[names used per point]],
-    "use": [the comps the night's ensemble stands on], "out": [...], "absent": [...]}."""
+    "use": [the comps the night's ensemble stands on], "out": [...], "absent": [...], "few": [comps kept although
+    not in every frame, because no comp was], "why": {name: plain reason it is out}}."""
     n = len(points)
     sel = list(dict.fromkeys(selection))
     m = np.array([[star_inst(o, name, comp_names, aliases) for name in sel] for o in points], dtype=float)
     m = m.reshape(n, len(sel))
     counts = np.isfinite(m).sum(axis=0) if n else np.zeros(len(sel), dtype=int)
     absent = [name for name, c in zip(sel, counts) if c == 0]
-    # The rule: out of the whole night when measured in fewer than min_frames frames, or in fewer than half of them
-    # (missing for most of the night, the comp would only add a seam; the night stands on the others throughout).
-    out = [name for name, c in zip(sel, counts) if 0 < c and (c < min(min_frames, n) or c < COMP_NIGHT_SHARE * n)]
+    over = None
+    if linear_limit is not None and math.isfinite(float(linear_limit)) and n:
+        aliases_ = aliases or {}
+        over = np.zeros(m.shape, dtype=bool)
+        for f, o in enumerate(points):
+            peaks = getattr(o, "raw_peaks", None) or {}
+            if not peaks:
+                continue
+            for j, name in enumerate(sel):
+                v = next((peaks.get(k) for k in [name] + list(aliases_.get(name, ())) if peaks.get(k) is not None),
+                         None)
+                try:
+                    over[f, j] = v is not None and math.isfinite(float(v)) and float(v) >= float(linear_limit)
+                except (TypeError, ValueError):
+                    pass
+    # F4 review S1: why each comp is missing from each frame (Obs.comp_drop, 2.3.0 on): a frame's own reason (no
+    # flux) is "soft" and never puts the comp out of the night; no reason on file = an older night
+    soft = np.zeros(m.shape, dtype=bool)
+    unknown = np.zeros(m.shape, dtype=bool)
+    ring = np.zeros(m.shape, dtype=bool)   # 2.4.0 cleanup (#119): missing by the one edge rule (ring past the edge)
+    for f, o in enumerate(points):
+        drops = getattr(o, "comp_drop", None) or {}
+        for j, name in enumerate(sel):
+            if math.isfinite(m[f, j]):
+                continue
+            r = next((drops.get(k) for k in [name] + list((aliases or {}).get(name, ())) if drops.get(k)), None)
+            if r is None:
+                unknown[f, j] = True
+            elif not _edge_drop_reason(r):
+                soft[f, j] = True
+            elif str(r) == RING_PAST_EDGE:
+                ring[f, j] = True
+    rows = [math.isfinite(o.target_inst) for o in points]
+    ns = night_set(m, over, rows=rows, soft=soft)
+    rws = np.asarray(rows, dtype=bool) | np.isfinite(m).any(axis=1) if n else np.zeros(0, dtype=bool)
+    miss_f = ~np.isfinite(m) & ~soft & rws[:, None] if n else np.zeros(m.shape, dtype=bool)
+    why = {sel[j]: night_set_reason(ns["missing"].get(j, 0), ns["over"].get(j, 0), ns["frames"],
+                                    edge=not bool((unknown[rws, j]).any()),
+                                    ring=bool(miss_f[:, j].any()) and bool(ring[miss_f[:, j], j].all()))
+           for j in set(ns["missing"]) | set(ns["over"]) if j not in ns["keep"]}
+    out = [name for name in sel if name in why]
+    few = [sel[j] for j in ns["few"]]
     if absent and not absent_out:
-        return {"ens": [float("nan")] * n, "present": [[] for _ in points], "use": [], "out": out, "absent": absent}
-    keep = [j for j, name in enumerate(sel) if name not in absent and name not in out]
-    few = []
-    if not keep and out:
-        # 2.3.0 review fix: leaving the few-frame comps out would leave the night with no comp at all (2.2.21 derived
-        # those frames): keep them, used in the frames where they were measured ("few" says which).
-        few, out = list(out), []
-        keep = [j for j, name in enumerate(sel) if name in few]
+        return {"ens": [float("nan")] * n, "present": [[] for _ in points], "use": [], "out": out, "absent": absent,
+                "few": [], "why": why}
+    keep = list(ns["keep"])
     if not keep:
         return {"ens": [float("nan")] * n, "present": [[] for _ in points], "use": [], "out": out, "absent": absent,
-                "few": few}
+                "few": few, "why": why}
     mk = m[:, keep]
-    ok = np.isfinite(mk)
-    a = np.zeros(len(keep))
-    full = ok.all(axis=1)
-    with np.errstate(invalid="ignore"):
-        for _ in range(12):
-            level = np.array([omean(mk[f, ok[f]] - a[ok[f]]) if ok[f].any() else np.nan for f in range(n)])
-            new_a = np.array([float(np.median(mk[ok[:, j], j] - level[ok[:, j]])) for j in range(len(keep))])
-            new_a -= omean(new_a)
-            if np.allclose(new_a, a, atol=1e-7):
-                a = new_a
-                break
-            a = new_a
-    ens = []
-    present = []
-    for f in range(n):
-        names = [sel[keep[j]] for j in range(len(keep)) if ok[f, j]]
-        present.append(names)
-        if not ok[f].any():
-            ens.append(float("nan"))
-        elif full[f]:
-            ens.append(omean(mk[f]))   # step 6c: order-free, as reduce_frame
-        else:
-            ens.append(omean(mk[f, ok[f]] - a[ok[f]]) + omean(a))
-    return {"ens": ens, "present": present, "use": [sel[j] for j in keep], "out": out, "absent": absent, "few": few}
+    full = np.isfinite(mk).all(axis=1)
+    use = [sel[j] for j in keep]
+    ens = [omean(mk[f]) if full[f] else float("nan") for f in range(n)]   # step 6c: order-free, as reduce_frame
+    present = [list(use) if full[f] else [] for f in range(n)]
+    return {"ens": ens, "present": present, "use": use, "out": out, "absent": absent, "few": few, "why": why}
 
 
 def recompute_with_comps(observations: list[Obs], selection: list[str], comp_names: list[str],
-                         catalog: dict[str, float], aliases: dict | None = None, absent_out: bool = False) -> dict:
+                         catalog: dict[str, float], aliases: dict | None = None, absent_out: bool = False,
+                         linear_limit: float | None = None) -> dict:
     """Re-derive every magnitude (and the check star) from the chosen comps.
 
     selection: names of the comps / spares to use as the ensemble.
     catalog: catalog magnitude for each name, in the band measured.
-    2.3.0 (#50): night by night (night_ensemble). A frame missing some chosen comps (off the frame edge, clipped) is
-    derived from the comps present, put on the night's scale, so no step appears; a frame with none of them, or a
-    night where a chosen star was never measured (another field's comp; absent_out=True treats it as left out of the
-    night instead), gets mag NaN and the flag 'nocomp'. A chosen comp measured in fewer than COMP_TIE_MIN_FRAMES
-    frames of a night is left out of that night.
-    Returns {"done": n, "missing": n, "missing_nights": [...], "partial": frames derived from fewer comps,
-    "night_out": {night: [comps left out of the whole night]}}.
+    2.4.0 fit-in F4 (#79 item 4, m218): night by night, ONE comp set per night (night_ensemble). A chosen comp that
+    is missing from any frame of a night (off the frame edge, clipped), or over linear_limit (raw ADU, when given)
+    in any frame, is left out of that whole night; every frame of the night is the plain mean of the same comps.
+    A frame with none of them, or a night where a chosen star was never measured (another field's comp;
+    absent_out=True treats it as left out of the night instead), gets mag NaN and the flag 'nocomp'.
+    Returns {"done": n, "missing": n, "missing_nights": [...], "partial": 0 (no frame is derived from fewer comps
+    any more), "night_out": {night: [comps left out of the whole night]}, "night_why": {night: {comp: reason}},
+    "night_use": {night: [the night's comps]}, "night_few": {night: [comps kept although not in every frame]}}.
     """
     if not selection:
         raise ValueError("Choose at least one comparison star")
@@ -7437,14 +7814,18 @@ def recompute_with_comps(observations: list[Obs], selection: list[str], comp_nam
     done = missing = partial = 0
     missing_nights = set()
     night_out = {}
-    night_few = {}   # 2.3.0 review fix: comps kept although measured in few frames (the night's only comps)
+    night_few = {}   # comps kept although not measured in every frame (no comp of the night was)
+    night_why, night_use = {}, {}   # 2.4.0 fit-in F4: why each comp is out, and the night's set
     by_night: dict = {}
     for obs in observations:
         by_night.setdefault(obs.night, []).append(obs)
     for night, pts in by_night.items():
-        ne = night_ensemble(pts, selection, comp_names, aliases, absent_out=absent_out)
+        ne = night_ensemble(pts, selection, comp_names, aliases, absent_out=absent_out, linear_limit=linear_limit)
         if ne["out"] or (absent_out and ne["absent"]):
             night_out[night] = list(ne["out"]) + (list(ne["absent"]) if absent_out else [])
+        if ne.get("why"):
+            night_why[night] = dict(ne["why"])
+        night_use[night] = list(ne["use"])
         if ne.get("few"):
             night_few[night] = list(ne["few"])
         use = ne["use"]
@@ -7473,7 +7854,59 @@ def recompute_with_comps(observations: list[Obs], selection: list[str], comp_nam
                 done += 1
             obs.flag = " ".join(words)
     return {"done": done, "missing": missing, "missing_nights": sorted(missing_nights), "partial": partial,
-            "night_out": night_out, "night_few": night_few}
+            "night_out": night_out, "night_few": night_few, "night_why": night_why, "night_use": night_use}
+
+
+def night_out_lines(result: dict, night_label=None, min_comps: int = NIGHT_SET_MIN) -> list:
+    """2.4.0 fit-in F4 (#79 item 4, m218): one line per night with a comp left out, from recompute_with_comps'
+    result. Plain ("  …") while the night keeps min_comps comps or more, "⚠ …" when it is left with fewer (or stands
+    on comps that are not in every frame). night_label(night) -> the night's name on the page."""
+    lab = night_label or (lambda nt: str(nt))
+    lines = []
+    for night in sorted(set(result.get("night_out") or {}) | set(result.get("night_few") or {}), key=str):
+        names = list((result.get("night_out") or {}).get(night) or [])
+        why = (result.get("night_why") or {}).get(night) or {}
+        use = list((result.get("night_use") or {}).get(night) or [])
+        few = list((result.get("night_few") or {}).get(night) or [])
+        said = "; ".join(f"{n}: {why[n]}" if why.get(n) else f"{n}: not measured that night" for n in names)
+        k = len(use)
+        if few:
+            lines.append(f"⚠ {lab(night)}: no comp was measured in every frame. The night stands on "
+                         f"{', '.join(few)}; the frames without {'it' if len(few) == 1 else 'them'} have no "
+                         "magnitude. Choose comps that stay on the frame all night (Use comps…)."
+                         + (f" Left out: {said}." if said else ""))
+        elif names and k < min_comps:
+            lines.append(f"⚠ {lab(night)}: left out of the whole night: {said}. That leaves "
+                         + (f"only {use[0]}" if k == 1 else "no comp") + ". Add a comp that stays on the frame and "
+                         "under the linear limit all night (Use comps…, or a spare comp).")
+        elif names:
+            lines.append(f"  {lab(night)}: left out of the whole night: {said}. The night uses "
+                         f"{', '.join(use)} in every frame.")
+    return lines
+
+
+def clear_out_comp_flags(points: list[Obs], use: list[str], comp_names: list[str], sat_limit: float) -> int:
+    """2.4.0 fit-in F4 (#79 item 4): a frame flagged 'compsat' only because of a comp that is now out for the whole
+    night is not a saturated measurement any more: the flag comes off when none of the night's comps (use) has a
+    raw peak at or over sat_limit in that frame. Frames with no per-star raw peaks are left alone. Returns the
+    frames changed."""
+    changed = 0
+    use = set(use)
+    for o in points:
+        words = o.flag.split()
+        peaks = getattr(o, "raw_peaks", None) or {}
+        if "compsat" not in words or not peaks or not use:
+            continue
+        hot = False
+        for name in comp_names:
+            v = peaks.get(name)
+            if name in use and v is not None and math.isfinite(float(v)) and float(v) >= sat_limit:
+                hot = True
+        if not hot:
+            o.flag = " ".join(w for w in words if w != "compsat")
+            o.saturated = "sat" in words
+            changed += 1
+    return changed
 
 
 def comp_drop_summary(points: list[Obs], labels: list[str] | None = None) -> dict:
@@ -7668,6 +8101,25 @@ def flip_like_turns(angles: list[float], labels: list[str], times: list[float] |
         if abs(d) - expected >= excess:
             out.append({"before": labels[p], "after": labels[q], "turn": abs(d)})
     return out
+
+
+def mark_flip_by_turn(points: list[Obs]) -> int:
+    """2.4.0 fit-in F4 (#79 item 8d): on a night whose alignment followed the field's turn (Mount set to Alt-az)
+    and that held a ~180° turn in one frame gap (flip_like_turns), the frames turned by more than 90° against the
+    reference frame are the meridian flip's other side: their segment becomes "flip", as a German-mount run marks
+    them. Each point's turn is its _turn (degrees against the reference; None = not known, left alone). Returns
+    the frames marked."""
+    n = 0
+    for o in points:
+        a = getattr(o, "_turn", None)
+        if a is None or not math.isfinite(float(a)):
+            continue
+        d = ((float(a) + 180.0) % 360.0) - 180.0
+        if abs(d) > 90.0:
+            if o.segment != "flip":
+                o.segment = "flip"
+            n += 1
+    return n
 
 
 def remap_night_comps(points: list[Obs], night_comps: list[str], series_comps: list[str]) -> int:
@@ -7964,6 +8416,74 @@ def field_variables(ra_deg: float, dec_deg: float, radius_deg: float) -> tuple[l
     return found, answered
 
 
+def merge_known_variables(known: list[dict], tol_arcsec: float) -> list[dict]:
+    """2.4.0 cleanup (F4 card 3, G): one entry per star. Entries (VSX, SIMBAD, or two VSX names) within tol_arcsec of
+    each other are the same star: merged into the first (a VSX entry first), with every name ("name": "A / B"),
+    every source ("source": "VSX + SIMBAD"), the descriptions joined, and the originals in "members". A list that
+    was merged already is returned as it is (idempotent)."""
+    order = sorted(range(len(known)), key=lambda i: (not str(known[i].get("source") or "").startswith("VSX"), i))
+    groups: list[list[dict]] = []
+    for i in order:
+        k = known[i]
+        try:
+            ra, dec = float(k["ra"]), float(k["dec"])
+        except (KeyError, TypeError, ValueError):
+            groups.append([k])
+            continue
+        for g in groups:
+            try:
+                if sky_separation_arcsec(ra, dec, float(g[0]["ra"]), float(g[0]["dec"])) <= tol_arcsec:
+                    g.append(k)
+                    break
+            except (KeyError, TypeError, ValueError):
+                continue
+        else:
+            groups.append([k])
+    out = []
+    for g in groups:
+        if len(g) == 1:
+            out.append(g[0])
+            continue
+        first = dict(g[0])
+        names = list(dict.fromkeys(str(m.get("name") or "") for m in g if m.get("name")))
+        sources = list(dict.fromkeys(str(m.get("source") or "") for m in g if m.get("source")))
+        descs = []
+        for m in g:
+            d = (f"{m.get('type', '')} ({m.get('desc', '')})" if m.get("source") == "SIMBAD" else m.get("desc", ""))
+            if d and d not in descs:
+                descs.append(d)
+        first.update(name=" / ".join(names), source=" + ".join(sources), merged_desc="; ".join(descs),
+                     members=[dict(m) for m in g])
+        if first.get("period") is None:
+            first["period"] = next((m.get("period") for m in g if m.get("period")), None)
+        out.append(first)
+    return out
+
+
+def known_not_measured_why(xy, left_out, shape, edge: float, tol_px: float, cap_reached: bool, cap: int) -> str:
+    """2.4.0 cleanup (F4 card 3, G): why a known variable in the frame has no scan star, in the words of the Known
+    variables window. xy: its pixel position; left_out: [(x, y, "edge" / "crowded" / "excluded")] for the detected
+    stars the scan did not measure; edge: the scan's edge margin (px); tol_px: how near a detected star must be."""
+    x, y = float(xy[0]), float(xy[1])
+    h, w = int(shape[0]), int(shape[1])
+    near = None
+    for lx, ly, why in left_out or ():
+        d = math.hypot(lx - x, ly - y)
+        if d <= tol_px and (near is None or d < near[0]):
+            near = (d, why)
+    if near is not None:
+        return {"edge": f"not measured: too near the frame edge (within {edge:.0f} px, where its sky ring is cut)",
+                "crowded": "not measured: left out as crowded (a neighbor's light reaches its aperture or sky ring; "
+                           "untick 'Leave out crowded stars' to measure it)",
+                "excluded": "not measured: left out by hand (Exclude)"}.get(near[1], "not measured")
+    if not (edge <= x < w - edge and edge <= y < h - edge):
+        return f"not measured: too near the frame edge (within {edge:.0f} px, where its sky ring is cut)"
+    if cap_reached:
+        return (f"not measured: fainter than the brightest {cap} stars the scan measured (raise Most stars to "
+                "measure), or not detected")
+    return "not measured: not detected on the reference frame (too faint, or merged with a brighter neighbor)"
+
+
 def flag_variables(stars: list[dict], variables: list[dict], tol_arcsec: float = 6.0) -> int:
     """Mark catalog stars that sit on a known or suspected variable: star['variable'] = [matches]."""
     flagged = 0
@@ -8076,17 +8596,67 @@ def period_range_check(expected, lo: float, hi: float):
     return out, (new_lo, new_hi)
 
 
+def _round_range(v: float, up: bool) -> float:
+    """v to 2 significant figures, never rounded the wrong way (a widened range must still hold the period)."""
+    r = float(f"{v:.2g}")
+    if up and r < v:
+        r = float(f"{v * 1.05:.2g}")
+    if not up and r > v:
+        r = float(f"{v * 0.95:.2g}")
+    return r
+
+
+def period_range_follow(lo: float, hi: float, known, span_days: float) -> dict:
+    """2.4.0 fit-in F4 (#79 item 8c): the period search follows the known period. known: [(label, days)] (VSX, the
+    series file, the saved times, the marked periods). A known period outside lo-hi, or so close to an end that the
+    search would call it "at the edge" (lomb_scargle: >= 0.9 x max, <= 1.05 x min), widens the range to hold it
+    with room (max 1.25 x the period, min 0.8 x). A period longer than half the data span cannot be tested by any
+    range (a Mira's 332 d on 3 nights): the range is left alone for it and it comes back in "too_long".
+    Returns {"lo", "hi", "widened": [(label, days)] that moved an end, "too_long": [(label, days)]}."""
+    out = {"lo": float(lo), "hi": float(hi), "widened": [], "too_long": []}
+    seen = set()
+    for label, p in known or ():
+        try:
+            p = float(p)
+        except (TypeError, ValueError):
+            continue
+        if not (math.isfinite(p) and p > 0) or (label, round(p, 9)) in seen:
+            continue
+        seen.add((label, round(p, 9)))
+        if 1.05 * out["lo"] < p < 0.9 * out["hi"]:
+            continue
+        if not (span_days and math.isfinite(span_days) and p <= span_days / 2.0):
+            if not (lo <= p <= hi):
+                out["too_long"].append((label, p))
+            continue
+        if p >= 0.9 * out["hi"]:
+            out["hi"] = max(out["hi"], _round_range(1.25 * p, up=True))
+        if p <= 1.05 * out["lo"]:
+            out["lo"] = min(out["lo"], _round_range(0.8 * p, up=False))
+        out["widened"].append((label, p))
+    return out
+
+
+def period_range_note(old: tuple, new: tuple, widened) -> str:
+    """The plain line for a search range that followed the known period (Period box row, Log line)."""
+    what = ", ".join(f"{lab} {p:.5g} d" for lab, p in widened)
+    return (f"searched {new[0]:g}–{new[1]:g} d: widened from {old[0]:g}–{old[1]:g} d to cover {what}")
+
+
 def period_edge_text(ls: dict) -> str:
-    """A caution when the best period sits at the edge of the search range, or '' when it does not."""
+    """A plain note when the best period sits at the edge of the search range, or '' when it does not.
+    2.4.0 fit-in F4 (8c): a known period (VSX, the series, the saved times) widens the range by itself, so this is
+    left for a star with no known period; it says what to do and carries no mark."""
     if not ls or not ls.get("edge"):
         return ""
     if ls["edge"] == "max":
         return (f"The best period ({ls['period_days']:.4g} d) is at the long end of the search (max "
-                f"{ls['max_period']:g} d). The true period may be longer, or this is a slow trend rather than a "
-                "period. Raise the max period and refit; longer periods need more nights.")
+                f"{ls['max_period']:g} d), and no known period says where to look. It may be longer, or a slow "
+                "trend and no period at all. To test it, raise the max period and press Refit period; longer "
+                "periods need more nights.")
     return (f"The best period ({ls['period_days']:.4g} d) is at the short end of the search (min "
-            f"{ls['min_period']:g} d). The true period may be shorter; lower the min period and refit "
-            "(the frames must be closer together than half the period).")
+            f"{ls['min_period']:g} d), and no known period says where to look. It may be shorter. To test it, lower "
+            "the min period and press Refit period (the frames must be closer together than half the period).")
 
 
 def aperture_test_stats(mags_by_r: dict, ref_label: str, has_comp2: bool, boot: int = 400, seed: int = 1) -> dict:
@@ -8102,8 +8672,9 @@ def aperture_test_stats(mags_by_r: dict, ref_label: str, has_comp2: bool, boot: 
 
     def series(m):
         comps = m[:, 1] if (not has_comp2 or ref_label == "comp 2") else np.nanmean(m[:, 1:3], axis=1)
-        other = m[:, 3] if ref_label in ("check star", "field star") else (m[:, 2] if ref_label == "comp 2"
-                                                                            else m[:, 0])   # 2.2.19: field star
+        # 2.4.0 fit-in F4 (m627): "steadiest spare (name)" is judged in the check star's place (column 3)
+        judged = ref_label in ("check star", "field star") or ref_label.startswith("steadiest spare")
+        other = m[:, 3] if judged else (m[:, 2] if ref_label == "comp 2" else m[:, 0])   # 2.2.19: field star
         return other - comps, m[:, 0] - comps
 
     ref = np.array([series(mags_by_r[r][:n])[0] for r in radii])
@@ -8224,7 +8795,8 @@ def aavso_report(
     star = _field(star_id)
     base_notes = (notes or "").replace(",", ";").replace("|", ";").strip()
     if ensemble:
-        base_notes = (base_notes + "; " if base_notes else "") + "ens " + " ".join(_field(c.name, 15) for c in comps)
+        base_notes = (base_notes + "; " if base_notes else "") + "ens " + " ".join(_field(c.name) for c in comps)   # 2.4.0 fit-in F4 (nit, 15 Nov): each name in
+        # full, as in CNAME / KNAME (30 characters); a cut of 15 shortened "APASS J024816.7+504250" in the notes
     for obs in observations:
         if not math.isfinite(obs.mag):
             continue
@@ -8544,7 +9116,7 @@ def write_demo_set(folder: str, n_lights: int = 40) -> dict:
     After a superpixel debayer they sit near (35, 45), (70, 50), (55, 75).
     """
     if fits is None:
-        raise RuntimeError("astropy is required to write demo FITS")
+        raise need_astropy("writing the sample frames")
     rng = np.random.default_rng(7)
     h, w = 180, 220
     bias_level = 100.0
@@ -9185,6 +9757,7 @@ def parse_coordinates(text: str):
 # (the scan's "Suspect at (x normal)" box) OR at SUSPECT_EXCESS_CHI2 x the chi2nu that stars as bright show against
 # their own errors that night. Tuned on the 13-14 Nov GSC 03308-00462 scan: S033 (APASS J024812.2+505255, a delta Sct
 # found by eye at 2.06x) has excess chi2nu 2.78; at 2.5 that night has 10 Suspects of 693 usable stars (2 by 3x).
+# 2.4.0 fit-in F4 (#115): checked again on both nights with the error floor in; 2.5 stands (see SCAN_FLAT_FLOOR_MAG).
 SUSPECT_FACTOR = 3.0
 SUSPECT_EXCESS_CHI2 = 2.5
 CHI2_TERM_CAP = 25.0   # one point adds at most 5 sigma squared to chi2 (a cosmic ray or hot pixel stays one point)
@@ -9208,6 +9781,91 @@ def scan_mag_errors(flux, sky_noise, electrons) -> np.ndarray:
         var = noise ** 2 + np.clip(flux, 0.0, None) / k
         err = 1.0857362 * np.sqrt(var) / flux
     return np.where((flux > 0) & np.isfinite(err) & (err > 0), err, np.nan)
+
+
+# 2.4.0 fit-in F4 (#115 finish, John 26 Nov; RESULTS-CHANGING for Discovery): the scan's per-point errors get a
+# floor, so they no longer read low on the brightest stars (photon noise alone gave chi2nu 5-10 there, and the per-point
+# 5 sigma cap then sat too tight on a bright low-amplitude variable). Two terms, in quadrature with the photon and sky
+# noise: each frame's scintillation (the modified Young formula, scintillation_sigma: aperture, airmass, exposure,
+# site height; every star twinkles on its own, and the zero point is a median over many stars, so the star's own
+# scintillation is the whole term) and a flat-field floor, the same for every point.
+# SCAN_FLAT_FLOOR_MAG is the tunable constant: 0.003 mag (0.3 %) is a usual flat-field / pixel-to-pixel residual for
+# an amateur CMOS with sky or panel flats. The normalise-then-cap of step 7b still runs after the floor, so a floor
+# that is too low only leaves more for that widening to do, and a floor that is too high flattens the bright stars'
+# chi2nu towards the same typical value for all of them (the excess is a ratio to stars as bright, so it does not make
+# Suspects by itself). 0 switches the flat-field term off.
+# RETUNE on real nights (fit-in F4, 26 Nov 2026): the two 97-frame GSC 03308-00462 scans (13-14 and 14-15 Nov, 180 s,
+# ASI2600MC TG, 356 mm; about 710 ordinary stars a night = usable, unsaturated, under 2x normal scatter, not in VSX).
+# With and without the floor the ordinary stars' excess chi2nu is the same to 0.04 (99th percentile 2.11 / 2.08 with
+# it, 2.13 / 2.12 without), and 0.006 instead of 0.003 changes no more than that, so the floor stays 0.003. The level
+# stays 2.5 too: stars never near a frame edge have their 99.5th percentile at 2.06 / 2.02, and at 2.5 the own-errors
+# test alone lists 7 and 3 ordinary stars (3 and 2 away from the edges; four of the 13 Nov ones drifted to the frame
+# edge on a night that drifted 215 px). 3.0 would list 4 and 3, a small gain, and would put S033 at risk: it reads
+# 4.27 and 5.85 on these scans, but 3.00 on 13 Nov without its four cloud frames and 2.66-2.78 in John's own saved
+# scans of that night. The known short-period variables on the frame stay Suspects on both nights (GSC 03308-00462
+# 3.4 / 12.4, the two BEST EW stars over 10).
+SCAN_FLAT_FLOOR_MAG = 0.003
+
+
+def scan_error_floor(airmass=None, exptime_s=None, aperture_m=None, altitude_m: float = 0.0,
+                     flat_floor: float | None = None) -> float:
+    """2.4.0 fit-in F4 (#115): the magnitude error added in quadrature to every star's error on one scan frame:
+    scintillation (when the aperture, the airmass and the exposure are known; a stack passes its total exposure) and
+    the flat-field floor (SCAN_FLAT_FLOOR_MAG unless given). Never NaN: a term that is not known counts 0."""
+    ff = SCAN_FLAT_FLOOR_MAG if flat_floor is None else flat_floor
+    try:
+        ff = float(ff)
+    except (TypeError, ValueError):
+        ff = 0.0
+    if not (math.isfinite(ff) and ff > 0):
+        ff = 0.0
+    sc = 1.0857362 * scintillation_sigma(aperture_m, airmass, exptime_s, altitude_m or 0.0)
+    if not (math.isfinite(sc) and sc > 0):
+        sc = 0.0
+    return math.hypot(ff, sc)
+
+
+def scan_frame_floor(header: dict, jd: float, exptime_s: float, setup: dict | None) -> float:
+    """2.4.0 fit-in F4 (#115): scan_error_floor for one scan frame. setup (read on the window thread): aperture_m,
+    altitude_m, lat, lon and the field's ra_hours / dec_deg (used when the header carries no pointing); any of them
+    may be missing: the scintillation term is then 0 and the flat-field floor still counts. The airmass is worked
+    out as a photometry run does (reduce_frame: the header's pointing, the site, the frame's time)."""
+    setup = setup or {}
+    am = None
+    try:
+        ra_h = _header_float(header or {}, "RA_HRS")
+        if ra_h is None:
+            ra_deg = _header_float(header or {}, "OBJCTRA_DEG", "RA")
+            ra_h = ra_deg / 15.0 if ra_deg is not None else setup.get("ra_hours")
+        dec = _header_float(header or {}, "DEC", "OBJDEC")
+        if dec is None:
+            dec = setup.get("dec_deg")
+        lat, lon = setup.get("lat"), setup.get("lon")
+        if None not in (ra_h, dec, lat, lon) and jd is not None and math.isfinite(float(jd)):
+            am = airmass(float(ra_h), float(dec), float(lat), float(lon), float(jd))
+    except Exception:
+        am = None
+    return scan_error_floor(am, exptime_s, setup.get("aperture_m"), setup.get("altitude_m") or 0.0,
+                            setup.get("flat_floor"))
+
+
+def scan_floor_text(floors, flat_floor: float | None = None) -> str:
+    """One plain Log line on the floor a scan used: 'Scan errors: flat-field floor 0.003 mag and scintillation
+    0.0021 mag (median of the frames) added to every point.'"""
+    ff = SCAN_FLAT_FLOOR_MAG if flat_floor is None else float(flat_floor or 0.0)
+    fl = np.asarray(list(floors) if floors is not None else [], dtype=float)
+    fl = fl[np.isfinite(fl)]
+    sc = np.sqrt(np.clip(fl ** 2 - ff ** 2, 0.0, None)) if fl.size else np.array([])
+    known = sc[sc > 0]
+    bits = ([f"flat-field floor {ff:.3f} mag"] if ff > 0 else [])
+    if known.size:
+        bits.append(f"scintillation {float(np.median(known)):.4f} mag (median of {known.size} frame"
+                    f"{'' if known.size == 1 else 's'})")
+    if not bits:
+        return ""
+    tail = "" if known.size else (" Scintillation not added: it needs the telescope aperture (Input page), the "
+                                  "site and the field's position.")
+    return "  Scan errors: " + " and ".join(bits) + " added to every point's photon and sky noise." + tail
 
 
 def frame_zero_point_errors(inst: np.ndarray, ref, star_med: np.ndarray, zp: np.ndarray) -> np.ndarray:
@@ -9245,7 +9903,8 @@ def chi2_widening(corrected: np.ndarray, med: np.ndarray, sigma: np.ndarray, usa
     """2.4.0 step 7b (#115): per star, the factor its errors are widened by before the per-point cap: sqrt of the
     robust chi2nu that stars as bright show (median z^2 / 0.4549, the same running median over brightness as the
     scatter's), never below 1. 1 where it cannot be worked out."""
-    with np.errstate(all="ignore"):
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)   # F4 edge rule: a star at the edge all night has no points
         z2 = ((corrected - med[None, :]) / sigma) ** 2
         robust = np.nanmedian(np.where(np.isfinite(z2), z2, np.nan), axis=0) / CHI2_MEDIAN_1DOF
     typical = typical_scatter(med, robust, usable, exclude=exclude)
@@ -9291,7 +9950,19 @@ def suspect_score(excess: float, excess_chi2: float, factor_limit: float = SUSPE
     return s if math.isfinite(s) else float("-inf")
 
 
-def field_variability(inst: np.ndarray, min_fraction: float = 0.7, exclude=None, merr=None) -> dict:
+def scan_near_edge(pos, shape, sky_out: float) -> np.ndarray:
+    """2.4.0 fit-in F4 (#115 edge rule, John 26 Nov): per star, True where its sky ring (out to sky_out px) runs past
+    the frame edge on this frame. pos = (n, 2) x, y; shape = the frame's (rows, cols). 2.4.0 cleanup (#119): the ONE
+    edge definition (sky_ring_past_edge is the same test for one star), for scan stars and comps alike."""
+    p = np.asarray(pos, dtype=float).reshape(-1, 2)
+    h, w = shape[:2]
+    with np.errstate(invalid="ignore"):
+        d = np.minimum(np.minimum(p[:, 0], p[:, 1]), np.minimum((w - 1) - p[:, 0], (h - 1) - p[:, 1]))
+        return ~(d >= float(sky_out))   # NaN position counts as near the edge
+
+
+def field_variability(inst: np.ndarray, min_fraction: float = 0.7, exclude=None, merr=None, floor=None,
+                      near_edge=None) -> dict:
     """Variability statistics for every star in a field.
 
     inst: frames x stars instrumental magnitudes (NaN where unmeasured).
@@ -9303,6 +9974,13 @@ def field_variability(inst: np.ndarray, min_fraction: float = 0.7, exclude=None,
     against its own errors (plus the frame zero-point error), the chi2nu stars as bright show that night (the same
     running median as the scatter's), and 'excess_chi2' = chi2nu / that. A night whose error model reads low lifts
     every star alike and cancels out.
+    2.4.0 fit-in F4 (#115): floor (one magnitude error per frame, scan_error_floor, or one number for all frames) is
+    added in quadrature to every star's error on that frame; None or 0 = no floor, as before.
+    2.4.0 fit-in F4 (#115 edge rule, John 26 Nov): near_edge (frames x stars, True where the star's sky ring runs
+    past the frame edge, scan_near_edge) keeps those points out of the own-errors test only: a star is not judged
+    by its own errors on the frames where it sits at the edge (on 13 Nov 2026, 4 of the 7 ordinary stars the test
+    listed were edge stars of a night that drifted 215 px). The scatter test and the light curve keep every point.
+    'n_chi2' = the points the own-errors test used per star; 'edge_points' = the points it left out.
     """
     inst = np.asarray(inst, dtype=float)
     n_frames, n_stars = inst.shape
@@ -9335,7 +10013,11 @@ def field_variability(inst: np.ndarray, min_fraction: float = 0.7, exclude=None,
         if merr.shape != inst.shape:
             raise ValueError("the error table does not match the magnitudes")
         zp_err = frame_zero_point_errors(inst, ref, star_med, zp)
-        sigma = np.sqrt(merr ** 2 + zp_err[:, None] ** 2)
+        fl = np.zeros(n_frames)
+        if floor is not None:
+            fl = np.broadcast_to(np.asarray(floor, dtype=float), (n_frames,)).copy()
+            fl = np.where(np.isfinite(fl) & (fl > 0), fl, 0.0)
+        sigma = np.sqrt(merr ** 2 + zp_err[:, None] ** 2 + fl[:, None] ** 2)
         # 2.4.0 step 7b (#115, John 21 Nov: retune in 7b): normalise, then cap. The error model has no flat-field or
         # other floor, so on the brightest stars it reads low (typical chi2nu 5-10 there); capping each point at 5
         # sigma of THAT error compressed a bright low-amplitude variable under the level (Fable S1). Each star's
@@ -9343,12 +10025,32 @@ def field_variability(inst: np.ndarray, min_fraction: float = 0.7, exclude=None,
         # point's z^2 / 0.4549, the median of chi2 with one degree of freedom; never narrowed), so the cap is 5 sigma
         # of the field's real noise at that brightness. Retuned on the 13-14 Nov (97 frames) and quiet 8-9 Nov
         # GSC 03308-00462 nights: S033 2.89 -> 2.69 (still a Suspect at 2.5), 8 Nov unchanged (S033 0.91).
-        sigma = sigma * chi2_widening(corrected, med, sigma, usable, exclude)[None, :]
-        chi2 = chi2nu_against_errors(corrected, med, sigma)
+        judged, med_j = corrected, med
+        edge_n = np.zeros(n_stars, dtype=int)
+        if near_edge is not None:
+            ne = np.asarray(near_edge, dtype=bool)
+            if ne.shape != inst.shape:
+                raise ValueError("the frame-edge table does not match the magnitudes")
+            edge_n = np.sum(ne & np.isfinite(corrected), axis=0).astype(int)
+            judged = np.where(ne, np.nan, corrected)
+            # F4 review M1: the judged points are taken about their OWN median (the median of all points sits among
+            # the edge values once a star spends half the night or more at the edge, which made it look variable);
+            # and a star is not judged by its own errors on a handful of points (under 10, or under a third of its
+            # points): its caution says to look at the curve instead
+            n_all = np.sum(np.isfinite(corrected), axis=0)
+            n_j = np.sum(np.isfinite(judged), axis=0)
+            few = (n_j < 10) | (n_j * 3 < n_all)
+            judged = np.where(few[None, :], np.nan, judged)
+            with np.errstate(all="ignore"), warnings.catch_warnings():
+                warnings.simplefilter("ignore", RuntimeWarning)
+                med_j = np.where(edge_n > 0, np.nanmedian(judged, axis=0), med)
+        sigma = sigma * chi2_widening(judged, med_j, sigma, usable, exclude)[None, :]
+        chi2 = chi2nu_against_errors(judged, med_j, sigma)
         chi2_expected = typical_scatter(med, chi2, usable, exclude=exclude)
         with np.errstate(all="ignore"):
             out["excess_chi2"] = chi2 / chi2_expected
-        out.update({"chi2nu": chi2, "chi2_expected": chi2_expected, "zp_err": zp_err})
+        out.update({"chi2nu": chi2, "chi2_expected": chi2_expected, "zp_err": zp_err, "error_floor": fl,
+                    "n_chi2": np.sum(np.isfinite(judged), axis=0).astype(int), "edge_points": edge_n})
     return out
 
 
@@ -9599,15 +10301,20 @@ def format_radec(ra_deg: float, dec_deg: float) -> str:
     return _position_name("", ra_deg, dec_deg).strip().lstrip("J")
 
 
-def channel_inst_mags(img: np.ndarray, stars: list["Star"], radius: float, sky_inner: float, sky_outer: float, exptime: float) -> np.ndarray:
-    """Instrumental magnitudes of a few stars in one debayered channel (NaN where it fails)."""
+def channel_inst_mags(img: np.ndarray, stars: list["Star"], radius: float, sky_inner: float, sky_outer: float,
+                      exptime: float, ring_rule_from: int = 0) -> np.ndarray:
+    """Instrumental magnitudes of a few stars in one debayered channel (NaN where it fails). 2.4.0 cleanup (#119):
+    stars from index ring_rule_from on follow the one edge rule (the target, index 0 of a target + comps list, keeps
+    the old aperture test: ring_rule_from=1)."""
     out = []
-    for star in stars:
+    for i_star, star in enumerate(stars):
         try:
             x, y, _ = recenter(img, star.x, star.y, radius)
-            if aperture_clip_reason(img.shape, x, y, radius, sky_inner, sky_outer):
+            if (aperture_clip_reason(img.shape, x, y, radius, sky_inner, sky_outer)
+                    or (i_star >= ring_rule_from and sky_ring_past_edge(img.shape, x, y, sky_outer))):
                 # 2.3.0 (#50, #34): a spare or watch star off the edge (or clipped) is not measured in this frame (a
                 # clipped value could later become a comp's through Use comps); it never stops the frame.
+                # 2.4.0 cleanup (#119): the one edge rule, as for the comps (a spare may become one)
                 out.append(float("nan"))
                 continue
             m = measure_aperture(img, x, y, radius, sky_inner, sky_outer)
@@ -9938,6 +10645,11 @@ def scan_cautions(result: dict, i: int) -> list[str]:
         out.append("near saturation: check linearity")
     if i in set(result.get("blended") or []):   # 2.2.19 (#26)
         out.append("blended neighbor: check")
+    edge = (result.get("edge_points") or {}).get(i)   # 2.4.0 fit-in F4 (#115 edge rule)
+    if edge:
+        unit = "stack" if (result.get("suspects_where") or {}).get("points") == "stacks" else "frame"   # review nit
+        out.append(f"at the frame edge on {edge} {unit}{'s' if edge != 1 else ''} (not judged by its own errors "
+                   "there): check its light curve")
     vsx = result.get("vsx")
     hit = vsx[i] if vsx is not None and i < len(vsx) else None
     rng = result.get("period_range")
@@ -10349,9 +11061,11 @@ CREDITS = [
          "fitted to field stars with catalog colors.",
          "Henden, A. A. & Kaitchuck, R. H. 1982, Astronomical Photometry (Van Nostrand Reinhold).", ""),
         ("Luminance weights", "Clear (CV) channel from an OSC frame.", "ITU-R Recommendation BT.601.", ""),
-        ("Transit light curve", "Transit model: exact planet-star overlap areas summed over limb-darkened annuli "
-         "(any grazing geometry), quadratic limb darkening.",
-         "Mandel, K. & Agol, E. 2002, ApJ 580, L171; Seager, S. & Mallen-Ornelas, G. 2003, ApJ 585, 1038 (durations).", ""),
+        ("Transit light curve", "Transit model: the exact formula for a planet crossing a star with quadratic limb "
+         "darkening (any geometry, grazing included), written for SHOBS-P; its elliptic integrals by Bulirsch's "
+         "method.",
+         "Mandel, K. & Agol, E. 2002, ApJ 580, L171; Bulirsch, R. 1969, Numer. Math. 13, 305; Seager, S. & "
+         "Mallen-Ornelas, G. 2003, ApJ 585, 1038 (durations).", ""),
         ("Limb-darkening parametrization", "q1, q2 sampling that keeps the stellar profile physical; broad priors near "
          "V-band values for the star's temperature.",
          "Kipping, D. M. 2013, MNRAS 435, 2152; Claret, A. 2000, A&A 363, 1081.", ""),
@@ -11071,6 +11785,23 @@ def predicted_extrema(t_start: float, t_end: float, period: float, epoch: float,
     return [epoch + e * period for e in range(e0, e1 + 1)]
 
 
+def parse_epoch(text):
+    """2.4.0 fit-in F4 (nit, 11 Nov): a typed or pasted epoch as a float, or None. A label before the number is
+    accepted and ignored ("JD 2461353.81255", "HJD=2461353.8", "BJD_TDB: 2461353.8", "E0 = …"), as are spaces and
+    a decimal comma. The Time of max/min window's HJD/BJD box says which system it is."""
+    t = str(text or "").strip()
+    if not t:
+        return None
+    m = _re.fullmatch(r"(?:[A-Za-z_()]+(?:[0-9](?=\s*[:=]))?)?\s*[:=]?\s*([0-9][0-9 ]*(?:[.,][0-9]+)?)", t)
+    if not m:
+        return None
+    try:
+        v = float(m.group(1).replace(" ", "").replace(",", "."))
+    except ValueError:
+        return None
+    return v if math.isfinite(v) else None
+
+
 def o_minus_c(t_obs: float, period: float, epoch: float, half_cycles: bool = False) -> dict:
     """Cycle count E (nearest whole cycle, or half cycle for a secondary minimum), calculated time epoch + E x P and
     O-C in days and minutes. t_obs and epoch must be in the same time system (VSX epochs are HJD)."""
@@ -11233,14 +11964,9 @@ def _extremum_header(path: str) -> list[str]:
     return []
 
 
-def save_extremum_row(path: str, row: dict) -> str:
-    """Add one time of extremum to the CSV (created if missing). A row for the same star and type within 0.01 d is
-    replaced (a re-measurement). The first '# Created' line is kept and an '# Updated' line follows.
-    2.4.0 step 8 (regression, 23 Nov): every other '#' line (e.g. a '# Corrected …' note added by hand) is kept after
-    the '# Updated' line, and the rows already in the file keep their text in full: only the new row's text is
-    shortened (to 160 characters). Commas in text are still written as ';' (no quoting), so 2.3.x reads the file too.
-    Returns 'added' or 'replaced'."""
-    old = read_extremum_csv(path)
+def _write_extremum_rows(path: str, rows: list, capped_row=None) -> None:
+    """Write a times CSV: the first '# Created' line kept, an '# Updated' line, every other '#' line kept, the
+    columns SHOBS-P knows plus any the file already had. capped_row: the one new row whose text is shortened (160)."""
     created = None
     notes = []
     if os.path.exists(path):
@@ -11250,21 +11976,8 @@ def save_extremum_row(path: str, row: dict) -> str:
             created = heads[0]
             heads = heads[1:]
         notes = [h for h in heads if not h.startswith("# Updated")]
-
-    def key_t(r):
-        for k in ("hjd", "jd_utc"):
-            v = r.get(k)
-            if isinstance(v, float) and math.isfinite(v):
-                return v
-        return float("nan")
-
-    new_t = key_t(row)
-    kept = [r for r in old if not (same_star_text(r.get("star"), row.get("star")) and r.get("type") == row.get("type")
-                                   and abs(key_t(r) - new_t) < 0.01)]
     extra = [h for h in _extremum_header(path) if h and h not in EXTREMUM_COLUMNS]   # 2.2.14 review: keep them
     columns = list(EXTREMUM_COLUMNS) + extra
-    status = "replaced" if len(kept) < len(old) else "added"
-    rows = sorted(kept + [row], key=lambda r: (key_t(r) if math.isfinite(key_t(r)) else 0.0))
 
     def cell(k, v, cap=None):
         if isinstance(v, float):
@@ -11276,7 +11989,9 @@ def save_extremum_row(path: str, row: dict) -> str:
                 return f"{v:.5f}"
             if k in ("period_d", "noise_period_d", "noise_period_used_d"):
                 return f"{v:.8f}"
-            if k == "cycle":
+            if k in ("cycle", "n_points"):
+                # 2.4.0 fit-in F4 (nit, 15 and 17 Nov): a count stays a count. n_points was written "16" for the
+                # new row and "16.00" for every row read back from the file.
                 return f"{v:g}"
             return f"{v:.2f}"
         if isinstance(v, int):
@@ -11292,16 +12007,78 @@ def save_extremum_row(path: str, row: dict) -> str:
             fh.write(ln + "\n")
         fh.write(",".join(columns) + "\n")
         for r in rows:
-            cap = 160 if r is row else None   # step 8 regression: rows already saved keep their text in full
+            cap = 160 if r is capped_row else None   # step 8 regression: rows already saved keep their text in full
             fh.write(",".join(cell(k, r.get(k, ""), cap) for k in columns) + "\n")
+
+
+def _extremum_key_t(r: dict) -> float:
+    for k in ("hjd", "jd_utc"):
+        v = r.get(k)
+        if isinstance(v, float) and math.isfinite(v):
+            return v
+    return float("nan")
+
+
+def save_extremum_row(path: str, row: dict) -> str:
+    """Add one time of extremum to the CSV (created if missing). A row for the same star and type within 0.01 d is
+    replaced (a re-measurement). The first '# Created' line is kept and an '# Updated' line follows.
+    2.4.0 step 8 (regression, 23 Nov): every other '#' line (e.g. a '# Corrected …' note added by hand) is kept after
+    the '# Updated' line, and the rows already in the file keep their text in full: only the new row's text is
+    shortened (to 160 characters). Commas in text are still written as ';' (no quoting), so 2.3.x reads the file too.
+    Returns 'added' or 'replaced'."""
+    old = read_extremum_csv(path)
+    key_t = _extremum_key_t
+    new_t = key_t(row)
+    kept = [r for r in old if not (same_star_text(r.get("star"), row.get("star")) and r.get("type") == row.get("type")
+                                   and abs(key_t(r) - new_t) < 0.01)]
+    status = "replaced" if len(kept) < len(old) else "added"
+    rows = sorted(kept + [row], key=lambda r: (key_t(r) if math.isfinite(key_t(r)) else 0.0))
+    _write_extremum_rows(path, rows, capped_row=row)
     return status
+
+
+def rewrite_extremum_oc(path: str, star: str, period: float, epoch: float, system: str = "HJD",
+                        source: str = "typed") -> dict:
+    """2.4.0 fit-in F4 (nit, John 15 Nov): store the O−C of every saved time of `star` against one set of elements.
+    The list and the O−C diagram already recompute against the elements in the boxes (#65); this writes the same
+    numbers into the file (cycle, o_c_d, o_c_min, period_d, epoch, elements = '<source> <system>'), so the CSV read
+    in a spreadsheet agrees with the window. The file as it was is kept first, as NAME_before_oc_YYYYMMDD_HHMMSS.csv
+    beside it. Rows of other stars, the times, their errors and every other column are not touched.
+    Returns {"rows": rows rewritten, "backup": the copy's path}; raises ValueError when there is nothing to do."""
+    if not (period and epoch and math.isfinite(period) and math.isfinite(epoch) and period > 0):
+        raise ValueError("a period and an epoch are needed")
+    rows = read_extremum_csv(path)
+    mine = [r for r in rows if same_star_text(r.get("star"), star)]
+    if not mine:
+        raise ValueError(f"no saved times of {star} in {os.path.basename(path)}")
+    sysw = "BJD" if str(system).upper() == "BJD" else "HJD"
+    changed = 0
+    for r in mine:
+        t = r.get("bjd_tdb" if sysw == "BJD" else "hjd")
+        if not (isinstance(t, float) and math.isfinite(t)):
+            t = r.get("jd_utc")
+        if not (isinstance(t, float) and math.isfinite(t)):
+            continue
+        oc = o_minus_c(t, period, epoch, half_cycles=str(r.get("type") or "") == "min")
+        r.update(cycle=float(oc["cycle"]), o_c_d=float(oc["oc_d"]), o_c_min=float(oc["oc_min"]),
+                 period_d=float(period), epoch=float(epoch), elements=f"{source} {sysw}")
+        changed += 1
+    if not changed:
+        raise ValueError("none of the saved times has a time to work with")
+    import shutil
+    base, ext = os.path.splitext(path)
+    backup = f"{base}_before_oc_{datetime.now().strftime('%Y%m%d_%H%M%S')}{ext or '.csv'}"
+    shutil.copy2(path, backup)
+    _write_extremum_rows(path, rows)
+    return {"rows": changed, "backup": backup}
 
 
 # ---- Comparison ensemble health -------------------------------------------------------
 
 def comp_health(observations: list[Obs], names: list[str], check_name: str = "",
                 spare_names: list[str] | None = None, aliases: dict | None = None,
-                night_sign: dict | None = None, linear_limit: float | None = None) -> dict | None:
+                night_sign: dict | None = None, linear_limit: float | None = None,
+                limit_word: str = "the linear limit") -> dict | None:
     """Measure each comp, spare comp, and the check star against the others, frame by frame.
 
     For every star, its instrumental magnitude minus the mean of the other stars in the same
@@ -11501,6 +12278,15 @@ def comp_health(observations: list[Obs], names: list[str], check_name: str = "",
                 n_with += 1
                 n_over += float(v) >= float(linear_limit)
             row["over_linear"] = (n_over, n_with)
+            if n_over:
+                # 2.4.0 fit-in F4 (m218; nit of 4 Nov): a star over the limit is not "steady", whatever its scatter:
+                # its response bends there. Said first; a SUSPECT verdict keeps its own words after it.
+                was = str(row.get("verdict") or "")
+                lead = f"over {limit_word} in {n_over} of {n_with} frames"
+                if row.get("kind") == "comp":
+                    lead += " (left out of those nights)" if limit_word == "the linear limit" else ""
+                row["verdict_before_linear"] = was
+                row["verdict"] = lead + (f"; {was}" if was.startswith("SUSPECT") else "")
     return {"labels": labels, "kinds": kinds, "nights": night_list, "nightly": nightly, "summary": summary,
             "excluded": excluded, "too_few": False,
             # 2.2.2: frame-by-frame residuals for the within-night plot.
@@ -11602,7 +12388,7 @@ def read_header(path: str) -> dict:
     if path.lower().endswith(".xisf"):
         return read_xisf(path, header_only=True)[1]
     if fits is None:
-        raise RuntimeError("astropy is required. Install with: pip install astropy")
+        raise need_astropy("reading frames")
     with fits.open(path, memmap=True) as hdul:
         hdu = hdul[0]
         if hdu.header.get("NAXIS", 0) == 0 and len(hdul) > 1:
@@ -12222,12 +13008,25 @@ def pier_verdicts(summary: list[dict], steady: float = 0.01, stepper: float = 0.
 
 def edge_problems(observations: list, shape: tuple, comp_names: list[str], check_name: str, margin: float,
                   flat: np.ndarray | None = None, flat_scale: float = 1.0, weak_flat: float = 0.85) -> list[str]:
-    """2.2.3: comparison, spare and check stars that sit near the frame edge (or where the flat is weak) in a night.
+    """2.2.3: comparison, spare and check stars that sit near the frame edge (or where the flat is weak) in a night:
+    one sentence per star with a problem. 2.4.0 fit-in F3 (m471): the facts are edge_records' (the app builds its
+    one end-of-run line per star from those); this sentence no longer ends "Consider leaving it out"."""
+    return [f"{r['label']} {r['words']}: the flat corrects edges and corners least well, so it can read wrong all "
+            "night." for r in edge_records(observations, shape, comp_names, check_name, margin, flat, flat_scale,
+                                           weak_flat)]
+
+
+def edge_records(observations: list, shape: tuple, comp_names: list[str], check_name: str, margin: float,
+                 flat: np.ndarray | None = None, flat_scale: float = 1.0, weak_flat: float = 0.85) -> list[dict]:
+    """2.4.0 fit-in F3 (area F, m471): the stars of a night that came near the frame edge or sit where the flat is
+    weak, as records: {"label" ("comp NAME" / "check NAME" / "spare NAME"), "kind", "name", "closest" (px from the
+    nearest edge), "near" (closer than margin), "flat_pct" (the flat there, % of the center, when under weak_flat,
+    else None), "words" ("comes within 12 px of the frame edge (stars at least 39 px in are safe)")}.
 
     observations: one night's points; their .pos holds each star's position per frame ("c": comps in order,
     "k": check, "s": {spare name: [x, y]}). shape: (height, width) of the measured image. margin: the closest a
     star may come to an edge, in pixels. flat: optional normalized master flat (pixels of the calibrated mosaic,
-    flat_scale times the measured image's). Returns one sentence per star with a problem."""
+    flat_scale times the measured image's)."""
     h, w = shape[0], shape[1]
     # The flat as the measured image sees it: on a color camera one value per 2x2 superpixel (the mean of its
     # four colors, so a red or blue pixel's lower level is not mistaken for vignetting), relative to the center.
@@ -12267,6 +13066,7 @@ def edge_problems(observations: list, shape: tuple, comp_names: list[str], check
         dist = np.minimum.reduce([xy[:, 0], xy[:, 1], (w - 1) - xy[:, 0], (h - 1) - xy[:, 1]])
         closest = float(np.nanmin(dist))
         problem = []
+        flat_pct = None
         if closest < margin:
             # 2.2.19 (nit): say how far in a star has to be, so the user knows where to pick instead
             # step 6c (item e): "within 0 px" read oddly: a star that reaches the edge says so
@@ -12279,11 +13079,12 @@ def edge_problems(observations: list, shape: tuple, comp_names: list[str], check
             vals = flat_img[fy, fx]
             vals = vals[np.isfinite(vals)]
             if vals.size and float(np.min(vals)) < weak_flat:
-                problem.append(f"sits where the flat is only {float(np.min(vals)) * 100:.0f}% of the center "
-                               "(heavy vignetting)")
+                flat_pct = float(np.min(vals)) * 100.0
+                problem.append(f"sits where the flat is only {flat_pct:.0f}% of the center (heavy vignetting)")
         if problem:
-            out.append(f"{label} {' and '.join(problem)}: the flat corrects edges and corners least well, so it can "
-                       "read wrong all night. Consider leaving it out of this night's comps.")
+            kind, _sep, name = label.partition(" ")
+            out.append({"label": label, "kind": kind, "name": name, "closest": closest, "near": closest < margin,
+                        "flat_pct": flat_pct, "words": " and ".join(problem)})
     return out
 
 
@@ -12431,6 +13232,24 @@ def rotator_summary(angles: list[float], mount: str | None = None) -> str:
             groups.append([a])
     groups.sort(key=len, reverse=True)
     return ", ".join(f"{g[0]:g}° ({len(g)} file{'s' if len(g) != 1 else ''})" for g in groups)
+
+
+FLAT_ANGLE_MIN = 3   # a master flat from fewer flats than this at the lights' angle is too noisy to build by itself
+
+
+def flats_at_angle(rots: list, light_rot: float, mount: str | None = None) -> list[int]:
+    """2.4.0 fit-in F4 (m167): which flats (by index into rots, each flat's rotator reading or None) were taken at
+    the lights' camera angle (within flat_angle_tolerance; flip-aware on a German mount, flat_angle_difference).
+    A flat with no reading is never counted in."""
+    tol = flat_angle_tolerance(mount)
+    out = []
+    for k, r in enumerate(rots):
+        try:
+            if r is not None and flat_angle_difference(float(r), float(light_rot), mount) <= tol:
+                out.append(k)
+        except (TypeError, ValueError):
+            continue
+    return out
 
 
 def dark_scale_problem(dark_exp: float | None, light_exp: float | None, limit: float = 3.0) -> str | None:
@@ -12589,9 +13408,11 @@ def comp_noise_warning(obs: list) -> str | None:
         return None
     if s_tk < 0.6 * s_tc and s_kc > 0.6 * s_tc:
         pct = lambda m: 100 * (10 ** (0.4 * m) - 1)
-        return (f"The comparison stars set most of the noise: the target scatters {pct(s_tc):.1f}% per point against "
-                f"the comps but {pct(s_tk):.1f}% against the check star (and the check {pct(s_kc):.1f}% against the "
-                "comps). Pick brighter, steadier comps (the check star can be one), then run photometry again.")
+        # 2.4.0 fit-in F3 (m802): one wording of "the comps limit the noise" (transit_ui.COMP_CAUTION_PREFIXES
+        # keys the Comp health link on its first words)
+        return (f"Comps limit the noise (the target scatters {pct(s_tc):.1f} % per point against the comps, "
+                f"{pct(s_tk):.1f} % against the check star; the check {pct(s_kc):.1f} % against the comps). Pick "
+                "brighter, steadier comps (the check star can be one), then run photometry again.")
     return None
 
 
@@ -12602,7 +13423,10 @@ def align_segments(inst: np.ndarray, seg: np.ndarray, min_frames: int = 5) -> np
     out = np.array(inst, dtype=float, copy=True)
     seg = np.asarray(seg)
     first = seg == seg.min()
-    with np.errstate(all="ignore"):
+    # 2.4.0 cleanup (F4 card 3, F): a star with no measurement in a segment is NaN there, quietly (np.errstate does
+    # not reach nanmedian's "All-NaN slice encountered" RuntimeWarning, which printed in the console)
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
         base = np.nanmedian(out[first], axis=0)
         for g in np.unique(seg):
             rows = seg == g

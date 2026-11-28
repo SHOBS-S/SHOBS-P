@@ -91,6 +91,15 @@ New in 2.4.0 (S = shared by every mode; GitHub issue numbers in brackets)
 - S  MicroObservatory elevation from the header [108]: the site's elevation now comes from the header's HEIGHT
      (1268 m, Whipple Observatory's base camp) instead of an approximate 2340 m. A results change on
      MicroObservatory nights: the scintillation part of the error bars is about 14 % larger.
+- S  One edge rule for comps [119]: a comp whose sky ring runs past the frame edge on any frame is left out of the
+     whole night (before, it was measured with up to half its sky ring off the frame). The same test everywhere:
+     the Stars panel, a comp click, the run, the end-of-run line, Use comps with a spare, the field scan. A results
+     change on nights with a comp that drifts near the edge (HAT-P-32 b, 19 Oct: Tc moved by about a minute).
+- S  The window keeps moving during long fits [118]: the transit fit, the comp check, the robustness check and the
+     multi-night fits run in a separate helper process (the same numbers, bit for bit). Before, on Windows, the
+     fit held the window up and the busy bar froze. If the helper cannot start, the fits run as before and the
+     Transit page says so while a fit runs.
+- V  A re-center step that looks like an aperture problem holds the series' automatic save, as a flip step does.
 
 New in 2.3.6 (messages, from the 14 Nov 2026 message review [79]; screen and file text only: every measured
 number is the same as in 2.3.5; S = shared by every mode, T = Transits)
@@ -278,6 +287,14 @@ mode, T = Transits, V = Variables)
      companions and look-alikes on that night, each one quiet or not at the star's period. Outside data: what
      ZTF, TESS and ATLAS hold at the star's position, and whether they find the same period (within 1 %).
      Confirming a variable and reporting it to VSX stays the observer's job.
+- T  Faster, exact transit model: the transit curve is now worked out with the exact formula for quadratic limb
+     darkening (Mandel & Agol 2002) instead of adding up 200 rings of the star. Same curve (the two agree to under
+     1 part per million for planets up to 0.15 of the star's size; the formula is the more exact one), several
+     times faster: a 300-frame Auto (BIC) fit takes about a third of the time. RESULTS CHANGE, slightly: fitted
+     values move by a small fraction of their error bars (under 0.2 sigma on a test night), because the MCMC's
+     random steps fall a little differently. Multi-night uses the same exact formula for every night (it read
+     the curve off a 126-point table before, about 1.3 parts per million off); its values move as little
+     (under 0.25 sigma on a four-night test).
 
 New in 2.3.0 (S = shared by every mode, T = Transits, V = Variables, D = Discovery; GitHub issue numbers in brackets)
 - S  Stacking when comps are weak [#54]: after a run, the Photometry page's Stack row compares the comp ensemble's
@@ -1544,8 +1561,8 @@ Luminance weights
   ITU-R Recommendation BT.601.
 
 Transit light curve
-  Used for: Transit model: exact planet-star overlap areas summed over limb-darkened annuli (any grazing geometry), quadratic limb darkening.
-  Mandel, K. & Agol, E. 2002, ApJ 580, L171; Seager, S. & Mallen-Ornelas, G. 2003, ApJ 585, 1038 (durations).
+  Used for: Transit model: the exact formula for a planet crossing a star with quadratic limb darkening (any geometry, grazing included), written for SHOBS-P; its elliptic integrals by Bulirsch's method.
+  Mandel, K. & Agol, E. 2002, ApJ 580, L171; Bulirsch, R. 1969, Numer. Math. 13, 305; Seager, S. & Mallen-Ornelas, G. 2003, ApJ 585, 1038 (durations).
 
 Limb-darkening parametrization
   Used for: q1, q2 sampling that keeps the stellar profile physical; broad priors near V-band values for the star's temperature.

@@ -9,7 +9,8 @@ The Input page's **Output** folder decides where results go:
 
 - **With an Output folder**, every Save button writes there without asking. The status bar says what was saved
   where, for example *"Saved AAVSO_HD_219134_TG_05-OCT-2026_SHOBS-P.txt to Results."*
-- **Without one**, each Save opens a dialog with a suggested name, and a message confirms where the file went. The
+- **Without one**, each Save opens a dialog with a suggested name, and the status bar then says where the file went
+  (*"Saved … to …"*; from 2.4.0 there is no message to click away, and the Log has the full path). The
   dialog opens in the folder you last saved a result to in this session, with the next free name (and number) filled
   in. A name typed with a number after its extension (`…_SHOBS-P.txt.2`) is tidied to `…_SHOBS-P_2.txt`; if that name
   is taken, the next free one is used and the status bar says so.
@@ -57,8 +58,9 @@ in the picture. The line tells you, and anyone you send the file to, when it was
 | **Time of max/min…** → **Save to times CSV** | `<star>_times_of_extremum.csv`, next to the series file. Each new time is added; a re-measured one replaces the old row. Columns: below. |
 | **Watch stars…** → **Export watch light curves CSV…** | `watch_stars.csv` |
 
-When a night is highlighted in the night table, **Save AAVSO report** and **Save light-curve CSV** first ask whether
-to save that night only or the whole series. See [15. Submit to AAVSO](15-submit-to-aavso.md).
+When a night is highlighted in the night table, **Save AAVSO report** and **Save light-curve CSV** save that night
+only; the first box on the Results row says so (**Saving: night …**) and lets you choose the whole series instead.
+See [15. Submit to AAVSO](15-submit-to-aavso.md).
 
 **The times CSV's columns** (`<star>_times_of_extremum.csv`, one row per time of maximum or minimum):
 
@@ -68,7 +70,7 @@ to save that night only or the whole series. See [15. Submit to AAVSO](15-submit
 | `hjd`, `bjd_tdb`, `jd_utc` | The adopted time in HJD (UTC), BJD_TDB and JD (UTC). `hjd` and `bjd_tdb` are blank without RA/Dec. |
 | `error_d`, `error_min`, `method` | The adopted error in days and minutes, and the method (polynomial and bootstrap). |
 | `cycle`, `o_c_d`, `o_c_min`, `period_d`, `epoch`, `elements` | The O − C and the elements it was worked out against, with their source (`VSX HJD`, `saved HJD`, `typed HJD`). Blank when no elements were given. |
-| `n_points`, `window_min` | Points in the fit window, and its half-width in minutes. |
+| `n_points`, `window_min` | Points in the fit window (a whole number; until 2.4.0 a row read back and saved again became `16.00`), and its half-width in minutes. |
 | `kvw_jd`, `kvw_err`, `poly_jd`, `poly_err`, `fourier_jd`, `fourier_err` | Each method's own time (JD) and error (days). |
 | `time_note`, `note` | Notes on the time conversion, and the result's ⚠ warnings. |
 | `noise_period_d`, `noise_period_source` | **New in 2.4.0.** The period the error's noise model used, and where it came from: `series` (the Output page's period), `times CSV`, `VSX`, `Period box`, or `none` when the time was measured without a period (its error may be 2–3 times too small). |
@@ -87,9 +89,9 @@ when its `period_d` is blank too. Columns you added yourself are kept, and so ar
 | **Save plot PNG…** | `<planet>_<filter>_<date>_SHOBS-P_transit.png`, and the corner plot `…_transit_corner.png` beside it (`…_transit_2.png` and `…_transit_2_corner.png` in set 2) |
 | **Save corner plot…** → **Save PNG…** | `<planet>_<filter>_<date>_SHOBS-P_transit_corner.png`, with the fit's set number like the plot PNG (`…_transit_2_corner.png`); for the same fit it replaces the one **Save plot PNG…** wrote, in the view shown |
 | **Save field image…** | `<star>_<filter>_<date>_SHOBS-P_field.png`, named after the Star ID (the host star), with `…_aavso_chart.png` |
-| **Save light-curve CSV…** | The Variables-style light-curve CSV of the same photometry, and with a fit shown also `<planet>_<filter>_<date>_SHOBS-P_transit_fit.csv`: columns `BJD_TDB`, `rel_flux`, `rel_flux_err`, `model`, `residual`, `flag`, `airmass`, `segment`, `rel_flux_err_raw` (from 2.3.4; the error before the fit's scale S, given on the `# Errors:` line) (trimmed points flagged `trimmed`; `segment` is `before flip` / `after flip` on a night with a meridian flip). `rel_flux` is the raw relative flux, not detrended. Comment lines starting with `#` under the Created line give the planet, filter, Tc, verdict and O − C, a `# Columns:` line saying what the columns hold, `# Meridian flip at BJD_TDB …` when there was a flip, and (from 2.4.0) `# Fit input …` lines with the fit's exact inputs at full precision (chapter 19). It gets the same number as the report and plot. |
+| **Save light-curve CSV…** | The Variables-style light-curve CSV of the same photometry, and with a fit shown also `<planet>_<filter>_<date>_SHOBS-P_transit_fit.csv`: columns `BJD_TDB`, `rel_flux`, `rel_flux_err`, `model`, `residual`, `flag`, `airmass`, `segment`, `rel_flux_err_raw` (from 2.3.4; the error before the fit's scale S, given on the `# Errors:` line) (trimmed points flagged `trimmed`, and from 2.4.0 a point left out as a single-point outlier flagged `trimmed outlier`; `segment` is `before flip` / `after flip` on a night with a meridian flip). `rel_flux` is the raw relative flux, not detrended. Comment lines starting with `#` under the Created line give the planet, filter, Tc, verdict and O − C, a `# Columns:` line saying what the columns hold, `# Meridian flip at BJD_TDB …` when there was a flip, and (from 2.4.0) `# Fit input …` lines with the fit's exact inputs at full precision (chapter 19). It gets the same number as the report and plot. |
 | **Save ExoFOP package…** | A folder `ExoFOP_<planet>_<YYYYMMDD>_<observer code>_SHOBS-P` holding `…_lightcurve.csv`, `…_fit.txt` (ending, from 2.4.0, with the fit's exact inputs at full precision) and `…_plot.png`. |
-| **Save for ExoClock…** | `ExoClock_<planet>_<YYYYMMDD>.txt` (for example `ExoClock_TOI-2046b_20261027.txt`; the planet without spaces, the UTC date of the first frame): `#` header lines, then JD_UTC at mid-exposure, relative flux (not detrended) and error, one line per frame the fit used. Beside it, `ExoClock_<planet>_<YYYYMMDD>_info.txt` (named after its upload file; `ExoClock_info.txt` before 2.4.0): what to pick on ExoClock's upload form. Both get `_2`, `_3` … when the name is taken. |
+| **Save for ExoClock…** | A folder `ExoClock_<planet>_<YYYYMMDD>_<observer code>_SHOBS-P` (from 2.4.0; for example `ExoClock_TOI-2046b_20261027_JABA_SHOBS-P`; `obs` when no observer code is set; a second save of the same night gets `_2`). In it: `ExoClock_<planet>_<YYYYMMDD>.txt` (for example `ExoClock_TOI-2046b_20261027.txt`; the planet without spaces, the UTC date of the first frame), the file you upload: `#` header lines, then JD_UTC at mid-exposure, relative flux (not detrended) and error, one line per frame the fit used; and `ExoClock_info.txt`: what to pick on ExoClock's upload form. Before 2.4.0 the two files lay loose in the Output folder, the second as `ExoClock_<planet>_<YYYYMMDD>_info.txt`. |
 | **Multi-night…** → **Save timing CSV…** | `<planet>_<first night>_to_<last night>_SHOBS-P_multinight_timings.csv`: one row per epoch (mid-time in BJD_TDB with its error, O − C against each ephemeris), with the joint shape and the ephemerides in `#` header lines |
 | **Multi-night…** → **Save plot PNG…** | `<planet>_<first night>_to_<last night>_SHOBS-P_multinight.png` |
 | **Multi-night…** → **Corner plot…** → **Save PNG…** | `<planet>_<first night>_to_<last night>_SHOBS-P_multinight_corner.png` |
@@ -100,7 +102,7 @@ See [19. Reports](19-transit-reports.md).
 
 | Button | File |
 |---|---|
-| **Save plot PNG…** | `<field>_<filter>_<date>_SHOBS-P_scan.png` (`<field>` is the Star ID, or `field`) |
+| **Save plot PNG…** | `<field>_<filter>_<date>_SHOBS-P_scan.png` (from 2.4.0 `<field>` is the field folder's name, as in the suspects file below, or `field`; never a Star ID left from another mode) |
 | **Save CSV…** | `<field>_<filter>_<date>_SHOBS-P_scan.csv`: one row per measured star. |
 | **Export suspects CSV…** | `field_scan_suspects.csv` |
 | **Export all light curves CSV…** | `field_scan_lightcurves.csv` |
@@ -180,6 +182,7 @@ on hidden items (on a Mac, Cmd+Shift+period in Finder).
 | `.shobs_p_cache\stacks\` | The stacks of the last **Stack** run (chapter 8): one 32-bit FITS file per stack, `stack_0001.fits` and on. Only the newest set is kept, because each stack is a full frame. Your Lights folder is never written to. |
 | `.shobs_p_cache\lookups\` | The last good answer from each online lookup: `simbad.json` and `vsx.json` (Star ID lookups), `vsx_cone.json` (the variable-star check), `vsp.json` (AAVSO charts and sequences), `nea.json` (planet lookups), and more from other services. Used only when the service does not answer; a live answer always replaces it. Only public catalog values are kept, never your site, observer code or data. **Clear cached catalogs** (Credits page) empties this folder and `catalogs`. |
 | `.shobs\onsky\` | One small JSON file per finished reduction, `<night>__<target>__<run id>.json`, for the SHOBS-FLUX app: the setup, the aperture and each frame's star fluxes, sky, seeing and airmass. Your site is never written to it. Since 2.3.0 it is format version 2: each star in each frame also has `e_per_unit` (electrons per SHOBS-P image unit, with the gain, binning, superpixel and flat included), and the measurement part has `e_per_unit_median`, `e_per_unit_source`, `e_per_unit_note`, `flat_applied` and `camera_bin_mode`. With no gain known, or on pre-calibrated frames, `e_per_unit` is empty (null) and the note says why. From 2.4.0, when `e_per_unit_source` is `sky`, `e_per_unit_note` says whether the gain was measured from the night's sky or is the one-frame lower limit. Nothing on screen changes. |
+| `.shobs\shobs_p_sky_gain.json` | From 2.4.0: the camera gain each night's sky measured, per camera (camera name, gain setting, offset, binning), the newest 12 nights each. A later night with no EGAIN that cannot measure the gain uses the median of them ("The gain behind the error bars", chapter 8). Delete it and the next measured night starts it again. |
 | `.shiloh_photometry_exports.json` | Named setups from the **Export…** window. |
 | `.shiloh_photometry_colorcal.json` | The color term saved from a field color calibration, reused on later nights. |
 

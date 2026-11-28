@@ -102,7 +102,7 @@ The automatic solve stays quiet when it fails: the step strip shows **1 Not solv
 |---|---|
 | **Solve needs to know roughly where the frame is: …** | Your headers give no position and the Input page has no RA/Dec. Type the target's name on the Input page and press Enter (or, in Discovery, the field center), then **Solve again**. |
 | **Star catalogs did not answer, so the frame could not be solved …** with *"Gaia DR3 (HTTP 503) and APASS DR9 (no stars came back) did not answer: a catalog service outage …"* | A catalog server is down (not your settings). **Solve again** in a few minutes. Meanwhile you can mark stars and type comp and check magnitudes by hand. |
-| **The catalog stars did not lock onto this frame …** | Usually wrong optics. Check **Focal length (mm)**, **Pixel size (µm)** and **Binning** on the Input page; the window shows the plate scale it used. Also check that the **Target** marker is on your star. |
+| **Not solved: the catalog stars did not lock onto this frame.** (an error box; the numbers are at its end) | Usually wrong optics. Check **Focal length (mm)**, **Pixel size (µm)** and **Binning** on the Input page; the window shows the plate scale it used. Also check that the **Target** marker is on your star. |
 | "Only N stars were found on this frame" (in the same window) | Very short exposures or a small telescope. Mark the stars by hand and type their names and magnitudes. |
 | **Not solved: the catalog request failed.** | The internet or a catalog server was down. **Solve again** later. |
 
@@ -188,7 +188,9 @@ as a thick solid ring labeled S1, S2 … and the sequence star as a thin dashed 
 
 The step strip under the options row shows your progress: **1 Solve → 2 Target → 3 Comps → 4 Check → Run**
 (Discovery: **1 Solve → 2 Scan field**). Done steps get a ✓. The line under it says what to do now, for example
-**Solved. Pick Target and click the target star.** and finally **Ready: Run photometry.**
+**Solved. Pick Target and click the target star.** and finally **Ready: Run photometry.** While **Run photometry**
+(in Discovery, **Scan field**) is greyed, the line says why instead, for example **Not ready: The masters were built
+at bin 1: Calibrate again (or set Binning back to 1).** (from 2.4.0; it changes as soon as you fix it).
 
 **Hide tips** hides the strip once you know your way around; **Show tips** brings it back. SHOBS-P remembers your
 choice.
@@ -248,7 +250,14 @@ under the marker is always taken, as before.
 If the check star has no catalog name (for example when a catalog did not answer), SHOBS-P
 names it by its sky position when you press **Run photometry**, the way APASS names its stars, for example
 `J020351.8+464115`. The log says so, and that name goes into the series, the reports and the settings file instead
-of a bare "check" (a night added to a series whose check was saved as "check" before 2.3.2 keeps the series' name). The line under each row says where the magnitude came from and adds checks:
+of a bare "check" (a night added to a series whose check was saved as "check" before 2.3.2 keeps the series' name). The line under each row gives one verdict for the star (from 2.4.0). A star that passes every test reads, in green,
+*"✓ good comp: B−V 0.71 (APASS DR9), +0.3 mag from the target, not a known or suspected variable (VSX + SIMBAD)   V
+from APASS DR9"*. A star with a problem shows **one** ⚠ with the worst reason in full, then *also:* with its other
+problems in short plain words, then the plain notes and where the magnitude came from, for example *"⚠ raw peak
+41,200 ADU is over the linear limit (36,000): … — pick a fainter comp.   also: only 12 px from the frame edge   B−V
+0.71 (APASS DR9)   V from APASS DR9"*. Worst first: a known variable (the line is red), over the linear limit, the
+frame edge, no catalog magnitude in this band, a color far from the target's. Before 2.4.0 each problem had its own
+⚠, in no order. The checks behind the verdict:
 
 - its color (B−V) and a note if it is very red;
 - how much brighter or fainter than the target it is, with a note if it is more than about 1 magnitude away;
@@ -259,11 +268,15 @@ of a bare "check" (a night added to a series whose check was saved as "check" be
 - for a comp or check star near the frame edge, how far in a star must be, for example "⚠ only 12 px from the frame
   edge: its sky ring (out to 22 px) needs the star at least 27 px in, with room for drift — pick a star further in".
   For the check star it also names a suggested comp ring farther in, for example "…; S2 (TYC 3089-883-1) is farther
-  in and would make a good check".
+  in and would make a good check". A star that is clear of that but still inside 3 × the sky-out radius gets a
+  shorter line ("⚠ 40 px from the frame edge: stars at least 66 px in … stay clear of the edge and the weakest part
+  of the flat") only while the night's drift has not been checked. Once it has (2.4.0), a star that keeps its sky
+  ring on the frame all night gets no edge line at all.
 - (2.4.0) for a comp or check star that is fine on this frame but **drifts toward or off the edge later in the
-  night**, the frames where it happens, for example "⚠ drifts toward the frame edge later in the night: 60 px in on
+  night**, the frames where it happens, for example "drifts toward the frame edge later in the night: 60 px in on
   this frame, but only 32 px on frame #2; stars at least 36 px in all night (3 × the sky-out radius) stay clear of
-  the edge and the weakest part of the flat", or "⚠ drifts off the frame later in the night: it is off the frame
+  the edge and the weakest part of the flat" (a plain note: the sky ring stays on the frame all night, so the star
+  is measured in every frame), or "⚠ drifts off the frame later in the night: it is off the frame
   edge on frames 61–84, so it is not measured there — pick a star further in". When only some of the night's frames
   were checked (big frames), the line says so: "(checked on 8 of the night's 300 lights)". See "How S1–S4 are chosen" below for how the drift is found.
 
@@ -538,11 +551,12 @@ changes to: "Aperture changed (now r 6, …): run photometry again to apply it."
 next run.
 
 **Aperture kept from another target.** The aperture boxes keep their values from the last target on the same
-camera. On a new image, a caution (Findings list and log) says when they don't fit these stars: an aperture larger
+camera. On a new image, a plain note (status line and log) says when they don't fit these stars: an aperture larger
 than 2.5 × the stars' FWHM (it adds sky noise and neighbors), or, on defocused stars, one that clips the donut. Each
-caution says what **Suggest…** would give. From 2.4.0 the caution goes away as soon as you change the boxes (by hand
-or with **Suggest…**) to sizes that fit; if the new sizes still do not fit, it comes back in the new numbers, without
-"(kept from before)". Before, it stayed in the Findings list until the next solve.
+note says what **Suggest…** would give. When you change the boxes (by hand or with **Suggest…**) and the new sizes
+still do not fit, the note is said again in the new numbers, without "(kept from before)". From 2.4.0 it is a note,
+not a ⚠ on the Findings list: **Run photometry** asks about the aperture when it matters, and that question is the
+one place that needs an answer.
 
 **A new camera (2.4.0).** When the lights come from another camera than the last ones, the boxes are not kept: they
 go back to 8, 14 and 22 px and, on the first calibrated image, are set to what **Suggest…** proposes for these stars
@@ -614,9 +628,10 @@ before 2.4.0). A number you type wins for those lights until you scan other ligh
 changed the box: *Linear ADU 60,931 from the SHOBS-FLUX profile for this camera (measured 2026-11-09); it was
 40,000.* SHOBS-P only reads profiles; it never writes them, and it works the same without SHOBS-FLUX. Leave the box
 empty if you don't know the limit and have no profile; nothing changes then. With a value set below **raw sat ADU**, SHOBS-P cautions when you pick a star whose raw peak is over or
-near it (see "Comparison stars and the check star" above), counts after each run the frames where each star went over
-it ("⚠ Linear limit 36,000 ADU: raw peak at or above it in … frames …"), and Comp health shows an **Over linear limit**
-column (chapter 11).
+near it (see "Comparison stars and the check star" above). From 2.4.0 a comp that goes over it in any frame is left
+out of that whole night, with a plain note naming it ("Comps near the frame edge" below); for the target and the check
+star the run counts the frames over it ("⚠ Linear limit 36,000 ADU: raw peak at or above it in … frames …"). Comp
+health shows an **Over linear limit** column and says so in the verdict (chapter 11).
 
 ### Color
 
@@ -639,12 +654,12 @@ measured. On an alt-az mount (the **Mount** box on the Input page, or clear evid
 flips: the alignment follows the field rotation instead, and the log says how far the field turned, for example
 "Field rotation: the field turned by 12.4° on the sensor through the night (alt-az mount); the apertures followed it."
 If the field turns by more than 5° on a German equatorial mount, the log suggests setting **Mount** to **Alt-az**. The
-other way round, when **Mount** is **Alt-az** but the field turns by about 180° between two frames, the run warns:
-*"⚠ The field turned by 180° between frames 314a and 1b — that looks like a meridian flip. Is the Mount set right
-(German equatorial)? An alt-az field turns smoothly, not by half a turn between two frames. If it was a flip, set Mount
-to German equatorial in the Optics box (Input page) and run photometry again, so the frames after the flip are treated
-as after it."* An alt-az field turns smoothly, well under a degree per frame, so ordinary field rotation never sets
-this off, not even across a long gap or near the zenith. Frames that cannot be lined up (cloud, trailing) are skipped
+other way round, when **Mount** is **Alt-az** but the field turns by about 180° between two frames, that is a
+meridian flip, and from 2.4.0 SHOBS-P treats it as one: the frames on the other side of it become the flip segment,
+as on a German equatorial mount, and the log says so in a plain note (*"The field turned by 180° between frames 314a
+and 1b: a meridian flip. …"*). Nothing has to be set and run again. An alt-az field turns smoothly, well under a
+degree per frame, so ordinary field rotation never sets this off, not even across a long gap or near the zenith.
+Frames that cannot be lined up (cloud, trailing) are skipped
 and listed in the log. When the run is done, SHOBS-P switches to the Output page.
 
 After a meridian flip, SHOBS-P checks the alignment of each flipped frame on up to 15 stars' own centers, so the comp
@@ -666,7 +681,9 @@ other capture programs), that is used. When they don't (MicroObservatory frames,
    calibrated just as the run calibrates them, and looks at a central part of each (about 360,000 pixels; a whole
    MicroObservatory frame).
 2. On each frame it fits a smooth background (the sky with its gradients) and takes it off, then finds the stars and
-   masks them with a few pixels to spare, together with saturated pixels and the edge. Where the sky itself comes
+   masks them with a few pixels to spare, together with saturated pixels and the edge. (From 2.4.0 a pixel
+   counts as saturated when the RAW pixel under it is at or over the raw limit; before, the limit was compared
+   with the dark-subtracted values, which let pixels just under it slip through.) Where the sky itself comes
    within a few times its own noise of the saturation level, that sky is masked too (its brightest noise would be
    cut off and the gain would come out high).
 3. It subtracts the two frames of each pair. The sky's photon noise is different in the two frames, but everything
@@ -749,37 +766,75 @@ over the whole night. Frames it has to read whole (XISF, compressed FITS, stacks
 over 8 megapixels. **Measure skipped frames** measures the same frames as the night's own run, so the added
 frames get the same gain.
 
+**When a night cannot measure it (from 2.4.0).** Each night whose sky measures the gain leaves the value behind for
+that camera (camera name, gain setting, offset and binning), in the file `shobs_p_sky_gain.json` in the SHOBS data
+folder. A later night with no EGAIN whose own sky cannot give the gain (too few frames, clouds, a sky too faint
+against the read noise) then uses the remembered value, the median of the last nights (up to 12), and the log says
+*"… so the gain the sky measured with this camera before is used: 0.26 e-/ADU (about 0.26 electrons per image unit;
+the median of 3 nights, the last 2026-11-14)."* Only a camera never measured before falls back on the one-frame
+lower limit, or on 1 e-/ADU.
+
+**When EGAIN is far off (from 2.4.0).** With EGAIN in the headers, the night's sky is still measured as a check. Up
+to 1.5 times apart nothing is said; between 1.5 and 2 times a ⚠ line says which way EGAIN looks wrong, and EGAIN is
+still used. Over 2 times apart, with the measurement's whole spread beyond that mark, the sky's gain is used for the
+error bars and EGAIN is not: *"Photon noise: the header gives EGAIN 1 e-/ADU (about 1 electrons per image unit), but
+the night's sky measures 0.26 (0.26 x that; …). That is over 2x off, so the sky's gain is used for the error bars
+and EGAIN is not (…)."* This changes the size of that night's error bars, not its magnitudes.
+
 ### Comps near the frame edge
 
-When the field drifts during the night, a comparison star near the edge can slide partly off the frame. SHOBS-P then
-leaves that comp out **of that frame only**, and measures the frame with the other comps. This happens when the comp's
-aperture is partly off the frame, when its sky ring is mostly (over half) off the frame, or when it has no light
-above the sky in that frame. A clipped comp is never measured, so it cannot leak into the results.
+When the field drifts during the night, a comparison star near the edge can slide partly off the frame.
 
-- **No step in the light curve.** In a frame without some comps, the comparison is rebuilt from the comps that are
-  there, each first put on the night's scale by its own median offset from the others. So the comparison level stays
-  the same when a comp leaves or comes back; such a frame is only a little noisier. Frames with every comp are
-  measured exactly as before.
-- **A comp missing most of the night.** A comp measured in fewer than half of a night's frames (or in fewer than 5)
-  is left out of the **whole night**, and the night uses the other comps from start to end. The log says so.
+**One edge rule (from 2.4.0).** A comp is not measured in a frame where **any part of its sky ring runs past the
+frame edge** (the star is closer to the edge than the sky ring's outer radius). A sky ring cut by the edge gives a
+wrong sky level, so the star would read wrong even with all of its light on the frame. The same test is used
+everywhere: the Stars panel's note when you mark the comp, a comp click (refused when the ring is past the edge on
+the image), each frame of the run, the night's one comp set below, the end-of-run line, Use comps… with a spare, and
+the field scan (chapter 20). A comp also counts as missing from a frame when it has no light above the sky there.
+A clipped comp is never measured, so it cannot leak into the results. (Before this rule a comp was still measured
+with up to half of its sky ring off the frame; on HAT-P-32 b, 19 Oct, such a comp moved the fitted Tc by a minute.)
+
+**One comp set per night (from 2.4.0).** A comp that is missing from **any** frame of the night is left out of the
+**whole night**. So is a comp whose raw peak reaches the **Linear limit** (the SHOBS-FLUX linear ADU, Photometry
+page) in any frame. Every frame of the night is then measured with the same comps, from the first frame to the
+last, so the light curve cannot step when a comp leaves the frame. (2.3.x kept such a comp in the frames where it
+was measured and tied it to the others. Nights with a part-night comp therefore come out a little different in
+2.4.0.)
+
 - **The check star** off the edge: that frame has no check value, and the frame is kept.
 - **Spares and watch stars** off the edge are simply not measured in that frame. They never cost a frame.
 - **The target** off the edge: the frame is skipped, and listed.
 - **Every comp lost** in a frame: the frame is skipped, with the reason *"every comp lost (off the frame edge)"*.
 
-After the run, an orange line under the "Measured with" line lists what happened, for example:
+After the run, a line under the "Measured with" line lists what happened, for example:
 
 - *"⚠ 16 frames skipped: every comp lost (off the frame edge) (frames 25–40)."*
-- *"C3 left out of 14 frames (off the frame edge; frames 27–40); those frames use the other comps."*
-- *"check star left out of 18 frames (off the frame edge; frames 23–40); no check value there."*
-- *"…; out of the whole night (missing in most frames)."* when the whole-night rule applied.
+- *"C3 left out of the whole night: its sky ring runs past the frame edge in 14 of 40 frames; frames 27–40."* and
+  *"The night uses C1, C2 in every frame."* A plain note: nothing to do. (A comp that also left the frame
+  altogether reads *"missing from 14 of 40 frames (off the frame or its edge)"*.)
+- *"C2 left out of the whole night: over the linear limit in 3 frames."*
+- A comp that gives no light above the sky on one frame (a cloud) stays in the night's set; that one frame gets
+  no comparison (2.4.0).
+- *"⚠ That leaves only C1 for the night. Add a comp that stays on the frame and under the linear limit all night
+  (a spare comp with Use comps…, Output page), then press Run photometry."* The ⚠ comes only when fewer than two
+  comps are left.
+- *"⚠ check star left out of 18 frames (off the frame edge; frames 23–40); no check value there. …"*
 
-A warning box after the run lists the same lines, and the log has them too, each with its night.
+For the check star the line names a spare that stayed farther in all night, to pick as the check next time. Its ⚠
+(and the advice) is kept for a check star that missed more than 10 % of the night's frames; at 10 % or less the
+line is a plain note, like a few skipped frames. A night reduced before 2.4.0 keeps its old lines (*"⚠ C3 left out
+of 14 frames …; those frames use the other comps. …"*) until it is reduced again.
+
+No box comes up after the run (from 2.4.0). The same lines go in the log, each with its night; the ⚠ lines also go
+on the **Findings** list, which opens by itself when the run has something for you to look at (chapter 3). They
+also travel with the result: the settings file lists them and the report's notes say how many there were. A comp or
+check that only came near the edge and was measured in every frame (its sky ring never ran past the edge) gets a
+plain log line, no ⚠.
 
 ### Measure skipped frames
 
-Since 2.3.0 a comp that leaves the frame (or is clipped, or has no flux) is simply left out of those frames, and the
-other comps carry them, so a single edge comp no longer costs frames. A frame is skipped only when **every** comp was
+A comp that leaves the frame (or is clipped, or has no flux) is left out of the night, and the other comps carry
+every frame, so a single edge comp does not cost frames. A frame is skipped only when **every** comp was
 lost in it, for example on a one-comp night when that comp drifts off the edge, or when all the comps sit near the same
 edge.
 
@@ -813,14 +868,17 @@ You will not see most of these on most nights. Each window explains its choices.
   other frames cannot be aligned to it, and the apertures would not follow any drift. **Stop** (the default) lets you
   check the frame or reject it in Blink, so another frame becomes the reference; **Run without alignment** goes on.
 - **Names without markers.** A comp or check row has a name but no marker on this image (left from an earlier run).
-  **Yes** clears those names and continues; **No** continues and leaves them; **Cancel** stops so you can mark them.
+  **Stop to mark them** (the default) lets you click the stars; **Run without them (names cleared)** clears those
+  names and runs. (From 2.4.0 two answers; the row itself shows a plain hint, *no marker on this image: click the
+  star, or ✕ to clear the name*.)
 - **Stars of the series without a marker (from 2.4.0).** A comp or check of the open series that the solve could not
   place would not be measured tonight. **Go on without them** (the default) runs and keeps their names, so the series
   keeps its stars; **Clear those names and go on** takes them out; **Stop, so I can mark them** lets you click them.
   A series star that is simply off tonight's frame is not asked about: the log notes "Not on this frame tonight, so
   not measured (their names stay): …".
-- **Wrong mode.** In Transits mode with a target that looks like a variable star and no transit predicted, SHOBS-P
-  offers to **Run in Variables mode instead?**. In Variables mode, when the **Planet (Transits)** box holds a planet of
+- **Wrong mode.** In Transits mode with no transit of the planet predicted during the lights (or with no planet
+  entered and a target that looks like a variable star), SHOBS-P asks once, with three buttons (from 2.4.0):
+  **Switch to Variables mode**, **Run in Transits mode anyway**, **Cancel** (the default). In Variables mode, when the **Planet (Transits)** box holds a planet of
   this star, or the target is a known planet host (SHOBS-P looks its planets up in the NASA Exoplanet Archive after the
   Star ID lookup), and a transit is predicted during your frames, it offers **Run in Transits mode instead?** (not
   asked while a Variables series is open). **Yes** fills in the planet and runs in Transits mode. Answer the question rather than canceling: the series and
@@ -833,8 +891,8 @@ You will not see most of these on most nights. Each window explains its choices.
 
 **A marker off its star.** Before the run, SHOBS-P checks that each marker sits on its star's center. If one would be
 measured beside the star (so it would read faint), the log says, for example, "⚠ Check marker at (512.0, 340.5) is
-6.2 px from the center of the star there (…)", and the status bar says **Check the Log: Check is marked off the center
-of the star.** From 2.4.0 each such marker is also listed in the Findings panel, and near the frame edge the line says
+6.2 px from the center of the star there (…)". From 2.4.0 each such marker is listed in the Findings panel (the
+status bar no longer points at the log for it), and near the frame edge the line says
 how far the marker is from the edge ("…; the marker is 22 px from the top edge"). The run always goes on (SHOBS-P
 never refuses to run for this); if that is not what you meant, clear the marker, zoom in and click the star again.
 
@@ -928,7 +986,7 @@ runs; hover over it to see why. It asks first only when it needs to:
 - in Transits mode, fewer than 20 stacks: *"That makes only K stacked points; the transit fit needs 20 or more. Stack
   anyway?"*;
 - in Discovery, fewer than 10 stacks stops with *"That makes only K stacks; a field scan needs at least 10. Use a
-  smaller N."*
+  smaller N: N = 4 is the largest that gives 10 or more."* (the message names the largest N that still works).
 
 Then the busy bar shows two steps: **Stacking… k of K** (each stack is made), then **Photometry on K stacks…** (the
 same photometry runs on the stacks; in Discovery, the field scan does). The log says what was done, for example:

@@ -22,9 +22,15 @@ This chapter covers:
    (see [8. Photometry page basics](08-photometry-basics.md)). A check star is optional for a transit.
 3. When photometry ends, SHOBS-P opens the Output step. The fit never starts by itself: the page says *"… usable
    points. Set the detrend and press Fit transit."* Set the detrend (and anything else) first, then press **Fit
-   transit**. It needs at least 20 usable points and a planet. The same holds after **Use comps…**, after you pick
-   another night, and after you open a report. When one of your comps was left out of part of the night (it went off
-   the frame edge, say), the line below says so first: *"⚠ C4 is missing in 24 frames (off the frame edge; frames
+   transit**. It needs at least 20 usable points and a planet. While the fit runs the page says *"Fitting the
+   transit… the busy bar at the lower left names each step."*, and the fit runs in a helper process of its own, so
+   the window stays as quick as ever (2.4.0). If that helper could not start, a second line says *"The fit helper is
+   not running, so this fit runs in the window's own process and the window may be slow until it ends (the log file
+   says why)."*; the results are the same (the comp check, the robustness check and the multi-night fits say it too).
+   The same holds after **Use comps…**, after you pick
+   another night, and after you open a report. On a night reduced before 2.4.0, when one of your comps was left out of part of the night (it went off
+   the frame edge, say), the line below says so first (2.4.0 leaves such a comp out of the whole night, so a night
+   reduced now never shows it): *"⚠ C4 is missing in 24 frames (off the frame edge; frames
    61–84). The comp ensemble changes partway through the night, which can move the depth and Tc. Leave that comp
    out with Use comps… if the fit looks off."* The same line goes into the fit's notes and its reports. A comp lost
    in only a frame or two (under 5 % of the night) is not named.
@@ -38,6 +44,17 @@ burn-in… 600 of 1,000"*, then *"Fitting the transit: MCMC step… 1,200 of 3,0
 (*"Checking the comps… 2 of 5"*). The bar moves back and forth; it never fills, so read the counts in its words. When
 it is all done, the bar goes and the status line says *"✔ Transit fit done; comps checked."* How long it takes
 depends on the number of frames and comps.
+
+**The transit model (2.4.0).** The curve SHOBS-P fits is the exact formula for a round planet crossing a round star
+whose disk is darker toward its edge (quadratic limb darkening), from Mandel & Agol (2002). It covers every case:
+planet off the star, crossing the edge, fully on the disk, and a grazing transit. Before 2.4.0 SHOBS-P got the same
+curve by adding up 200 thin rings of the star; the formula gives the same answer (the two differ by less than a
+millionth of the star's light for a planet up to 0.15 of the star's size, and the formula is the more exact one)
+and is several times faster to work out, so a fit, the MCMC, **Auto (BIC)**, the Robustness check and the corner plot
+all finish sooner (a 300-frame Auto fit: about a third of the time). Fitted values can move from an older version's,
+but only by a small fraction of their error bars: the MCMC draws its random steps a little differently.
+**Multi-night…** uses the same exact formula for every night (before 2.4.0 it read the curve off a table of 126
+points, about a millionth of the star's light away from the exact curve).
 
 The fit needs your site's latitude and longitude, for its BJD times. From 2.4.0 SHOBS-P asks about this before the
 photometry, not after it: when you press **Run photometry** in Transits mode with an empty Site box, it says *"No
@@ -57,12 +74,16 @@ strip; the page has no progress bar of its own.
 
 - **Planet line**: the planet's period, duration, depth and shape, and where they came from.
 - **Data** row. **Night**: which night of your photometry is fitted (for example *"KELT-16 b · night of 5–6 Oct 2026"*). The newest
-  night is chosen. Picking another one clears the fit; press **Fit transit** to fit it. The hint beside it counts the points: usable, in this fit,
+  night is chosen. Picking another one clears the fit; press **Fit transit** to fit it. When a night is added to
+  the series while the page shows an older one (a new run, for example), the box switches to the night just added
+  (from 2.4.0; the Log says so), unless a report is shown or a fit is running. The hint beside it counts the points: usable, in this fit,
   flagged, trimmed.
 - **Open AAVSO exoplanet report (EXOTIC)…** (same row): fit someone else's report instead (see [19. Reports](19-transit-reports.md)).
   **Close report** appears beside the Night box while a report is open.
 - **Points** row: **Trim** (below), and **Refit with flagged frames** when the night has cloud-flagged frames the fit
-  left out. From 2.4.0, when some fitted frames are past airmass 3, a **Trim airmass > 3** button appears after the
+  left out. After such a refit a plain note says *"This fit includes 12 frames flagged cloud, error bars ×2.
+  Without them: depth 1.52 %, Tc 2461000.51234."*, so the two fits can be compared without fitting again (the
+  "Without them" part is there when the fit without them was the one on the page just before). From 2.4.0, when some fitted frames are past airmass 3, a **Trim airmass > 3** button appears after the
   fit, with a note saying how many frames that is and how much out-of-transit baseline a trim would leave before and
   after the transit. Pressing it trims them (the same as a Trim span) and refits; **Clear trim** puts them back. The
   limit can be changed with `transit_trim_airmass` in the settings file.
@@ -74,7 +95,9 @@ strip; the page has no progress bar of its own.
   good, and then the one with fewer terms is kept, so Auto never adds a term for nothing. On a night with a meridian
   flip, the flip-step test runs *inside* each choice, because a time curve and a flip step can stand in for each
   other. The Log lists every choice with its ΔBIC against the chosen one (for example *"Detrend Auto (BIC): airmass +
-  time slope; the others: none ΔBIC +16.4, airmass ΔBIC +12.1, …"*). The same list goes into the settings file
+  time slope; the others: none ΔBIC +16.4, airmass ΔBIC +12.1, …"*). On a flip night the line ends with the chosen
+  detrend's own answer: *flip step kept (it lowers the BIC by 25.0)* or *flip step not needed (it lowers the BIC by
+  only 0.5; 10 is needed)*. The same list goes into the settings file
   (*Fit input detrend*), and the report's NOTES name the choice and the runner-up. Pick a choice yourself to force
   it, for example to compare with an earlier fit.
   With airmass and a time trend together, the two can absorb a transit. When that happens, SHOBS-P refits with each
@@ -256,7 +279,13 @@ The notes under the table also say:
   check 37.1 +/- 2.7; method: background model and source mask, idea by Mike Fitzgerald)."* (see "The gain behind the
   error bars" in [8. Photometry basics](08-photometry-basics.md)). When it cannot be measured, the one-frame estimate
   is used and the note says so: *"Gain from the sky's own noise, a lower limit of 28.7 e- per image unit (no EGAIN in
-  the headers; error bars are on the safe side)."* With no estimate at all, 1 e-/ADU is assumed, in orange. On frames
+  the headers; error bars are on the safe side)."* With no estimate at all, 1 e-/ADU is assumed, in orange. From
+  2.4.0 both of these are rare: once a night's sky has measured the gain, SHOBS-P remembers it for that camera, and
+  a later night that cannot measure it says *"Gain as the sky measured it with this camera before, 0.26 e-/ADU, …
+  (measured on 2026-11-14; no EGAIN in the headers, and this night's sky could not measure it)."* And when the
+  header's EGAIN is more than twice off what the night's sky measures, the sky's gain is used and the note ends
+  *"…; the header EGAIN 1 e-/ADU is over 2x off it and was not used"* (see "The gain behind the error bars" in
+  [8. Photometry basics](08-photometry-basics.md)). On frames
   the camera binned (XBINNING above 1), SHOBS-P also works out from the sky's noise whether the camera summed or
   averaged the binned pixels, for example *"Gain 0.768 e-/ADU (header EGAIN); camera bin 3x3 averaged, so 6.91 e- per
   stored ADU used (from the sky's noise)"*. See "Camera binning and the gain" in [7. Calibrate](07-calibrate.md);
@@ -300,8 +329,10 @@ Where you see the decision:
 - **The plot**: the purple line at the flip (see "Read the plot").
 - **The notes**: for example *"Meridian flip at BJD_TDB … (+2.57 h from mid-transit; the frames' flip segment): a
   baseline step there was fitted together with the transit: step −14.4 ± 0.5 ppt (kept: ΔBIC 629, at least 10
-  needed)."*, then the depth without the step, the step–depth correlation and the baseline on each side. When it is
-  not needed: *"… Flip step not needed: … The step is kept only at ΔBIC 10 or more, so this fit has no step term."*
+  needed)."*, then the depth without the step and the step–depth correlation. When the step and the depth cannot
+  be told apart, or a side of the flip has too little baseline, the verdict line above the plot says so (from 2.4.0
+  the notes do not repeat it). When the step is not needed there is no note (from 2.4.0): the result line and the
+  table's **Flip step** row say it.
 
 ![A transit fit on a meridian-flip night with the flip step kept](img/17-flip-step.png)
 
@@ -342,14 +373,23 @@ that is a central transit, and the note says to read b as an upper limit.
 A bad comparison star can make or hide a transit. The page checks this in three ways.
 
 **Leave-one-comp-out.** With two or more comps, after every fit SHOBS-P refits once with each comp left out. The
-result line then adds, for example, *"Comps checked: depth spread 0.12 %, Tc spread 45 s"*, and the notes give the
+result line then gives the result with two error terms (from 2.4.0), for example *"Comps checked: depth 1.84 ± 0.05
+(stat) ± 0.04 (comps) %; Tc ± 0.52 (stat) ± 0.31 (comps) min (all comps 1.84 %; without each 1.80–1.88 %)"*, and
+the **Depth (%)** row of the table reads *1.84 ± 0.05 (stat) ± 0.04 (comps)*. The first ± is the statistical error,
+exactly as before. The second, **(comps)**, says how far the comp choice moves the result: half the range over the
+fit with all comps and the fits with each comp left out. The two are not added together, and the report's result
+fields keep the statistical error alone. The words in brackets are the reference: the depth with all comps, and the
+lowest and highest depth without each one. The same line goes into the Log, the settings file (*Result with both
+error terms: …*), the fit CSV's header, the fit file and the report's NOTES. The notes also give the
 range beside the depth with all comps and the points used: *"Comp choice check (each of the 4 comps left out in turn,
 least squares): depth 1.58–1.72 % beside 1.65 % with all comps (218 points; …)"*. Each refit uses the same frames as
-the main fit: a frame where one comp is missing is measured from the others, on the night's scale, as the photometry
-does (from 2.3.5; before, such frames were dropped from every refit, which gave a wrong range). If a refit had to
+the main fit, and the comps measured in every one of them: a comp missing from any frame is out of the whole night,
+as in the photometry (one comp set per night, from 2.4.0; chapter 8). If a refit had to
 use fewer points (no other comp in some frames), the note says so. If leaving one comp out moves the depth or Tc by
-more than its statistical error, the notes name that comp in orange, with a link to Comp health. The spread is a
-diagnostic (how much the comp choice moves the result), not an error bar; the files call it the *Comp-choice check
+more than its statistical error, the notes name that comp in orange, with a link to Comp health, and a button
+**Open Use comps, untick …** (with the comp's name) appears in the Comps row (from 2.4.0). It opens **Use comps…**
+with that comp already unticked and a line saying why; nothing changes until you press **Apply** there, and the
+transit is then fitted again without it. The files also keep the older line, the *Comp-choice check
 (diagnostic)*. Wait for this check to finish (a few seconds) before saving: saves made while it runs are refused, so
 that the files carry its result.
 
@@ -362,6 +402,28 @@ detrend and press Fit transit."*; nothing is fitted until you press it.
 
 These two buttons work only on this session's photometry. While an EXOTIC report is shown they are grayed out, and
 the hint beside them says why.
+
+## Fit again with an earlier fit's priors (Fit with saved priors…, 2.4.0)
+
+The catalogs change. A planet looked up today can come back with another a/R\*, b or ephemeris than last month, and
+a fit made today then differs a little from the one you reported. Every report's settings file
+(`…_settings.txt`), fit CSV and fit file hold the fit's exact inputs, in lines that start *Fit input*: the period
+and T0, a/R\*, b, Rp/R\*, T14, Teff, and the shape and limb-darkening priors as they were used.
+
+**Fit with saved priors…** (beside **Fit transit**) reads those lines back and fits the night or the report on the
+page with exactly those values:
+
+1. Press **Fit with saved priors…** and choose the earlier fit's `…_settings.txt` (or its `…_transit_fit.csv`).
+   For an opened report, the settings file beside it is offered first.
+2. The fit runs at once. The notes say *"This fit used the priors saved in X_settings.txt (period, T0, a/R\*, b, limb
+   darkening), not today's looked-up values."*, and the new files' *Fit input* lines end with *"saved priors: the
+   values above were read from X_settings.txt"*.
+3. While saved priors are in use the button reads **Fit with the current priors**, and every fit of that night or
+   report (a trim, a point left out, another detrend) keeps using them. Press it to go back to today's values. A
+   change of night, report or planet also ends it, with a Log line.
+
+If the file is for a planet with another period (more than 1 % off), SHOBS-P asks before using it (default No). A
+file with no *Fit input* lines (one saved before 2.4.0) cannot be used, and a box says so.
 
 ## How robust is the result? (Robustness check, 2.4.0)
 
@@ -434,6 +496,46 @@ and refit** adds another span; **Clear trim** puts every point back and refits.
 A trim needs at least 20 points left (the button says how many would be left). It belongs to the night it was made on: choosing another night, opening a
 report or running photometry again clears it.
 
+### One point far from the fit (from 2.4.0)
+
+A cosmic ray, a satellite or a plane across the target or a comp can lift or drop a single frame by several percent.
+One such frame can make up much of a night's scatter, and so of the error bars the fit scales up to match it.
+
+After every fit SHOBS-P looks at how far each point is from the fit. The yardstick is the night's typical scatter
+about the fit, worked out from the median (1.4826 × the median absolute deviation), so that the one bad point cannot
+widen its own yardstick. A single point more than 5 of these (5σ) from the fit gets:
+
+- a plain note that names the frame (its frame number and file name, or for an opened report its place in the report),
+  its local time and BJD_TDB, how far it is from the fit, and what the scatter would be without it;
+- a red ring on the plot (a red arrow at the panel's edge when the point is above or below it). The bin it falls in
+  is drawn **without** it, so the bin does not show the bad frame as if it were real data; the legend says so;
+- the button **Leave it out and refit** in the Points row.
+
+**Nothing is left out unless you press the button.** The point is still in the fit, the numbers and the saved files
+until you do. Look at the frame in Blink first if you can: leave out a frame that is bad, not one that is only
+inconvenient.
+
+**Leave it out and refit** refits without the point. It then shows as a red × labeled *left out as a single-point
+outlier (not fitted)*, the notes say which frame is left out, and **Put it back** appears; pressing it refits with
+every left-out point back in. Both buttons are greyed while a fit or check runs.
+
+Two or more such points next to each other are not single points. They are something real in the night (a flare,
+cloud, a fit that does not follow the data), so none of them is named: use **Trim** for a bad stretch. Frames put back
+with **Refit with flagged frames** are never named either. No point is named when leaving it out would leave fewer
+than 20.
+
+A left-out point belongs to its night or report, just like a trim. It stays out of every refit of the same data
+(**Trim and refit**, **Clear trim**, another detrend, **Use comps…**, **Refit with flagged frames**) and so out of the
+comp check, the **Robustness check** and every saved file, until **Put it back**. Choosing another night, opening or
+closing a report, or loading another series puts it back, with a line in the log. One case ends the choice: if you
+later trim the part the point lies in, the trim has it, **Put it back** goes, and the log says so. When you then
+clear that trim, the point is fitted again; if it is still an outlier it is named again, and you can leave it out
+again. A left-out point is recorded in the
+report's NOTES (`SHOBS-P: left out of the fit as single-point outlier (the user's choice): …`), in the settings file
+(**Single points left out of the fit as outliers**) and in the fit CSV, as a row flagged `trimmed outlier`. The
+Multi-night window leaves that row out when it loads the fit CSV; nights it takes straight from the series are not
+changed by anything done on this page (as with a trim).
+
 > **Caution:** Trim to remove bad data, not to make a result look better. Never trim the ingress, egress or the
 > bottom of the transit because they disagree with the model.
 
@@ -460,8 +562,8 @@ from one star. With your photometry shown they are the Input page's. With an ope
 check runs only when the report is of the Input page's star, and then uses the report's depth. For a report of
 another star, it says so and does not run (from 2.4.0; before, it mixed that report's depth with the Input page's
 star and field). Press **Close report** to check the Input page's star. A report of the Input page's star with no
-RA and Dec on the Input page yet gets *"The NEB check needs the target's RA/Dec: …"*: press **Lookup** (or type them)
-first.
+RA and Dec on the Input page yet gets an error box, *"The NEB check needs the target's RA and Dec. On the Input page
+press Look up (or type RA and Dec), then open the NEB check again."*
 
 ## Per-frame or stacked points
 
@@ -491,7 +593,9 @@ back. See [9. Reduce a variable-star night](09-reduce-a-variable-night.md) for t
 When the verdict is "detected" and you are happy with the fit:
 
 1. Set an **Output** folder on the Input page if you have not, so every save goes there without asking.
-2. Click **Save AAVSO exoplanet report…**. The status bar names the file.
+2. Click **Save AAVSO exoplanet report…**. The status bar names the file. If you fit the night again afterwards and
+   save the plot or the CSVs, the status bar reminds you that the report on disk is still the earlier fit's (from
+   2.4.0): press the button again to save the new fit's report.
 3. Click **Open AAVSO Exoplanet Database…** (beside it on the Results row) and upload the report there, following the AAVSO's current
    instructions.
 4. For a TESS target, click **Save ExoFOP package…** and then **Open ExoFOP…**. The TOI line under the Results row
@@ -506,7 +610,8 @@ When the verdict is "detected" and you are happy with the fit:
    `model`, `residual`, `flag`, `airmass`, `segment` and (from 2.3.4) `rel_flux_err_raw`, one row per point in time order. `rel_flux` is the raw
    relative flux (divided by its median, not detrended); the baseline is in `model`. `segment` says `before flip` or
    `after flip` on a night with a meridian flip, and is blank otherwise. Trimmed points are rows too, flagged
-   `trimmed`, with no error, model, residual or airmass. With an **Output** folder set, both files get the same number
+   `trimmed`, with no error, model, residual or airmass; so is a point left out as a single-point outlier, flagged
+   `trimmed outlier` (from 2.4.0). With an **Output** folder set, both files get the same number
    as the report and plot of this fit. For a fit of an opened EXOTIC report, only the fit CSV is saved. Under its
    first line, the fit CSV has comment lines starting with `#`: the planet, filter, fitted Tc and verdict, the O − C
    line, what the columns hold, and the time of the meridian flip when there was one.
@@ -530,12 +635,16 @@ knows when to look. Any timed transit is welcome there, TESS target or not. Uplo
 The ExoClock line under the Results row says how much ExoClock needs this planet (ALERT and HIGH most), how many
 recent observations it has, and whether it asks for a bigger telescope than yours.
 
-1. Click **Save for ExoClock…**. SHOBS-P writes two files:
+1. Click **Save for ExoClock…**. SHOBS-P writes a folder of its own in the Output folder (from 2.4.0), named like
+   the ExoFOP package's: `ExoClock_<planet>_<YYYYMMDD>_<observer code>_SHOBS-P`, for example
+   `ExoClock_TOI-2046b_20261027_JABA_SHOBS-P`. In it are two files:
    - `ExoClock_<planet>_<YYYYMMDD>.txt`, for example `ExoClock_TOI-2046b_20261027.txt` (the planet without spaces,
      and the UTC date of the first frame). This is the file you upload. It has three columns: the time in JD_UTC at
      mid-exposure, the relative flux (not detrended), and its error. Only the frames the fit used are in it.
-   - `ExoClock_TOI-2046b_20261027_info.txt` (named after the upload file): what to pick on ExoClock's upload form
-     for that file.
+   - `ExoClock_info.txt`: what to pick on ExoClock's upload form for that file.
+
+   A second save of the same night makes a new folder ending in `_2`; nothing is overwritten. (Before 2.4.0 the two
+   files lay loose in the Output folder, where the ExoFOP package's `…_fit.txt` was easy to pick by mistake.)
 
    ExoClock wants JD_UTC times, and turning BJD_TDB back into JD_UTC needs the star's RA/Dec. For your own
    photometry that is the Input page's. For a fit of an **opened report** it is the report's own star: the planet
@@ -544,10 +653,10 @@ recent observations it has, and whether it asks for a bigger telescope than your
    which may hold another target. The site is the report's OBSLAT/OBSLON, else the Input page's. If the lookup does not
    answer, nothing is saved and the message says why; try again later.
 
-   The status line says *"✔ Saved. On the form, pick Mid-exposure (ExoClock_TOI-2046b_20261027.txt; what to pick is
-   in ExoClock_TOI-2046b_20261027_info.txt)."*
+   The status line says *"✔ Saved ExoClock_TOI-2046b_20261027_JABA_SHOBS-P: upload the .txt inside (what to pick on
+   the form is in ExoClock_info.txt)."*
 2. Click **Go to ExoClock…**. The upload page opens in your browser. Log in.
-3. Fill in the form from the `_info.txt` file:
+3. Fill in the form from `ExoClock_info.txt`:
    - **Planet**: the name with no space, for example `TOI-2046b`.
    - **Time format**: **JD_UTC**.
    - **Time stamp**: **Mid-exposure**. The form starts on **Exposure start**, so change it. This is the one most
@@ -555,7 +664,8 @@ recent observations it has, and whether it asks for a bigger telescope than your
    - **Flux format**: **Flux**.
    - **Filter**: as the info file says. A color camera's green channel (`TG`) is listed as **Johnson V**.
    - **Exposure time**: in seconds, as the info file says.
-4. Upload the `ExoClock_…txt` file.
+4. Upload the `ExoClock_<planet>_<YYYYMMDD>.txt` file from the ExoClock folder (not `ExoClock_info.txt`, and not a
+   file from the ExoFOP package: ExoClock answers those with *index list out of range*).
 
 ![The Results row with the ExoClock buttons](img/17-exoclock-buttons.png)
 
@@ -614,7 +724,8 @@ A Variables-mode series never offers **Fit the series' nights…**.
 2. Check the list. The **Status** column says **✔ ready** for each usable night. A night of another planet or the same
    night twice is left out with the reason in plain words (nothing is wrong; it just does not belong in this fit). A
    night with fewer than 20 points, or no transit predicted during the data, is left out with **✖** and the reason. A
-   night in another filter than most gets a ⚠; consider **Depth and limb darkening per filter**. **Leave out / put
+   night in another filter than most, or one whose file has no airmass, is still **✔ ready**, with the fact in
+   brackets (see *Nights in more than one filter* and *Nights with no airmass* below). **Leave out / put
    back** (or a double-click) and **Remove** change the list. If the table is wider than the window, use the
    sideways scroll bar under it. The **Single-night Tc (BJD_TDB)** column gives each night's own Tc. For a fit CSV
    that does not carry one, SHOBS-P fits that night alone in the background: the column says *fitting…* until it is
@@ -627,6 +738,14 @@ A Variables-mode series never offers **Fit the series' nights…**.
    nights loaded, the alternative ephemeris is kept in the series file, so the next **Fit the series' nights…** fills it in
    again and the O − C compares with the same one.
 4. Choose **Detrend** and **MCMC** as on the page, and press **Fit nights**. At least two usable nights are needed.
+   **Detrend** has the page's choices (from 2.4.0): **Auto (BIC)** (the default), **none**, **airmass**, **time
+   slope**, **time curve (quadratic)**, **airmass + time slope** and **airmass + time curve (quadratic)**. With
+   **Auto**, each night gets the baseline its own fit picks by the lowest BIC, exactly as the Transit fit page
+   picks it for that night alone, so one night can have airmass and the next a time curve. The time curve
+   (quadratic) is the most a night can get. Any other choice is used for every night. The Log and the Summary
+   name each night's baseline, for example *"12-OCT-2026: baseline airmass (Auto: next airmass + time slope ΔBIC
+   +4.3)"*. Before 2.4.0 the window had two boxes (airmass, time slope) that applied to all nights and no time
+   curve, so a joint fit made with 2.4.0 can give slightly different numbers.
    If the window is still looking up the planet, the line under the fit options says *"Fit nights: waiting for the
    ephemeris…"* and the fit starts when the lookup is in (from 2.4.0; the window's **Cancel**, or a change of
    planet, calls it off and says so); only after a failed lookup does it ask you to
@@ -639,19 +758,28 @@ A Variables-mode series never offers **Fit the series' nights…**.
 
 ### Nights with no airmass
 
-Fit CSVs saved by SHOBS-P 2.2.20 or later carry each point's airmass. Older fit CSVs do not. With **airmass**
-ticked, a night with no airmass among nights that have it is fitted against time only, unlike the others, and its
-Tc may shift. SHOBS-P marks such a night with *"⚠ No airmass in this file: its baseline is fitted against time only,
-unlike the other nights. Tc may shift."* in its **Status**, in a line under the table (with the nights' dates) and in
-the Summary. The line under the fit options says, for example, *"⚠ 4 nights in use; 1 with no airmass (see
-above)."*
+Fit CSVs saved by SHOBS-P 2.2.20 or later carry each point's airmass. Older fit CSVs do not. Such a night cannot be
+fitted against airmass, so it is fitted against time instead: with **Auto**, SHOBS-P picks none, a time slope or a
+time curve for it by BIC, as the Transit fit page does for a night without airmass; with a choice that includes
+airmass, the night gets a time slope in place of the airmass term. There is nothing for you to do. The night's
+**Status** reads *"✔ ready (no airmass in the file: baseline fitted against time)"*, and one plain line under the
+table and in the Summary names all such nights: *"No airmass in the file for 5–6 Oct, 9–10 Oct: their baseline is
+fitted against time instead (Auto picks none, a time slope or a time curve for each, as the Transit fit page
+does)."* (Before 2.4.0 this was a ⚠ on every such night, with a **Fit every night against time only** button.)
 
-You have two ways out:
+If you would rather have airmass for such a night, open it again in SHOBS-P 2.2.20 or later and save its fit CSV
+again (**Save light-curve CSV…**); it then carries airmass.
 
-- Open those nights again in SHOBS-P 2.2.20 or later and save their fit CSVs again (**Save light-curve CSV…**). They
-  then carry airmass.
-- Press **Fit every night against time only** (beside the line under the table). It unticks **airmass** and ticks
-  **time slope**, so every night is fitted the same way.
+### Nights in more than one filter
+
+The depth and the limb darkening differ with the filter. When the nights in use are in more than one filter,
+**Depth and limb darkening per filter** is ticked by itself (from 2.4.0): each filter gets its own depth (Rp/R\*)
+and limb darkening, while a/R\*, b and the timing are shared by all nights. The line under the table says so,
+for example *"Nights in 2 filters (CV, SR): each filter gets its own depth and limb darkening; a/R\*, b and the
+timing are shared. Untick “Depth and limb darkening per filter” for one depth for all."* Untick the box if you want
+one depth for all nights; it then stays unticked, and the line reads *"… are fitted with one depth and one limb
+darkening, as chosen."* A night whose filter is not known (an older fit CSV) is fitted with the filter most nights
+have. With one filter the box is greyed.
 
 ### The window's layout
 
@@ -672,7 +800,9 @@ night's own test kept it (the same ΔBIC ≥ 10 rule as above); the **Nights** p
 *"flip step fitted: … ppt (ΔBIC …), kept"* or *"flip step not needed (ΔBIC …; kept only at 10 or more)"*, and the
 corner plot shows a kept step as *step:N*. Then the timing table lists each epoch: **Tc (BJD_TDB) ± min**, and the
 O − C against three ephemerides: **O − C input** (min and σ), **O − C alternative**, and **O − C own fit**, the nights'
-own updated linear ephemeris. Outlier nights are flagged.
+own updated linear ephemeris. Outlier nights are named: in the ⚠ line when the nights scatter more than their
+error bars allow (*"… (χ²ν 4.2); outlier nights: 5–6 Oct, 9–10 Oct. Its errors are scaled by √χ²ν = 2.05."*), or in a
+plain note when the scatter test passes (*"Night 5–6 Oct is more than 3σ from the nights' own ephemeris."*).
 
 Under the table, a few lines read the timing in plain words. For example, when all nights are late or early by about
 the same amount, and that offset is within what the input ephemeris can predict at these epochs, it says the offset

@@ -138,7 +138,8 @@ class TestOutputPages(unittest.TestCase):
         for word in ("airmass", "time slope", "time curve", "Auto (BIC)"):
             self.assertIn(word, " ".join(tp.detrend_box.cget("values")))
         self.assertEqual(g.group_of(tp.flip_at_gap_check), "corrections")
-        self.assertEqual([t for t in g.texts("fit") if not t.startswith("PY_VAR")], ["MCMC", "Fit transit", "Cancel"])
+        self.assertEqual([t for t in g.texts("fit") if not t.startswith("PY_VAR")],
+                         ["MCMC", "Fit transit", "Cancel", "Fit with saved priors…"])   # 2.4.0 fit-in F4 (#93)
         self.assertEqual(g.texts("comps")[:2], ["Comp health…", "Use comps…"])
         self.assertEqual(g.texts("analysis"), ["Nearby-binary (NEB) check…", "Multi-night…",
                                                "Fit the series' nights…",    # moved from the Results row
@@ -169,12 +170,16 @@ class TestOutputPages(unittest.TestCase):
         self.assertEqual(g.texts("comps"), ["Comp health…", "Use comps…"])
         self.assertEqual(g.texts("analysis"), ["Watch stars…", "Time of max/min…"])   # 7d: no Candidates…
         view = [t for t in g.texts("view") if not t.startswith("PY_VAR")]
-        self.assertEqual(view, ["Time axis", "Bin", "Mark periods (days)", "Show", "Airmass-corrected night means"])
+        self.assertEqual(view, ["Time axis", "Plot bins", "Mark periods (days)", "Show", "Airmass-corrected night means"])
         # the save area: Save series stays under the plot; the report's Notes sit beside Save AAVSO report
         saves = app.out_saves.shown_widgets()
         words = [str(w.cget("text")) if w.winfo_class() == "TButton" else "/".join(
             str(c.cget("text")) for c in w.winfo_children() if c.winfo_class() == "TLabel") for w in saves]
-        self.assertEqual(words[:3], ["Save series", "Save AAVSO report", "Notes"])
+        # 2.4.0 fit-in F3 (area L): the row starts with the Saving box (what the report and the CSV hold), and the
+        # "WebObs needs …" line sits between Save AAVSO report and its Notes
+        self.assertEqual(saves[0].winfo_class(), "TCombobox")
+        self.assertIs(saves[0], app.save_scope_box)
+        self.assertEqual([w for w in words[1:5] if w], ["Save series", "Save AAVSO report", "Notes"])
         self.assertNotIn("Refit period", words)
         for gone in ("Load series", "Comp health…", "Use comps…", "Night notes…"):
             self.assertNotIn(gone, words)

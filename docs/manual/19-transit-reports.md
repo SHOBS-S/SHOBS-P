@@ -81,6 +81,7 @@ SHOBS-P adds to the NOTES line, automatically, anything a reader should know:
 - the verdict, when it is not "detected" (for example `SHOBS-P verdict INCONCLUSIVE: …`),
 - "timing usable, depth unreliable", with the reason,
 - any trimmed span,
+- any point left out as a single-point outlier (from 2.4.0: the frame, its BJD_TDB and how far it was from the fit),
 - cloud-flagged frames put back into the fit,
 - times left in JD_UTC from a source report (see below),
 - SHOBS-P's processing bin (see above),
@@ -95,8 +96,16 @@ SHOBS-P adds to the NOTES line, automatically, anything a reader should know:
 - one line of reduction settings, starting `SHOBS-P settings:` (aperture, comps, check, frames left out, trimmed
   frames, detrending, gain, calibration, and, for stacked points, `points are stacks of 40 frames (effective exposure
   30 s)`). The gain part says which gain was used: `Gain 0.255 e-/ADU (header EGAIN)`, `Gain measured from the
-  night's sky, 39.3 e- per image unit` (2.4.0), or `Gain from the sky's own noise, a lower limit of 28.7 e- per image
-  unit`,
+  night's sky, 39.3 e- per image unit` (2.4.0), `Gain as the sky measured it with this camera before, 0.26 e-/ADU,
+  …` (2.4.0: no EGAIN and no measurement that night), or `Gain from the sky's own noise, a lower limit of 28.7 e-
+  per image unit`,
+- what the ERR column holds (2.4.0): `SHOBS-P: ERR is each point's measured error x 1.234, scaled to the scatter and
+  the red noise (raw reduced chi-square 1.31, red-noise beta 1.08)`, or `… not scaled …` when the scale is 1 (error
+  bars are never scaled down). The ExoFOP package's `…_lightcurve.csv` says the same of its `rel_flux_err` in a `#`
+  line under the Created line,
+- with a comp check, the result with both error terms (2.4.0): `SHOBS-P: depth 1.84 +/- 0.05 (stat) +/- 0.04 (comps)
+  %; Tc +/- 0.52 (stat) +/- 0.31 (comps) min (all comps 1.84 %; without each 1.80-1.88 %)`. The `#RESULTS` line keeps
+  the statistical error alone,
 - a parameter limited by its prior range (chapter 17, "The corner plot").
 
 ### The settings file and the field image
@@ -105,7 +114,7 @@ Beside the report, SHOBS-P writes:
 
 - `…_settings.txt`: the full settings of the reduction, one per line: **Source**, **Aperture** (what the night was
   measured with), **Binning** (camera and processing), **Comps**, **Check**, **Frames skipped at photometry**,
-  **Frames left out** (by flag and frame number), **Frames trimmed**, **Detrend**, **Calibration** (the masters, and
+  **Frames left out** (by flag and frame number), **Frames trimmed**, **Single points left out of the fit as outliers** (from 2.4.0; `none` unless you pressed **Leave it out and refit**), **Detrend**, **Calibration** (the masters, and
   the dark's exposure) and the **Gain** with where it came from (from 2.4.0, on a night with EGAIN, a **Gain check
   from the night's sky** line follows it, in the same unit as EGAIN: for example `Gain check from the night's sky:
   0.255 e-/ADU, 1.05 x the header EGAIN (3 e- per image unit; from 11 frame pairs, …)`, the image-unit figure being the
@@ -202,7 +211,8 @@ it was already sent in another package.
 ## The ExoClock file
 
 ExoClock (exoclock.space) collects transit times to keep planets' ephemerides up to date for the Ariel mission.
-**Save for ExoClock…** writes two files:
+**Save for ExoClock…** writes two files into a folder of their own in the Output folder (from 2.4.0),
+`ExoClock_<planet>_<YYYYMMDD>_<observer code>_SHOBS-P` (a second save of the same night ends in `_2`):
 
 - `ExoClock_<planet>_<YYYYMMDD>.txt`, for example `ExoClock_TOI-2046b_20261027.txt`: the planet's name with no
   spaces (as ExoClock spells it) and the UTC date of the first frame. A few header lines start with `#` (planet,
@@ -210,14 +220,13 @@ ExoClock (exoclock.space) collects transit times to keep planets' ephemerides up
   time in **JD_UTC** at **mid-exposure**, the relative flux (divided by its median, not detrended; ExoClock fits its
   own baseline) and its measurement error (ExoClock scales the errors itself). Only the frames the fit used are in
   it, as in the AAVSO report; flagged frames you put back with **Fit with flagged** are left out too.
-- `ExoClock_<planet>_<YYYYMMDD>_info.txt` (named after its upload file, for example
-  `ExoClock_TOI-2046b_20261027_info.txt`): what to pick on ExoClock's upload form for that file: **Planet** (for example `TOI-2046b`),
+- `ExoClock_info.txt` (always this name, since each folder holds its own): what to pick on ExoClock's upload form for that file: **Planet** (for example `TOI-2046b`),
   **Time format** `JD_UTC`, **Time stamp** `Mid-exposure`, **Flux format** `Flux`, **Filter** (a color camera's `TG`
   is listed as Johnson V), **Exposure time** in seconds, and the upload page's address.
 
 > **Caution:** ExoClock's form starts on **Exposure start**. Change it to **Mid-exposure**, or every time is off by
-> half an exposure. The status line reminds you: *"✔ Saved. On the form, pick Mid-exposure (…; what to pick is in
-> ExoClock_TOI-2046b_20261027_info.txt)."*
+> half an exposure. The status line points at the form notes: *"✔ Saved ExoClock_…_SHOBS-P: upload the .txt inside
+> (what to pick on the form is in ExoClock_info.txt)."*
 
 **Go to ExoClock…** opens the upload page (https://www.exoclock.space/upload/) in your browser; log in and upload the
 `ExoClock_…txt` file. As with the other upload pages, the night of the file you saved last is marked sent (**Sent**
@@ -284,8 +293,13 @@ Things to know:
 - **The ephemeris.** If the report has no predicted mid-transit, SHOBS-P looks one up (NASA Exoplanet Archive, then
   an EXOTIC `inits` file next to the report). Without any, no O − C is given.
 - **Time systems.** BJD_TDB is used as it is. HJD is moved to BJD_TDB (+69.184 s). JD_UTC is converted when the star's
-  position is known from the Input page or the lookup. If it is not, the times are kept as JD_UTC and a warning says
-  Tc may be off by up to 8 minutes, with no usable O − C; enter the star on the Input page and open the report again.
+  position is known from the Input page or the lookup. If it is not, SHOBS-P looks the star up from the report's
+  planet (NASA Exoplanet Archive; from 2.4.0) and converts the times when the answer is in: the banner reads *"The
+  report's times are JD_UTC: SHOBS-P is looking up its star's position to convert them to BJD_TDB…"* and then *"…
+  SHOBS-P converted them to BJD_TDB at the position of its star, looked up from the planet (NASA Exoplanet
+  Archive)."* **Fit transit** pressed meanwhile waits for it. Only when that lookup finds nothing are the times kept
+  as JD_UTC, and a warning says Tc may be off by up to 8 minutes, with no usable O − C; enter the star on the Input
+  page and open the report again.
 - **What is not available.** **Comp health…**, **Use comps…**, **Refit with flagged frames** and the comp check
   need your own photometry, so they are off for a report.
 - **Going back.** Click **Close report**, or pick one of your nights in **Night**. Your own photometry was kept. The

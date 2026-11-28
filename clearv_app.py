@@ -13,6 +13,7 @@ import json
 import math
 import os
 import queue
+import shutil
 import sys
 import threading
 import time
@@ -49,6 +50,7 @@ import numpy as np
 
 import busy_bar   # 2.2.20 (item 3)
 import ui_watch   # 2.4.0 fit-in F1 (#116)
+import fit_process   # 2.4.0 cleanup (#118)
 import iers_bg    # 2.4.0 fit-in F1 (#116): astropy's IERS table refresh off the Tk thread
 import text_scale   # 2.4.0 fit-in F1 (#109, Fable M1)
 import page_scroll   # 2.4.0 fit-in F1c (#109)
@@ -145,6 +147,19 @@ def role_label(role: str) -> str:
     if n:
         return f"Comp {n}"
     return {"target": "Target", "check": "Check", "watch": "Watch"}.get(role, role.title())
+
+
+def series_slot_names_after_load(prior: dict, now: dict, names_before: dict, kept_marked) -> dict:
+    """2.4.0 cleanup regression (N4, review M5): {role: name_key} of the comp/check names a loaded series put in the
+    slots, so Close series can take them away again. prior: the same from an earlier load (a series loaded over a
+    series, or the same file again: its names still in their slots stay counted); now: the slots' names after this
+    load; names_before: their name_key before it; kept_marked: slots kept as they were (not the file's)."""
+    out = {role: key for role, key in (prior or {}).items()
+           if role not in kept_marked and name_key(now.get(role, "")) == key}
+    out.update({role: name_key(text) for role, text in now.items()
+                if role not in kept_marked and str(text or "").strip()
+                and name_key(text) != names_before.get(role)})
+    return out
 
 
 def series_prev_path(path: str) -> str:
@@ -914,7 +929,8 @@ def exoclock_upload_text(jd_utc, flux, err, planet: str, meta: dict) -> str:
 
 
 def exoclock_info_text(planet: str, meta: dict, upload_name: str) -> str:
-    """2.2.20 (#47): ExoClock_<planet>_<date>_info.txt (step 6c; ExoClock_info.txt before): what to pick on ExoClock's
+    """2.2.20 (#47): ExoClock_info.txt (2.4.0 fit-in F3, #113: always this name, inside the save's own folder, beside
+    its upload file; ExoClock_<planet>_<date>_info.txt loose in the Output folder before): what to pick on ExoClock's
     upload form for the file just saved."""
     lines = [f"ExoClock upload form, for {upload_name} (SHOBS-P {meta.get('version', '')})",
              "",
@@ -935,6 +951,17 @@ def exoclock_name(planet: str, jd_first: float) -> str:
     day = datetime.fromtimestamp((float(jd_first) - 2440587.5) * 86400.0, tz=timezone.utc).strftime("%Y%m%d")
     safe = "".join(ch if ch not in '<>:"/\\|?* ' else "_" for ch in exoclock_planet(planet)) or "planet"
     return f"ExoClock_{safe}_{day}.txt"
+
+
+EXOCLOCK_INFO_NAME = "ExoClock_info.txt"
+
+
+def exoclock_folder_name(planet: str, jd_first: float, obscode: str = "") -> str:
+    """2.4.0 fit-in F3 (#113): the folder Save for ExoClock… writes, named like the ExoFOP package's:
+    ExoClock_<planet>_<YYYYMMDD>_<observer code, or 'obs'>_SHOBS-P."""
+    stem = os.path.splitext(exoclock_name(planet, jd_first))[0]
+    code = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in str(obscode or "").strip()) or "obs"
+    return f"{stem}_{code}_SHOBS-P"
 
 
 def field_compass(vec_n, vec_e, w: int, h: int):
@@ -1126,6 +1153,66 @@ def ask_no(title: str, message: str, **kw) -> bool:
     return messagebox.askyesno(title, message, default=messagebox.NO, **kw)
 
 
+def ask_night(parent, title: str, message: str, labels, start: int = 0):
+    """2.4.0 fit-in F4 (m456, m482): choose one night inside the dialog that needs it (Planet transits…,
+    Transmission loss…), instead of a box that says "click one in the night table first, then press the button
+    again". labels: the nights as shown in the night table. Returns the index chosen, or None (Cancel, Escape, the
+    window closed)."""
+    labels = list(labels)
+    result = {"value": None}
+    win = Toplevel(parent)
+    win.title(title)
+    try:
+        win.transient(parent.winfo_toplevel())
+    except Exception:
+        pass
+    frame = ttk.Frame(win, style="Card.TFrame", padding=14)
+    frame.pack(fill=BOTH, expand=True)
+    ttk.Label(frame, text=message, style="Card.TLabel", wraplength=text_wrap_px(win, 70), justify=LEFT).pack(
+        anchor=W, fill=X)
+    var = StringVar(value=labels[start] if labels else "")
+    pick_row = ttk.Frame(frame, style="Card.TFrame")
+    pick_row.pack(anchor=W, pady=(10, 0))
+    ttk.Label(pick_row, text="Night", style="Card.TLabel").pack(side=LEFT, padx=(0, 6))
+    box = ttk.Combobox(pick_row, textvariable=var, values=labels, state="readonly",
+                       width=max([len(x) for x in labels] + [12]) + 2)
+    box.pack(side=LEFT)
+    row = ttk.Frame(frame, style="Card.TFrame")
+    row.pack(fill=X, pady=(12, 0))
+
+    def done(ok: bool):
+        if ok and var.get() in labels:
+            result["value"] = labels.index(var.get())
+        try:
+            win.grab_release()
+        except Exception:
+            pass
+        win.destroy()
+    ttk.Button(row, text="Cancel", command=lambda: done(False)).pack(side=RIGHT, padx=(6, 0))
+    go = ttk.Button(row, text="Choose this night", style="Accent.TButton", command=lambda: done(True))
+    go.pack(side=RIGHT)
+    win.protocol("WM_DELETE_WINDOW", lambda: done(False))
+    win.bind("<Escape>", lambda _e: done(False))
+    for key in ("<Return>", "<KP_Enter>"):
+        win.bind(key, lambda _e: done(True))
+    try:
+        win.update_idletasks()
+        w, h = int(win.winfo_reqwidth()), int(win.winfo_reqheight())
+        top = parent.winfo_toplevel()
+        x = int(top.winfo_rootx()) + max(0, (int(top.winfo_width()) - w) // 2)
+        y = int(top.winfo_rooty()) + max(0, (int(top.winfo_height()) - h) // 3)
+        win.geometry(f"+{x}+{y}")
+    except Exception:
+        pass
+    try:
+        win.grab_set()
+        go.focus_set()
+    except Exception:
+        pass
+    win.wait_window()
+    return result["value"]
+
+
 def ask_choice(parent, title: str, message: str, choices, safe, cancel=None):
     """2.2.18 (item 4): a small modal question whose buttons say what they do (a Yes/No could be read either way).
     choices: [(value, button text)], left to right. Escape and closing the window answer `safe`; Enter presses the
@@ -1249,6 +1336,31 @@ class ScrollBody:
             # 2.2.12: X11 sends the wheel as buttons 4 and 5.
             self.canvas.bind_all("<Button-4>", lambda e: self._wheel(e, units=-1))
             self.canvas.bind_all("<Button-5>", lambda e: self._wheel(e, units=1))
+        # 2.4.0 fit-in F4 (F1c leftovers): a Tk 8.7 / 9 trackpad (no <MouseWheel> from it any more)
+        if not hasattr(self, "_touch_carry"):
+            self._touch_carry = [0]
+        self._touch_bound = page_scroll.bind_touchpad(self.canvas, None, lambda e: self._wheel(
+            e, units=page_scroll.touchpad_units(getattr(e, "delta", 0), self._touch_carry)))
+        self._guard_value_boxes()
+
+    def _guard_value_boxes(self):
+        """2.4.0 fit-in F4 (F1c leftover): a drop-down or spin box inside this body no longer takes the wheel to
+        change its value (the Photometry side panel's Catalog and Pick boxes did); the wheel scrolls the body, as on
+        the main pages (F1c M1). A binding on the widget itself runs before its class's, so it can stop it."""
+        stack = [self.inner]
+        while stack:
+            w = stack.pop()
+            try:
+                cls = str(w.winfo_class())
+                if cls in page_scroll.WHEEL_NO_VALUE and not getattr(w, "_wheel_guarded", False):
+                    w._wheel_guarded = True
+                    w.bind("<MouseWheel>", lambda e: self._wheel(e, force=True) or "break")
+                    if sys.platform.startswith("linux"):
+                        w.bind("<Button-4>", lambda e: self._wheel(e, units=-1, force=True) or "break")
+                        w.bind("<Button-5>", lambda e: self._wheel(e, units=1, force=True) or "break")
+                stack.extend(w.winfo_children())
+            except Exception:
+                continue
 
     def _leave(self, event):
         # Moving onto a child widget is not leaving the body.
@@ -1259,6 +1371,8 @@ class ScrollBody:
             if sys.platform.startswith("linux"):
                 self.canvas.unbind_all("<Button-4>")
                 self.canvas.unbind_all("<Button-5>")
+            if getattr(self, "_touch_bound", False):
+                self.canvas.unbind_all("<TouchpadScroll>")
         except Exception:
             pass
 
@@ -1317,10 +1431,13 @@ class ScrollBody:
         except Exception:
             pass
 
-    def _wheel(self, event, units=None):
+    def _wheel(self, event, units=None, force: bool = False):
         try:
-            if str(event.widget.winfo_class()) in ("TCombobox", "Text", "Listbox", "Treeview"):
+            cls = str(event.widget.winfo_class())
+            if cls in ("Text", "Listbox", "Treeview"):
                 return
+            if cls in page_scroll.WHEEL_NO_VALUE and not force:
+                return   # its own guard (_guard_value_boxes) scrolls the body once; this is the bind_all echo
             n = units if units is not None else core.wheel_units(getattr(event, "delta", 0))
             if n:
                 self.canvas.yview_scroll(n, "units")
@@ -1461,6 +1578,64 @@ def scope_words(scope: dict | None) -> str:
 CATALOG_OUTAGE_MAIN = ("Gaia DR3", "APASS DR9", "Tycho-2")   # 2.3.1: the catalogs a solve leans on
 
 
+def scan_limits_text(result) -> str:
+    """2.4.0 fit-in F3 (area K): what limited a field scan ("brightest 800 measured (limit reached; raise Most stars
+    to measure to go fainter); crowding not tested: check suspects on the image"), '' when nothing did."""
+    return "; ".join(str(w) for w in ((result or {}).get("limits") or []) if w)
+
+
+def recover_words(k: int, name: str, here: bool, night: str = "") -> str:
+    """2.4.0 fit-in F3 (m558 / m555 / m216): the one sentence for frames skipped because of a comp that is no longer
+    in use. here = Measure skipped frames can measure them now (a plain note); otherwise ⚠ and Run photometry.
+    night = the night's label, for the Log (the Photometry page's line is about the night shown)."""
+    head = (f"{k} frame{'s' if k != 1 else ''}" + (f" of {night}" if night else "")
+            + f" {'were' if k != 1 else 'was'} skipped because of {name}, which is no longer a comp")
+    it = "them" if k != 1 else "it"
+    if here:
+        return f"{head}: Measure skipped frames measures {it} with the comps in use."
+    return (f"⚠ {head} — Run photometry " + ("on that night's frames " if night else "")
+            + f"again to measure {it}.")
+
+
+# 2.4.0 fit-in F3 (area E, John's call 8): one verdict per comp / check slot. A star's ⚠ reasons, worst first.
+SLOT_RANK = {"variable": 1, "linear": 2, "edge": 3, "no_mag": 4, "color": 5}
+
+
+def reason_short(text: str) -> str:
+    """A slot reason without its mark, cut before its explanation: "⚠ only 12 px from the frame edge: its sky ring …"
+    -> "only 12 px from the frame edge"."""
+    text = str(text).lstrip("⚠✖ ").strip()
+    cut = len(text)
+    for sep in (": ", " — ", "; "):
+        k = text.find(sep)
+        if 0 < k < cut:
+            cut = k
+    return text[:cut].rstrip(". ")
+
+
+def slot_verdict(reasons, notes=(), source=(), good: str = "", first=()) -> tuple[str, str]:
+    """(text, label style) for one slot of the Stars panel. reasons = [(rank, "bad" | "warn", text)]: the slot shows
+    ONE mark with the worst reason in full, then "also: …" with the others in short plain words; notes = the plain
+    notes; source = where the magnitude came from (last); good = "comp" / "check star" when every test passed (the
+    notes then read "✓ good comp: …"); first = what Enter just did, or the series' magnitude disagreement.
+    The style follows the worst reason only: red for a known variable, amber for any other, green for a good star."""
+    reasons = sorted(reasons, key=lambda r: r[0])
+    pieces, style = list(first), "Hint.TLabel"
+    if reasons:
+        pieces.append("⚠ " + str(reasons[0][2]).lstrip("⚠✖ ").strip())
+        if len(reasons) > 1:
+            pieces.append("also: " + "; ".join(reason_short(r[2]) for r in reasons[1:]))
+        style = "Bad.TLabel" if reasons[0][1] == "bad" else "Warn.TLabel"
+        pieces += list(notes)
+    elif good and notes:
+        pieces.append(f"✓ good {good}: " + ", ".join(notes))
+        style = "Good.TLabel"
+    else:
+        pieces += list(notes)
+    pieces += list(source)
+    return "   ".join(p for p in pieces if p), style
+
+
 def catalog_outage_text(errors: dict | None, counts: dict | None, n_matched: int | None = None) -> str:
     """2.3.1 (nit): a solve that failed while catalog services were down says so first, naming them: "Gaia DR3 (HTTP
     503) and APASS DR9 (no stars came back) did not answer: a catalog service outage, not your settings." Empty when
@@ -1506,6 +1681,61 @@ def too_short_period_text(span_days: float, shortest_days: float) -> str:
     return (f"Too short for a period search: one night of {span_days * 24:.1f} h covers under two cycles of even the "
             f"shortest period searched ({shortest_days:g} d = {shortest_days * 24:.1f} h). Add nights, or observe "
             "longer.")
+
+
+def period_verdict(period_days, checks: dict) -> tuple[str, list[str]]:
+    """2.4.0 fit-in F3 (area J): the one verdict on the best period, from the checks the Period box already makes.
+    Returns (state, reasons): "reliable" (no reasons), "doubtful" (worst reason first) or "none" (why not).
+    checks: fap, too_short, carried_by (night labels), night_fap, airmass_demoted, outside (text), alias, edge,
+    short_span, constant (text for a star that looks constant), no_search (text when no search could be made).
+    Display only: it changes no number."""
+    if checks.get("no_search"):
+        return "none", [str(checks["no_search"])]
+    if checks.get("too_short"):
+        return "none", ["one short night covers under two cycles of the best peak (no reliable period yet); "
+                        "add nights"]
+    fap = checks.get("fap", float("nan"))
+    night_fap = checks.get("night_fap", float("nan"))
+    carried = list(checks.get("carried_by") or [])
+    demoted = bool(checks.get("airmass_demoted"))
+    if not (isinstance(fap, (int, float)) and math.isfinite(fap) and fap <= 0.01):
+        return "none", ["no significant period: " + (checks.get("constant")
+                                                      or "the star looks constant at this precision")]
+    nights_say_no = isinstance(night_fap, (int, float)) and math.isfinite(night_fap) and night_fap > 0.01
+    if nights_say_no and not carried and not demoted:
+        return "none", [f"no significant period: counting nights, the peak's false-alarm probability is "
+                        f"{night_fap:.1e} (a night's points share offsets)"]
+    reasons = []
+    if carried:
+        reasons.append(f"depends on {', '.join(carried)} alone (no reliable period: often an offset between "
+                       "nights, not the star)")
+    if demoted:
+        reasons.append("follows the nights' airmass" + ("" if carried else " (no reliable period)"))
+    if nights_say_no:
+        reasons.append(f"false-alarm probability {night_fap:.1e} counting nights")
+    if checks.get("outside"):
+        reasons.append(f"{checks['outside']} outside the search")
+    if checks.get("alias"):
+        reasons.append("near a day alias")
+    if checks.get("edge"):
+        reasons.append("at the edge of the search")
+    if checks.get("short_span"):
+        reasons.append("the data span under 1.5 cycles")
+    return ("doubtful" if reasons else "reliable"), reasons
+
+
+def period_verdict_line(period_days, checks: dict) -> str:
+    """The Period box's first row for period_verdict: only the Doubtful row carries ⚠."""
+    state, reasons = period_verdict(period_days, checks)
+    p = f"{period_days:.5f} d" if period_days else ""   # the digits of the Best / Peak row
+    if state == "reliable":
+        fap = checks.get("fap", float("nan"))
+        pct = fap * 100.0
+        return f"Period  Reliable: {p} (FAP " + ("under 0.01 %" if pct < 0.01 else f"{pct:.2g} %") + ")"
+    if state == "doubtful":
+        return f"Period  ⚠ Doubtful: {p} — " + "; ".join(reasons)
+    text = "; ".join(reasons)
+    return "Period  None: " + text + ("" if text.endswith(".") else ".")
 
 
 def shade_long_periods(ax, span_days: float, periods) -> bool:
@@ -1581,6 +1811,21 @@ def usable_screen(sw: int, sh: int, platform: str) -> tuple:
         # content (geometry's H), the title bar taken off
         return 0, MAC_MENU_BAR, sw, max(sh - MAC_MENU_BAR - MAC_TITLE_BAR - MAC_DOCK_ROOM, 300)
     return 0, 0, sw, sh
+
+
+def scan_moves_words(result: dict) -> str:
+    """2.4.0 cleanup (F4 card 3, F): what a field scan lined each light curve up across, in words ("1 meridian flip
+    or rotator move and 1 re-center"), counted as the Log counts them (a re-center that came back is still one)."""
+    n_rc = int(result.get("recenters") or 0)
+    n_fl = result.get("n_flips")
+    if n_fl is None:   # (a result from before the count had its own key)
+        n_fl = max(int(result.get("segments", 1) or 1) - 1 - n_rc, 0)
+    parts = []
+    if n_fl:
+        parts.append(f"{n_fl} meridian flip{'s' if n_fl != 1 else ''} or rotator move{'s' if n_fl != 1 else ''}")
+    if n_rc:
+        parts.append(f"{n_rc} re-center{'s' if n_rc != 1 else ''}")
+    return " and ".join(parts) or "the night's segments"
 
 
 def main_window_geometry(sw: int, sh: int, platform: str) -> tuple:
@@ -1796,6 +2041,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.show_apertures = BooleanVar(value=True)    # 2.2.5: aperture and sky ring around the marked stars
         self.candidates_only = BooleanVar(value=False)  # 2.2.5: Discovery: only scan candidates and watch stars
         self._own_setup = None                 # your site/optics/camera, set aside while using MicroObservatory frames
+        # 2.4.0 fit-in F3 (A1): what the "Setup for these frames" strip says (None: no strip), the values a header
+        # put in a box that are not saved as yours, and this session's "Use my own setup" answers per Lights folder
+        self._frames_setup = None
+        self._header_held = {}
+        self._frames_choice_s = {}
+        self._frames_mount = None
+        self._sensor_conflict = None           # A2: a color mask seen while the Bayer pattern is MONO
+        self._sensor_conflict_answered = None
         self.scale_approx = False              # the plate scale is only approximate: widen Solve's search
         self.app_version = APP_VERSION
         self.elevation = StringVar(value=str(self.settings.get("site_elevation", "")))
@@ -1808,6 +2061,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.after(1500, lambda: self.log(
                 f"This computer's time zone ({site_time.UNKNOWN_WINDOWS_ZONE}) is not in SHOBS-P's list: pick the "
                 "site's zone in the Time zone box (Input page, Site).", keep_status=True))
+            # 2.4.0 fit-in F4 (m002): also where the fix is
+            self._site_hint("tz", f"This computer's time zone ({site_time.UNKNOWN_WINDOWS_ZONE}) is not in the "
+                                  "list: pick the site's zone above (only local clock times need it).")
         self._apply_site_tz()
         self.site_tz.trace_add("write", lambda *_a: self._site_tz_changed())
         # 2.2.18 (item 11): the same guards as the site (a series' or a borrowed setup is never saved as yours).
@@ -2069,7 +2325,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     # (review MF1) the run lock stays as it is: a worker may still be running, and a second run
                     # must not start beside it. The job's own done-step releases it.
                     try:
-                        self.log(f"✖ Something went wrong: {exc}. Details were written to {LOG_FILE}.")
+                        self.log(f"✖ Something went wrong: {exc}. The step may not have finished: run it again. If "
+                                 f"it happens again, send the log file ({LOG_FILE}) with a bug report.")
                     except Exception:
                         pass
         except queue.Empty:
@@ -2087,6 +2344,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             # is only a backstop (a key or a code path): a status line, no pop-up.
             self.status.set("Another step is still running. Press it again when that one has finished.")
             return False
+        self._flush_pending_lookup()   # 2.4.0 cleanup (review M1): a Star ID just typed is looked up first
         self.busy = True
         self._cancel = threading.Event()
         self.config(cursor="watch")
@@ -2306,7 +2564,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self._unknown_filter_logged = raw
                 self.log(f"⚠ The FITS FILTER is '{raw}', which SHOBS-P cannot calibrate (the comp catalogs carry "
                          "B, V, R and Sloan g\u2032 r\u2032 i\u2032 z\u2032 only). These frames are reported as clear (CV) "
-                         "with V comps.")   # 2.2.17 (item 1): Sloan is known now
+                         "with V comps. If it is B, V, R or a Sloan filter, pick it in the Filter box (Calibrate page); "
+                         "for clear, L or narrowband, CV is right.")   # 2.2.17 (item 1); 2.4.0 F4 (m004): what to do
         elif hand is not None:
             found, source = hand, "hand"
             self.mono_filter_choice.set(self.settings.get("mono_filter_choice", ""))
@@ -2884,9 +3143,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 return
             if not self._offer_series_save("switch modes"):   # 2.2.15 review 2: unsaved points are offered a save
                 return
+            slots_off = self._series_slots_off()   # (N4: judged while the series' positions are still known)
             self.observations = []
             self._clear_series_state()   # 2.2.15 review
             self._take_series_snapshot()
+            self._site_back_after_series()   # 2.4.0 fit-in F4: as Close series does
+            self._clear_series_slots(slots_off)   # 2.4.0 cleanup regression (review M4): so are its stars' names
             self.draw_output()
             tp = getattr(self, "transit_page", None)
             if tp is not None:
@@ -2968,7 +3230,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.log("Error: " + str(val), keep_status=True)
         except Exception:
             pass
-        messagebox.showerror(APP_TITLE, f"Something went wrong:\n{val}\n\nDetails were written to {LOG_FILE}.")
+        # 2.4.0 fit-in F4 (m014): what to do
+        messagebox.showerror(APP_TITLE, f"Something went wrong:\n{val}\n\nThe step may not have finished: run it "
+                                        "again. If it happens again, send the log file with a bug report:\n"
+                                        f"{LOG_FILE}")
 
     @staticmethod
     def _msg_level(text: str) -> str:
@@ -2984,23 +3249,33 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return "warn"
         return "note"
 
-    def log(self, text: str, keep_status: bool = False, level: str | None = None, finding: bool = True):
+    TARGET_CHECK = "Target check"   # 2.4.0 cleanup (K+): the step of the "target isn't in these frames" findings
+
+    def log(self, text: str, keep_status: bool = False, level: str | None = None, finding: bool = True,
+            step: str | None = None):
         """Main thread only. Worker threads use self.call_ui(self.log, text). keep_status: the Log only, the status
         line keeps what it says (2.2.21 nit b: a report's "Saved … upload to …" line and its upload button).
         2.3.6 (#79 item 1): level note / warn / error (from the line's ⚠ / ✖ when not given). While a job runs the
         status line keeps the job's worst line, so a later plain note never hides a ⚠; _end_job sums them up.
         2.4.0 (#102): a ⚠ / ✖ also goes to the Findings panel (finding=False for a line that only sums others up),
-        and the log file tags it [WARN] / [ERROR] so a run can be grepped afterwards."""
+        and the log file tags it [WARN] / [ERROR] so a run can be grepped afterwards. 2.4.0 cleanup (K+): step names
+        the finding's step outside a job (TARGET_CHECK), so a new target can take its findings away."""
         level = level or self._msg_level(text)
         # 2.2.18 (item 24): every Log line, with the time, so a run can be traced afterwards
         log_to_file(text if level == "note" or not finding else f"[{level.upper()}] {text}")
-        for box in (self.log_box, getattr(self, "photo_log", None)):
+        for box in (self.log_box, getattr(self, "photo_log", None), self._log_window_box()):
             if box is None:
                 continue
-            box.insert(END, text + "\n")
-            if int(box.index("end-1c").split(".")[0]) > 6000:
-                box.delete("1.0", "1001.0")
-            box.see(END)
+            try:
+                box.insert(END, text + "\n")
+                if int(box.index("end-1c").split(".")[0]) > 6000:
+                    box.delete("1.0", "1001.0")
+                box.see(END)
+            except TclError:   # the Log window was closed
+                if box is getattr(self, "_log_win_text", None):
+                    self._log_win_text = None
+                else:
+                    raise
         first = text.strip().splitlines()[0] if text.strip() else ""
         job = getattr(self, "_job_findings", None)
         if job is not None and level in ("warn", "error"):
@@ -3009,8 +3284,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             store = getattr(self, "findings", None)
             if store is not None:
                 in_job = job is not None
-                store.add(level, first, step=getattr(self, "_job_step", "") if in_job else "",
-                          where=getattr(self, "_job_where", "") if in_job else "")
+                store.add(level, first, step=step if step is not None else
+                          (getattr(self, "_job_step", "") if in_job else ""),
+                          where=getattr(self, "_job_where", "") if in_job else (step or ""))
         if keep_status:
             return
         if job is not None and level == "note" and any(lv in ("warn", "error") for lv, _t in job):
@@ -3104,6 +3380,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return
         self._counts[key].set(self._count_text(key, path))
         self.status.set(f"{key}: {self._counts[key].get()}")
+        if key == "Lights":
+            self._update_setup_strip()   # 2.4.0 fit-in F3 (A1): the strip is about the lights that were scanned
         if key in ("Lights", "Dark"):
             self.after(50, lambda k=key: self._frames_folder_picked(k))   # 2.2.19 (#20)
         elif key in ("Bias", "Dark flats", "Flat"):
@@ -3141,6 +3419,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 return
             if not (os.path.isdir(path) or (key in CAL_KEYS and os.path.isfile(path))):
                 self._counts[key].set("no such folder")
+                # 2.4.0 fit-in F3 (F2-a): the last good path is forgotten, so typing it back counts it again (the
+                # label stayed at "no such folder" for a path that exists)
+                self._folder_counted[key] = None
                 return
             self._folder_chosen(variable, key)
 
@@ -3201,6 +3482,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         2340) never reach the file (or SHOBS-SCHED)."""
         if getattr(self, "_own_setup", None) is not None or getattr(self, "_loading_meta", False):
             return   # a borrowed site (MicroObservatory frames) or a series file's site is not the user's own
+        if self._header_held_now(key):
+            return   # 2.4.0 fit-in F3 (A1): put there by a header, saved only by Save as my setup
         if self._site_unconfirmed():
             self._typed_site_pending = True
             self.__dict__.setdefault("_typed_held", set()).add(key)
@@ -3224,6 +3507,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.__dict__.setdefault("_site_after", {}).pop(key, None)
         if getattr(self, "_own_setup", None) is not None or getattr(self, "_loading_meta", False):
             return
+        if self._header_held_now(key):
+            return   # 2.4.0 fit-in F3 (A1)
         if self._site_unconfirmed():
             self._typed_site_pending = True
             self.__dict__.setdefault("_typed_held", set()).add(key)
@@ -3349,6 +3634,25 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         except Exception:
             pass
 
+    def _site_hint(self, key: str, text: str = ""):
+        """2.4.0 fit-in F4 (m019, m002): a plain line inside the Site box (Input page). key: "site" (boxes left
+        incomplete) or "tz" (the computer's time zone is not in the list); empty text takes that line away."""
+        hints = self.__dict__.setdefault("_site_hints", {})
+        if text:
+            hints[key] = text
+        else:
+            hints.pop(key, None)
+        both = "  ".join(hints[k] for k in ("site", "tz") if k in hints)
+        var, lab = getattr(self, "site_hint_text", None), getattr(self, "site_hint_label", None)
+        if var is None or lab is None:
+            self._site_hint_early = both   # the Input page is not built yet
+            return
+        try:
+            var.set(both)
+            (lab.grid if both else lab.grid_remove)()
+        except Exception:
+            pass
+
     def _typed_site_check(self, _event=None, action: str = "") -> bool:
         """Leaving the Site boxes (Enter, or focus elsewhere) and before Scan folders, Calibrate and Run photometry
         (action names it): a typed site that differs from your saved one is asked about once. Yes saves it (and the
@@ -3373,7 +3677,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 what = "Elevation box is" if why == self._INCOMPLETE_ELEV else "Site boxes are"
                 self.log(f"{action}: the {what} empty or not a number, so the site is not saved as yours (your "
                          "saved site is kept). Fill it in if these are your own frames.", keep_status=True)
+                self._site_hint("site", f"The {what} empty or not a number: the site is not saved as yours until "
+                                        "it is filled in.")
             return False
+        self._site_hint("site")
         saved = self._saved_site()
         self._typed_site_pending = False
         here = f"latitude {float(self.lat.get()):.4f}, longitude {float(self.lon.get()):.4f}"
@@ -3451,6 +3758,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._own_setup = own
         self._typed_held = set()
         self._typed_borrow = ""   # tied to the Lights folder at the next Scan folders (_header_setup)
+        self._frames_setup = {"kind": "typed", "folder": ""}   # 2.4.0 fit-in F3 (A1): the strip says so
+        self._update_setup_strip()
         self.log("Site typed for these frames only: used for them, not saved as yours. Your own site, optics and "
                  "camera settings come back when you scan a folder of your own lights."
                  + (" Not kept as yours either (typed since your setup was last confirmed): " + "; ".join(undone)
@@ -3478,6 +3787,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         name = self.site_tz.get().strip()
         if name and not site_time.is_valid(name):
             return
+        if name:
+            self._site_hint("tz")   # 2.4.0 fit-in F4 (m002): a zone is picked
         self._apply_site_tz()
         self._remember_site("site_tz", self.site_tz)
 
@@ -3538,6 +3849,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return
         if key != "observer_code" and getattr(self, "_own_setup", None) is not None:
             return
+        if key != "observer_code" and self._header_held_now(key):
+            return   # 2.4.0 fit-in F3 (A1): a header's value is saved only by Save as my setup
         if key != "observer_code" and self._setup_saving_held(key):
             return   # 2.3.2 (item 1): saved with the typed site on Yes, never on No
         try:
@@ -3566,6 +3879,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def _store_own_value(self, key: str, value):
         """2.2.18 (item 11, review nit): the debounced save of _remember_own_value."""
         self.__dict__.setdefault("_own_value_after", {}).pop(key, None)
+        if key != "observer_code" and self._header_held_now(key):
+            return   # 2.4.0 fit-in F3 (A1)
         if key != "observer_code" and (getattr(self, "_own_setup", None) is not None or self._setup_saving_held(key)):
             return   # 2.3.2 (item 1): a site was typed (or borrowed) during the pause
         if self.settings.get(key) != value:
@@ -3724,8 +4039,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return ""
         h, w = self.preview.shape[:2]
         dist = min(xy[0], xy[1], (w - 1) - xy[0], (h - 1) - xy[1])
-        need = sky_out + 5.0
+        need = sky_out   # 2.4.0 cleanup (#119): the one edge rule (core.sky_ring_past_edge), not sky-out + 5 px
         safe = 3.0 * sky_out
+        is_comp = bool(comp_number(role))
         drift = self._series_drift()
         night = self._drift_clearance(xy, drift) if drift else None
         if night is not None and night[0] < min(dist, safe):
@@ -3738,22 +4054,41 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                        f" (checked on {len(drift['regs'])} of the night's {drift.get('of', 0)} lights)")
             if lost or cut:
                 which = lost or cut
-                note = ("⚠ drifts off the frame later in the night: it is off the frame edge" if lost else
-                        f"⚠ drifts to the frame edge later in the night: its sky ring (out to {sky_out:g} px) runs "
-                        "past the edge") + (f" on frame{'s' if len(which) != 1 else ''} "
-                                            f"{core.frame_list_text(which, 12)}{checked}"
-                                            + (", so it is not measured there" if lost else "")
-                                            + " — pick a star further in")
+                if is_comp:
+                    # 2.4.0 cleanup (#119, John 27 Nov): a comp whose sky ring runs past the edge on ANY frame is out
+                    # for the whole night (the one edge rule), whether it loses its ring or its light
+                    note = (f"⚠ drifts to the frame edge later in the night: its sky ring (out to {sky_out:g} px) "
+                            f"runs past the edge on frame{'s' if len(cut) != 1 else ''} "
+                            f"{core.frame_list_text(cut, 12)}{checked}, so it would be left out of the whole "
+                            "night — pick a star further in")
+                else:
+                    note = ("⚠ drifts off the frame later in the night: it is off the frame edge" if lost else
+                            f"⚠ drifts to the frame edge later in the night: its sky ring (out to {sky_out:g} px) "
+                            "runs past the edge") + (f" on frame{'s' if len(which) != 1 else ''} "
+                                                     f"{core.frame_list_text(which, 12)}{checked}"
+                                                     + (", so it is not measured there" if lost else "")
+                                                     + " — pick a star further in")
             else:
-                note = (f"⚠ drifts toward the frame edge later in the night: {dist:.0f} px in on this frame, but only "
+                # 2.4.0 fit-in F4 (m028, John's call 26 Nov): the sky ring stays on the frame all night, so the star is
+                # measured in every frame: a plain note (a ⚠ is kept for a star that loses its ring or its light)
+                note = (f"drifts toward the frame edge later in the night: {dist:.0f} px in on this frame, but only "
                         f"{near_px:.0f} px on frame {at}{checked}; stars at least {safe:.0f} px in all night (3 × the "
                         "sky-out radius) stay clear of the edge and the weakest part of the flat")
         elif dist < need:
-            note = (f"⚠ only {max(dist, 0):.0f} px from the frame edge: its sky ring (out to {sky_out:g} px) needs the "
-                    f"star at least {need:.0f} px in, with room for drift — pick a star further in")
+            note = (f"⚠ only {max(dist, 0):.0f} px from the frame edge: its sky ring (out to {sky_out:g} px) runs past "
+                    "the edge" + (", so it would be left out of the whole night" if is_comp else "")
+                    + " — pick a star further in")
+        elif dist < safe and night is not None and night[0] >= need:
+            # 2.4.0 fit-in F4 (sheet row m028): the night's real drift was checked and the star keeps its sky ring
+            # on the frame all night: nothing to say (the fixed 3 × sky-out margin is for a night not checked yet)
+            return ""
         elif dist < safe:
-            note = (f"⚠ {dist:.0f} px from the frame edge: stars at least {safe:.0f} px in (3 × the sky-out radius) "
-                    "stay clear of the edge and the weakest part of the flat")
+            # 2.4.0 cleanup (#119): plain, as m028: the sky ring is on this frame; drift is checked at Calibrate
+            note = (f"{dist:.0f} px from the frame edge on this frame (its sky ring needs {need:.0f} px)"
+                    + ("; a comp whose sky ring runs past the edge on any frame is left out of the whole night"
+                       if is_comp else "")
+                    + f"; stars at least {safe:.0f} px in (3 × the sky-out radius) stay clear of the edge and the "
+                    "weakest part of the flat")
         else:
             return ""
         if role == "check":
@@ -3913,10 +4248,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         return info
 
     def _save_header_mount(self, lights=None) -> str | None:
-        """2.2.19 (nit): the mount your own lights' headers name for sure is saved to the settings file (for
-        SHOBS-SCHED) and set in the Mount box, when no mount of yours is saved yet. Never from a borrowed setup
-        (another site's frames, MicroObservatory) or while a series is loaded; a saved choice is never overwritten."""
-        if "mount" in self.settings or self._own_setup is not None or getattr(self, "_loading_meta", False):
+        """2.2.19 (nit) saved the mount your own lights' headers name for sure as yours, without asking. 2.4.0 fit-in
+        F3 (A1, John's call 1: nothing saved silently): it is only noted for the "Setup for these frames" strip, whose
+        Save as my setup button saves it. These lights are measured with the headers' mount either way (_mount_info).
+        Returns the mount noted (None when the headers are not sure of one)."""
+        self._frames_mount = None
+        if getattr(self, "_loading_meta", False):
             return None
         try:
             d = self._mount_info(lights)["detected"]
@@ -3925,12 +4262,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         mount = d.get("mount")
         if not d.get("sure") or mount not in core.MOUNT_LABELS:
             return None
-        self.settings["mount"] = mount
-        self._save_settings()
-        if self._mount_choice_key() != mount:
-            self.mount_choice.set(core.mount_label(mount))
-        self.log(f"Mount: {core.mount_label(mount)} from the lights' headers ({d.get('why')}), saved as yours (change "
-                 "it in the Optics box if that is wrong).")
+        self._frames_mount = {"mount": mount, "why": str(d.get("why") or ""), "folder": self.light_dir.get().strip()}
         return mount
 
     def _update_mount_hint(self, lights=None, log: bool = False):
@@ -3958,12 +4290,37 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if info["note"] and (d.get("sure") or info["mount"] != core.MOUNT_GEM or (folder, info["note"]) not in seen):
                 self.log(info["note"])
                 seen.add((folder, info["note"]))
-            top = d.get("max_alt")
-            if info["mount"] == core.MOUNT_ALTAZ and top is not None and top >= tcore.ZENITH_KEYHOLE_ALT:
-                self.log(f"Zenith keyhole: the field reached altitude {top:.1f}° (above {tcore.ZENITH_KEYHOLE_ALT:g}°), "
-                         "where an alt-az mount's azimuth speed and the field rotation get extreme; frames there can "
-                         "trail or smear. Check them on the Blink page.")
+            # 2.4.0 fit-in F4 (m031): the zenith-keyhole line is no longer said here from the altitude alone ("frames
+            # there CAN trail"): the photometry run says it, only when frames up there really are smeared, and
+            # names them (keyhole_note)
         return info
+
+    KEYHOLE_ELONG = 1.25      # a star this much longer than wide ...
+    KEYHOLE_ELONG_REL = 1.2   # ... and this many times the night's usual elongation counts as smeared
+
+    @classmethod
+    def keyhole_note(cls, night_points: list) -> str:
+        """2.4.0 fit-in F4 (m031): for an alt-az night: the frames taken above tcore.ZENITH_KEYHOLE_ALT (from each
+        frame's airmass) in which the target really is smeared (elongation over KEYHOLE_ELONG and over
+        KEYHOLE_ELONG_REL x the night's median), named by their frame numbers. "" when no frame up there is
+        smeared (then nothing is said: the altitude alone is no finding), or when the airmass is not known."""
+        lim = 1.0 / math.sin(math.radians(tcore.ZENITH_KEYHOLE_ALT))
+        el = [o.elong for o in night_points if math.isfinite(getattr(o, "elong", float("nan")))]
+        if len(el) < 5:
+            return ""
+        usual = float(np.median(el))
+        high = [o for o in night_points if o.airmass is not None and math.isfinite(o.airmass) and o.airmass <= lim]
+        bad = [o for o in high if math.isfinite(o.elong) and o.elong >= cls.KEYHOLE_ELONG
+               and o.elong >= cls.KEYHOLE_ELONG_REL * usual]
+        if not bad:
+            return ""
+        labs = core.frame_labels_for([o.path for o in bad])
+        worst = max(o.elong for o in bad)
+        return (f"Zenith keyhole: {len(bad)} of the {len(high)} frame{'s' if len(high) != 1 else ''} taken above "
+                f"{tcore.ZENITH_KEYHOLE_ALT:g}° altitude are smeared (stars up to {worst:.1f} × longer than wide; "
+                f"the night's usual is {usual:.2f}): frame{'s' if len(bad) != 1 else ''} "
+                f"{cls._frame_ranges(labs)}. Near the zenith an alt-az mount turns too fast to track. Look at them "
+                "on the Blink page and reject the bad ones, then run photometry again.")
 
     def _telescope_text(self, header: dict | None = None) -> str:
         """2.2.16 (item 5): the telescope as written out: the Telescope field, else a TELESCOP that is not a mount,
@@ -3986,6 +4343,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         """2.2.2: the aperture and the scintillation switch are remembered between sessions."""
         # 2.2.9: a borrowed aperture (another telescope's frames) is not the user's own: not remembered.
         if (getattr(self, "_own_setup", None) is None and not getattr(self, "_loading_meta", False)   # 2.3.2 review
+                and not self._header_held_now("aperture_mm")   # 2.4.0 fit-in F3 (A1): a header's value is not yours
                 and not self._setup_saving_held("aperture_mm")):   # 2.3.2 item 1
             self.settings["aperture_mm"] = self.aperture_mm.get().strip()
             self.settings.pop("aperture_cm", None)
@@ -4020,10 +4378,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         setup = self._scint_setup()
         if setup is not None and self.observations and not any(
                 math.isfinite(core.scint_mag(o, setup)) for o in self.observations):
-            return "scintillation not included (no airmass: RA/Dec or site unknown)"
+            # 2.4.0 fit-in F4 (x041, x042): the fix in the same breath
+            return ("scintillation not included (no airmass: RA/Dec or site unknown; set them on the Input page "
+                    "and run again)")
         if setup is None:
             return ("scintillation not included (" + ("switched off" if not self.use_scint.get()
-                                                       else "telescope aperture not set") + ")")
+                                                       else "telescope aperture not set: type it in the Optics "
+                                                            "box, Input page") + ")")
         return (f"scintillation included (Osborn et al. 2015; aperture {setup['aperture_m'] * 1000:g} mm, "
                 f"elevation {setup['altitude_m']:.0f} m)")
 
@@ -4354,8 +4715,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         path = core.tidy_save_name(raw) if raw else ""
         if path and path != raw and os.path.exists(path):
             free = self._unique_path(path)
+            # 2.4.0 fit-in F3 (m036): one line (the Log line is the status line too)
             self.log(f"{os.path.basename(path)} already exists: saved as {os.path.basename(free)} instead.")
-            self.status.set(f"{os.path.basename(path)} already exists: saved as {os.path.basename(free)} instead.")
             path = free
         if path:
             self._result_dir = os.path.dirname(os.path.abspath(path))
@@ -4380,17 +4741,25 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             messagebox.showerror(APP_TITLE, text.lstrip("✖ "), **kw)
             return False
 
+    def series_not_saved(self, exc, parent=None, box: bool = True) -> str:
+        """2.4.0 fit-in F3 (m536/m574): the one message for a series file that could not be written, with what to
+        do. Log (it takes the status line) and, for a save the user asked for, an error box. Returns the short
+        tail a caller can put after its own status line."""
+        why = (getattr(exc, "strerror", None) or str(exc) or type(exc).__name__)
+        text = f"✖ Series not saved ({why}). Save series… to another folder before closing."
+        self.log(text)
+        if box:
+            kw = {"parent": parent} if parent is not None else {}
+            messagebox.showerror(APP_TITLE, text.lstrip("✖ "), **kw)
+        return " ✖ Series not saved: see the Log."
+
     def saved_notice(self, path: str, advice: str = ""):
-        """After a save: with an output folder the status bar says where it went (no dialog to click away);
-        without one, the usual dialog."""
-        if self.output_dir.get().strip():
-            folder = os.path.basename(os.path.dirname(path)) or os.path.dirname(path)
-            self.status.set(self._series_note(f"Saved {os.path.basename(path)} to {folder}."
-                                              + (f" {advice}" if advice else ""), keep=True))   # 2.2.21 (nit j)
-            self.log(f"Saved {path}")
-        else:
-            self.status.set(self._series_note(f"Saved {path}", keep=True))   # 2.2.21 (nit j)
-            messagebox.showinfo(APP_TITLE, f"Saved\n{path}" + (f"\n\n{advice}" if advice else ""))
+        """After a save the status line says where it went and the Log has the full path: no dialog to click
+        away, with or without an Output folder (2.4.0 fit-in F3, m040)."""
+        folder = os.path.basename(os.path.dirname(path)) or os.path.dirname(path)
+        self.status.set(self._series_note(f"Saved {os.path.basename(path)} to {folder}."
+                                          + (f" {advice}" if advice else ""), keep=True))   # 2.2.21 (nit j)
+        self.log(f"Saved {path}", keep_status=True)
 
     # ---- upload links (2.2.15, item 8) -------------------------------------------------------
     def open_link(self, url: str, what: str = ""):
@@ -4496,15 +4865,70 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def _findings_show_log(self):
         """The Findings window's Show log: the Photometry page's log when that page is in front (shown if hidden),
-        otherwise the Calibrate page, whose log is always there."""
+        the Calibrate page's when that page is. 2.4.0 fit-in F4 (nit N6, 17 Nov): from any other page (Input, Blink,
+        Output, Transit fit) the Log opens in its own window and the page stays where it is; it used to jump to
+        the Calibrate page."""
         try:
-            if getattr(self, "current_step", None) == STEP_PHOTO:
+            step = getattr(self, "current_step", None)
+            if step == STEP_PHOTO:
                 if not self.photo_logf.winfo_manager():
                     self.toggle_photo_log()
+            elif step == STEP_CAL:
+                self.log_box.see(END)
             else:
-                self.show_step(STEP_CAL)
+                self.open_log_window()
         except Exception:
             pass
+
+    def _log_window_box(self):
+        """The Log window's text box while that window is open, else None."""
+        box = getattr(self, "_log_win_text", None)
+        if box is None:
+            return None
+        try:
+            if box.winfo_exists():
+                return box
+        except Exception:
+            pass
+        self._log_win_text = None
+        return None
+
+    def open_log_window(self):
+        """2.4.0 fit-in F4 (nit N6): the Log in a window of its own (the same lines as the Calibrate page's Log,
+        and it follows new ones), for pages that have no Log of their own."""
+        box = self._log_window_box()
+        if box is not None:
+            win = box.winfo_toplevel()
+            win.deiconify()
+            win.lift()
+            return win
+        win = Toplevel(self)
+        win.title(f"{APP_TITLE} — Log")
+        try:
+            win.geometry("860x420")
+        except Exception:
+            pass
+        frame = ttk.Frame(win, style="Card.TFrame", padding=8)
+        frame.pack(fill=BOTH, expand=True)
+        row = ttk.Frame(frame, style="Card.TFrame")
+        row.pack(fill=X, side="bottom", pady=(6, 0))
+        ttk.Button(row, text="Close", command=win.destroy).pack(side="right")
+        ttk.Label(row, text=f"The same lines as the Calibrate page's Log; every line is also in {LOG_FILE}",
+                  style="Hint.TLabel").pack(side=LEFT)
+        box = Text(frame, height=18, wrap="word", font=(core.MONO_FONT, 10), bg="#1e1e1e", fg="#dcdcdc",
+                   insertbackground="#dcdcdc")
+        scroll = ttk.Scrollbar(frame, orient=VERTICAL, command=box.yview)
+        box.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill=Y)
+        box.pack(fill=BOTH, expand=True)
+        try:
+            box.insert(END, self.log_box.get("1.0", "end-1c") + "\n")
+        except Exception:
+            pass
+        box.see(END)
+        self._log_win_text = box
+        win.bind("<Escape>", lambda _e: win.destroy())
+        return win
 
     def open_webobs(self):
         plan = self._upload_check("webobs")   # 2.2.18 (item 10)
@@ -4598,7 +5022,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def save_exoclock(self) -> str:
         """2.2.20 (#47): the shown transit fit as ExoClock's upload file (ExoClock_<planet>_<YYYYMMDD>.txt: JD_UTC at
         mid-exposure, relative flux not detrended, error; the frames the fit used, as the AAVSO exoplanet report) and
-        ExoClock_<planet>_<date>_info.txt beside it (what to pick on the form). Returns the upload file's path ('' if
+        ExoClock_info.txt beside it (what to pick on the form), both in their own folder
+        ExoClock_<planet>_<YYYYMMDD>_<obscode>_SHOBS-P (2.4.0 fit-in F3, #113). Returns the upload file's path ('' if
         none)."""
         tp = getattr(self, "transit_page", None)
         r = getattr(tp, "result", None) if tp is not None else None
@@ -4609,7 +5034,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         meta = tp._file_meta()
         planet = str((r.get("planet") or {}).get("name") or self.planet_name.get() or "")
         report = getattr(tp, "report", None)
-        system = "JD_UTC" if (report or {}).get("date_type") == "JD_UTC" else "BJD_TDB"
+        own = str((report or {}).get("date_type") or "BJD_TDB")
+        if own not in ("BJD_TDB", "JD_UTC"):
+            # 2.4.0 fit-in F4 (m812): never an upload file that calls unconverted times BJD_TDB
+            messagebox.showerror("SHOBS-P", f"The report's times are {own}, which SHOBS-P does not convert, so no "
+                                            "ExoClock file is written (it would mislabel the times). Save the report "
+                                            "again with BJD_TDB times in the program that wrote it.", parent=self)
+            return ""
+        system = "JD_UTC" if own == "JD_UTC" else "BJD_TDB"
         try:
             ra = dec = lat = lon = None
             if system != "JD_UTC":
@@ -4665,30 +5097,53 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if not jd.size:
             messagebox.showinfo(APP_TITLE, "ExoClock file not saved: no frames are left once the flagged ones are out.")
             return ""
+        # 2.4.0 fit-in F3 (#113, John 19 Nov: he uploaded the ExoFOP package's _fit.txt to ExoClock by mistake, the
+        # ExoFOP folder being the only one in the Output folder): the ExoClock files get their own folder too,
+        # ExoClock_<planet>_<date>_<obscode>_SHOBS-P, holding the upload file and ExoClock_info.txt. A second save of
+        # the same night is ..._2. Written as <folder>.part and renamed, so a half-written folder never has the name.
+        folder = self.output_directory("Folder for the ExoClock files", parent=self)
+        if not folder:
+            return ""
         name = exoclock_name(planet, float(np.nanmin(jd)))
-        path = self.output_path(name, title="Save for ExoClock", defaultextension=".txt",
-                                filetypes=[("Text", "*.txt")], parent=self)
-        if not path:
-            return ""
-        # step 6c (item d): named after its upload file (ExoClock_TOI-2046b_20260903_info.txt), so each pairs with
-        # its own upload; one ExoClock_info.txt for every planet piled up as _2, _3 … in a night's folder
-        info_path = self._unique_path(os.path.splitext(path)[0] + "_info.txt")
+        base = exoclock_folder_name(planet, float(np.nanmin(jd)), meta.get("obscode") or "")
+        final, k = os.path.join(folder, base), 2
+        while os.path.exists(final) or os.path.exists(final + ".part"):
+            final, k = os.path.join(folder, f"{base}_{k}"), k + 1
+        part = final + ".part"
         try:
-            with core.AsciiWriter(path, newline="\n") as fh:
+            os.makedirs(part)
+            with core.AsciiWriter(os.path.join(part, name), newline="\n") as fh:
                 fh.write(exoclock_upload_text(jd, flux, err, planet, meta))
-            with core.AsciiWriter(info_path, newline="\n") as fh:
-                fh.write(exoclock_info_text(planet, meta, os.path.basename(path)))
+            with core.AsciiWriter(os.path.join(part, EXOCLOCK_INFO_NAME), newline="\n") as fh:
+                fh.write(exoclock_info_text(planet, meta, name))
         except Exception as exc:
-            messagebox.showerror(APP_TITLE, f"Could not save the ExoClock file:\n{exc}")
+            shutil.rmtree(part, ignore_errors=True)
+            messagebox.showerror(APP_TITLE, f"Could not save the ExoClock files:\n{exc}")
             return ""
-        self.log(f"ExoClock file: {path} ({len(r['t'])} frames, JD_UTC mid-exposure, flux not detrended); "
-                 f"form notes: {info_path}")
+        renamed = False
+        for k in range(8):   # Windows: a file just written can still be held open (antivirus, indexer)
+            try:
+                os.replace(part, final)
+                renamed = True
+                break
+            except OSError:
+                import time as _time
+                _time.sleep(0.25 * (k + 1))
+        if not renamed:
+            self.log(f"✖ ExoClock files written to {part}, but the folder could not be renamed to "
+                     f"{os.path.basename(final)} (a file in it was still open). Rename the folder yourself, or press "
+                     "Save for ExoClock… again.")
+            return ""
+        path = os.path.join(final, name)
+        self._result_dir = folder
+        self.log(f"ExoClock folder: {final} ({len(jd)} frames, JD_UTC mid-exposure, flux not detrended)",
+                 keep_status=True)
         try:
             self._remember_report("exoclock", tp._fit_nights(), path)
         except Exception:
             pass
-        self.status.set(self._series_note(f"✔ Saved. On the form, pick Mid-exposure ({os.path.basename(path)}; what "
-                                          f"to pick is in {os.path.basename(info_path)})."))   # 2.2.21 (nit j)
+        self.status.set(self._series_note(f"✔ Saved {os.path.basename(final)}: upload the .txt inside (what to pick "
+                                          f"on the form is in {EXOCLOCK_INFO_NAME})."))   # 2.2.21 (nit j)
         try:
             tp._series_hint_after_save()   # 2.2.21 (#44): Fit the series' nights… when the series has 2+ nights
         except Exception:
@@ -5143,8 +5598,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
         nav = ttk.Frame(card, style="Card.TFrame")
         nav.pack(fill=X, side="bottom", pady=(12, 0))
-        ttk.Button(nav, text="Scan folders", command=self.scan_folders).pack(side=LEFT)
-        ttk.Button(nav, text="Try it with sample data…", command=self.write_demo).pack(side=LEFT, padx=8)
+        # 2.4.0 fit-in F3 (F2-h): both are greyed while a job runs, like every other button that starts something
+        # (they stayed live under the busy lock). Calibrate calls scan_folders() itself, not through the button.
+        self.scan_folders_button = ttk.Button(nav, text="Scan folders", command=self.scan_folders)
+        self.scan_folders_button.pack(side=LEFT)
+        self.gate(self.scan_folders_button, None, busy=True)
+        self.demo_button = ttk.Button(nav, text="Try it with sample data…", command=self.write_demo)
+        self.demo_button.pack(side=LEFT, padx=8)
+        self.gate(self.demo_button, None, busy=True)
         ttk.Button(nav, text="Next: Blink", command=lambda: self.show_step(STEP_BLINK)).pack(side=RIGHT)
 
         # Frames
@@ -5173,10 +5634,20 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                                                         int(300 * ui_scale(self))))
                                                for h in (out_hint, df_hint)], add="+")
         # 2.2.19 (#20): darks and lights of different exposures, said here before Calibrate.
+        # 2.4.0 fit-in F3 (area B, John's call 7): the calibration plan, plain and always there once the folders are
+        # filled; the line under it (⚠ / ✖) only when something is wrong. Neither takes room while it is empty.
+        plan_box = ttk.Frame(frames, style="Card.TFrame")
+        plan_box.pack(fill=X)
+        self._plan_holder = plan_box
+        self.plan_note = StringVar(value="")
+        self.plan_label = ttk.Label(plan_box, textvariable=self.plan_note, style="Hint.TLabel",
+                                    wraplength=text_wrap_px(frames, 120), justify=LEFT)
         self.dark_exposure_note = StringVar(value="")
-        self.dark_exposure_label = ttk.Label(frames, textvariable=self.dark_exposure_note, style="Warn.TLabel",
+        self.dark_exposure_label = ttk.Label(plan_box, textvariable=self.dark_exposure_note, style="Warn.TLabel",
                                              wraplength=text_wrap_px(frames, 120), justify=LEFT)
-        self.dark_exposure_label.pack(anchor=W)
+        frames.bind("<Configure>", lambda e: [h.configure(wraplength=max(int(e.width) - int(10 * ui_scale(self)),
+                                                                        int(300 * ui_scale(self))))
+                                               for h in (self.plan_label, self.dark_exposure_label)], add="+")
         # 2.4.0 (#111): what a change of camera emptied and reset, in plain words, while those lights are in the box
         self.camera_note = StringVar(value="")
         self.camera_note_label = ttk.Label(frames, textvariable=self.camera_note, style="Hint.TLabel",
@@ -5204,7 +5675,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         star_entry.pack(side=LEFT, fill=X, expand=True)
         # 2.2.5: the target is looked up by itself when you press Enter or leave the box with a new name.
         star_entry.bind("<Return>", lambda _e: self._auto_lookup())
-        star_entry.bind("<FocusOut>", lambda _e: self._auto_lookup())
+        # 2.4.0 cleanup (F4 card 5, K): only when the user left the box for another part of the window (a half-typed
+        # "HIP 114" was looked up when focus went away by itself: another program, a file dialog, the busy lock)
+        star_entry.bind("<FocusOut>", lambda _e: self._focus_left(star_entry, self._auto_lookup))
         # 2.4.0 fit-in F2 (#79 item 6, m074): the Star ID box is locked while a job runs (a star change then is not
         # applied); (m096) Look up again is greyed until a Star ID is typed.
         self.star_entry = self.gate(star_entry, None, busy=True)
@@ -5220,8 +5693,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # How AAVSO spells the name, when the typed one differs only in spacing or capitals (2.2).
         self.name_hint = StringVar(value="")
         self.name_row = ttk.Frame(target, style="Card.TFrame")
-        ttk.Label(self.name_row, textvariable=self.name_hint, style="Warn.TLabel").pack(side=LEFT)
-        ttk.Button(self.name_row, text="Use it", command=self._use_suggested_name).pack(side=LEFT, padx=(8, 0))
+        # 2.4.0 fit-in F3 (area L, John's call 6): a plain line, no button: Look up switches the spelling by itself
+        ttk.Label(self.name_row, textvariable=self.name_hint, style="Hint.TLabel").pack(side=LEFT)
         self.name_row.grid(row=1, column=1, columnspan=2, sticky=W)
         self.name_row.grid_remove()
         self.ra_sexa = StringVar(value="")
@@ -5270,8 +5743,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         planet_entry.pack(side=LEFT, fill=X, expand=True)
         # 2.2.14 (item 2): like the Star ID, the planet is looked up by itself on Enter or on leaving the box when
         # the name changed since the last lookup; the button repeats the lookup.
-        for seq in ("<Return>", "<KP_Enter>", "<FocusOut>"):
+        for seq in ("<Return>", "<KP_Enter>"):
             planet_entry.bind(seq, lambda _e: self._auto_planet_lookup())
+        planet_entry.bind("<FocusOut>", lambda _e: self._focus_left(planet_entry, self._auto_planet_lookup))   # K
         # 2.4.0 fit-in F2 (#79 item 6, m075): locked while a job runs, like the Star ID box; (m062) Look up again
         # is greyed until a planet name is typed (the examples are in its tooltip).
         self.gate(planet_entry, None, busy=True)
@@ -5313,13 +5787,37 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # Report
         report = self._group(right, "AAVSO report")
         report.pack(fill=X)
-        self._field(report, 0, "Observer code", self.observer, width=14)
+        self.observer_entry = self._field(report, 0, "Observer code", self.observer, width=14)   # F3 (L): marked
         # 2.4.0 (#97): the Chart ID is not asked here any more (nothing could fill it at Input); it shows beside the
         # comps on the Photometry page and again at Save AAVSO, each with an Edit.
         report.columnconfigure(1, weight=1)
 
+        # 2.4.0 fit-in F3 (A1, John's call 1): "Setup for these frames": what site and optics Scan folders took for
+        # these lights and from where, with the buttons that change it. Not modal; shown once lights are scanned.
+        self.setup_group = self._group(right, "Setup for these frames")
+        self.setup_strip_text = StringVar(value="")
+        self.setup_strip_label = ttk.Label(self.setup_group, textvariable=self.setup_strip_text, style="Card.TLabel",
+                                           wraplength=text_wrap_px(right, 55), justify=LEFT)
+        self.setup_strip_label.pack(anchor=W, fill=X)
+        self.setup_group.bind("<Configure>", lambda e: (self.setup_strip_label.configure(
+            wraplength=max(int(e.width) - int(30 * ui_scale(self)), int(200 * ui_scale(self)))),
+            self._setup_buttons_layout(int(e.width))), add="+")
+        self._setup_button_row = ttk.Frame(self.setup_group, style="Card.TFrame")
+        self._setup_button_row.pack(anchor=W, pady=(6, 0))
+        self.setup_buttons = {}
+        for _name, _text, _cmd, _why in (
+                ("save", "Save as my setup", self._setup_save_as_mine, self._setup_save_why),
+                ("own", "Use my own setup", self._setup_use_own, None),
+                ("frames", "Use the frames' setup", self._setup_use_frames, None),
+                ("header", "Use the header values", self._setup_use_header, None)):
+            _b = ttk.Button(self._setup_button_row, text=_text, command=_cmd)
+            self.gate(_b, _why, busy=True)
+            self.setup_buttons[_name] = _b
+        for _var in (self.lat, self.lon, self.elevation, self.focal_mm, self.pixel_um, self.aperture_mm):
+            _var.trace_add("write", lambda *_a: self._setup_strip_soon())
         # 2.2.9: Site and Optics are two boxes.
         site = self._group(right, "Site")
+        self._site_group = site
         site.pack(fill=X, pady=(10, 0))
         _site_entries = (
             self._field(site, 0, "Latitude (°, north +)", self.lat, width=12),
@@ -5340,6 +5838,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.site_tz_box.bind("<<ComboboxSelected>>", self._site_tz_done)
         ttk.Label(site, text="the site's, for local times", style="Hint.TLabel").grid(
             row=3, column=2, sticky=W, padx=(8, 0))
+        # 2.4.0 fit-in F4 (m019, m002): what is missing in this box, said where the fix is (hidden when nothing is)
+        self.site_hint_text = StringVar(value=getattr(self, "_site_hint_early", ""))
+        self.site_hint_label = ttk.Label(site, textvariable=self.site_hint_text, style="Hint.TLabel", wraplength=420,
+                                         justify=LEFT)
+        self.site_hint_label.grid(row=4, column=0, columnspan=3, sticky=W, pady=(2, 0))
+        if not self.site_hint_text.get():
+            self.site_hint_label.grid_remove()
         site.columnconfigure(1, weight=1)
         optics = self._group(right, "Optics")
         optics.pack(fill=X, pady=(10, 0))
@@ -5538,8 +6043,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self.planet_source.set(f"Could not look up {name or 'the planet'} ({error}). Check the spelling and "
                                        "press Look up again, or type the values.")
                 return
-            self.planet_source.set("Lookup failed.")
-            messagebox.showerror(APP_TITLE, f"Planet lookup failed:\n{error}")
+            # 2.4.0 fit-in F4 (m064): no error box: the line under the Planet box, as the automatic lookup does
+            self.planet_source.set(f"\u2716 {name or 'The planet'} not found ({error}): check the spelling and "
+                                   "press Look up again, or type the values.")
+            self.status.set(self.planet_source.get())
             return
         before = self._planet_snapshot()   # 2.4.0 (#82): put back if a planet of another star is answered No
         self.planet_info = dict(p)
@@ -5711,6 +6218,21 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
         threading.Thread(target=work, daemon=True).start()
 
+    @staticmethod
+    def _no_planets_text(star: str) -> str:
+        """2.4.0 fit-in F4 (m070): the two cases are told apart (tcore.nea_last_status). The Archive answered and
+        lists no planet: a plain line, nothing is wrong. The Archive did not answer: ✖, with what to do."""
+        how = tcore.nea_last_status(star)
+        if how == "no answer":
+            return (f"✖ {star}: the NASA Exoplanet Archive did not answer, so its planets could not be listed. "
+                    "Press Look up again on the Star ID in a minute, or type the planet's name.")
+        if how in ("ok", "unknown"):
+            return (f"The NASA Exoplanet Archive lists no planet for {star}. If the planet is listed under another "
+                    "name of the star, type the planet's name.")
+        # 2.3.0 (#51): how the lookup ended is not known
+        return (f"✖ No planets found for {star} at the NASA Exoplanet Archive (none listed under that name, or the "
+                "Archive did not answer). Type the planet's name, or press Look up again on the Star ID.")
+
     def _planets_for_star_done(self, star: str, res):
         info = self.__dict__.get("_busy_lookups", {}).get("planets")
         if info is None or info.get("name") != star:
@@ -5720,10 +6242,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return
         if not res:
             self._lookup_busy_stop("planets", name=star)
-            # 2.3.0 (#51): a clear failure line (star_planets cannot tell "none listed" from "no answer")
-            self.planet_source.set(f"✖ No planets found for {star} at the NASA Exoplanet Archive (none listed under "
-                                   "that name, or the Archive did not answer). Type the planet's name, or press Look "
-                                   "up again on the Star ID.")
+            self.planet_source.set(self._no_planets_text(star))
             self.status.set(self.planet_source.get())
             return
         tr = [n for n in res["planets"] if n in res["transiting"]]
@@ -5902,18 +6421,23 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def _update_name_hint(self):
         good = core.suggest_star_name(self.star_id.get())
         if good:
-            self.name_hint.set(f"AAVSO spells this \u201c{good}\u201d")
+            self.name_hint.set(f"AAVSO spells this \u201c{good}\u201d: Look up switches to it.")
             self.name_row.grid()
         else:
             self.name_hint.set("")
             self.name_row.grid_remove()
 
-    def _use_suggested_name(self):
-        good = core.suggest_star_name(self.star_id.get())
-        if good:
-            self.star_id.set(good)
-            self.status.set(f"Star ID set to {good}.")
-            self._auto_lookup()
+    def _aavso_spelling(self) -> str:
+        """2.4.0 fit-in F3 (area L, John's call 6): the Star ID takes AAVSO's spelling by itself when it differs
+        only in spacing or capitals, with one plain line. Called at Look up (and once more at Save AAVSO report,
+        for a name no lookup has seen). Returns the Star ID as it now stands."""
+        name = self.star_id.get().strip()
+        good = core.suggest_star_name(name)
+        if not good:
+            return name
+        self.star_id.set(good)
+        self.log(f"Star ID written the way AAVSO spells it: {good} (was {name}).")
+        return good
 
     def clear_target(self, quiet: bool = False, why: str = ""):
         """Empty the target (Star ID, RA, Dec) and the marked stars and comp/check fields that belong to it.
@@ -5998,9 +6522,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         job is running (nothing changed; 2.2.19 r2: S9)."""
         if self.busy:
             # 2.2.19 (r2: S9): never clear the stars a running job is measuring; the user picks the star again after
-            self.log(f"Star change not applied ({why}): wait for the current step to finish (or cancel it), then "
-                     "choose the star again.")
-            self.status.set("Wait for the current step to finish (or cancel it), then choose the new star again.")
+            # 2.4.0 fit-in F3 (m075): one wording, Log and status line alike
+            self.log(f"Star not changed ({why}): a step is still running. Choose the star again when it finishes.")
             return "busy"
         if self.observations:
             name = os.path.basename(self.series_path) if self.series_path else "the open series"
@@ -6224,80 +6747,114 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         except Exception:
             return False
 
-    def _darkflat_notes(self, light_exp, dark_exp) -> list[str]:
-        """2.3.0 (item 11): the Input page's dark-flat lines: darks scaled with no bias and no dark flats (wrong
-        offset), and dark flats whose exposure differs from the flats'."""
-        out = []
-        have_bias = bool(self.bias_dir.get().strip())
-        have_df = bool(self.darkflat_dir.get().strip())
-        if (dark_exp and light_exp and not have_bias and not have_df
-                and core.exposures_match(dark_exp, light_exp) is False):
-            out.append(f"⚠ No bias and no dark flats: darks can't be scaled correctly without bias or dark flats "
-                       f"({dark_exp:g} s darks to {light_exp:g} s lights scales the camera's offset too). Add bias "
-                       "frames or dark flats, or use darks at the lights' exposure.")
-        if have_df and self.flat_dir.get().strip():
-            # 2.3.0 review fix: the two exposures are cached on the folders (names and modification times), so a note
-            # refresh does not read up to 21 headers on the window's thread every time
-            def stamp(path):
-                try:
-                    return (path, os.stat(path).st_mtime_ns)
-                except OSError:
-                    return (path, None)
-            key = (stamp(self.darkflat_dir.get().strip()), stamp(self.flat_dir.get().strip()))
-            cached = getattr(self, "_darkflat_exp_cache", None)
-            if cached and cached[0] == key:
-                df_exp, flat_exp = cached[1]
-            else:
-                df_exp = self._header_exposure(self._first_header(self.darkflat_dir))
-                try:   # the first real flat (dark flats saved in the Flat folder are not counted)
-                    frames, master = core.calibration_source(self.flat_dir.get())
-                    first = master or next((p for p in frames[:20] if not core.frame_is_dark_flat(p)), None)
-                    flat_exp = self._header_exposure(core.read_header(first)) if first else None
-                except Exception:
-                    flat_exp = None
-                self._darkflat_exp_cache = (key, (df_exp, flat_exp))
-            if core.exposures_match(df_exp, flat_exp) is False:
-                out.append(f"Dark flats {df_exp:g} s, flats {flat_exp:g} s: dark flats should match the flats' "
-                           f"exposure. Take dark flats at {flat_exp:g} s.")
-        return out
-
-    def _update_dark_exposure_note(self) -> str:
-        """2.2.19 (#20): the Input page says when the darks' exposure differs from the lights' before Calibrate: ✖ when
-        the master dark would be scaled more than 3x (Calibrate then asks), ⚠ for a smaller difference (scaled to the
-        lights' exposure), ✔ once you chose at Calibrate to scale these darks. Empty when they match or are unknown."""
-        if not hasattr(self, "dark_exposure_note"):
-            return ""
-        text, style = "", "Warn.TLabel"
-        light_exp = self._header_exposure(self._first_header(self.light_dir)) if self.light_dir.get().strip() else None
-        dark_exp = self._header_exposure(self._first_header(self.dark_dir)) if self.dark_dir.get().strip() else None
-        if light_exp and dark_exp and abs(dark_exp / light_exp - 1.0) > 0.02:
-            factor = light_exp / dark_exp
-            chosen = getattr(self, "_dark_scale_chosen", None) == (self.dark_dir.get(), self.light_dir.get())
-            if chosen:
-                text = (f"✔ Darks {dark_exp:g} s, lights {light_exp:g} s: the master dark is scaled ×{factor:.3g}, as "
-                        "you chose at Calibrate.")
-                style = "Hint.TLabel"
-            elif core.dark_scale_problem(dark_exp, light_exp):
-                text = (f"✖ Darks {dark_exp:g} s, lights {light_exp:g} s: the master dark would be scaled ×{factor:.3g}, "
-                        f"which stamps its noise on every light. Point Dark at {light_exp:g} s darks (Calibrate asks "
-                        "otherwise).")
-                style = "Bad.TLabel"
-            else:
-                text = (f"Darks {dark_exp:g} s, lights {light_exp:g} s: the master dark is scaled ×{factor:.3g} to the "
-                        f"lights' exposure. Fine for a cooled camera; {light_exp:g} s darks are better.")
-                style = "Hint.TLabel"   # 2.3.6 (audit fix, m087): a plain note, not in the warning colour
-        # 2.3.0 (item 11): no bias and no dark flats under scaled darks; dark flats that do not match the flats
-        extra = self._darkflat_notes(light_exp, dark_exp)
-        if extra:
-            text = "\n".join([t for t in (text,) if t] + extra)
-            if style == "Hint.TLabel":
-                style = "Warn.TLabel"
-        self.dark_exposure_note.set(text)
+    # ---- 2.4.0 fit-in F3 (area B): one calibration plan, for the Input page's line and Calibrate's Log --------------
+    @staticmethod
+    def _plan_stamp(path: str):
+        """A box's folder (or master file) and its modification time: the key the plan's header reads are cached on."""
+        path = (path or "").strip()
         try:
-            self.dark_exposure_label.configure(style=style)
+            return (path, os.stat(path).st_mtime_ns)
+        except OSError:
+            return (path, None)
+
+    def _plan_box(self, name: str) -> dict:
+        """What the plan needs from one box ("light", "bias", "dark", "darkflat", "flat"): {"have", "exp"} and, for
+        the Bias box, "holds_darkflats". The first header is read once per folder and modification time (the 2.3.0
+        review fix, now for every box), so a plan refresh on the window's thread reads nothing it has read before."""
+        var = {"light": self.light_dir, "bias": self.bias_dir, "dark": self.dark_dir,
+               "darkflat": self.darkflat_dir, "flat": self.flat_dir}[name]
+        path = var.get().strip()
+        if not path:
+            return {"have": False, "exp": None, "holds_darkflats": False}
+        cache = self.__dict__.setdefault("_plan_cache", {})
+        key = self._plan_stamp(path)
+        hit = cache.get(name)
+        if hit is not None and hit[0] == key:
+            return hit[1]
+        out = {"have": True, "exp": None, "holds_darkflats": False}
+        try:
+            if name == "flat":   # the first real flat (dark flats saved in the Flat folder are not counted)
+                frames, master = core.calibration_source(path)
+                first = master or next((f for f in frames[:20] if not core.frame_is_dark_flat(f)), None)
+                out["exp"] = self._header_exposure(core.read_header(first)) if first else None
+            else:
+                out["exp"] = self._header_exposure(self._first_header(var))
+            if name == "bias":
+                out["holds_darkflats"] = self._bias_holds_dark_flats()
         except Exception:
             pass
-        return text
+        cache[name] = (key, out)
+        return out
+
+    def _calibration_plan(self) -> dict | None:
+        """2.4.0 fit-in F3 (area B, John's call 7): how the boxes on the Input page will be calibrated, from
+        core.calibration_plan (the same function Calibrate's Log uses, so the page and the Log cannot differ). None
+        until Lights and at least one calibration box are filled. Adds "light_exp" and "dark_exp"."""
+        box = {n: self._plan_box(n) for n in ("light", "bias", "dark", "darkflat", "flat")}
+        if not box["light"]["have"] or not any(box[n]["have"] for n in ("bias", "dark", "darkflat", "flat")):
+            return None
+        plan = core.calibration_plan(
+            box["bias"]["have"], box["dark"]["have"], box["flat"]["have"], box["darkflat"]["have"],
+            dark_exp=box["dark"]["exp"], light_exp=box["light"]["exp"], flat_exp=box["flat"]["exp"],
+            darkflat_exp=box["darkflat"]["exp"], darkflats_in_bias=box["bias"]["holds_darkflats"])
+        plan["light_exp"], plan["dark_exp"] = box["light"]["exp"], box["dark"]["exp"]
+        return plan
+
+    @staticmethod
+    def _plan_words(plan: dict) -> str:
+        """'lights = …; flats = ….' (the plan's one sentence, shared by the page and the Log)."""
+        return f"lights = {plan['lights']}" + (f"; flats = {plan['flats']}" if plan["flats"] else "") + "."
+
+    def _update_dark_exposure_note(self) -> str:
+        """2.4.0 fit-in F3 (area B; was 2.2.19 #20 and 2.3.0 item 11, three wordings): the Input page's calibration
+        plan. Line one is plain and always there once Lights and a calibration box are filled ("Plan: lights = light −
+        bias − (dark − bias); flats = flat − dark flat."). Under it, only when something is wrong: ✖ when the master
+        dark would be scaled more than 3x (Calibrate then asks), ⚠ for each of the plan's warnings (darks scaled with
+        no bias and no dark flats; dark flats that do not match the flats). Returns both, one line each."""
+        if not hasattr(self, "dark_exposure_note"):
+            return ""
+        try:
+            plan = self._calibration_plan()
+        except Exception:
+            plan = None
+        line, wrong, style = "", [], "Warn.TLabel"
+        if plan is not None:
+            line = "Plan: " + self._plan_words(plan)
+            light_exp, dark_exp = plan["light_exp"], plan["dark_exp"]
+            if light_exp and dark_exp and abs(dark_exp / light_exp - 1.0) > 0.02:
+                factor = light_exp / dark_exp
+                chosen = getattr(self, "_dark_scale_chosen", None) == (self.dark_dir.get(), self.light_dir.get())
+                if chosen:
+                    line += (f" ✔ Darks {dark_exp:g} s, lights {light_exp:g} s: the master dark is scaled "
+                             f"×{factor:.3g}, as you chose at Calibrate.")
+                elif core.dark_scale_problem(dark_exp, light_exp):
+                    wrong.append(f"✖ Darks {dark_exp:g} s, lights {light_exp:g} s: the master dark would be scaled "
+                                 f"×{factor:.3g}, which stamps its noise on every light. Point Dark at {light_exp:g} s "
+                                 "darks (Calibrate asks otherwise).")
+                    style = "Bad.TLabel"
+                else:   # 2.3.6 (m087): plain; fine for a cooled camera
+                    line += (f" Darks {dark_exp:g} s, lights {light_exp:g} s: the master dark is scaled ×{factor:.3g}; "
+                             f"{light_exp:g} s darks are better.")
+            wrong += [f"⚠ {w}" for w in plan.get("short") or []]
+        if hasattr(self, "plan_note"):
+            self.plan_note.set(line)
+        self.dark_exposure_note.set("\n".join(wrong))
+        try:
+            self.dark_exposure_label.configure(style=style)
+            # a line with nothing to say takes no room on the page (both live in their own holder, in this order)
+            for label, shown in ((getattr(self, "plan_label", None), bool(line)),
+                                 (self.dark_exposure_label, bool(wrong))):
+                if label is None:
+                    continue
+                label.pack_forget()
+                if shown:
+                    label.pack(anchor=W)
+            if not line and not wrong:
+                # Tk keeps a frame's last size when its last child is unpacked: ask for (almost) none
+                self._plan_holder.configure(height=1)
+        except Exception:
+            pass
+        return "\n".join([t for t in (line,) if t] + wrong)
 
     # ---- 2.4.0 (#111): lights from another camera never keep the last camera's calibration, aperture and limits ----
     _CAMERA_BOXES = (("Bias", "bias_dir"), ("Dark", "dark_dir"), ("Dark flats", "darkflat_dir"), ("Flat", "flat_dir"))
@@ -6761,7 +7318,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self.clear_mark(role, redraw=False)
         if dropped and series_loaded:
             # 2.3.6 (m088): with a series open, tonight's comp set differs from it (a star the series does not know)
-            self.log("⚠ Not on this frame, so taken out of tonight's comps (not measured): " + ", ".join(dropped)
+            # 2.4.0 fit-in F4 (#72 rule; sheet sweep): a comp off the image is a plain note
+            self.log("Not on this frame, so taken out of tonight's comps (not measured): " + ", ".join(dropped)
                      + ". Click another star to add a comp if you need one.")
         elif dropped:
             self.log("Cleared, left from an earlier run and not on this frame: " + ", ".join(dropped) + ".")
@@ -6769,6 +7327,41 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self._update_pick_label()
             self.update_star_panel()
         return dropped
+
+    def _same_star_by_lookup(self, cur: str, meta: dict, cur_pos=None):
+        """2.4.0 fit-in F4 (m509): are the Input page's Star ID and a loaded series' star the same star? Each
+        side's position is the one already known (the Input page's RA/Dec, the file's ra_hours/dec_deg), else
+        looked up by name (SIMBAD, then VSX). True = within 1°, False = further apart, None = a lookup failed (the
+        caller then asks, as before). Merge F4: cur_pos = (RA hours, Dec) as read from the Input page on the
+        window's thread; given, this touches no Tk variable, so Load series' read worker can run it (the lookups
+        are network calls and must not hold the window)."""
+        def known(ra_h, dec):
+            try:
+                p = (float(ra_h) * 15.0, float(dec))
+                return p if all(map(math.isfinite, p)) else None
+            except (TypeError, ValueError):
+                return None
+
+        def looked_up(name):
+            try:
+                found = core.lookup_target(name)
+                p = (float(found["ra_hours"]) * 15.0, float(found["dec_deg"]))
+                return p if all(map(math.isfinite, p)) else None
+            except Exception as exc:
+                log_to_file(f"Load series: {name} not looked up ({type(exc).__name__}: {exc})")
+                return None
+        new = str(meta.get("star_id") or "").strip()
+        if not cur or not new:
+            return None
+        if cur_pos is None:
+            cur_pos = (self.ra_hours.get(), self.dec_deg.get())
+        a = known(*cur_pos) or looked_up(cur)
+        if a is None:
+            return None
+        b = known(meta.get("ra_hours"), meta.get("dec_deg")) or looked_up(new)
+        if b is None:
+            return None
+        return core.sky_separation_arcsec(a[0], a[1], b[0], b[1]) / 3600.0 <= 1.0
 
     def _other_target_why(self, star, ra_hours=None, dec_deg=None) -> str:
         """2.2.16 (item 11): why a loaded series' target is another star than the Input page's, or "" (see
@@ -6842,8 +7435,22 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         name = self.star_id.get().strip() or "the target"
         if not generic and core.same_object_name(obj, name):
             # Review: the frames are labeled as the Input page's star (its RA/Dec must be off): no new reduction.
-            self.log(f"Lights: OBJECT {obj} is the Star ID, but they point {sep:.0f}° from its RA/Dec: check the RA/Dec "
-                     "on the Input page (Look up again).")
+            # 2.4.0 fit-in F4 (m089; RESULTS-CHANGING for the target position): the star is looked up again by
+            # itself first (once per star and pointing); only when its RA/Dec is still that far off is it said,
+            # as a ⚠ with what to do.
+            if getattr(self, "_relookup_tried", None) != key[2:] + (name,):
+                self._relookup_tried = key[2:] + (name,)
+                self.log(f"Lights: OBJECT {obj} is the Star ID, but they point {sep:.0f}° from the RA/Dec on the "
+                         f"Input page, so {name} is looked up again (the RA/Dec is replaced by what SIMBAD or VSX "
+                         "gives).", keep_status=True)
+                try:
+                    self.lookup_star(quiet=True)
+                except Exception:
+                    traceback.print_exc()
+                return
+            self.log(f"⚠ Lights: OBJECT {obj} is the Star ID, but they point {sep:.0f}° from its RA/Dec, also after "
+                     "looking it up again. Either the Star ID is another star than these frames show, or the frames' "
+                     "pointing is wrong: check the Star ID, or type the field's RA/Dec on the Input page.")
             return
         # 2.2.19 (#20): the question is a new reduction (the series, planet, comps, Use comps choice… go too).
         ask = ((f"These frames are {obj}, not {name}." if not generic else f"These frames are not {name}.")
@@ -7004,7 +7611,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     + ("" if obj_where is None else f" ('{obj}' is {core.sky_separation_arcsec(target[0], target[1], *obj_where) / 3600.0:.1f}° away)"
                        if target is not None else "")
                     + ". Check that these are the right lights, or update the target on the Input page.")
-            self.log("Lights: " + text)
+            # 2.4.0 fit-in F3 (m094): the question below is the one message; the Log keeps the finding quietly, and
+            # the answer is the line that reaches the status line
+            self.log("Lights: " + text, keep_status=True)
             # 2.2.16 (item 11): without pointing, OBJECT is what says the field changed: offer the same clearing as a
             # field change (target, every comp and the check, suggested comps, spares, session watch stars).
             import re
@@ -7019,6 +7628,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                        f"{star}. No keeps {name}.", default="no"):
                 # 2.2.19 (#20): a new reduction, as for lights pointing elsewhere.
                 self.new_reduction(new_star=star, why=f"the lights' FITS OBJECT is {obj}, not {name}")
+            else:
+                self.log(f"Kept {name} (the lights' FITS OBJECT says '{obj}').")
 
     def _check_lights_pointing(self, header: dict):
         """Discovery shows the Field center box only when the lights cannot say where they point."""
@@ -7026,6 +7637,64 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if needed != self.field_centre_needed:
             self.field_centre_needed = needed
             self._layout_input_for_mode()
+
+    def _drop_target_findings(self):
+        """2.4.0 cleanup (F4 card 5, K+): findings about the last target not being in the frames (TARGET_CHECK) belong
+        to no job that runs again, so nothing replaced them: a new target (Star ID lookup, Load series) takes them
+        away. The Log keeps the lines."""
+        store = getattr(self, "findings", None)
+        if store is not None:
+            store.drop_step(self.TARGET_CHECK)
+
+    def _focus_left(self, entry, then):
+        """2.4.0 cleanup (F4 card 5, K): a box's FocusOut runs `then` (the lookup) once the user has moved to another
+        widget of this window. Focus that went to another program or a native dialog (focus_get() None) is waited
+        on: when it comes back to the box itself the user is still typing and nothing is looked up; when it comes back
+        anywhere else the lookup runs then. Review M1: a job started before the check (a quick click on a job button,
+        the box then greyed by the busy lock) runs the lookup first (_start_job calls _flush_pending_lookup)."""
+        pend = self.__dict__.setdefault("_pending_lookups", {})
+        pend[id(entry)] = then
+
+        def check(tries=0):
+            if pend.get(id(entry)) is not then:
+                return   # (run already by _start_job, or a newer FocusOut)
+            try:
+                now = self.focus_get()
+            except Exception:
+                now = None
+            if now is entry:
+                pend.pop(id(entry), None)   # back in the box: still typing
+                return
+            try:
+                greyed = entry.instate(["disabled"])
+            except Exception:
+                greyed = False
+            if now is None or greyed:
+                # (greyed: a job that this box did not start locked it, which took the focus away mid-typing:
+                # wait for the box to come back, then judge where the focus is)
+                if tries < 6000:   # (another program or a native dialog: look again, for up to about half an hour)
+                    try:
+                        self.after(300, lambda: check(tries + 1))
+                    except Exception:
+                        pass
+                return
+            pend.pop(id(entry), None)
+            then()
+        try:
+            self.after(60, check)
+        except Exception:
+            pass
+
+    def _flush_pending_lookup(self):
+        """Review M1: a Star ID or planet typed and left for a job button: its lookup starts before the job takes the
+        run lock (as the immediate FocusOut lookup did before 2.4.0)."""
+        pend = self.__dict__.get("_pending_lookups") or {}
+        for key, then in list(pend.items()):
+            pend.pop(key, None)
+            try:
+                then()
+            except Exception:
+                traceback.print_exc()
 
     def _auto_lookup(self):
         """2.2.5: look the target up when its name has changed since the last lookup (not on every keystroke)."""
@@ -7035,10 +7704,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.lookup_star(quiet=True)
 
     def lookup_star(self, quiet: bool = False):
-        name = self.star_id.get().strip()
+        name = self._aavso_spelling()   # 2.4.0 fit-in F3 (area L): AAVSO's spelling, by itself
         if not name:
             return   # 2.4.0 fit-in F2 (m096): Look up again is greyed with no Star ID; a silent backstop
         self._last_lookup_name = name
+        self._drop_target_findings()   # 2.4.0 cleanup (K+): the last target's "not in these frames" findings go
         self._lookup_busy_start("star", name, "SIMBAD and VSX")   # 2.2.19 (nit); 2.2.20 (item 3): the busy bar
 
         def work():
@@ -7054,8 +7724,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def _lookup_done(self, found, error, name: str = "", quiet: bool = False):
         if name and name != self.star_id.get().strip():
-            # The name changed while this lookup ran (typed again, or "Use it" on the spelling hint): look up the
-            # name that is there now instead of reporting the old one.
+            # The name changed while this lookup ran (typed again): look up the name that is there now instead
+            # of reporting the old one.
             self._lookup_busy_stop("star", name=name, soon=True)   # 2.2.19 (nit)
             self._auto_lookup()
             return
@@ -7168,7 +7838,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         traceback.print_exc()   # review N1: never costs the Bayer-pattern detection below
                 self._update_mount_hint(lights, log=True)   # 2.2.18 (item 8)
                 if not core.is_microobservatory(lights[0], header):
-                    self._save_header_mount(lights)   # 2.2.19 (nit)
+                    self._save_header_mount(lights)   # 2.2.19 (nit); 2.4.0 fit-in F3 (A1): noted, not saved
+                self._update_setup_strip()   # 2.4.0 fit-in F3 (A1): "Setup for these frames"
                 pat = core.header_bayer(header)
                 if rgb:
                     self.status.set(f"{len(lights)} lights: color images, "
@@ -7187,7 +7858,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     self._setup_microobservatory(header, len(lights))
                     return
             except Exception as exc:
-                self.log(f"✖ Could not read the first light: {exc}")   # 2.3.6 (audit fix, m105): ✖ and in the Log
+                # 2.3.6 (audit fix, m105): ✖ and in the Log; 2.4.0 fit-in F4 (sweep): with what to do
+                self.log(f"✖ Could not read the first light: {exc}. Check the file opens in another program, set it "
+                         "aside if it is damaged, then press Scan folders again.")
                 return
         self.status.set("Folders scanned.")
 
@@ -7283,9 +7956,44 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.mono_filter = core.RGB_CHANNELS[channel]
         self._mono_filter_source = "rgb"
         self._update_filter_hint()
+        # 2.4.0 fit-in F4 (m111): the preview is redone here (one frame read), so nothing is left to press
+        redone = self._redo_preview_for_channel()
         self._comp_band_changed(old_band)
         self.log(f"Color images: the {core.RGB_CHANNEL_WORDS[channel]} channel is measured from now on (AAVSO filter "
-                 f"{pair[0]}, comps in {core.band_label(pair[1])}). Run Calibrate again to see it in the preview.")
+                 f"{pair[0]}, comps in {core.band_label(pair[1])})."
+                 + ("" if redone is not False else " Run Calibrate again to see it in the preview."))
+
+    def _redo_preview_for_channel(self):
+        """2.4.0 fit-in F4 (m111): after the channel of color images changed, read the reference frame again in the
+        new channel and show it (same frame, same size: markers stay). True = redone, None = no preview to redo,
+        False = it could not be redone (the Log line then says Run Calibrate again)."""
+        path, masters = getattr(self, "preview_path", None), getattr(self, "masters", None)
+        if not path or masters is None or getattr(self, "calibrated", None) is None:
+            return None
+        if getattr(self, "_preview_foreign", ""):
+            return None
+        try:
+            data, header = core.read_fits(path)
+            calibrated = core.calibrate_frame(data, header, masters)
+            if tuple(calibrated.shape[:2]) != tuple(self.calibrated.shape[:2]):
+                return False
+            mono = core.debayer(calibrated, self.pattern.get(), self.debayer_mode.get())
+            if self.preview is None or tuple(mono.shape[:2]) != tuple(self.preview.shape[:2]):
+                return False
+            self.calibrated = calibrated
+            self.preview = mono   # the same stars at the same places: markers and the solve stay
+            self.preview_header = header
+            self._photo_disp = None
+            self._seeing_cache = None
+            self._raw_cache = None
+            words = core.RGB_CHANNEL_WORDS[self._rgb_channel]
+            self.debayer_info.set(f"Preview: {words} channel of the color images  →  {mono.shape[1]}×{mono.shape[0]}")
+            self._preview_title = f"{words.capitalize()} channel"
+            self.refresh_preview()
+            return True
+        except Exception as exc:
+            log_to_file(f"preview not redone after the channel change: {type(exc).__name__}: {exc}")
+            return False
 
     def _wrong_band_star(self, xy) -> bool:
         """2.2.17 (review M2): the labeled star under a marker carries another band than the comps', with a Sloan band
@@ -7316,7 +8024,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         can = (resolve and self.preview is not None and self.preview_is_debayered and not getattr(self, "busy", False))
         self.log(f"Comps are now taken in {label}: the labeled catalog stars (in {core.band_label(chart_band)}) were "
                  f"dropped with the magnitudes filled from them. "
-                 + (f"Solving again to fetch {label} comps." if can else f"Solve again to fetch {label} comps."))
+                 + (f"Solving again to fetch {label} comps." if can else f"Solve again to fetch {label} comps."),
+                 keep_status=can)   # 2.4.0 fit-in F4 (m112): Log only when it solves by itself
         try:
             self.refresh_preview()
             self.update_star_panel()
@@ -7383,11 +8092,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             except Exception:
                 pass
             what = "the flat" if source == "flat" else "the lights' sky background"
+            self._sensor_conflict = None   # 2.4.0 fit-in F3 (A2): set again below when the mask and MONO disagree
             if kind == "mono" and self.pattern.get() != core.MONO:
                 if self._pattern_user_set:
                     self.log(f"{what[0].upper() + what[1:]} shows no color mask (its 2x2 pixel planes agree to "
                              f"{contrast * 100:.1f}%), so the camera looks monochrome{binned}, but the Bayer pattern "
-                             "was set by hand; left as it is.")
+                             "was set by hand; left as it is. If the camera is monochrome, set the pattern to MONO "
+                             "(Calibrate page): a monochrome camera run with a Bayer pattern is reported as "
+                             "TG/TR/TB and loses three quarters of its pixels.")   # 2.4.0 F4 (m113): what is at stake
                     return
                 self.pattern.set(core.MONO)
                 self.log(f"No Bayer pattern in the headers and {what} shows no color mask (its 2x2 pixel planes agree "
@@ -7396,12 +8108,75 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self.status.set(f"Monochrome camera found (no color mask in {what}): Bayer pattern MONO.")
             elif kind == "cfa" and self.pattern.get() == core.MONO:
                 more = f" (its 2x2 pixel planes differ by {contrast * 100:.0f}%)" if contrast else ""
-                self.log(f"⚠ {what} shows a color mask{more}, but the Bayer pattern is MONO. For a color "
-                         "camera, pick its pattern (often RGGB) on the Calibrate page.")
+                folder = self.light_dir.get().strip()
+                if getattr(self, "_sensor_conflict_answered", None) == folder:
+                    # answered "It is monochrome" for these lights: a plain line, no ⚠, no second question
+                    self.log(f"{what[0].upper() + what[1:]} shows a color mask{more}; Bayer pattern MONO, as you "
+                             "answered for these lights.", keep_status=True)
+                else:
+                    # 2.4.0 fit-in F3 (A2, m116): Calibrate stops on this (it only logged a ⚠ before, and a color
+                    # camera was then measured as monochrome)
+                    self._sensor_conflict = {"folder": folder, "what": what, "more": more, "binned": binned}
+                    self.log(f"⚠ {what} shows a color mask{more}, but the Bayer pattern is MONO. For a color "
+                             "camera, pick its pattern (often RGGB) on the Calibrate page; Calibrate asks before it "
+                             "starts.")
             elif kind is None and not self._pattern_user_set:
                 self._ask_sensor(contrast)
         except Exception as exc:
             self.log(f"Could not check the flat or lights for a color mask ({exc}).")
+
+    def _sensor_conflict_check(self) -> bool:
+        """2.4.0 fit-in F3 (A2, m116): before Calibrate builds anything: the flat (or the lights' sky) shows a color
+        mask while the Bayer pattern is MONO. Asked once per Lights folder; either answer counts as a pattern picked
+        by hand. False when the user cancels (Calibrate does not start)."""
+        c = getattr(self, "_sensor_conflict", None)
+        folder = self.light_dir.get().strip()
+        if not c or c.get("folder") != folder or self.pattern.get() != core.MONO or getattr(self, "_rgb_channel", None):
+            return True
+        what = c["what"][0].upper() + c["what"][1:]
+        answer = ask_choice(
+            self, APP_TITLE,
+            f"{what} shows a color mask{c['more']}, but the Bayer pattern is MONO"
+            + (c["binned"] if c["binned"] else "") + ".\n\n"
+            "Calibrating a color camera as monochrome gives wrong photometry: the colors are never separated.\n\n"
+            "Which camera took these frames?",
+            [("color", "Color camera (RGGB)"), ("mono", "It is monochrome"), ("cancel", "Cancel")], safe="cancel")
+        if answer == "color":
+            self.pattern.set("RGGB")
+            self._pattern_user_set = True
+            self._sensor_conflict = None
+            self._sync_camera_note()
+            self.log("Camera: color (your answer). Bayer pattern set to RGGB: check that it is your camera's pattern "
+                     "in the Camera box on the Calibrate page.")
+            return True
+        if answer == "mono":
+            self._pattern_user_set = True
+            self._sensor_conflict = None
+            self._sensor_conflict_answered = folder
+            self.log("Camera: monochrome (your answer). Bayer pattern left at MONO.", keep_status=True)
+            return True
+        self.log("Calibration not started: pick the camera's Bayer pattern in the Camera box (Calibrate page), "
+                 "MONO for a monochrome camera, then press Calibrate again.")
+        return False
+
+    def _sensor_question_again(self) -> bool:
+        """2.4.0 fit-in F4 (m120): the "Color or monochrome camera?" question was closed unanswered at Scan folders
+        for these lights, and the pattern has not been picked by hand since: Calibrate asks again instead of going
+        on with a guessed pattern. False = still not answered (Calibrate does not start)."""
+        folder = self.light_dir.get().strip()
+        if not folder or getattr(self, "_sensor_unanswered", None) != folder:
+            return True
+        if getattr(self, "_pattern_user_set", False):
+            self._sensor_unanswered = None
+            return True
+        self._sensor_asked_for = None
+        self._ask_sensor()
+        if getattr(self, "_sensor_unanswered", None) == folder:
+            self.log("Calibration not started: SHOBS-P needs to know the camera type. Press Calibrate again and "
+                     "answer Color or Monochrome, or pick the Bayer pattern in the Camera box (Calibrate page; MONO "
+                     "for a monochrome camera).")
+            return False
+        return True
 
     def _sensor_pedestal(self):
         """2.2.18 (review M1): the camera's bias level for the lights' sky test: the median of a SHOBS-P master bias or
@@ -7444,9 +8219,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.log(f"Camera: color (your answer). Bayer pattern {self.pattern.get()}: check that it is your "
                      "camera's pattern on the Calibrate page.")
         else:
-            self.log(f"Camera type not answered: Bayer pattern left at {self.pattern.get()}. Check it on the "
-                     "Calibrate page (MONO for a monochrome camera).")
+            # 2.4.0 fit-in F4 (m120): never go on with a guess: Calibrate asks again (see run_calibration)
+            self._sensor_unanswered = folder
+            self.log(f"Camera type not answered: Bayer pattern left at {self.pattern.get()} for now. Calibrate asks "
+                     "again before it starts; or pick the pattern on the Calibrate page (MONO for a monochrome "
+                     "camera).")
             return
+        self._sensor_unanswered = None
         self._pattern_user_set = True
 
     def _choose_one(self, heading: str, message: str, choices, cancel=None, default=None):
@@ -7596,8 +8375,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             pass
 
     def _setup_microobservatory(self, header: dict, n_lights: int):
-        """MicroObservatory frames: monochrome, 12-bit, taken in Arizona with a 560 mm telescope. Offer the
-        telescope's camera, site, and optics; your own come back when you scan your own lights."""
+        """MicroObservatory frames: monochrome, 12-bit, taken in Arizona with a 560 mm telescope. The telescope's
+        camera, site, and optics are used for them (2.4.0 fit-in F3: without a question); your own come back when
+        you scan your own lights."""
         site = core.header_site(header)
         if site and site[1] > 0:
             # MicroObservatory writes the longitude west-positive (110.88 for Arizona); SHOBS-P uses east-positive.
@@ -7621,26 +8401,33 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         pixel = binned_pixel / cam_bin
         frame_scale = binned_pixel / focal * 206.265   # arcsec per pixel of the frame as saved (what the solve uses)
         self.scale_approx = not scale
-        use = messagebox.askyesno(
-            APP_TITLE,
-            f"These {n_lights} lights look like MicroObservatory frames, taken in Arizona with a small telescope and a "
-            "monochrome camera.\n\nUse that telescope's setup for these frames?\n"
-            f"  Site: latitude {lat:.3f}, longitude {lon:.3f}" + (f", elevation {elev:.0f} m" if elev else "")
-            + f" ({where})\n"
-            f"  Optics: focal length {focal:.0f} mm, pixel {pixel:.1f} µm"
-            + (f" (the camera's pixel; the camera bins {cam_bin}x{cam_bin}, so about {frame_scale:.1f}\"/px"
-               if cam_bin > 1 else f" (about {frame_scale:.1f}\"/px")
-            + ("" if scale else "; Solve refines it") + ")\n"
-            "  Camera: monochrome (no debayer), clear filter (CV), binning 1, saturation 4000 ADU\n\n"
-            "Your own site, optics, and camera settings are kept and come back when you scan a folder of your own "
-            "lights.",
-        )
-        if not use:
-            self.log("MicroObservatory frames: setup not changed (answered No). Set Bayer pattern MONO on the Calibrate page "
-                     "for these monochrome frames.")
+        # 2.4.0 fit-in F3 (A1, John's call 1): no question. The telescope's setup is used for these frames at once
+        # and the "Setup for these frames" strip says so; Use my own setup there undoes it (and is remembered for
+        # this folder). Nothing of it is ever saved as yours.
+        folder = self.light_dir.get().strip()
+        st = self._frames_setup or {}
+        if self._frames_choice_s.get(folder) == "own":
+            self.scale_approx = False
+            kept = self.__dict__.get("_pattern_before_mobs")
+            if kept and kept.get("folder") != folder:
+                self._pattern_back_after_mobs(folder)   # another MicroObservatory folder's: yours first (review S3)
+            own_pattern = (self._own_setup or {}).get("pattern", self.pattern.get())
+            self._restore_own_setup()   # not a previous telescope's setup either
+            if not self.__dict__.get("_pattern_before_mobs") and own_pattern not in (None, "", core.MONO):
+                self._pattern_before_mobs = {"folder": folder, "pattern": own_pattern}
+            if self.pattern.get() != core.MONO:
+                self.pattern.set(core.MONO)   # the frames are monochrome whoever's site is used
+            self._frames_setup = {"kind": "own_chosen", "folder": folder, "mobs": True,
+                                  "words": "MicroObservatory frames (a monochrome camera in Arizona)"}
+            self._update_setup_strip()
+            return
+        self._pattern_back_after_mobs(folder)   # review S3: before your setup is set aside again (MONO is not yours)
+        if st.get("kind") == "mobs" and st.get("folder") == folder and self._own_setup is not None \
+                and self.pattern.get() == core.MONO:
+            self._update_setup_strip()   # already in use for this folder (a second Scan folders): nothing to redo
+            self.status.set(f"{n_lights} MicroObservatory lights: telescope setup in use.")
             return
         if self._own_setup is None:
-            # Taken only when the borrowed setup is accepted (2.2.4), so answering No never freezes the saved site.
             self._own_setup = self._setup_snapshot()
         self._typed_borrow = None   # 2.3.2 review S1: this borrow comes from the frames, not from typed boxes
         self.pattern.set(core.MONO)
@@ -7669,7 +8456,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                  f"({'from the header scale' if scale else 'approximate'}"
                  + (f"; camera pixel, binned {cam_bin}x{cam_bin} by the camera" if cam_bin > 1 else "")
                  + f", {frame_scale:.2f}\"/px); monochrome, CV, saturation 4000 ADU. "
-                 "Your own setup comes back when you scan your own lights.")
+                 "In use for these frames only; your own setup comes back when you scan your own lights.")
+        self._frames_setup = {"kind": "mobs", "folder": folder, "where": where,
+                              "camera": "monochrome, clear filter (CV), saturation 4000 ADU"}
+        self._update_setup_strip()
         self.status.set(f"{n_lights} MicroObservatory lights: telescope setup in use.")
 
     def _zone_from_site(self, lat, lon, whose: str, quiet_same: bool = False) -> bool:
@@ -7703,16 +8493,148 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def _setup_snapshot(self) -> dict:
         return {n: self._setup_value(n) for n in self._SETUP_NAMES}
 
+    # ---- 2.4.0 fit-in F3 (A1, John's call 1): "Setup for these frames" ----------------------------------------------
+    # Scan folders used to ask up to four questions here (is that your own site? use the site in these frames? use
+    # MicroObservatory's setup? use the header values?) and saved two things without asking (the mount, the optics).
+    # Now the header's site and optics are used for the frames at once, nothing is saved as yours, and one strip on
+    # the Input page says what was taken and from where, with Save as my setup / Use my own setup.
+    # RESULTS-CHANGING: the site sets the airmass and the BJD times. Frames from a far site used it only after a Yes;
+    # now they use it unless Use my own setup is pressed.
+    _HELD_BOX = {"site_lat": "lat", "site_lon": "lon", "site_elevation": "elevation", "site_tz": "site_tz",
+                 "focal_mm": "focal_mm", "pixel_um": "pixel_um", "aperture_mm": "aperture_mm"}
+    FRAMES_SETUPS_KEPT = 20
+    FRAMES_SAME_SITE_KM = 5.0
+
+    def _header_held_now(self, key: str) -> bool:
+        """True while the box for settings key `key` still holds a value a header put there (not yours, so never
+        saved by the box's own remember-me). A value typed over it is yours again: the hold ends."""
+        held = self.__dict__.get("_header_held")
+        if not held or key not in held or key not in self._HELD_BOX:
+            return False
+        cur = self._setup_value(self._HELD_BOX[key])
+        try:
+            a, b = float(cur), float(held[key])
+            same = abs(a - b) <= 1e-9 * max(1.0, abs(b))
+        except (TypeError, ValueError):
+            same = str(cur).strip() == str(held[key]).strip()
+        if same:
+            return True
+        held.pop(key, None)
+        self._setup_strip_soon()
+        return False
+
+    def _set_from_header(self, name: str, value):
+        """Put a header's value in a Site/Optics box and hold it (unsaved) until Save as my setup."""
+        key = {v: k for k, v in self._HELD_BOX.items()}[name]
+        if name in ("lat", "lon"):
+            shown = f"{value:.4f}"
+        elif name in ("elevation", "aperture_mm"):
+            shown = f"{value:g}"
+        else:
+            shown = value
+        self.__dict__.setdefault("_header_held", {})[key] = shown
+        getattr(self, name).set(shown)
+
+    def _frames_record(self, scope, site):
+        """The remembered answer for this telescope at this site (settings 'frames_setups'), or None."""
+        if not site:
+            return None
+        for r in reversed(self.settings.get("frames_setups") or []):
+            if not isinstance(r, dict):
+                continue
+            try:
+                near = core.site_distance_km((float(r["lat"]), float(r["lon"])), site[:2]) <= self.FRAMES_SAME_SITE_KM
+            except (KeyError, TypeError, ValueError):
+                continue
+            rs = r.get("scope")
+            if near and ((rs is None and scope is None)
+                         or (rs is not None and scope is not None and same_scope(rs, scope))):
+                return r
+        return None
+
+    def _store_frames_record(self, scope, site, use: str, values: dict | None = None):
+        if not site:
+            return
+        old = self._frames_record(scope, site)
+        kept = [r for r in (self.settings.get("frames_setups") or []) if isinstance(r, dict) and r is not old]
+        rec = {"scope": scope, "lat": round(float(site[0]), 4), "lon": round(float(site[1]), 4), "use": use,
+               "values": dict(values if values is not None else ((old or {}).get("values") or {}))}
+        self.settings["frames_setups"] = (kept + [rec])[-self.FRAMES_SETUPS_KEPT:]
+        self._save_settings()
+
+    def _drop_frames_record(self, scope, site):
+        old = self._frames_record(scope, site)
+        if old is not None:
+            self.settings["frames_setups"] = [r for r in self.settings.get("frames_setups") or [] if r is not old]
+            self._save_settings()
+
+    def _frames_choice(self, folder: str, scope, site) -> str:
+        """'own' when Use my own setup was pressed for this Lights folder (this session) or for this telescope at
+        this site (remembered), else ''."""
+        if self._frames_choice_s.get(folder) == "own":
+            return "own"
+        rec = self._frames_record(scope, site)
+        return "own" if rec and rec.get("use") == "own" else ""
+
+    def _remember_frames_setup(self, leaving: bool = False):
+        """Rule 6, at a photometry run: what the header did not give and you typed for a far site's frames (the
+        elevation above all) comes back when that telescope's lights are scanned again. Review round 2: so does a
+        site typed over the header's ("lat" / "lon" in the record's values, filed under the telescope and the
+        HEADER's site); that one is also filed when another Lights folder is scanned (leaving=True), so the same
+        wrong header does not win again the next night."""
+        st = self._frames_setup or {}
+        if st.get("kind") != "frames" or self._own_setup is None or getattr(self, "_loading_meta", False):
+            return
+        if not st.get("site") or (not leaving and st.get("folder") != self.light_dir.get().strip()):
+            return
+        over = self._frames_typed_over(st)
+        here = self._box_site()
+        old = self._frames_record(st.get("scope"), st["site"])
+        had = old is not None and old.get("use") == "frames" and "lat" in (old.get("values") or {})
+        if here is None or (leaving and over is None and not had):
+            return   # a Site box is empty; or nothing typed over the header's to file before a run
+        values = {}
+        if over is not None:
+            values["lat"], values["lon"] = f"{here[0]:.4f}", f"{here[1]:.4f}"
+        for name in ("elevation", "focal_mm", "pixel_um", "site_tz"):
+            v = str(self._setup_value(name)).strip()
+            if name in ("focal_mm", "pixel_um"):
+                # review nit: your own optics the header never overrode are not "typed for this telescope's frames"
+                try:
+                    if abs(float(v) - float(self._own_setup.get(name))) <= 1e-9 * max(1.0, abs(float(v))):
+                        continue
+                except (TypeError, ValueError):
+                    pass
+            if v:
+                values[name] = v
+        if old is not None and old.get("use") == "frames" and old.get("values") == values:
+            return
+        self._store_frames_record(st.get("scope"), st["site"], "frames", values)
+
     def _header_setup(self, header: dict):
-        """2.2.9 (John): Scan files fills the Site and Optics boxes from the lights' FITS header.
-        - Frames from a site far (> 50 km) from yours (another observer, a remote telescope): offer to use that site
-          and those optics for these frames; your own come back when you scan your own lights (as for MicroObservatory).
-        - Your own frames: empty boxes are filled silently; values that differ are listed in one question.
+        """2.2.9 (John): Scan folders takes the site and optics from the lights' FITS header. 2.4.0 fit-in F3 (A1):
+        without a question, and without saving anything as yours.
+        - Frames from a site far (> 50 km) from yours, or with a site when none of yours is saved: that site and
+          those optics are used for these frames; yours are set aside and come back when you scan your own lights.
+          Use my own setup (the strip) undoes it, and is remembered for that telescope at that site.
+        - Your own frames: empty boxes are filled from the header (held, not saved); values that differ are listed
+          in the strip with Use the header values.
         Binning is never taken from the header (XBINNING is the camera's; SHOBS-P's Binning is its own)."""
+        folder = self.light_dir.get().strip()
+        self._pattern_back_after_mobs(folder)   # review S3: these are not MicroObservatory's monochrome frames
         site = core.header_site(header)
+        if site is None:
+            # review M1: 0 / 0 or an impossible latitude is what a capture program writes when no site was set. It
+            # was used for the airmass and BJD without a question; now it counts as "no site in the header".
+            raw = core.header_site_raw(header)
+            if raw is not None:
+                self.log(f"The lights' header gives latitude {raw[0]:g}, longitude {raw[1]:g}: not a real site, so "
+                         "it is not used. The Site boxes are used for these frames.")
         opt = core.header_optics(header)
         own = self._own_setup
         ref = own if own is not None else self._setup_snapshot()
+        scope = lights_scope(header)
+        prev = self._frames_setup or {}
 
         def fnum(v):
             try:
@@ -7723,34 +8645,47 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
         ref_lat, ref_lon = fnum(ref.get("lat")), fnum(ref.get("lon"))
         cam = " / ".join(str(header.get(k) or "").strip() for k in ("TELESCOP", "INSTRUME") if header.get(k))
-        if (site and own is not None and fnum(self.lat.get()) == round(site[0], 4)
-                and fnum(self.lon.get()) == round(site[1], 4)):
-            return   # these frames' setup is already in use
-        far = asked = False
+        # review M2 / S1: "already in use" is told from the strip's state, not from the boxes. Same Lights folder, same
+        # header site, same telescope: nothing is redone, so a site (or elevation) typed over the header's stays;
+        # the strip says it was typed. Another folder or telescope goes through the far branch below and gets its
+        # own header's values (before, another telescope at the same site kept the first one's optics).
+        same_frames = (prev.get("kind") == "frames" and prev.get("folder") == folder
+                       and site is not None and prev.get("site") == tuple(site)
+                       and ((prev.get("scope") is None and scope is None) or same_scope(prev.get("scope"), scope)))
+        if own is not None and same_frames and self._box_site() is not None:
+            return   # these frames' setup is already in use (an emptied Site box gets the header's back)
+        if own is not None and prev.get("kind") == "frames":
+            try:
+                self._remember_frames_setup(leaving=True)   # review round 2: a site typed over the header's
+            except Exception:
+                traceback.print_exc()
+        # the same telescope's other folder: an elevation typed for it (its header has none) is not lost
+        carried_elev = None
+        if (own is not None and prev.get("kind") == "frames" and site is not None and site[2] is None
+                and self._frames_typed_over(prev) is None and same_scope(prev.get("scope"), scope)
+                and core.site_distance_km(prev["site"][:2], site[:2]) <= self.FRAMES_SAME_SITE_KM):
+            carried_elev = fnum(self.elevation.get())
+        far = False
+        where = ""
         if site and ref_lat is not None and ref_lon is not None:
             dist = core.site_distance_km((ref_lat, ref_lon), site[:2])
             far = dist > 50
             where = f"{dist:.0f} km from your site"
         elif site:
-            # No site of your own yet: never save a header's site as yours without asking (it may be a friend's).
-            where = "and your Site boxes are empty"
-            far = ask_choice(
-                self, APP_TITLE,
-                f"These lights were taken at latitude {site[0]:.3f}, longitude {site[1]:.3f}"
-                + (f" ({cam})" if cam else "") + ".\n\nIs that your own site?",
-                [("own", "My site from now on"), ("these", "These frames only")], safe="these") != "own"
-            asked = True
-            self._header_site_is_own = not far   # 2.3.2 review N2: Yes saves it below, with no second question
+            # No site of your own yet: a header's site is never saved as yours by itself (it may be a friend's).
+            far = True
+            where = "no site of yours is saved yet"
         if far:
-            if not asked and not messagebox.askyesno(
-                    APP_TITLE,
-                    f"These lights were taken at latitude {site[0]:.3f}, longitude {site[1]:.3f}"
-                    + (f" ({cam})" if cam else "") + f", {where}.\n\n"
-                    "Use the site and optics in these frames for them? Your own site, optics and camera "
-                    "settings are kept and come back when you scan a folder of your own lights."):
+            taken = (f"latitude {site[0]:.3f}, longitude {site[1]:.3f}" + (f" ({cam})" if cam else "")
+                     + f", {where}")
+            if self._frames_choice(folder, scope, site) == "own":
                 self._restore_own_setup()   # not a previous telescope's setup either
-                self.log("Lights from another site: your own site and optics kept (answered No). Check the "
-                         "Site and Optics boxes before photometry; the airmass and BJD times use them.")
+                self._frames_setup = {"kind": "own_chosen", "folder": folder, "site": tuple(site), "cam": cam,
+                                      "scope": scope, "where": where,
+                                      "words": f"These lights were taken at {taken}"}
+                self.log(f"Lights from another site ({taken}): your own site and optics are in use for them, as you "
+                         "chose. The airmass and BJD times use the Site boxes. Use the frames' setup (Input page) "
+                         "changes that.")
                 return
             if self._own_setup is None:
                 self._own_setup = self._setup_snapshot()
@@ -7764,41 +8699,90 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         pass
                 self.scale_approx = False
             self._typed_borrow = None   # 2.3.2 review S1: the frames' own site now, not a typed one
-            self.lat.set(f"{site[0]:.4f}")
-            self.lon.set(f"{site[1]:.4f}")
+            vals = (self._frames_record(scope, site) or {}).get("values") or {}   # rule 6: typed for them before
+            back = []
+            # review round 2: the site typed over this telescope's header before is used again, and said
+            used = site
+            t_lat, t_lon = fnum(vals.get("lat")), fnum(vals.get("lon"))
+            if t_lat is not None and t_lon is not None and core.site_is_real(t_lat, t_lon) and abs(t_lat) <= 90:
+                used = (t_lat, t_lon, site[2])
+            self.lat.set(f"{used[0]:.4f}")
+            self.lon.set(f"{used[1]:.4f}")
             # Never leave your own elevation with another site's coordinates (2.2.8 MicroObservatory lesson).
-            self.elevation.set(f"{site[2]:.0f}" if site[2] is not None else "")
+            if site[2] is not None:
+                self.elevation.set(f"{site[2]:.0f}")
+            elif fnum(vals.get("elevation")) is not None:
+                self.elevation.set(str(vals["elevation"]))
+                back.append(f"elevation {fnum(vals['elevation']):g} m")
+            elif carried_elev is not None:
+                self.elevation.set(f"{carried_elev:g}")
+            else:
+                self.elevation.set("")
             for key in ("focal_mm", "pixel_um", "aperture_mm"):
                 if key in opt:
                     getattr(self, key).set(round(opt[key], 2) if key != "aperture_mm" else f"{opt[key]:.0f}")
+                elif key != "aperture_mm" and (fnum(vals.get(key)) or 0) > 0:
+                    getattr(self, key).set(fnum(vals[key]))
+                    back.append(f"{'focal length' if key == 'focal_mm' else 'pixel size'} {fnum(vals[key]):g}")
             self.telescope_name.set("")   # 2.2.16 (item 5): another telescope; yours comes back with your setup
             got = ", ".join(f"{k.split('_')[0]} from {v}" for k, v in opt["source"].items())
-            self.log(f"Using the site and optics in these frames: {site[0]:.4f}, {site[1]:.4f}"
-                     + (f", {site[2]:.0f} m" if site[2] is not None else ", elevation unknown")
-                     + (f"; {got}" if got else "") + ". Your own setup comes back when you scan your own lights.")
+            self.log((f"Using the site you typed over this telescope's header before, {used[0]:.4f}, {used[1]:.4f} "
+                      f"(the header says {site[0]:.4f}, {site[1]:.4f}), and the optics in these frames"
+                      if used is not site else
+                      f"Using the site and optics in these frames: {site[0]:.4f}, {site[1]:.4f}")
+                     + (f", {site[2]:.0f} m" if site[2] is not None else ", elevation not in the header")
+                     + (f"; {got}" if got else "") + f" ({where})."
+                     + (f" As typed for this telescope's frames before: {', '.join(back)}." if back else "")
+                     + " In use for these frames only; nothing is saved as yours. Save as my setup and Use my own "
+                       "setup are on the Input page.")
             # 2.2.21 (#22): the header names no time zone. 2.4.0 fit-in F2 (m133, John 24 Nov): the zone is looked
             # up from the site's latitude/longitude (tzfpy), so local times (and trims typed as clock times)
             # are the site's; without the package (an older install), the 2.2.21 line as before.
-            if not self._zone_from_site(site[0], site[1], "the frames' site"):
-                self.log(f"  Check the Time zone box (Input page, Site): local times use "
-                         f"{self.site_tz.get() or 'this computer'}'s zone until you pick the frames' site zone.")
+            if not self._zone_from_site(used[0], used[1], "the frames' site"):
+                if vals.get("site_tz") and site_time.is_valid(str(vals["site_tz"])):
+                    self.site_tz.set(str(vals["site_tz"]))
+                    self.log(f"  Time zone {vals['site_tz']}, as used for this telescope's frames before.",
+                             keep_status=True)
+                else:
+                    self.log(f"  Check the Time zone box (Input page, Site): local times use "
+                             f"{self.site_tz.get() or 'this computer'}'s zone until you pick the frames' site zone.")
+            self._frames_setup = {"kind": "frames", "folder": folder, "site": tuple(site), "cam": cam,
+                                  "scope": scope, "where": where}
             # 2.3.3 (nit, 8 Nov): no elevation in the header: said on the status line, not only in the log (the
-            # scintillation error and the AAVSO exoplanet report need it). Remembering it per telescope: 2.4.0.
-            self.status.set("Lights from another site: their site and optics are in use."
-                            + ("" if site[2] is not None else
-                               " Elevation not in the header — type it on the Input page."))
+            # scintillation error and the AAVSO exoplanet report need it); the strip keeps saying it until typed.
+            self.status.set("Lights from another site: their site and optics are in use for these frames."
+                            + ("" if fnum(self.elevation.get()) is not None else
+                               " Elevation not in the header: type it on the Input page."))
             return
         # 2.3.2 (item 1): a site typed "for these frames only" stays in use for that Lights folder when its header
         # names no site (nothing says these are your own frames); another folder brings your own setup back.
         borrow = getattr(self, "_typed_borrow", None)
         if not site and borrow is not None and self._own_setup is not None:
-            folder = self.light_dir.get().strip()
             if borrow in ("", folder):
                 self._typed_borrow = folder
+                self._frames_setup = {"kind": "typed", "folder": folder}
                 self.log("The site and optics typed for these frames stay in use (their header names no site).")
                 return
         # Your own frames (or no site in the header): any borrowed setup goes back first.
         self._restore_own_setup()
+        # review S4: a value another telescope's header put in an empty box (held, never yours) does not carry to
+        # these frames: the box is emptied first, so this header fills it or it stays empty.
+        was = self.__dict__.get("_header_held_from")
+        if was is not None and self.__dict__.get("_header_held"):
+            if not (same_scope(was[1], scope) or ((was[1] is None or scope is None) and was[0] == folder)):
+                gone = []
+                for key in list(self._header_held):
+                    if self._header_held_now(key):
+                        self._header_held.pop(key, None)
+                        try:
+                            getattr(self, self._HELD_BOX[key]).set("")
+                            gone.append(key)
+                        except Exception:
+                            pass
+                if gone:
+                    self.log("Values the last lights' header had put in empty Site/Optics boxes are taken out: these "
+                             "lights come from another telescope or folder.", keep_status=True)
+        self._header_held_from = (folder, scope)
         wanted = []
         if site:
             wanted += [("lat", "Latitude", round(site[0], 4), "header site", 0.01),
@@ -7812,61 +8796,348 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 wanted.append((key, label, round(v, 2) if key == "pixel_um" else round(v), opt["source"][key],
                                0.02 * v))
         filled, differ = [], []
-        # 2.2.18 (review S6): values you said No to before are not filled in silently either
-        declined_tokens = {t for d in (self.settings.get("header_declined") or []) for t in str(d).split(";")}
-        unset_filled = False
         for key, label, value, src, tol in wanted:
             cur = fnum(self._setup_value(key))
-            unset = key in ("focal_mm", "pixel_um") and cur is not None and cur > 0 and self._optics_unset(key)
-            if unset and f"{key}={value:g}" in declined_tokens:
-                continue
-            if cur is None or (key in ("focal_mm", "pixel_um") and (cur <= 0 or unset)):
-                getattr(self, key).set(value if key not in ("lat", "lon", "elevation", "aperture_mm") else f"{value:g}")
+            if cur is None or (key in ("focal_mm", "pixel_um") and cur <= 0):
+                # an empty box takes the header's value for these frames; it is held, not saved (it was saved as
+                # your own optics without asking before 2.4.0 fit-in F3)
+                self._set_from_header(key, value)
                 filled.append(f"{label} {value:g} ({src})")
-                # review S5 (2.3.2 item 14): an empty box with nothing of yours saved gets the caution too
-                unset_filled = unset_filled or unset or (key in ("focal_mm", "pixel_um") and key not in self.settings)
             elif abs(cur - value) > tol:
                 differ.append((key, label, cur, value, src))
-        # 2.2.19 (nit): focal length and pixel size read from your own lights' header are saved to the settings file
-        # (for SHOBS-SCHED) when no value of yours is saved yet; a saved (typed) value is never overwritten here.
-        if self._own_setup is None and not getattr(self, "_loading_meta", False):
-            for key, _label, value, _src, tol in wanted:
-                if key not in ("focal_mm", "pixel_um") or key in self.settings or f"{key}={value:g}" in declined_tokens:
-                    continue
-                cur = fnum(self._setup_value(key))
-                if cur is not None and abs(cur - value) <= tol:
-                    self._store_own_value(key, float(cur))
-        if getattr(self, "_header_site_is_own", False):
-            # 2.3.2 review N2: "Is that your own site?" Yes: the header's site is saved as yours now (item 1 would
-            # otherwise hold it, the boxes having been empty, and ask again at Run).
-            self._header_site_is_own = False
-            self._typed_site_pending = False
-            self._save_typed_setup()
+        self._frames_setup = {"kind": "own", "folder": folder, "differ": differ}
         if filled:
-            self.log("Filled from the lights' FITS header: " + "; ".join(filled) + ".")
-            # 2.4.0 fit-in F2 (m133): a site filled from the header, and no Time zone of yours saved (never set by
-            # hand): the zone follows the site
-            if site and any(f.startswith(("Latitude", "Longitude")) for f in filled) and not self.settings.get("site_tz"):
-                self._zone_from_site(site[0], site[1], "your site", quiet_same=True)
-            if unset_filled:   # 2.2.18 (item 11, review S6)
-                self.log("The focal length / pixel size from these lights are now saved as your own optics. "
-                         "If they come from another telescope, type your own in the Optics box (Input page).")
-        if not differ:
+            self.log("Filled from the lights' FITS header for these frames: " + "; ".join(filled) + ". Not saved as "
+                     "yours: Save as my setup (Input page) does that.")
+        if differ:
+            self.log("The lights' FITS header differs from the Site and Optics boxes: "
+                     + "; ".join(f"{label} yours {cur:g}, header {value:g} ({src})"
+                                 for _k, label, cur, value, src in differ)
+                     + ". Yours are used; Use the header values is on the Input page.", keep_status=True)
+
+    # -- the strip itself
+    def _setup_values_words(self) -> str:
+        """'site 31.6800, -110.8800, 1268 m; focal length 560 mm, pixel 13.5 µm, aperture 152 mm' from the boxes."""
+        def num(name):
+            try:
+                v = float(self._setup_value(name))
+                return v if math.isfinite(v) else None
+            except (TypeError, ValueError):
+                return None
+        lat, lon, elev = num("lat"), num("lon"), num("elevation")
+        parts = []
+        if lat is not None and lon is not None:
+            parts.append(f"site {lat:.4f}, {lon:.4f}" + (f", {elev:.0f} m" if elev is not None else ""))
+        optics = []
+        focal, pixel, ap = num("focal_mm"), num("pixel_um"), num("aperture_mm")
+        if focal and focal > 0:
+            optics.append(f"focal length {focal:g} mm")
+        if pixel and pixel > 0:
+            optics.append(f"pixel {pixel:g} µm")
+        if ap and ap > 0:
+            src = getattr(self, "_aperture_source", "")
+            hand = getattr(self, "_aperture_hand", None)
+            if src.startswith("still from") and hand and hand[0] == str(self._setup_value("aperture_mm")).strip():
+                src = "typed by hand"   # typed since the scan said it was the last telescope's
+            optics.append(f"aperture {ap:g} mm" + (f" ({src})" if src else ""))
+        if optics:
+            parts.append(", ".join(optics))
+        return "; ".join(parts)
+
+    def _setup_mount_note(self, folder: str):
+        fm = getattr(self, "_frames_mount", None)
+        return fm if fm and fm.get("folder") == folder else None
+
+    def _setup_strip_parts(self, st: dict | None = None):
+        """(text, [button names]) for the strip, from its state and the boxes as they are now."""
+        st = st if st is not None else (self._frames_setup or {})
+        kind = st.get("kind")
+        folder = self.light_dir.get().strip()
+        values = self._setup_values_words()
+        fm = self._setup_mount_note(folder)
+        mount = f"{core.mount_label(fm['mount'])} mount" if fm else ""
+        try:
+            float(self.elevation.get())
+            no_elev = ""
+        except (TypeError, ValueError):
+            no_elev = " Elevation is not in the header: type it in the Elevation box."
+        if kind == "series":
+            return ("The Site and Optics boxes hold the loaded series' values" + (f": {values}" if values else "")
+                    + ". Scan folders brings back the setup for the lights in the Lights box.", [])
+        if kind == "frames":
+            source = "From the lights' headers" + (f" ({st['cam']})" if st.get("cam") else "") \
+                     + (f", {st['where']}" if st.get("where") else "")
+            over = self._frames_typed_over(st)
+            if over is not None:
+                # review M2: a site typed over the header's is kept by the next Scan folders, and said here
+                source = (f"The site was typed over the lights' header's (the header says {over[0]:.4f}, "
+                          f"{over[1]:.4f}" + (f"; {st['cam']}" if st.get("cam") else "") + "); the rest is from the "
+                          "headers")
+            no_site = ""
+            if self._box_site() is None:
+                # review round 2 (nit): said like the missing elevation
+                no_site = (" The Latitude or Longitude box is empty: type the frames' site, or press Scan folders "
+                           "to put the header's back.")
+            return ("; ".join(t for t in (values, mount) if t) + f". {source}. In use for these frames only: nothing "
+                    "is saved as yours." + no_site + no_elev, ["save", "own"])
+        if kind == "mobs":
+            return ("MicroObservatory's telescope: " + "; ".join(t for t in (values, st.get("camera", "")) if t)
+                    + (f" ({st['where']})" if st.get("where") else "") + ". In use for these frames only.",
+                    ["save", "own"])
+        if kind == "typed":
+            return ("The site and optics you typed" + (f": {values}" if values else "") + ". In use for these "
+                    "frames only: your saved setup is kept.", ["save", "own"])
+        if kind == "own_chosen":
+            return (f"{st.get('words') or 'These lights come from another site'}. Your own setup is in use for "
+                    "them, as you chose" + (f": {values}" if values else "") + ".", ["frames"])
+        if kind == "own":
+            labels = {"site_lat": "latitude", "site_lon": "longitude", "site_elevation": "elevation",
+                      "site_tz": "time zone", "focal_mm": "focal length", "pixel_um": "pixel size",
+                      "aperture_mm": "telescope aperture"}
+            held = [f"{labels.get(k, k)} {v}" for k, v in list((self.__dict__.get("_header_held") or {}).items())
+                    if self._header_held_now(k)]
+            if fm and "mount" not in self.settings:
+                held.append(mount)
+            differ = []
+            for key, label, _cur, value, _src in st.get("differ") or []:
+                try:
+                    now = float(self._setup_value(key))
+                except (TypeError, ValueError):
+                    continue
+                if abs(now - value) > 1e-9 * max(1.0, abs(value)):
+                    differ.append(f"{label} yours {now:g}, header {value:g}")
+            # a loaded series (or a site still being typed) can put another site in the boxes: never call it yours
+            mine = not self._site_unconfirmed()
+            text = ("Your own setup" if mine else "The Site and Optics boxes (not your saved site)") \
+                + (f": {values}" if values else "") + "."
+            buttons = []
+            if held:
+                text += " From the lights' headers, not saved as yours: " + "; ".join(held) + "."
+                buttons.append("save")
+            if differ:
+                text += " The lights' headers differ: " + "; ".join(differ) + "."
+                buttons.append("header")
+            return text, buttons
+        return "", []
+
+    def _frames_typed_over(self, st: dict | None = None):
+        """The header's (lat, lon) when the Site boxes no longer hold it for a far site's frames (typed over, review
+        M2), else None."""
+        st = st if st is not None else (self._frames_setup or {})
+        site = st.get("site")
+        if st.get("kind") != "frames" or not site:
+            return None
+        here = self._box_site()
+        if here is None or (abs(here[0] - site[0]) < 5e-5 and abs(here[1] - site[1]) < 5e-5):
+            return None   # the header's site, or a box still being typed
+        return site[0], site[1]
+
+    def _pattern_back_after_mobs(self, folder: str):
+        """Review S3: Use my own setup on MicroObservatory frames set the Bayer pattern to MONO (they are
+        monochrome) with nothing remembering yours. Yours comes back when the lights are no longer that folder's
+        MicroObservatory frames with your setup (unless the box was changed by hand meanwhile)."""
+        kept = self.__dict__.get("_pattern_before_mobs")
+        if not kept:
             return
-        key = ";".join(f"{k}={v:g}" for k, _l, _c, v, _s in differ)
-        declined = self.settings.get("header_declined") or []
-        if key in declined:
+        self._pattern_before_mobs = None
+        try:
+            if self.pattern.get() == core.MONO and kept.get("pattern") not in (None, "", core.MONO):
+                self.pattern.set(kept["pattern"])
+                self.log(f"Bayer pattern back to {kept['pattern']} (it was MONO for the MicroObservatory frames).",
+                         keep_status=True)
+        except Exception:
+            traceback.print_exc()
+
+    def _series_over_frames_setup(self, before):
+        """Review S2: Load series put the series' site in the boxes while the strip described the lights' header
+        setup (or MicroObservatory's). The strip then says whose values the boxes hold, with no Save button, and
+        nothing of it is filed under the header's telescope."""
+        st = self._frames_setup or {}
+        if st.get("kind") not in ("frames", "mobs"):
             return
-        lines = "\n".join(f"  {label}: yours {cur:g}, header {value:g} ({src})" for _k, label, cur, value, src in differ)
-        if messagebox.askyesno(APP_TITLE, "The lights' FITS header differs from the Site and Optics boxes:\n" + lines
-                               + "\n\nUse the header values? (No keeps yours and will not ask again for these values.)"):
-            for k, _label, _cur, value, _src in differ:
-                getattr(self, k).set(value if k not in ("lat", "lon", "elevation", "aperture_mm") else f"{value:g}")
-            self.log("Site/Optics updated from the lights' FITS header: "
-                     + "; ".join(f"{label} {value:g}" for _k, label, _c, value, _s in differ) + ".")
+        now = self._box_site()
+        if now == before:
+            return
+        self._frames_setup = {"kind": "series", "folder": st.get("folder", "")}
+        self._update_setup_strip()
+
+    def _setup_save_why(self) -> str:
+        """Why Save as my setup is greyed ("" when it can work)."""
+        st = self._frames_setup or {}
+        if st.get("kind") == "mobs":
+            return "This is MicroObservatory's telescope, not yours: its setup is used for these frames only."
+        if st.get("kind") in ("frames", "typed") and self._box_site() is None:
+            return "Fill in the Latitude and Longitude boxes first."
+        return ""
+
+    def _setup_strip_soon(self):
+        """A Site/Optics box changed: the strip follows (once, when Tk is idle)."""
+        if not hasattr(self, "setup_group") or not self._frames_setup or getattr(self, "_setup_strip_job", None):
+            return
+        def later():
+            self._setup_strip_job = None
+            self._update_setup_strip()
+        try:
+            self._setup_strip_job = self.after_idle(later)
+        except Exception:
+            self._setup_strip_job = None
+
+    def _setup_buttons_layout(self, width: int | None = None):
+        """The strip's buttons side by side when the box is wide enough for them, else one under the other (the
+        right-hand column is narrow on a half-screen window; a clipped button cannot be pressed)."""
+        names = getattr(self, "_setup_buttons_shown", [])
+        try:
+            if width is None:
+                width = int(self.setup_group.winfo_width())
+            gap = int(6 * ui_scale(self))
+            need = sum(int(self.setup_buttons[n].winfo_reqwidth()) + gap for n in names) + int(30 * ui_scale(self))
+            stacked = width > 1 and need > width
+            if getattr(self, "_setup_buttons_laid", None) == (tuple(names), stacked):
+                return
+            self._setup_buttons_laid = (tuple(names), stacked)
+            for button in self.setup_buttons.values():
+                button.pack_forget()
+            for name in names:
+                if stacked:
+                    self.setup_buttons[name].pack(anchor=W, pady=(0, 4))
+                else:
+                    self.setup_buttons[name].pack(side=LEFT, padx=(0, gap))
+        except Exception:
+            traceback.print_exc()
+
+    def _update_setup_strip(self):
+        """Show the strip for the lights in the Lights box (hidden when there is nothing to say about them)."""
+        if not hasattr(self, "setup_group"):
+            return
+        st = self._frames_setup
+        if st and st.get("folder") not in ("", self.light_dir.get().strip()):
+            st = None   # said about another Lights folder
+        text, names = self._setup_strip_parts(st) if st and not getattr(self, "_loading_meta", False) else ("", [])
+        try:
+            if not text:
+                self.setup_group.pack_forget()
+                return
+            self.setup_strip_text.set(text)
+            self._setup_buttons_shown = list(names)
+            self._setup_buttons_layout()
+            if names:
+                self._setup_button_row.pack(anchor=W, pady=(6, 0))
+            else:
+                self._setup_button_row.pack_forget()
+            if not self.setup_group.winfo_manager():
+                self.setup_group.pack(fill=X, pady=(10, 0), before=self._site_group)
+        except Exception:
+            traceback.print_exc()
+
+    def _setup_save_as_mine(self):
+        """Save as my setup: the one place a header's (or a typed "these frames only") site, optics and mount become
+        your saved setup, the one SHOBS-SCHED reads."""
+        st = self._frames_setup or {}
+        kind = st.get("kind")
+        if kind not in ("frames", "typed", "own") or self._setup_save_why():
+            return
+        folder = self.light_dir.get().strip()
+        self._flush_site_saves()
+        fm = self._setup_mount_note(folder)
+        if kind == "own":
+            keys = {k for k in list(self._header_held) if self._header_held_now(k)}
+            self._header_held = {}
+            self._typed_held = set(keys)
+            self._save_typed_setup(back_home=True)
+            save_mount = bool(fm) and "mount" not in self.settings
         else:
-            self.settings["header_declined"] = (declined + [key])[-20:]
+            self._own_setup = None
+            self._typed_borrow = None
+            self._header_held = {}
+            self._typed_site_pending = False
+            self._typed_held = {k for _n, k in self._TYPED_SETUP_KEYS}
+            self._save_typed_setup()
+            save_mount = bool(fm)
+            self._frames_choice_s.pop(folder, None)
+            if st.get("site"):
+                self._drop_frames_record(st.get("scope"), st["site"])
+        if save_mount:
+            self.settings["mount"] = fm["mount"]
             self._save_settings()
+            if self._mount_choice_key() != fm["mount"]:
+                self.mount_choice.set(core.mount_label(fm["mount"]))
+        words = "; ".join(t for t in (self._setup_values_words(),
+                                      f"{core.mount_label(fm['mount'])} mount" if save_mount else "") if t)
+        self._frames_setup = {"kind": "own", "folder": folder, "differ": []}
+        self._update_setup_strip()
+        self.log(f"Saved as your setup: {words or 'the Site and Optics boxes'}. SHOBS-SCHED reads it too.")
+
+    def _setup_use_own(self):
+        """Use my own setup: your saved site and optics for these frames after all (remembered for this folder, and
+        for a far site's telescope)."""
+        st = dict(self._frames_setup or {})
+        kind = st.get("kind")
+        if kind not in ("frames", "mobs", "typed"):
+            return
+        folder = self.light_dir.get().strip()
+        own_pattern = (self._own_setup or {}).get("pattern")
+        self._restore_own_setup()
+        if kind == "typed":
+            self._frames_setup = {"kind": "own", "folder": folder, "differ": []}
+            self.log("Your own setup is in use again; the site typed for these frames is dropped.")
+        elif kind == "mobs":
+            self._frames_choice_s[folder] = "own"
+            if own_pattern not in (None, "", core.MONO):
+                self._pattern_before_mobs = {"folder": folder, "pattern": own_pattern}   # review S3
+            if self.pattern.get() != core.MONO:
+                self.pattern.set(core.MONO)   # the frames are monochrome whoever's site is used
+            self._frames_setup = {"kind": "own_chosen", "folder": folder, "mobs": True,
+                                  "words": "MicroObservatory frames (a monochrome camera in Arizona)"}
+            self.log("Your own site and optics are in use for these MicroObservatory frames. Bayer pattern MONO "
+                     "(they are monochrome); check the saturation level and the Site boxes before photometry.")
+        else:
+            self._frames_choice_s[folder] = "own"
+            self._store_frames_record(st.get("scope"), st.get("site"), "own")
+            taken = (f"latitude {st['site'][0]:.3f}, longitude {st['site'][1]:.3f}"
+                     + (f" ({st['cam']})" if st.get("cam") else "") + (f", {st['where']}" if st.get("where") else ""))
+            self._frames_setup = {"kind": "own_chosen", "folder": folder, "site": st.get("site"),
+                                  "cam": st.get("cam"), "scope": st.get("scope"), "where": st.get("where"),
+                                  "words": f"These lights were taken at {taken}"}
+            self.log(f"Your own site and optics are in use for these frames (taken at {taken}). The airmass and BJD "
+                     "times use the Site boxes: check them before photometry.")
+        self._update_setup_strip()
+
+    def _setup_use_frames(self):
+        """Use the frames' setup: back from Use my own setup to what the lights' headers say."""
+        st = dict(self._frames_setup or {})
+        if st.get("kind") != "own_chosen":
+            return
+        folder = self.light_dir.get().strip()
+        self._frames_choice_s.pop(folder, None)
+        if st.get("site"):
+            self._drop_frames_record(st.get("scope"), st["site"])
+        try:
+            lights = self._lights()
+            header = core.read_header(lights[0])
+        except Exception as exc:
+            self.log(f"✖ Could not read the first light ({exc}): press Scan folders.")
+            return
+        if core.is_microobservatory(lights[0], header):
+            self._setup_microobservatory(header, len(lights))
+        else:
+            self._header_setup(header)
+        self._update_setup_strip()
+
+    def _setup_use_header(self):
+        """Use the header values (your own frames whose header differs from your boxes): the boxes take them for
+        these frames. They are not saved as yours until Save as my setup."""
+        st = self._frames_setup or {}
+        if st.get("kind") != "own":
+            return
+        done = []
+        for key, label, _cur, value, _src in st.get("differ") or []:
+            self._set_from_header(key, value)
+            done.append(f"{label} {value:g}")
+        st["differ"] = []
+        if done:
+            self.log("Site/Optics set from the lights' FITS header for these frames: " + "; ".join(done)
+                     + ". Not saved as yours: Save as my setup does that.")
+        self._update_setup_strip()
 
     # ---- 2.3.1 (nit): the Telescope aperture box follows the telescope, not the last data set ----------------------
     APERTURE_SCOPES_KEPT = 20
@@ -7913,6 +9184,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         scope = lights_scope(header)
         hand = self._aperture_set_by_hand(scope)   # review S4: asked before _lights_scope moves to these lights
         self._lights_scope = scope
+        # 2.4.0 fit-in F3 (A1 rule 5): where the aperture in use comes from, for the strip
+        self._aperture_source = ("from the header" if "aperture_mm" in core.header_optics(header)
+                                 else "typed by hand" if hand else "")
         if scope is None or "aperture_mm" in core.header_optics(header) or getattr(self, "_loading_meta", False):
             return
         cur = self._aperture_box()
@@ -7938,6 +9212,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             # box can still be changed by hand before the run).
             self.aperture_mm.set(f"{ap:g}")
             self._aperture_before = self.aperture_mm.get().strip()   # re-review R2-S2: set by SHOBS-P, not typed
+            self._aperture_source = f"as last used with {scope_words(scope)}"
             self.log(f"Telescope aperture set to {ap:g} mm, as last used with {scope_words(scope)}"
                      + (f" (the box said {cur:g} mm)." if cur is not None else "."))
             return
@@ -7950,22 +9225,33 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return
         if abs(last_ap - cur) >= 0.5:
             return   # the box was changed since that run: someone already typed a value for these frames
+        # review nit (m145, A1 rule 5): the strip names where the value comes from while it is still the last
+        # telescope's. The Yes/No stays: triage K15 keeps its after-No line, and rule 5 only adds the source.
+        self._aperture_source = f"still from the last frames, {scope_words(last)}: check it"
         ask_key = ("last", words, cur)
         if ask_key in asked:
             return
-        if messagebox.askyesno(
-                APP_TITLE,
-                f"These lights come from {scope_words(scope)}, another telescope than the last frames you measured "
-                f"({scope_words(last)}).\n\nThe Telescope aperture box still says {cur:g} mm from those frames. Is "
-                f"{cur:g} mm right for this telescope? (It sets the scintillation part of the error bars.)\n\n"
-                "Yes keeps it; No takes you to the box (Input page, Optics) to type this telescope's aperture."):
-            self.log(f"Telescope aperture {cur:g} mm confirmed for {scope_words(scope)}.")
-            self._remember_aperture_scope(scope)   # review S2: a Yes is remembered at once
+        # 2.4.0 fit-in F4 (m143): the number is asked for in the box itself (it was Yes/No, then a trip to the
+        # Input page); OK with the value shown confirms it, Cancel leaves it to the Optics box as before
+        typed = self._ask_aperture_mm(
+            f"These lights come from {scope_words(scope)}, another telescope than the last frames you measured "
+            f"({scope_words(last)}).\n\nThe Telescope aperture box still says {cur:g} mm from those frames. Type "
+            "this telescope's aperture in mm (it sets the scintillation part of the error bars), or press OK if "
+            f"{cur:g} mm is right.", cur)
+        if typed is not None:
+            self._aperture_source = "confirmed for this telescope"
+            if abs(typed - cur) >= 0.05:
+                self.aperture_mm.set(f"{typed:g}")
+                self.log(f"Telescope aperture set to {typed:g} mm for {scope_words(scope)} (it said {cur:g} mm "
+                         "from the last frames).")
+            else:
+                self.log(f"Telescope aperture {cur:g} mm confirmed for {scope_words(scope)}.")
+            self._remember_aperture_scope(scope)   # review S2: an answer is remembered at once
             return
         asked.add(ask_key)
-        self.log(f"Telescope aperture: type the aperture of {scope_words(scope)} in the Optics box (Input page); "
-                 f"it says {cur:g} mm from the last frames.")
-        self.status.set("Type this telescope's aperture in the Optics box (Input page).")
+        # 2.4.0 fit-in F3 (m146): one line, short enough for the status line (log() sets it)
+        self.log(f"These lights are from {scope_words(scope)}: type its aperture in the Optics box (Input page); it "
+                 f"still says {cur:g} mm from the last frames.")
         box = getattr(self, "_aperture_entry", None)
         if box is not None:
             try:
@@ -7973,9 +9259,22 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             except Exception:
                 pass
 
+    def _ask_aperture_mm(self, text: str, cur: float):
+        """2.4.0 fit-in F4 (m143): the telescope aperture in mm, typed in the question itself; None = Cancel."""
+        try:
+            v = simpledialog.askfloat(APP_TITLE, text, initialvalue=float(cur), minvalue=1.0, maxvalue=20000.0,
+                                      parent=self)
+        except Exception:
+            return None
+        return float(v) if v is not None and math.isfinite(float(v)) and v > 0 else None
+
     def _remember_aperture_scope(self, scope: dict | None = None):
         """2.3.1: at a photometry run, which aperture went with which telescope (for _check_aperture_scope). Review S4:
         the telescope of the frames on the Photometry page (not only the last Scan folders)."""
+        try:
+            self._remember_frames_setup()   # 2.4.0 fit-in F3 (A1 rule 6): what was typed for this telescope's frames
+        except Exception:
+            traceback.print_exc()
         if scope is None:
             try:
                 lights = self._lights()
@@ -8004,6 +9303,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 pass
         self._own_setup = None
         self._typed_borrow = None   # 2.3.2 (item 1)
+        self._frames_setup = None   # 2.4.0 fit-in F3 (A1): the strip goes (a scan fills it again)
+        self._update_setup_strip()
         self.scale_approx = False
         if getattr(self, "_mono_filter_source", None) == "mobs":
             hand = self._mono_filter_hand()
@@ -8045,7 +9346,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # 2.2.17 (item 6): the rejected frames by their own (file) numbers, and a way to bring one back from the list.
         rej = ttk.Frame(card, style="Card.TFrame")
         rej.pack(anchor=W, fill=X, pady=(2, 0))
-        self.blink_rejected_text = StringVar(value="Rejected: none")
+        self.blink_rejected_text = StringVar(value="Rejected frames: none")   # 2.4.0 fit-in F4: one wording
         self.blink_rejected_label = ttk.Label(rej, textvariable=self.blink_rejected_text, style="Card.TLabel",
                                               justify=LEFT)
         self.blink_rejected_label.pack(side=LEFT, anchor=W)
@@ -8116,13 +9417,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if self.blink_source.get() == "lights":
             self.blink_paths = core.split_lights(self.blink_paths)[0]
         else:
-            # 2.3.0 (item 11): dark flats saved beside the flats are not flats; and say when the dark flats' exposure
-            # differs from the flats'
+            # 2.3.0 (item 11): dark flats saved beside the flats are not flats. 2.4.0 fit-in F3 (m150): only the
+            # count here; the exposure advice is the Input page's calibration-plan line (it was glued on, a second
+            # wording of the same fact)
             self.blink_paths, in_flats = core.split_dark_flats(self.blink_paths)
-            notes = self._darkflat_notes(None, None)
-            if in_flats or notes:
-                self.status.set(" ".join(([f"{len(in_flats)} dark flat(s) in the Flat folder are not shown (they are "
-                                           "not flats)."] if in_flats else []) + notes))
+            if in_flats:
+                self.status.set(f"{len(in_flats)} dark flat{'s' if len(in_flats) != 1 else ''} in the Flat folder "
+                                f"{'are' if len(in_flats) != 1 else 'is'} not shown (they are not flats).")
         self.blink_index = min(self.blink_index, max(0, len(self.blink_paths) - 1))
         self._blink_labels = dict(zip(self.blink_paths, core.frame_labels_for(self.blink_paths)))   # 2.2.17 (round 2)
         self._blink_index_of = {p: i for i, p in enumerate(self.blink_paths)}   # 2.4.0 (#100)
@@ -8642,7 +9943,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if not self.blink_paths:
             # review: the list emptied while a frame was awaited: the wait is over, so is the busy bar's
             self._blink_busy("")
-            self.blink_label.set("No lights in the lights folder.")
+            # 2.4.0 fit-in F4 (nit, 20 Oct): the line names the frames Blink is showing (it said "No lights" with
+            # Flats selected)
+            self.blink_label.set("No flats in the Flat folder." if self.blink_source.get() == "flats"
+                                 else "No lights in the lights folder.")
             self._update_rejected_list()
             return
         path = self.blink_paths[self.blink_index]
@@ -9141,7 +10445,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                            command=self.run_calibration)
         self.calibrate_button.pack(side=LEFT)
         self.gate(self.calibrate_button, None, busy=True)   # 2.4.0 fit-in F2 (#79 item 6, m003)
-        ttk.Button(cal_row, text="Cancel", command=self.cancel_job).pack(side=LEFT, padx=8)
+        # 2.4.0 fit-in F3 (F2-g): greyed (with the reason on hover) while there is nothing to cancel
+        self.cal_cancel_button = ttk.Button(cal_row, text="Cancel", command=self.cancel_job)
+        self.cal_cancel_button.pack(side=LEFT, padx=8)
+        self.gate(self.cal_cancel_button, self._cancel_why, busy=False)
         # 2.2.8: masters are saved beside their raw frames and reused; this forces a fresh stack.
         self.rebuild_masters = BooleanVar(value=False)
         ttk.Checkbutton(cal_row, text="Rebuild masters (ignore saved ones)", variable=self.rebuild_masters).pack(
@@ -9314,7 +10621,31 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     flat_rots.append(r)
             flat_rot = core.typical_rotator(flat_rots, mount)
             spread = core.rotator_spread(flat_rots, mount)
-            if spread is not None and spread > core.flat_angle_tolerance(mount):
+            mixed = spread is not None and spread > core.flat_angle_tolerance(mount)
+            picked = None
+            if mixed and len(flat) > 1:
+                # 2.4.0 fit-in F4 (m167; John 26 Nov; RESULTS-CHANGING): a Flat folder with flats from more than one
+                # camera angle: the master is built from the flats taken at the LIGHTS' angle, with a plain line
+                # giving how many were used of how many. The question is kept only when too few flats match.
+                all_rots = []
+                for path in flat:
+                    try:
+                        all_rots.append(core.header_rotator(core.read_header(path)))
+                    except Exception:
+                        all_rots.append(None)
+                keep = core.flats_at_angle(all_rots, light_rot, mount)
+                if len(keep) >= core.FLAT_ANGLE_MIN:
+                    picked = [flat[k] for k in keep]
+                    others = [r for k, r in enumerate(all_rots) if k not in set(keep) and r is not None]
+                    n_blank = sum(1 for k, r in enumerate(all_rots) if r is None)
+                    self.log(f"Flats: {len(picked)} of {len(flat)} used for the master flat, the ones taken at the "
+                             f"lights' camera angle ({light_rot:g}°). Left out: "
+                             + "; ".join(([core.rotator_summary(others, mount)] if others else [])
+                                         + ([f"{n_blank} with no rotator reading"] if n_blank else [])) + ".",
+                             keep_status=True)
+                    self._flats_picked = picked
+                    flat_rot = core.typical_rotator([all_rots[k] for k in keep], mount)
+            if mixed and picked is None:
                 if ask_choice(
                         self, APP_TITLE,
                         f"The Flat folder mixes camera angles: {core.rotator_summary(flat_rots, mount)}.\n\n"
@@ -9322,8 +10653,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         + ("(Alt-az mount: readings are the sky angle the derotator held; small drifts are not "
                            "counted.)" if altaz else "(Readings 180° apart "
                            "are the same camera position across a meridian flip and are not counted as different.)")
-                        + "\n\nCalibrate with these flats anyway? (Stop, so you can keep only the flats taken at "
-                        "the lights' angle.)",
+                        + (f"\n\nFewer than {core.FLAT_ANGLE_MIN} of them were taken at the lights' angle "
+                           f"({light_rot:g}°), too few for a master flat of their own." if len(flat) > 1 else "")
+                        + "\n\nCalibrate with these flats anyway? (Stop, so you can take or pick flats at the "
+                        "lights' angle.)",
                         [("go", "Use all these flats"), ("stop", "Stop")], safe="stop") != "go":
                     self.status.set("Calibration not started: the flats were taken at more than one camera angle.")
                     return None
@@ -9404,8 +10737,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             dark_exp=exp_of(dark, dark_file), light_exp=light_exp, flat_exp=exp_of(flat_paths, flat_file),
             darkflat_exp=exp_of(dflat, dflat_file), darkflats_in_bias=self._bias_holds_dark_flats(),
             flats_calibrated=flats_calibrated)
-        lines = [f"Calibration: lights = {plan['lights']}" + (f"; flats = {plan['flats']}" if plan["flats"] else "")
-                 + "."]
+        lines = ["Calibration: " + self._plan_words(plan)]   # 2.4.0 fit-in F3 (area B): the page's sentence
         lines += [f"  {n}" for n in plan["notes"]]
         lines += [f"⚠ {w}" for w in plan["warnings"]]
         return lines
@@ -9425,6 +10757,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 traceback.print_exc()   # a failed check never stops the calibration itself
             finally:
                 self._scan_from_calibrate = False
+        if not self._sensor_conflict_check():   # 2.4.0 fit-in F3 (A2): a color mask under MONO stops here
+            return
         self._prune_rejected()   # 2.2.19 (#20): another folder's rejected frames never count here
         self._camera_folders_snapshot()   # 2.4.0 (#111): these boxes go with these lights' camera
         # 2.2.8: a calibration entry is a folder of raw frames (SHOBS-P masters in it are not frames) or a master file.
@@ -9472,7 +10806,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                           [("go", "Calibrate without them"), ("stop", "Stop")], safe="stop") != "go":
                 return
         if not lights:
-            messagebox.showerror(APP_TITLE, "No light frames found.")
+            # 2.4.0 fit-in F4 (m177): the usual causes and where to go
+            messagebox.showerror(APP_TITLE, "No light frames found: the Lights folder is empty (or holds no FITS "
+                                            "files), or every frame is rejected in Blink.\n\nPick the folder that "
+                                            "holds the lights on the Input page, or un-reject frames on the Blink "
+                                            "page.")
+            return
+        if not self._sensor_question_again():   # 2.4.0 fit-in F4 (m120)
             return
         # 2.2.19 (#38): bias/dark/flat frames found in the Lights folder, with that box empty: offer to use them.
         bias, dark, flat = self._offer_lights_calibration(bias, dark, flat, files)
@@ -9543,6 +10883,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             dflat, files["darkflat"] = [], None
         if not self.precalibrated:
             # The checks read headers: a chosen master file stands in for its frames (it carries their keywords).
+            self._flats_picked = None   # 2.4.0 fit-in F4 (m167): set by the checks for a mixed-angle Flat folder
             checked = self._calibration_checks(bias or ([bias_file] if files["bias"] else []),
                                                dark or ([dark_file] if files["dark"] else []),
                                                flat or ([flat_file] if files["flat"] else []), lights)
@@ -9552,6 +10893,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 dark, files["dark"] = [], None   # darks left out (exposure far from the lights')
             elif dark:
                 dark = checked
+            if flat and getattr(self, "_flats_picked", None):
+                flat = list(self._flats_picked)   # m167: only the flats at the lights' camera angle
         if not self._start_job("Building calibration masters…"):
             return
         if self.precalibrated:
@@ -9659,6 +11002,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             f"Calibrated preview: {os.path.basename(path)}  shape {calibrated.shape}  "
             f"median {np.median(finite) if finite.size else float('nan'):.1f}  NaN px {calibrated.size - finite.size}"
         , keep_status=True)
+        self._drop_target_findings()   # 2.4.0 cleanup (review S6): a new image: the last frames' target findings go
         self._header_pointing_note()   # 2.4.0 (#99): the header's pointing against the Input page's target
         try:
             self._series_drift()   # 2.4.0 (#78): read the drift frames now, so they are ready when comps are suggested
@@ -9675,9 +11019,23 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             camera_bin = 1
         # 2.2.19 (#37): not for MicroObservatory (binned 2x2 by design) or a monochrome camera (no color to mix).
         if camera_bin > 1 and not core.is_microobservatory(path, header or {}) and self.pattern.get() != core.MONO:
-            self.log(f"The camera binned these frames (XBINNING={camera_bin}). Some capture programs bin a color "
-                     "sensor by mixing neighboring red, green, and blue pixels. If the channels look identical or B-V "
-                     "sits exactly on the comps' color, capture unbinned and bin here instead.")
+            # 2.4.0 fit-in F4 (m191): the channels are compared here, so the user is not asked to. Channels that
+            # differ (real colour data): nothing is said. Identical channels: a ⚠ with what to do. Not measurable
+            # (too few stars): the old plain note.
+            try:
+                mix = core.cfa_channels_identical(self.calibrated)
+            except Exception:
+                mix = {"identical": None}
+            if mix.get("identical"):
+                self.log(f"⚠ The camera binned these frames (XBINNING={camera_bin}) by mixing the red, green and "
+                         f"blue pixels: the colour channels are identical (star colours agree to "
+                         f"{mix['spread']:.3f} mag over {mix['n']} stars). Colours (B-V, V-R) cannot be measured "
+                         "from them, and the green channel is not V. Capture unbinned and set Binning here "
+                         "instead; for these frames use them as unfiltered (CV) data.")
+            elif mix.get("identical") is None:
+                self.log(f"The camera binned these frames (XBINNING={camera_bin}), and there are too few bright "
+                         "stars to tell whether the colour channels were mixed. If B-V sits exactly on the comps' "
+                         "colour, capture unbinned and set Binning here instead.", keep_status=True)
         self._check_lights_pointing(header or {})
         self._read_mono_filter(header or {})
         self._check_target_field(header or {})
@@ -9686,6 +11044,25 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # 2.2: no separate Debayer step. Debayer the preview now and go straight to Photometry.
         self.apply_debayer(auto=True)
         self._resolve_band_after_calibrate()   # 2.4.0 fit-in F2 (x066)
+
+    def _click_again_words(self, taken_off: list) -> str:
+        """2.4.0 fit-in F4 (m193, m194): of the markers just taken off, the ones the solve cannot put back by
+        itself, so the user knows what is left to click: the Target when no RA/Dec is on the Input page, a comp or
+        check slot with no name, a watch star named only by its place (W1, W2 …)."""
+        again = []
+        for lab in taken_off:
+            role = next((r for r in ["target", "check"] + list(COMP_ROLES) if role_label(r) == lab), None)
+            if role == "target":
+                if not (self.ra_hours.get().strip() and self.dec_deg.get().strip()):
+                    again.append(lab)
+            elif role is not None:
+                if placeholder_star_name(getattr(self, f"{role}_name").get().strip()):
+                    again.append(lab)
+            elif _re.fullmatch(r"W\d+", str(lab).strip()):
+                again.append(str(lab))
+        if not again:
+            return " Nothing to click again: wait for the solve."
+        return " Click again after the solve: " + ", ".join(again) + "."
 
     def _carry_marks_to_new_reference(self, calibrated, path) -> str:
         """2.3.4 (#74): Calibrate again after rejecting frames in Blink makes the first kept frame the reference. The
@@ -9707,9 +11084,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.watch_xy.clear()
             self.variable_marks, self.spare_marks = [], []
             if gone:
+                # 2.4.0 fit-in F4 (m193): which ones are to be clicked again
                 self.log("Reference: a new frame, and the markers' image could not be lined up with it, so these "
                          "markers were taken off: " + ", ".join(gone) + ". The solve places the comp and check names "
-                         "again.")
+                         "again." + self._click_again_words(gone))
                 return "cleared"
             return ""
         marked = [(role, xy) for role, xy in self._marked_roles() if xy is not None]
@@ -9762,7 +11140,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.spare_marks = []
             self.log(f"Reference: frame {new_lab} replaces {old_lab} (the first kept frame), and the two could not "
                      "be aligned, so these markers were taken off: " + ", ".join(names) + ". Comp and check names "
-                     "stay and are placed again after the solve, as are watch stars with a catalog name or position.")
+                     "stay and are placed again after the solve, as are watch stars with a catalog name or position."
+                     + self._click_again_words(names))   # 2.4.0 fit-in F4 (m194)
             return "cleared"
         h, w = new.shape[:2]
 
@@ -10157,7 +11536,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.log_toggle = ttk.Button(self.photo_prog_row, text="Hide log" if log_shown else "Show log",
                                      command=self.toggle_photo_log)
         self.log_toggle.pack(side=RIGHT)
-        ttk.Button(self.photo_prog_row, text="Cancel run", command=self.cancel_job).pack(side=RIGHT, padx=6)
+        self.photo_cancel_button = ttk.Button(self.photo_prog_row, text="Cancel run", command=self.cancel_job)
+        self.photo_cancel_button.pack(side=RIGHT, padx=6)
+        self.gate(self.photo_cancel_button, self._cancel_why, busy=False)   # 2.4.0 fit-in F3 (F2-g)
         return page_host
 
     def _wrapped_labels(self, widget):
@@ -10277,6 +11658,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             names = ("1 Solve", "2 Scan field")
             done = {0} if solved else set()
             if solved:
+                why = self._scan_why()   # 2.4.0 fit-in F3 (F2-d): as the Run step, the Scan field gate's reason
+                if why:
+                    return names, done, 1, "Not ready: " + why
                 return names, done, 1, "Solved. Watch or exclude stars if you like, then Scan field."
             if not ready:
                 return names, done, 0, "Calibrate first (Calibrate page); the field is solved straight away."
@@ -10323,6 +11707,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                        self.suggested_comps else ".") + not_solved)
         if not check:
             return names, done, 3, "Pick Check and click a check star: a steady star that tests the comps." + not_solved
+        # 2.4.0 fit-in F3 (F2-d): never "Ready" while Run photometry is greyed: say the gate's reason
+        why = self._run_why()
+        if why:
+            return names, done, 4, "Not ready: " + why
         return names, done, 4, "Ready: Run photometry." + turn
 
     def _place_step_strip(self):
@@ -10407,6 +11795,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 f"({core.radec_colons(ra, dec)}). {tail} Check the telescope's target coordinates (and the target "
                 "on the Input page).")
 
+    def _target_off_frames_text(self, name: str = "", extra: str = "") -> str:
+        """2.4.0 fit-in F3 (m202 / m296): the one sentence for "the Input page's target is not on these frames", with
+        where it lies when that is known (_target_off_words) and what to check. extra = what was done about it."""
+        name = name or self.star_id.get().strip() or "RA/Dec"
+        where = getattr(self, "_target_off_words", "") or ""
+        return (f"⚠ The Input page target ({name}) is not on these frames" + (f" ({where})" if where else "")
+                + (f"; {extra}" if extra else "") + ": check the Star ID or RA/Dec on the Input page.")
+
     def _later_frames_point_near(self, ra: float, dec: float, field_deg: float):
         """2.4.0 (#99): do other frames of the night point at the target, by their header pointing? True: at least
         one is within about a field of it (the reference frame alone was off: a slew still going); False: none is;
@@ -10484,7 +11880,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.log(f"⚠ The frame's header says the telescope pointed at {core.radec_colons(point[0], point[1])}"
                      + (f" (OBJECT {obj})" if obj else "") + f", {core.angle_words(sep)} from {name} "
                      f"({core.radec_colons(ra, dec)}) on the Input page. Check the target on the Input page, or the "
-                     "telescope's target coordinates.")
+                     "telescope's target coordinates.", step=self.TARGET_CHECK)   # cleanup K+
         except Exception:
             pass
 
@@ -10531,9 +11927,17 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             off = core.target_vs_frame(ra, dec, (h, w), self.chart_solution)
             self._target_off_words = ""
             if off is not None and off["case"] == "far":
+                if why == "lookup":
+                    # 2.4.0 cleanup (F4 card 5, K+): a Star ID typed (or looked up) while the image is of another
+                    # field is not a problem with the frames: a plain line; the frames are checked when this target's
+                    # own lights are solved
+                    self.log(f"{name} is not on the image now on the Photometry page (it is centered "
+                             f"{core.angle_words(off['sep_deg'])} away): the target is looked for when its own lights "
+                             "are solved.", keep_status=True)
+                    return False
                 later = self._later_frames_point_near(ra, dec, off["field_deg"])
                 if later is False:
-                    self.log(self._far_from_target_text(off, name, ra, dec))
+                    self.log(self._far_from_target_text(off, name, ra, dec), step=self.TARGET_CHECK)
                     return False
                 # review: a later frame points at the target (True), or the other frames' headers carry no
                 # pointing (None): look at the next frames as 2.3.6 did, and say how far off this one is
@@ -10542,16 +11946,17 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             elif off is not None and off["case"] == "near":
                 self._target_off_words = (f"the target is {core.angle_words(off['beyond_deg'])} beyond the "
                                           f"{off['way']} edge")
-            said = f" ({self._target_off_words})" if self._target_off_words else ""
             # 2.2.19 (#9): step forward to the first frame that holds the target (a telescope still settling)
             if self._start_target_search(ra, dec, name, where, xy, edge):
                 return False
-            self.log(f"Target: {where} is not on this frame by its plate solution{said}; click the target by hand "
-                     "on a frame that shows it.")
+            # 2.4.0 fit-in F3 (m202 / m296): one sentence for the fact, without "click the target by hand"
+            self.log(self._target_off_frames_text(name), step=self.TARGET_CHECK)
             return False
         if not (edge <= xy[0] < w - edge and edge <= xy[1] < h - edge):
+            # 2.4.0 fit-in F4 (m203): with what to do; log() puts it on the status line
             self.log(f"Target: {where} is too close to the edge of this frame to measure (at ({xy[0]:.0f}, "
-                     f"{xy[1]:.0f})); no marker placed.")
+                     f"{xy[1]:.0f})); no marker placed. Click it by hand to measure it anyway, or use frames where "
+                     "it sits farther in.")
             return False
         # Centered on the star exactly as a click is (the star nearest the point, sized by the seeing). No star there
         # (review): no marker, rather than one on blank sky.
@@ -11066,6 +12471,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 entry.configure(style="Invalid.TEntry" if label in bad else "TEntry")
             except Exception:
                 pass
+        self._update_step_hint()   # 2.4.0 fit-in F3 (F2-d): the step strip follows the Run gate
 
     def _masters_why(self) -> str:
         if self.masters is None:
@@ -11134,6 +12540,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self.status.set(text)
                 self.log(text, keep_status=True)
             self.gates.refresh()
+            self._update_step_hint()   # 2.4.0 fit-in F3 (F2-d)
             return
         self._bin_note = True
         text = (f"Binning changed from {old} to {new}: the masters were built at bin {old}. Calibrate again to "
@@ -11143,6 +12550,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.status.set(text)
         self.log(text, keep_status=True)
         self.gates.refresh()
+        self._update_step_hint()   # 2.4.0 fit-in F3 (F2-d): "Not ready: The masters were built at bin N…"
 
     def _auto_solve(self):
         """Solve the image as soon as the frame is calibrated (Discovery 2.2; every mode 2.2.13). Once per image:
@@ -11176,11 +12584,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     @staticmethod
     def flip_like_text(fl: dict) -> str:
-        """2.3.0 (item 10): the warning for a ~180° field turn in one frame gap on an alt-az night."""
-        return (f"The field turned by {fl['turn']:.0f}° between frames {fl['before']} and {fl['after']} — that looks "
-                "like a meridian flip. Is the Mount set right (German equatorial)? An alt-az field turns smoothly, not "
-                "by half a turn between two frames. If it was a flip, set Mount to German equatorial in the Optics "
-                "box (Input page) and run photometry again, so the frames after the flip are treated as after it.")
+        """2.3.0 (item 10): a ~180° field turn in one frame gap on a night with Mount set to Alt-az.
+        2.4.0 fit-in F4 (#79 item 8d, x016; RESULTS-CHANGING): it IS treated as a meridian flip (the frames on the
+        other side of it are the flip segment), so this is a plain note; nothing has to be set and run again."""
+        return (f"The field turned by {fl['turn']:.0f}° between frames {fl['before']} and {fl['after']}: a meridian "
+                "flip. The frames on the other side of it are treated as after a flip, as on a German equatorial "
+                "mount (Mount is set to Alt-az; an alt-az field turns smoothly, never by half a turn between two "
+                "frames).")
 
     def _night_frame_count(self, night: str) -> int:
         """2.3.6 (release review S2): how many frames the night's measured points stand for. Per-frame points count
@@ -11196,16 +12606,24 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if sets.get("frame"):
                 return len(sets["frame"])
             rec = meta or sets.get("meta") or {}
+            if int(rec.get("frame_points") or 0) > 0:
+                return int(rec["frame_points"])   # 2.4.0 fit-in F4: the per-frame points, as saved with the night
             if int(rec.get("frames") or 0) > 0:
                 return int(rec["frames"])
             return n_obs * max(int(rec.get("n") or 1), 1)
         except Exception:
             return n_obs
 
-    def comp_skip_text(self, night: str = "", said=None) -> str:
+    USE_COMPS_HOW = "Leave it out with Use comps… (Output page)."
+
+    def comp_skip_text(self, night: str = "", said=None, edges=None) -> str:
         """2.3.0 (#50): the Photometry page's line about this night's measurement: frames skipped (how many and why),
         comps left out of some frames, and, when Use comps no longer uses a comp that caused skips, that those frames
-        can be measured now. '' when nothing was skipped or left out."""
+        can be measured now. '' when nothing was skipped or left out.
+        2.4.0 fit-in F3 (area F, m458 / m459 / m471): ONE line per problem star: a comp in use or the check that was
+        left out of more than 10 % of the night's frames is a ⚠ line that says what to do (10 % or less: the same
+        line as a plain note); edges = the end-of-run summary's {name or "check":
+        {"words": near the edge / weak flat, "how": what to do}} (_run_summary), folded into that star's line."""
         info = self._night_info(night) if night else {}
         if not night:
             obs = [o for o in self.observations if math.isfinite(getattr(o, "jd", float("nan")))]
@@ -11239,35 +12657,68 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 parts.append(f"⚠ {len(skips)} frame{'s' if len(skips) != 1 else ''} skipped (unreadable files, "
                              "named above).")
         drops = info.get("comp_drops") or {}
+        # 2.4.0 fit-in F4 (#79 item 4, m218; John 14 and 26 Nov): ONE comp set per night. A comp left out of the
+        # whole night (off the frame in any frame, or over the linear limit) is a PLAIN note naming it; ⚠ only
+        # when the night is left with fewer than core.NIGHT_SET_MIN comps (or stands on comps that are not in
+        # every frame). The 10 % rule below (John, 26 Nov 12:43) now holds for the check star, and for a comp of a
+        # night reduced before 2.4.0 (its part-night comp was tied in, not left out).
+        out_names = list(info.get("night_out") or [])
+        why_out = info.get("night_why") or {}
+        left = list(info.get("night_use") or [])
+        few = list(info.get("night_few") or [])
+        new_rule = bool(why_out) or bool(few) or "night_use" in info
+        if new_rule and (out_names or few):
+            short = bool(few) or len(left) < core.NIGHT_SET_MIN
+            for name in out_names:
+                rec = drops.get(name) or {}
+                edge = (edges or {}).get(name) or {}
+                more = edge.get("words") or ""
+                frames = rec.get("frames") or []
+                where = f"; frames {self._frame_ranges(frames)}" if frames else ""
+                reason = why_out.get(name) or "not measured in every frame"
+                parts.append(f"{name} left out of the whole night: {reason}{where}"
+                             + (f"; it {more}" if more and edge.get("flat_pct") is not None else "") + ".")
+            if few:
+                parts.append(f"⚠ No comp was measured in every frame: the night stands on {', '.join(few)}, and the "
+                             f"frames without {'it' if len(few) == 1 else 'them'} have no magnitude. Choose comps "
+                             "that stay on the frame all night (Use comps…, Output page).")
+            elif short:
+                parts.append("⚠ That leaves " + (f"only {left[0]}" if len(left) == 1 else "no comp")
+                             + " for the night. Add a comp that stays on the frame and under the linear limit all "
+                             "night (a spare comp with Use comps…, Output page), then press Run photometry.")
+            elif left:
+                parts.append(f"The night uses {', '.join(left)} in every frame.")
         for name, rec in drops.items():
+            if new_rule and name != "check" and name in out_names:
+                continue   # said above
             label = "check star" if name == "check" else name
             what = ", ".join(rec.get("reasons") or {}) or "off the frame edge"
             n = len(rec.get("frames") or [])
-            whole = name in (info.get("night_out") or [])
-            parts.append(("⚠ " if whole else "") + f"{label} left out of {n} frame{'s' if n != 1 else ''} ({what}; frames "
-                         f"{self._frame_ranges(rec.get('frames') or [])})"
+            whole = name in out_names
+            edge = (edges or {}).get(name) or {}
+            more = edge.get("words") or ""
+            if more and edge.get("flat_pct") is None and "edge" in what:
+                more = ""   # "off the frame edge" says it already
+            n_all = len(skips) + self._night_frame_count(night)
+            big = whole or n_all == 0 or n > SKIP_FINDING_SHARE * n_all
+            how = (edge.get("how") or ("" if whole or name == "check" else self.USE_COMPS_HOW)) if big else ""
+            parts.append(("⚠ " if big else "") + f"{label} left out of {n} frame{'s' if n != 1 else ''} ({what}; frames "
+                         f"{self._frame_ranges(rec.get('frames') or [])}" + (f"; it {more}" if more else "") + ")"
                          + ("; out of the whole night (missing in most frames)" if whole else
                             "; those frames use the other comps" if name != "check" else "; no check value there")
-                         + ".")
+                         + "." + (f" {how}" if how else ""))
         recover = self.recoverable_skips(night)
         if recover:
             # 2.4.0 fit-in F2 (m555): a plain note when Measure skipped frames can measure them here; ⚠ otherwise
             here = set(self._skips_measurable(night)[0]) if night == self._latest_night() else set()
             for name, frames in recover.items():
-                k = len(frames)
-                if here and all(p in here for p in frames):
-                    parts.append(f"{k} frame{'s' if k != 1 else ''} {'were' if k != 1 else 'was'} skipped because of "
-                                 f"{name}, which is no longer a comp: Measure skipped frames measures "
-                                 f"{'them' if k != 1 else 'it'} with the comps in use.")
-                else:
-                    parts.append(f"⚠ {k} frame{'s' if k != 1 else ''} {'were' if k != 1 else 'was'} skipped because "
-                                 f"of {name}, which is no longer a comp — Run photometry again to measure "
-                                 f"{'them' if k != 1 else 'it'}.")
+                # 2.4.0 fit-in F3 (m558): one sentence builder with the Log lines after Use comps…
+                parts.append(recover_words(len(frames), name, bool(here) and all(p in here for p in frames)))
         return "\n".join(parts)
 
-    def comp_skip_log_text(self, night: str = "") -> str:
+    def comp_skip_log_text(self, night: str = "", edges=None) -> str:
         """2.4.0 (#94): comp_skip_text for the Log: without the unreadable frames the Log named as they were met."""
-        return self.comp_skip_text(night, said=getattr(self, "_unreadable_said", None))
+        return self.comp_skip_text(night, said=getattr(self, "_unreadable_said", None), edges=edges)
 
     def recoverable_skips(self, night: str) -> dict:
         """2.3.0 (#50): {comp name: [frame paths]} for this night's frames skipped only because of comps that the
@@ -11358,12 +12809,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         lines.append(f"⚠ After the meridian flip the {' and '.join(l for l, _m in jumped)} apertures "
                                      f"were off their stars by about ({vx:+.1f}, {vy:+.1f}) px together, while the "
                                      "target's was not: an aperture-placement error at the flip, not a change in "
-                                     "the stars (the check star then looks normal and hides it). Look at "
-                                     "comp1_x/y and check_x/y in the light-curve CSV; if they sit off the stars, "
-                                     "reduce the frames after the flip on their own.")
+                                     "the stars (the check star then looks normal and hides it). Reject the "
+                                     "frames on one side of the flip on the Blink page and run each side on its "
+                                     "own.")   # 2.4.0 fit-in F4 (sheet sweep, m217): the fix in the app's words
         if linear_limit is not None and math.isfinite(linear_limit):
             over = []
-            stars = [target] + list(comps) + ([check] if check is not None else [])
+            # 2.4.0 fit-in F4 (m218): a comp over the limit is out for the whole night and named by its own plain
+            # line (night_out_lines); this ⚠ is for the target and the check star, which cannot be left out
+            gone = {n for v in (getattr(self, "_run_night_out", None) or {}).values() for n in v}
+            stars = [target] + [c for c in comps if c.name not in gone] + ([check] if check is not None else [])
             for st in stars:
                 vals = [o.raw_peaks.get(st.name) for o in night_points if o.raw_peaks]
                 vals = [float(v) for v in vals if v is not None and math.isfinite(float(v))]
@@ -11373,7 +12827,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if over:
                 lines.append(f"⚠ Linear limit {linear_limit:,.0f} ADU: raw peak at or above it in "
                              + "; ".join(over) + " frames. Above the linear limit the camera's response bends, so "
-                             "those measurements read too faint (Comp health counts them per star).")
+                             "those measurements read too faint. Shorter exposures or more defocus next time; a "
+                             "comp over the limit is left out of the night by itself.")
         return lines
 
     # ---- aperture suggestion ------------------------------------------------------------
@@ -11513,12 +12968,35 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         chk = tcore.transit_window_check(min(j0, j1) - 0.0105, max(j0, j1) + 0.0105, planet)
         if chk is None or chk["overlap"]:
             return True
-        side = "after" if chk["hours"] > 0 else "before"
-        return messagebox.askyesno(
-            APP_TITLE,
-            f"No transit of {planet.get('name') or 'the planet'} is predicted during these lights: the nearest is "
-            f"{abs(chk['hours']):.1f} h {side} them.\n\nIf this is a variability run, switch to Variables mode "
-            "first (the series and reports are kept per mode).\n\nRun photometry in Transits mode anyway?")
+        # 2.4.0 fit-in F3 (m220 / m222): the one question for this fact, asked the same way as _mode_guard's
+        what = self._no_transit_words(planet, chk)
+        answer = self._ask_no_transit(what)
+        if answer == "variables":
+            return self._rerun_in_mode("variables")
+        if answer == "run":
+            self.log(f"Run in Transits mode as chosen ({what[0].lower() + what[1:]}).", keep_status=True)
+            return True
+        return False
+
+    @staticmethod
+    def _no_transit_words(planet: dict, chk: dict) -> str:
+        """m220 / m222: the fact, in one wording for both questions."""
+        return (f"No transit of {planet.get('name') or 'the planet'} is predicted during these lights (the nearest is "
+                f"{abs(chk['hours']):.1f} h {'after' if chk['hours'] > 0 else 'before'} them)")
+
+    def _ask_no_transit(self, what: str, why=(), series_open: bool = False, planet: bool = True) -> str:
+        """m220 / m222: Transits mode on lights that hold no transit (or with no planet entered): one question with
+        buttons that say what they do. Returns "variables", "run" or "cancel" (the safe answer)."""
+        text = what + (", and " + " and ".join(why) if why else "") + "."
+        if planet:
+            text += " Check the planet and the frames' date."
+        text += ("\n\nIf this is a variability run, switch to Variables mode (the series and reports are kept per "
+                 "mode).")
+        if series_open:
+            text += (" Running in Transits mode anyway starts a new series; the Variables series is not changed.")
+        return ask_choice(self, APP_TITLE, text,
+                          [("variables", "Switch to Variables mode"), ("run", "Run in Transits mode anyway"),
+                           ("cancel", "Cancel")], safe="cancel")
 
     def _lights_span(self, lights):
         """(first, last) mid-exposure JD of the lights, or None when the headers have no usable time."""
@@ -11573,6 +13051,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if self.mode_key != mode:
             return False
         self.log(f"Switched to {MODES[mode]['name']} mode for this run.")
+        # 2.4.0 fit-in F4 (nit): the run that asked for the switch had already answered the site, aperture and
+        # marker questions; the run in the new mode does not ask them a second time (its mode checks still run).
+        self._rerun_answered = True
         self.after(150, self.run_photometry)
         return False
 
@@ -11640,17 +13121,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     if planet is None:
                         what = "No planet is entered on the Input page"
                     else:
-                        what = (f"No transit of {planet.get('name') or 'the planet'} is predicted during these lights "
-                                f"(the nearest is {abs(chk['hours']):.1f} h {'after' if chk['hours'] > 0 else 'before'} "
-                                "them)")
-                    answer = messagebox.askyesnocancel(
-                        APP_TITLE, f"{what}, and {' and '.join(why)}.\n\nRun in Variables mode instead?\n\n"
-                                   "Yes: switch to Variables mode and run there.\nNo: run in Transits mode anyway"
-                                   + (" (the night starts a new series; the Variables series is not changed)"
-                                      if series_open else "") + ".\nCancel: don't run.", default=messagebox.CANCEL)
-                    if answer is None:
+                        what = self._no_transit_words(planet, chk)
+                    # 2.4.0 fit-in F3 (m220 / m222): the same question as _transit_in_lights, plus the reason
+                    answer = self._ask_no_transit(what, why, bool(series_open), planet is not None)
+                    if answer == "cancel":
                         return False
-                    if answer:
+                    if answer == "variables":
                         return self._rerun_in_mode("variables")
                     # The open-series question would ask the same again: this No answers it (a new series).
                     self._series_mode_answered = bool(series_open)
@@ -11783,6 +13259,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return
         if self.preview is None or not self.preview_is_debayered:
             return
+        if getattr(self, "_preview_foreign", ""):
+            # 2.4.0 cleanup regression (N5): the image is another field's (a series loaded onto it): its stars say
+            # nothing about the series' aperture; the check runs on the series' own lights
+            return
         try:
             r = float(self.radius.get())
         except (TypeError, ValueError):
@@ -11821,26 +13301,75 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 r = float(self.radius.get())
             except (TypeError, ValueError):
                 return
+        if not typed and self._aperture_refit(donut):
+            return   # 2.4.0 fit-in F4 (#79 item 8e): re-fitted to this field, with a plain note
         text = ""
         # 2.4.0 (#111): "kept from before" only while it is; after you change the boxes the check speaks of your value
         kept = "" if typed else " (kept from before)"
         if donut is not None:
             if r < donut["clip_below"]:
-                text = (f"⚠ Defocused stars: the aperture clips the ring — use r ≥ {donut['clip_below']:g} px (now r = "
-                        f"{r:g}; Suggest… gives r = {donut['radius']:g}, sky {donut['sky_in']:g}–"
-                        f"{donut['sky_out']:g}).")
+                # 2.4.0 fit-in F3 (m230, display half; the full fix is #61): a plain note at load, no ⚠ and so no
+                # finding: Run photometry's question (m227) is the one place that needs an answer
+                text = (f"Defocused stars: r = {r:g} px{kept} clips the ring; Suggest… gives r = "
+                        f"{donut['radius']:g}, sky {donut['sky_in']:g}–{donut['sky_out']:g} px.")
         else:
             fwhm = self._seeing()
             if math.isfinite(fwhm) and fwhm > 0 and r > 2.5 * fwhm:
                 prop = core.suggest_apertures(fwhm)
-                text = (f"⚠ Aperture r = {r:g} px{kept} is {r / fwhm:.1f} × the stars' FWHM ({fwhm:.1f} "
+                text = (f"Aperture r = {r:g} px{kept} is {r / fwhm:.1f} × the stars' FWHM ({fwhm:.1f} "
                         f"px) on this image: a large aperture adds sky noise and neighbors. Suggest… gives r = "
                         f"{prop['radius']:g}, sky {prop['sky_in']:g}–{prop['sky_out']:g} px.")
         if text and text != getattr(self, "_aperture_caution_said", None):
             self._aperture_caution_said = text
             self.log(text)
 
-    APERTURE_CAUTION_STARTS = ("Aperture r = ", "Defocused stars: the aperture clips the ring")
+    def _aperture_refit(self, donut) -> bool:
+        """2.4.0 fit-in F4 (#79 item 8e, m229 m231; RESULTS-CHANGING): an aperture kept from the last field that does
+        not fit this field's stars (in focus: r over 2.5 x or under 0.9 x the field's FWHM; defocused: r clips the
+        ring) is re-fitted to them, with a plain note, as a new camera's first image is (#111). It is the start
+        of the #61 trial: the comp survey then tries the sizes around it on the night's frames and keeps the
+        steadiest. Not when a series is open (its nights keep one aperture), and not when the sizes were set
+        (typed, Suggest…, a re-fit) for these lights already: those are yours. True when the boxes were set."""
+        if self.observations:
+            return False
+        try:
+            field = self.light_dir.get().strip()
+        except Exception:
+            field = ""
+        if field and getattr(self, "_aperture_set_for", None) == field:
+            return False
+        r = self._box_number(self.radius)
+        if r is None:
+            return False
+        if donut is not None:
+            if r >= donut["clip_below"]:
+                return False
+            prop = {k: float(donut[k]) for k in ("radius", "sky_in", "sky_out")}
+            why = f"it clips the ring of these defocused stars (r ≥ {donut['clip_below']:g} px holds it)"
+        else:
+            fwhm = self._seeing()
+            if not (math.isfinite(fwhm) and fwhm > 0) or 0.9 * fwhm <= r <= 2.5 * fwhm:
+                return False
+            prop = core.suggest_apertures(fwhm)
+            why = f"it is {r / fwhm:.1f} × the stars' FWHM here ({fwhm:.1f} px)"
+        self._aperture_set_for = field
+        self.radius.set(prop["radius"])
+        self.sky_in.set(prop["sky_in"])
+        self.sky_out.set(prop["sky_out"])
+        snap = (getattr(self, "_camera_folders", None) or {}).get(self._CAMERA_VALUES)
+        if isinstance(snap, dict):   # these sizes go with these lights
+            try:
+                snap["aperture"] = self._camera_values_now()["aperture"]
+            except Exception:
+                pass
+        self.log(f"Aperture re-fitted to this field: r = {r:g} px was kept from the last field, and {why}. Now r "
+                 f"{prop['radius']:g}, sky {prop['sky_in']:g}–{prop['sky_out']:g} px. The comp survey tries the "
+                 "sizes around it on the night's frames and keeps the steadiest; Suggest… shows the detail, and "
+                 "the boxes are yours to change.", keep_status=True)
+        return True
+
+    # (the second and third: the ⚠ findings of 2.4.0 before fit-in F3, still dismissed from an older session's list)
+    APERTURE_CAUTION_STARTS = ("Aperture r = ", "Defocused stars: the aperture clips the ring", "Defocused stars: r = ")
 
     def _aperture_caution_recheck(self):
         """2.4.0 (#111): the Aperture / sky boxes changed (typed, Suggest…, a reset): the aperture caution of this
@@ -11851,6 +13380,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             float(self.radius.get())
         except Exception:
             return   # half-typed number: the next keystroke comes back here
+        try:   # 2.4.0 fit-in F4 (8e): sizes set for these lights (typed, Suggest…, a re-fit) are not re-fitted again
+            self._aperture_set_for = self.light_dir.get().strip()
+        except Exception:
+            pass
         said = getattr(self, "_aperture_caution_said", None)
         store = getattr(self, "findings", None)
         if store is not None:
@@ -11993,8 +13526,18 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             messagebox.showinfo(APP_TITLE, "Mark at least one comparison star; the test compares stars against it.",
                                 parent=window.win)
             return
+        spare = None
+        if self.mode_key != "discovery" and test_check is None:
+            # 2.4.0 fit-in F4 (m627; RESULTS-CHANGING for the aperture picked): with no check star the test judged
+            # on comp 2, or on the target itself (which may truly vary). Now on the steadiest spare of the last run:
+            # a star that is neither the target nor in the ensemble, as a check star is.
+            spare = self._steadiest_spare()
+            if spare is not None:
+                test_check = spare[1]
         if self.mode_key == "discovery":
             ref_label = "field star"
+        elif spare is not None:
+            ref_label = f"steadiest spare ({spare[0]})"
         elif test_check is not None:
             ref_label = "check star"
         elif test_c2 is not None:
@@ -12111,6 +13654,26 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._blink_worker = threading.Thread(target=work, daemon=True)
         self._blink_worker.start()
 
+    def _steadiest_spare(self):
+        """2.4.0 fit-in F4 (m627): the spare comp of the last run that held steadiest against the comp ensemble
+        (smallest robust scatter of spare minus ensemble over the latest night's clean frames, at least 5 of them):
+        (name, (x, y) on this image), or None (no run yet, no spares, or none measured often enough)."""
+        marks = {n: (float(x), float(y)) for x, y, n in (getattr(self, "spare_marks", None) or [])}
+        if not marks or not self.observations:
+            return None
+        night = self._latest_night()
+        pts = [o for o in self.observations if o.night == night and not o.flag and math.isfinite(o.cmag)]
+        best = None
+        for name, xy in marks.items():
+            d = [o.spare_insts[name] - o.cmag for o in pts
+                 if name in (o.spare_insts or {}) and math.isfinite(o.spare_insts[name])]
+            if len(d) < 5:
+                continue
+            sc = core.robust_sigma(np.array(d, dtype=float))
+            if math.isfinite(sc) and (best is None or sc < best[0]):
+                best = (sc, name, xy)
+        return (best[1], best[2]) if best else None
+
     def _aperture_test_field_stars(self, fwhm: float, n: int = 4) -> list:
         """2.2.19 (nit): for the aperture test in Discovery: up to n bright, isolated, unsaturated stars away from the
         edge (brightest first), as (x, y)."""
@@ -12157,7 +13720,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if error:
             if error == "Canceled":
                 self._discard_job_findings()   # 2.4.0 (#102, review S2)
-            self.log(("" if error == "Canceled" else "✖ ") + f"Aperture test: {error}")
+            # 2.4.0 fit-in F4 (m241): ✖ with one plain reason and what to do
+            self.log("Aperture test canceled." if error == "Canceled" else
+                     f"✖ Aperture test not done: {error}. The aperture boxes are unchanged; press Test again, or "
+                     "set the sizes by hand.")
             return
         window.show_test(result, seeing, sky_in, sky_out, ref_label)
 
@@ -13275,11 +14841,42 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             rec["xy"] = move(rec.get("xy"))
         # The variable-star × marks too: they were placed on the old image.
         self.variable_marks = [(*move((x, y)), v) for x, y, v in self.variable_marks]
-        if self.spare_marks:
-            self.log("Spare comps cleared with the binning change; Solve again to pick spares on this image.")
-        self.spare_marks = []
+        # 2.4.0 fit-in F4 (#79 item 8b; m248): the spares' marks move with the image too (they were cleared, with
+        # "Solve again to pick spares"). The new image is solved by itself, and Run picks its spares from that solve.
+        self.spare_marks = [(*move((x, y)), n) for x, y, n in self.spare_marks]
+        # m249: each marker is then re-centred on its star on the new image (a 2x binning change leaves it up to
+        # half a new pixel off; the stars' shapes change too), so nothing has to be checked by hand.
+        lost = []
+        img = self.preview if (self.preview is not None
+                               and tuple(self.preview.shape[:2]) == tuple(new_shape[:2])) else None
+        if img is not None and moved:
+            try:
+                r_new = max(2.0, float(self.radius.get()))
+            except Exception:
+                r_new = 6.0
+            reach = max(3.0, 0.75 * r_new)
+            for role in ("target",) + COMP_ROLES + ("check",):
+                xy = getattr(self, f"{role}_xy")
+                if xy is None:
+                    continue
+                try:
+                    cx, cy, shift = core.recenter(img, xy[0], xy[1], r_new)
+                    on_star = core.star_under(img, cx, cy, r_new)
+                except Exception:
+                    continue
+                if on_star and math.isfinite(shift) and shift <= reach:
+                    setattr(self, f"{role}_xy", (float(cx), float(cy)))
+                else:
+                    lost.append("Target" if role == "target" else "Check" if role == "check" else role_label(role))
         if moved:
-            self.log(f"Binning changed: {moved} marker(s) moved to the new image (x{sx:g}). Check them before running.")
+            self.log(f"Binning changed: {moved} marker{'s' if moved != 1 else ''} moved to the same star"
+                     f"{'s' if moved != 1 else ''} on the new image (x{sx:g})"
+                     + (" and re-centred." if img is not None and not lost else "."), keep_status=True)
+        if lost:
+            self.log("No star was found under " + ", ".join(lost) + " on the new image: "
+                     + ("its marker is" if len(lost) == 1 else "their markers are")
+                     + " where the old one would be. Run photometry re-centres a marker that is a little off, and "
+                     "asks first when it is far off.", keep_status=True)
 
     def on_image_click(self, event):
         if event.xdata is None or event.ydata is None or self.preview is None:
@@ -13313,7 +14910,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self.status.set("Right-click on a marked star (T, C1…C10, K, W) to clear it.")
             return
         if not self.preview_is_debayered:
-            messagebox.showinfo(APP_TITLE, "Calibrate first (Calibrate page). Star positions are measured on the calibrated, debayered image.")
+            # 2.4.0 fit-in F4 (m252): the status line, no pop-up
+            self.status.set("Calibrate first (Calibrate page): star positions are measured on the calibrated, "
+                            "debayered image.")
             return
         xy = (float(event.xdata), float(event.ydata))
         click_xy = xy
@@ -13400,8 +14999,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 mode = next((r for r in COMP_ROLES if getattr(self, f"{r}_xy") is None
                              and getattr(self, f"{r}_name").get().strip() == spare[0]), mode)
             if mode is None:
-                messagebox.showinfo(APP_TITLE, f"All {MAX_COMPS} comparison stars are marked. Right-click one to "
-                                               "remove it first.")
+                # 2.4.0 fit-in F4 (m257): the status line, no pop-up
+                self.status.set(f"All {MAX_COMPS} comparison stars are marked. Right-click one to remove it first.")
                 return
         if mode == "target":
             # 2.2.19 (r2: M1): a hand click on another star (not a nudge of the marker) is a new target: the frames a
@@ -13421,6 +15020,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if self.chart_placed:
                 self._suggest_comps()   # 2.2.13: the image is usually solved before the target is clicked
         elif comp_number(mode):
+            off = self._comp_ring_off_frame(xy)   # 2.4.0 fit-in F4 (m027): refused, as Suggest and the spares are
+            if off:
+                self.status.set(off)
+                self.log(off, keep_status=True)
+                return
             setattr(self, f"{mode}_xy", xy)
         else:
             self.check_xy = xy
@@ -13432,7 +15036,17 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._update_pick_label()
         self.refresh_preview()
         self.update_star_panel()
-        if filled:
+        if comp_number(mode) and self._say_watch_clash(mode):
+            # 2.4.0 cleanup regression (N3): a Watch star is refused before anything says ✓ about it
+            return
+        if filled and mode != "target":
+            # 2.4.0 cleanup (F4 card 5, D): a comp or check clicked is logged too (after a right-click clear the Log
+            # showed only the earlier miss, "not in the downloaded catalogs", and never the new star)
+            if self._comp_edge_unused_words(mode, xy):   # cleanup regression (N1)
+                self._say_edge_unused(mode, xy, filled + snap_note, filled + snap_note)
+            else:
+                self._slot_say(mode, ("✓ " if "=" in filled else "") + filled + snap_note, bad="=" not in filled)
+        elif filled:
             self.status.set(filled + snap_note)
         elif snap_note:
             self.status.set(snap_note.strip())
@@ -13446,10 +15060,95 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if self._say_watch_clash(mode):   # 2.4.0 step 4 (S033): a comp is never a Watch star too
                 return
             if spare is None:
-                self._settle_slot_name(mode)   # 2.4.0 step 4 (#72): a stable name
+                settled = self._settle_slot_name(mode)   # 2.4.0 step 4 (#72): a stable name
+                if settled and (getattr(self, "_slot_notes", {}) or {}).get(mode):   # (cleanup D: its line follows)
+                    self._slot_notes[mode] = (settled,) + tuple(self._slot_notes[mode][1:])
                 self.update_star_panel()
             if not self._say_check_clash(mode):   # 2.4.0 (#68)
                 self._vet_choice(mode, xy)
+        self._neighbor_at_pick(mode)   # 2.4.0 fit-in F4 (m234)
+
+    def _comp_edge_unused_words(self, role: str, xy) -> str:
+        """2.4.0 cleanup regression (N1): a comp the edge rule will leave out of the whole night (its sky ring runs
+        past the edge on some frame, #119) must not be logged with a ✓: the words for its line, '' when it is fine.
+        The same test as the star panel's ⚠ (_edge_note)."""
+        if not comp_number(role) or xy is None:
+            return ""
+        try:
+            note = self._edge_note(role, xy)
+        except Exception:
+            return ""
+        if not (note.startswith("⚠") and "left out of the whole night" in note):
+            return ""
+        # "drifts to the frame edge later in the night: its sky ring … runs past the edge on frames 2, 38 (…), so it
+        # would be left out of the whole night — pick a star further in" -> "it drifts …, and its sky ring … runs past
+        # the edge on frames 2, 38 (…) — pick a star further in" (review nit 11: no "left out" twice)
+        words = note[1:].strip().replace(", so it would be left out of the whole night", "")
+        words = words.replace(": ", ", and ", 1)
+        return ("it is " if words.startswith("only ") else "it ") + words
+
+    def _say_edge_unused(self, role: str, xy, base: str, note: str):
+        """2.4.0 cleanup regression (N1, review M2-M3, S8): the line for a comp found and marked that the one edge
+        rule leaves out of the whole night: a ⚠ in the Log, the status line and the slot's Findings entry (cleared
+        with the slot), no ✓. note: the slot's own line in the Stars panel (the panel's edge line says the rest)."""
+        why = self._comp_edge_unused_words(role, xy)
+        base = base.strip()
+        if base.startswith(f"{role_label(role)}: "):
+            base = base[len(role_label(role)) + 2:]
+        # re-review nit 3: "(APASS DR9)  Marker at (42, 696)." reads "(APASS DR9). Marker at (42, 696)." in this line
+        base = _re.sub(r"\.?\s{2,}(?=Marker at \()", ". ", base)
+        line = (f"⚠ {role_label(role)}: {base.rstrip('. ')}. It will be left out of the whole night: {why}.")
+        self.status.set(line)
+        self.log(line, finding=False, keep_status=True)
+        self._place_finding(role, line)
+        self._slot_notes[role] = (getattr(self, f"{role}_name").get().strip(), note, True)
+        self.update_star_panel()
+
+    def _comp_ring_off_frame(self, xy) -> str:
+        """2.4.0 fit-in F4 (m027): a comp clicked so near the frame edge that its sky ring is off the frame on this
+        very frame is not taken (it would measure wrong from frame one; the comp suggestions and the spares already
+        leave such stars out). '' when the pick is fine. The check star and the target are not refused."""
+        if xy is None or self.preview is None:
+            return ""
+        try:
+            sky_out = float(self.sky_out.get())
+        except Exception:
+            return ""
+        h, w = self.preview.shape[:2]
+        if not core.sky_ring_past_edge((h, w), xy[0], xy[1], sky_out):   # 2.4.0 cleanup (#119): the one edge rule
+            return ""
+        dist = min(xy[0], xy[1], (w - 1) - xy[0], (h - 1) - xy[1])
+        return (f"Not taken as a comp: the star is only {max(dist, 0):.0f} px from the frame edge, so its sky ring "
+                f"(out to {sky_out:g} px) runs past the edge and it would be left out of the whole night. Pick a star "
+                "further in.")
+
+    def _neighbor_at_pick(self, role: str):
+        """2.4.0 fit-in F4 (m234): another star inside the aperture of the star just marked is said at pick time, on
+        the slot's own line and in the Log (before, only Suggest… showed it). Nothing is said when there is none."""
+        try:
+            xy = self.target_xy if role == "target" else getattr(self, f"{role}_xy", None)
+            if xy is None or self.preview is None or not self.preview_is_debayered:
+                return
+            radius = float(self.radius.get())
+            tok = getattr(self, "_preview_token", 0)
+            cache = getattr(self, "_pick_sources", None)
+            if cache is None or cache[0] != tok:
+                cache = self._pick_sources = (tok, core.detect_sources(self.preview, max_sources=400, nsigma=5.0,
+                                                                       min_sep=3.0))
+            inside = sum(1 for sx, sy in cache[1] if 2.0 <= math.hypot(sx - xy[0], sy - xy[1]) <= radius + 1.0)
+            if not inside:
+                return
+            lab = role_label(role)
+            text = (f"⚠ {lab}: {inside} other star{'s' if inside != 1 else ''} inside the aperture (r = {radius:g} "
+                    f"px); {'their' if inside != 1 else 'its'} light will be added to {lab.lower()}'s. Choose "
+                    "another star, or a smaller aperture.")
+            self.log(text, keep_status=True)
+            if role != "target":
+                self._slot_notes[role] = (getattr(self, f"{role}_name").get().strip(), text, True)
+                self.update_star_panel()
+            self.status.set(text)
+        except Exception:
+            traceback.print_exc()
 
     def _no_catalog_v_note(self, role: str) -> str:
         """2.2.14 (item 4): why a marked comp has no catalog V on a solved image ('' when it has one, or when the image
@@ -13479,9 +15178,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if not text or self.mode_key == "discovery":
             return
         if getattr(self, f"{role}_xy") is not None:
+            # 2.4.0 fit-in F4 (#64 item 3, m336): a name typed over a marked slot that this image knows (the series'
+            # star record, tonight's catalogs, a J-designation) takes its marker AND its magnitude from that star
+            if self._slot_retyped(role, text):
+                return
             # 2.2.14 (item 14): say what Enter did here (it only renamed the marked star).
-            self._slot_say(role, f"✓ {role_label(role)} renamed to {text}; the marker stays where it is (✕ clears it, "
-                                 "then Enter places the name).")   # 2.2.16 (item 8): every outcome ✓ or ⚠
+            self._slot_say(role, f"✓ {role_label(role)} renamed to {text}; the marker stays where it is and the "
+                                 "magnitude is unchanged (the name is not a star this image knows; ✕ clears the "
+                                 "marker, then Enter looks the name up).")   # 2.2.16 (item 8): every outcome ✓ or ⚠
             self._say_check_clash(role)   # 2.4.0 (#68): renamed to the check star's (or a comp's) name
             return
         if self.preview is None or not self.preview_is_debayered:
@@ -13522,6 +15226,61 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self.call_ui(self._slot_lookup_failed, role, text, exc)
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _slot_retyped(self, role: str, text: str) -> bool:
+        """2.4.0 fit-in F4 (#64 item 3, m336; nit of 5 Nov; RESULTS-CHANGING for that comp's V): a name typed over
+        a slot that already has a marker. Before, Enter only changed the label: the marker and the magnitude stayed
+        the old star's. Now, when the name is a star this image knows (the series' star record by its stored
+        position, else tonight's catalogs by name, else a J-designation's own coordinates), the slot is placed
+        on THAT star as a fresh name is, so its magnitude (and colours) come from the star record, and the Log
+        shows the old and the new magnitude. When the star cannot be placed here, the marker goes back and
+        nothing changes. False: the name is not a star this image knows (the caller only renames)."""
+        if not self.chart_solution or self.preview is None or not self.preview_is_debayered:
+            return False
+        plan = None
+        saved = self._saved_radec(text)
+        if saved is not None:
+            plan = ("sky", saved, 5.0, True)
+        else:
+            star = self._chart_star_named(text)
+            if star is not None and self._chart_xy_of(star) is not None:
+                plan = ("xy", self._chart_xy_of(star))
+            else:
+                coords = designation_coords(text)
+                if coords is not None:
+                    plan = ("sky", coords, WATCH_SAME_ARCSEC, False)
+        if plan is None:
+            return False
+        old_xy = getattr(self, f"{role}_xy")
+        mag_var = getattr(self, f"{role}_mag")
+        old_mag = str(mag_var.get()).strip()
+        setattr(self, f"{role}_xy", None)
+        try:
+            if plan[0] == "xy":
+                self._set_slot(role, plan[1], text)
+            else:
+                self._place_slot_sky(role, text, plan[1][0], plan[1][1], reach=plan[2], saved=plan[3])
+        except Exception:
+            traceback.print_exc()
+        new_xy = getattr(self, f"{role}_xy")
+        if new_xy is None:
+            setattr(self, f"{role}_xy", old_xy)   # not placed here: the marker goes back, nothing changed
+            if str(mag_var.get()).strip() != old_mag:
+                mag_var.set(old_mag)
+            said = (self._slot_notes.get(role) or ("", "", False))[1]
+            self.refresh_preview()
+            self._slot_say(role, (said + " " if said else f"{text} could not be placed on this image. ")
+                           + "The marker stays on the star it was on, and its magnitude"
+                           + (f" ({old_mag})" if old_mag else "") + " is unchanged.", bad=True)
+            return True
+        moved = math.hypot(new_xy[0] - old_xy[0], new_xy[1] - old_xy[1])
+        new_mag = str(mag_var.get()).strip()
+        name_now = getattr(self, f"{role}_name").get().strip() or text
+        self.log(f"{role_label(role)}: now {name_now}. Magnitude was {old_mag or 'empty'}, now "
+                 f"{new_mag or 'empty'}"
+                 + (f"; the marker moved {moved:.0f} px to that star." if moved > 2.0
+                    else "; the same star, so the marker stays."), keep_status=True)
+        return True
 
     def _slot_lookup_failed(self, role: str, text: str, exc):
         if getattr(self, f"{role}_name").get().strip() != text:
@@ -13655,6 +15414,28 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # survey still has comps to choose)
         wanted = {name_key(n) for n in (list(getattr(self, "active_comps", None) or []) or list(self.comps_used or []))}
         return bool(placed) and bool(wanted) and wanted <= placed
+
+    def _series_no_survey(self) -> bool:
+        """2.4.0 fit-in F4 (#72, John's rule of 20 Nov): a LOADED SERIES never runs the comp survey or the catalog
+        comp search (the S1–S4 suggestions), whether or not its comps are all placed on this image: the series has
+        its comps, and Comp health after the run judges them. A comp that is off this image tonight gets a plain
+        note (_say_survey_skipped). Not in Discovery; never without a series that has comps."""
+        if self.mode_key == "discovery" or not getattr(self, "series_path", ""):
+            return False
+        return bool(list(getattr(self, "active_comps", None) or []) or list(self.comps_used or []))
+
+    def _series_comps_unplaced(self) -> tuple[list, list]:
+        """For the #72 note: the series' comps (and check) named in the boxes but without a marker on this image:
+        ([names really off the image], [names not placed for another reason])."""
+        token = getattr(self, "_preview_token", 0)
+        states = getattr(self, "_slot_state", None) or {}
+        off, other = [], []
+        for role in COMP_ROLES + ("check",):
+            name = getattr(self, f"{role}_name").get().strip()
+            if not name or getattr(self, f"{role}_xy") is not None:
+                continue
+            (off if states.get(role) == (token, name, "off") else other).append(name)
+        return off, other
 
     def _sky_on_frame(self, ra: float, dec: float):
         """2.4.0 step 4 (#72): where a sky position falls on this image: {"px", "py", "state", "beyond", "side"}.
@@ -14334,8 +16115,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self._slot_notes[role] = (name, warn, True)
             elif how:
                 self.log(f"{who} placed from {source}, {how}{alias}{tail}", keep_status=True)
-                self._slot_notes[role] = (name, f"✓ placed after the solve at ({xy[0]:.0f}, {xy[1]:.0f}), {how}"
-                                          + tail, not now)
+                # 2.4.0 fit-in F4 (m270): the slot shows only what matters: a bare ✓ when the magnitude was kept
+                # as loaded, the "check it" / "type it" part otherwise (the Log line above keeps the detail)
+                self._slot_notes[role] = (name, "✓ placed after the solve" + ("" if str(mag).strip() else tail),
+                                          not now)
             else:
                 # #71: on the frame, a star is there, but the marker could not be centered on it: said, with a finding
                 warn = (f"⚠ {who} placed from {source} at ({xy[0]:.0f}, {xy[1]:.0f}) but not centered on a star: "
@@ -14420,6 +16203,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self._place_finding(role, warn)
             self._slot_notes[role] = (getattr(self, f"{role}_name").get().strip(), warn, True)
             self.update_star_panel()
+        elif self._say_watch_clash(role):   # 2.4.0 step 4 (S033): a comp is never a Watch star too
+            return   # (cleanup regression N3: refused before anything says ✓ about it)
+        elif self._comp_edge_unused_words(role, xy):
+            # cleanup regression (N1): HAT-P-32 b comp 4 at (42, 696) was logged "✓ … Marker at" while the star
+            # panel said it would be left out of the night
+            self._say_edge_unused(role, xy, msg, msg)
         else:
             self._slot_say(role, ("" if bad else "✓ ") + msg)   # 2.2.14 (item 14)
         if self._say_watch_clash(role):   # 2.4.0 step 4 (S033): a comp is never a Watch star too
@@ -14857,8 +16646,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 continue
             if name and xy is None and role != "target" and self.preview is not None:
                 # 2.2.3: a name left from an earlier run with no marker on this image.
-                var.set("⚠ not marked on this image: click the star, or ✕ to clear the name")
-                lab.configure(style="Warn.TLabel")
+                # 2.4.0 fit-in F3 (m275): a plain hint (it stops nothing until Run, which asks once)
+                var.set("no marker on this image: click the star, or ✕ to clear the name")
+                lab.configure(style="Hint.TLabel")
                 continue
             # Find the star by name, then by where it is marked, so the check works whatever catalog was labeled.
             star = self._chart_star_named(name) or (self._chart_star_at(xy) if xy is not None else None)
@@ -14866,7 +16656,20 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             mags = self._bands_for(role, name) if role != "target" else {}
             if not mags and star:
                 mags = dict(star.get("mags") or {})
-            parts, style = [], "Hint.TLabel"
+            # 2.4.0 fit-in F3 (area E, John's call 8): one verdict per slot. reasons = the ⚠ ones as (rank, level,
+            # text), worst first (SLOT_RANK); parts = the plain notes after them. The slot shows one mark and the
+            # worst reason in full, then "also: …" with the others in short plain words (slot_verdict).
+            parts, source, reasons, bv_ok, var_ok, asides = [], [], [], False, False, []
+
+            def sort_in(text, rank):
+                """A helper's note: a ⚠ one is a reason of that rank, any other a plain note (an aside: a star
+                with one is not called a good comp, it is described)."""
+                if text.startswith("⚠"):
+                    reasons.append((rank, "warn", text))
+                else:
+                    parts.append(text)
+                    asides.append(text)
+
             if role != "target" and star is not None:
                 # 2.2.13: where the magnitude came from, and the AAVSO sequence label when the star has one.
                 src = (star.get("mag_source") or {}).get(star.get("band", "V")) or star.get("catalog")
@@ -14878,7 +16681,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     src = f"{src} ({band_note})"   # 2.2.17 (item 1): e.g. i′ from Gaia G and BP-RP, ±0.04
                 seq = star.get("seq")
                 if src or seq:
-                    parts.append(f"{core.band_label(star.get('band', 'V'))} from {src}"
+                    source.append(f"{core.band_label(star.get('band', 'V'))} from {src}"
                                  + (f" · AAVSO sequence {seq.get('label')}" if seq and seq.get("label") else ""))
             if role != "target":
                 # 2.2.14 (item 1): B-V from one catalog (named), not the best B against the best V.
@@ -14887,41 +16690,41 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 if spare_info.get("widened") and spare_info.get("fainter_than_target") is not None:
                     # 2.2.14 (item 6): a spare from a widened window, adopted as a comp, shows how faint it is.
                     # (a comp's own brightness note below already gives it, so only the check star repeats it here)
-                    parts.append("spare comp (widened window)" + ("" if comp_number(role) and self.target_xy is not None
+                    source.append("spare comp (widened window)" + ("" if comp_number(role) and self.target_xy is not None
                                                                   else ", " + _fainter_text(spare_info["fainter_than_target"])))
                 if bv is not None:
                     if bv > core.RED_LIMIT_BV:
                         parts.append(f"very red, B−V {bv:.2f}: red giants often vary, and the color is far from most targets")
                     else:
-                        parts.append(f"✓ B−V {bv:.2f}" + (f" ({src})" if src else ""))
-                        style = "Good.TLabel"
+                        parts.append(f"B−V {bv:.2f}" + (f" ({src})" if src else ""))
+                        bv_ok = True
                 else:
                     parts.append("no catalog B−V for this star")
-            no_v = self._no_catalog_v_note(role)
-            if no_v:
-                parts.insert(0, "⚠ " + no_v)   # 2.2.14 (item 4)
-                if style != "Bad.TLabel":
-                    style = "Warn.TLabel"
-            note = self._comp_brightness_note(role, xy)
-            if note:
-                parts.append(note)
-                if note.startswith("⚠") and style != "Bad.TLabel":
-                    style = "Warn.TLabel"
             lin_note = self._linearity_note(role, xy)   # 2.2.19 (#16)
             if lin_note:
-                parts.insert(0, lin_note)
-                if lin_note.startswith("⚠") and style != "Bad.TLabel":   # 2.3.6 (review nit): plain notes stay plain
-                    style = "Warn.TLabel"
+                sort_in(lin_note, SLOT_RANK["linear"])   # 2.3.6 (review nit): plain notes stay plain
             edge_note = self._edge_note(role, xy)   # 2.2.19 (nit)
             if edge_note:
-                parts.insert(0, edge_note)
-                if edge_note.startswith("⚠") and style != "Bad.TLabel":
-                    style = "Warn.TLabel"
+                sort_in(edge_note, SLOT_RANK["edge"])
+            no_v = self._no_catalog_v_note(role)
+            if no_v:
+                reasons.append((SLOT_RANK["no_mag"], "warn", no_v))   # 2.2.14 (item 4)
+            note = self._comp_brightness_note(role, xy)
+            bright_ok = not note
+            for piece in (note.split("   ") if note else []):
+                if piece.startswith("✓ "):
+                    bright_ok = True
+                    parts.append(piece[2:])
+                else:
+                    sort_in(piece, SLOT_RANK["color"])
             if hits:
-                parts.append(("Listed: " if role == "target" else "⚠ ") + core.variable_text({"variable": hits}))
-                style = "Hint.TLabel" if role == "target" else "Bad.TLabel"
+                if role == "target":
+                    parts.append("Listed: " + core.variable_text({"variable": hits}))
+                else:
+                    reasons.append((SLOT_RANK["variable"], "bad", core.variable_text({"variable": hits})))
             elif role != "target":
                 if checked and (star or xy is not None):
+                    var_ok = True
                     parts.append("not a known or suspected variable (" + core.check_sources_text(
                         self.field_check_sources)   # 2.2.21 (#48): "; VSX not reached"
                                  + ("" if star else ", checked by position") + ")")
@@ -14929,14 +16732,19 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     parts.append("variable check: Solve first")
                 else:
                     parts.append("variable check: mark it on the image to check it by position")
-            v_note = self._series_v_note(role) if role != "target" else ""   # 2.4.0 step 4 (#56)
-            if v_note:
-                parts.insert(0, v_note)
+            first = []
             if slot_note and "  Marker at (" not in slot_note[1]:
                 # 2.2.14 (item 14): e.g. "renamed only" (2.2.16 item 8: now with its ✓; a placed star's line is not
                 # repeated, the panel shows the star itself)
-                parts.insert(0, slot_note[1])
-            var.set("   ".join(parts))
+                first.append(slot_note[1])
+            v_note = self._series_v_note(role) if role != "target" else ""   # 2.4.0 step 4 (#56)
+            if v_note:
+                first.append(v_note)
+            good = ""
+            if role != "target" and not reasons and bv_ok and var_ok and bright_ok and not asides and not first:
+                good = "check star" if role == "check" else "comp"
+            text, style = slot_verdict(reasons, parts, source=source, good=good, first=first)
+            var.set(text)
             lab.configure(style=style)
         if hasattr(self, "suggest_text"):
             self.suggest_text.set("\n".join(self._suggested_lines()))   # 2.2.19 (#15)
@@ -15167,13 +16975,21 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._watch_highlight = name
         self._refresh_watch_box()
         self._watch_highlight = None
-        self.status.set(text)
-        self.log("Watch stars: " + text)
-        if announce:
-            messagebox.showinfo(APP_TITLE, text + "\n\nIts row is highlighted in the Watch stars box.", parent=self)
+        # 2.4.0 fit-in F4 (sheet sweep, m282): the highlighted row, the status line and the Log; no box for a
+        # harmless repeat (announce is kept for the callers, it changes nothing now)
+        self.log("Watch stars: " + text, keep_status=True)
+        self.status.set(text + " Its row is highlighted in the Watch stars box.")
 
     def _locate_watch_stars(self):
         """After Solve: find each watch star on the new frame by catalog name, then by sky position."""
+        if self.watch_list and (getattr(self, "_preview_foreign", "")
+                                or (self.series_path and self._series_off_this_image())):
+            # 2.4.0 cleanup (F4 card 5, I): after Load series the image is still the last field's: the series' watch
+            # stars are not looked for there ("0 of 2 found ... click the missing ones"), as its comps are not
+            self.log("Watch stars: placed after Calibrate on this series' lights (the image on the Photometry page "
+                     "is another field).")
+            self._refresh_watch_box()
+            return
         found = 0
         for w in self.watch_list:
             hit = None
@@ -15262,8 +17078,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                              True)
             except Exception as exc:
                 self.call_ui(self.busy_end, tok)
-                self.call_ui(self.status.set, f"✖ Could not find {text}.")
-                self.call_ui(messagebox.showerror, APP_TITLE, f"Could not find {text}: {exc}")
+                # 2.4.0 fit-in F3 (m285 / m286): one plain line (status line and Log), no error box: a Watch star
+                # that was not found stops nothing
+                why = str(exc).strip().rstrip(".")
+                self.call_ui(self.log, f"{text} not found at SIMBAD or VSX" + (f" ({why})" if why else "")
+                             + ": check the spelling, or click the star with Watch.")
 
         self._blink_worker = threading.Thread(target=work, daemon=True)
         self._blink_worker.start()
@@ -15359,8 +17178,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return ""
         name = self._slot_name_for(star)
         if star.get("mag") is None:
-            return (f"{name} has no {core.band_label(star.get('band', 'V'))} magnitude in "
-                    f"{star.get('catalog', 'the catalog')}. Pick another star.")   # 2.2.17 (item 1): band label
+            _b = core.band_label(star.get('band', 'V'))   # 2.4.0 fit-in F4 (x051): the words of x050
+            return f"{name} has no {_b} in {star.get('catalog', 'the catalogs')}; type its {_b} or pick another star"
         mag = f"{star['mag']:.3f}"
         target = (getattr(self, f"{mode}_name"), getattr(self, f"{mode}_mag"))
         target[0].set(name)
@@ -15610,7 +17429,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if mag_text.strip():
             mag = float(mag_text)
         elif required_mag:
-            raise ValueError(f"{name} needs a catalog {core.band_label(self._band())} magnitude")   # 2.2.17 (item 1)
+            _b = core.band_label(self._band())   # 2.2.17 (item 1); 2.4.0 fit-in F4 (x062): the words of x067
+            raise ValueError(f"{name} has no catalog {_b}. Type its {_b} in the box next to the name, or pick "
+                             "another star")
         return core.Star(name=name, x=xy[0], y=xy[1], catalog_mag=mag)
 
     def label_aavso(self, auto: bool = False):
@@ -15702,9 +17523,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             except (TypeError, ValueError):
                 w_saved, h_saved = self.preview.shape[1] * wcs_factor, self.preview.shape[0] * wcs_factor
             if not (np.isfinite(px_) and np.isfinite(py_) and -50 <= px_ <= w_saved + 50 and -50 <= py_ <= h_saved + 50):
-                self.log(f"⚠ Solve: the Input page target ({self.star_id.get().strip() or 'RA/Dec'}) is not in these "
-                         "lights, according to their plate solution; the chart is placed from the solution alone. "
-                         "Update the target on the Input page.")
+                self._target_off_words = ""   # this solve's finding: where it lies is not worked out here
+                self.log(self._target_off_frames_text(
+                    extra="the chart is placed from the plate solution alone"), step=self.TARGET_CHECK)
                 field_solve = True
         # The reference point the chart solution is built around: the target when one is marked (its marker is the
         # anchor), else the catalog query's center.
@@ -15727,10 +17548,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 scale = float(pixel) / float(focal) * 206.265 * camera_bin * binning * superpixel
         except Exception as exc:
             self._update_step_hint()   # 2.2.16 (item 10): "1 Not solved"
+            # 2.4.0 fit-in F4 (m297, m298): the one thing that is wrong, not four things to check
+            what = self._solve_input_problem(exc, wcs is not None)
             if auto:
-                self.status.set(f"Field not solved: check RA, Dec, focal length, and pixel size ({exc}).")
+                self.status.set(f"Field not solved: {what}")
                 return
-            messagebox.showerror(APP_TITLE, f"Check RA, Dec, focal length, and pixel size: {exc}")
+            messagebox.showerror(APP_TITLE, f"Solve can't start: {what}")
             return
         height_px, width_px = self.preview.shape
         tx, ty = self.target_xy if not field_solve else (width_px / 2.0, height_px / 2.0)
@@ -15766,6 +17589,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                f"{core.band_label(band)} band)…"):   # 2.2.17 (item 1)
             self._solve_tried_for = tried_before   # 2.2.16 (item 10): busy, so not tried after all
             return
+        # 2.4.0 cleanup (review S6): a new solve checks the target against these frames afresh, so the last check's
+        # "not in these frames" findings go (as a job's own findings go when it runs again); this one adds its own,
+        # and the header's pointing is looked at again for the target as it is now
+        self._drop_target_findings()
+        self._header_pointing_said = None
+        self._header_pointing_note()
         self._solving = True          # 2.2.15 (GitHub #3): for the step hint
         self._update_step_hint()
         vet_cache = {"field": getattr(self, "_field_var_cache", None)}
@@ -15838,10 +17667,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 if not stars:
                     # 2.3.1 (nit): say it is the catalog services, not the user's RA/Dec or optics
                     if failed:
-                        raise ValueError("No star catalog answered for this field ("
-                                         + "; ".join(f"{c}: {e}" for c, e in failed.items()) + "). That is a catalog "
-                                         "service outage, not your RA/Dec or Optics values. Try Solve again later.")
-                    raise ValueError("No catalog returned stars for this field.")   # review S5 (r2: no empty "()")
+                        # 2.4.0 fit-in F3 (x079 / x003): the outage in catalog_outage_text's words (one wording);
+                        # the older sentence only when it has nothing to say (a minor catalog alone failed)
+                        raise ValueError(
+                            catalog_outage_text(failed, self._chart_diag["catalogs"])
+                            or ("No star catalog answered for this field ("
+                                + "; ".join(f"{c}: {e}" for c, e in failed.items()) + "): a catalog service "
+                                "outage. That is not your RA/Dec or Optics values. Solve again in a few minutes."))
+                    raise ValueError("No catalog returned stars for this field. Check RA/Dec on the Input "
+                                     "page (is it this field?), then Solve again.")   # review S5 (r2: no empty "()")
                 usable = [s for s in stars if s.get("bright") is not None]
                 usable.sort(key=lambda s: s["bright"])
                 match_set = usable[:60]
@@ -15959,23 +17793,95 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # 2.2.20 (item 3): the busy bar's words (no ticking seconds), the status line keeps its last result line
         self._job_words("Solving: fetching catalogs: " + " ".join(parts))
 
+    # ---- 2.4.0 fit-in F4 (#79 item 8a): catalog answers that come late are applied in the background -----------
+    # (m299 m300 m304 m307 m322 m323 m324 m327 m328 m346 m347: nothing asks to solve again for them any more.)
+    CATALOG_RETRY_S = (45, 120, 300)   # a catalog that did not answer is asked again by itself after these waits
+    LATE_POLL_MS = 3000                # while a job runs, the late answer waits and looks again this often
+    LATE_POLL_MAX = 400                # ... for 20 minutes at most
+
+    def _late_key(self):
+        return (getattr(self, "_preview_token", 0), getattr(self, "preview_path", None))
+
+    def _catalog_retry_later(self) -> str:
+        """A catalog (or VSX / SIMBAD) did not answer for the image on the page: ask again by itself, in the
+        background, after CATALOG_RETRY_S (one retry pending at a time, three per image; a Solve again by hand
+        starts the count again). Returns the words that end the Log line."""
+        st = getattr(self, "_cat_retry", None)
+        if not isinstance(st, dict) or st.get("key") != self._late_key():
+            st = self._cat_retry = {"key": self._late_key(), "n": 0, "pending": None}
+        if st.get("pending") is not None:
+            return self._cat_retry_words(st)
+        if st["n"] >= len(self.CATALOG_RETRY_S):
+            st["wait"] = None
+            return self._cat_retry_words(st)
+        wait = self.CATALOG_RETRY_S[st["n"]]
+        st["n"] += 1
+        st["wait"] = wait
+        try:
+            st["pending"] = self.after(int(wait * 1000), lambda k=st["key"]: self._late_resolve(k, "retry"))
+        except Exception:
+            st["pending"] = None
+        return self._cat_retry_words(st)
+
+    @staticmethod
+    def _cat_retry_words(st: dict) -> str:
+        if st.get("wait"):
+            w = st["wait"]
+            when = f"{w} s" if w < 90 else f"{w / 60:.0f} min"
+            return (f"It is asked again by itself in about {when}; its stars are added then, with nothing to "
+                    "press.")
+        return (f"It did not answer after {st.get('n', 0)} more tries by itself; it is asked again at the next "
+                "solve.")
+
+    def _late_apply(self):
+        """A late catalog answer for the image on the page: solve again by itself (at once: the answers are
+        kept, no new request), as soon as nothing else is running."""
+        try:
+            self.after(200, lambda k=self._late_key(): self._late_resolve(k, "apply"))
+        except Exception:
+            pass
+
+    def _late_resolve(self, key, kind: str = "apply", polls: int = 0):
+        """The background solve for a late catalog answer ("apply") or a retry of a catalog that did not answer
+        ("retry"). Dropped when the image on the page has changed; waits while a job or a solve is running."""
+        st = getattr(self, "_cat_retry", None)
+        if kind == "retry" and isinstance(st, dict) and st.get("key") == key:
+            st["pending"] = None
+        try:
+            if key != self._late_key() or self.preview is None or not self.preview_is_debayered:
+                return
+            if self.busy or getattr(self, "_solving", False):
+                if polls < self.LATE_POLL_MAX:
+                    self.after(self.LATE_POLL_MS, lambda: self._late_resolve(key, kind, polls + 1))
+                return
+            self._late_solve = kind
+            self.log("Catalog answers arrived after the solve: solving again by itself to use them (nothing is "
+                     "asked twice)." if kind == "apply" else
+                     "Asking the catalogs that did not answer again (solving by itself, in the background).",
+                     keep_status=True)
+            self.label_aavso(auto=True)
+        except Exception:
+            traceback.print_exc()
+
     def _catalog_late(self, cat, d, same_lights):
         """2.2.16 (item 2; review): Gaia's deep half after the solve, worded by what really happened.
-        2.2.19 (#11): also the AAVSO chart answering a background retry (or after the solve stopped waiting)."""
+        2.2.19 (#11): also the AAVSO chart answering a background retry (or after the solve stopped waiting).
+        2.4.0 fit-in F4 (8a): an answer for the image on the page is put to use by itself (_late_apply); one that
+        still did not come is asked again by itself (_catalog_retry_later)."""
         if cat == "AAVSO sequence":
             secs = f"{d.get('seconds', 0):.0f} s after it was first asked"
             tries = int(d.get("retry") or 0)
             if d.get("arrived"):
                 text = (f"AAVSO sequence answered " + (f"on retry {tries}, " if tries else "after the solve, ") + secs
                         + f": {d.get('n', 0)} sequence stars" + (f" (chart {d['chartid']})" if d.get("chartid") else ""))
-                text += ("; Solve again to use them (at once, no new request)." if same_lights
+                text += ("; they are put to use now, by themselves." if same_lights
                          else " (that solve was for other lights).")
-                if same_lights and not self.busy:
-                    self.status.set("The AAVSO sequence answered after the solve: Solve again to use it.")
+                if same_lights:
+                    self._late_apply()
             else:
                 text = (f"AAVSO sequence still did not answer after {tries} retr{'y' if tries == 1 else 'ies'} "
-                        f"({d.get('error') or 'no answer'}); its stars are missing this time."
-                        + (" Solve again later to retry." if same_lights else ""))
+                        f"({d.get('error') or 'no answer'}); its stars are missing for now."
+                        + (" " + self._catalog_retry_later() if same_lights else ""))
             self.log(text)
             return
         secs = f"{d.get('seconds', 0):.0f} s after it was asked"
@@ -15991,17 +17897,18 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 text += ". Kept for this field"
             elif cached is False:
                 text += ". It could not be saved for this field (see the next lines)"
-            if same_lights:
-                text += ("; Solve again to use them" + (" (at once)." if cached is True else "."))
-                if not self.busy:
-                    self.status.set("Gaia's deep stars arrived after the solve: Solve again to use them.")
+            if same_lights and cached is True and not d.get("incomplete"):
+                text += "; they are put to use now, by themselves."
+                self._late_apply()
+            elif same_lights:
+                text += ". " + self._catalog_retry_later()   # not kept: it has to be asked again
             else:
                 text += ("; they are used when that field is solved again." if cached is True else
                          " (that solve was for other lights).")
         else:
             text = (f"Gaia DR3: the deep part (VizieR) did not finish ({d.get('error') or 'no answer'}, {secs}); "
-                    "stars fainter than the archive's G 17 have no Gaia magnitude from that solve."
-                    + (" Solve again to retry." if same_lights else ""))
+                    "stars fainter than the archive's G 17 have no Gaia magnitude for now."
+                    + (" " + self._catalog_retry_later() if same_lights else ""))
         self.log(text)
         for err in core.CATALOG_CACHE_ERRORS[:]:
             self.log(f"  Catalog cache: could not save {err}")
@@ -16056,18 +17963,63 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             text += f"\n  {note}."
         return text
 
+    def _solve_input_problem(self, exc, has_wcs: bool = False) -> str:
+        """2.4.0 fit-in F4 (m297, m298): which box stops the solve, in one sentence with where to fix it. The boxes
+        are tested in the order the solve reads them; the error's own text is the fallback."""
+        def bad(var):
+            try:
+                return not math.isfinite(float(str(var.get()).strip()))
+            except Exception:
+                return True
+
+        def box(key):
+            v = self._setup_value(key)
+            try:
+                return "empty" if v in ("", None) else ("" if float(v) > 0 and math.isfinite(float(v)) else "not a number above 0")
+            except (TypeError, ValueError):
+                return "not a number"
+        try:
+            ra_txt, dec_txt = self.ra_hours.get().strip(), self.dec_deg.get().strip()
+            if ra_txt and bad(self.ra_hours):
+                return f"RA '{ra_txt}' is not a number. Type it in hours (Input page), or press Look up again."
+            if dec_txt and bad(self.dec_deg):
+                return f"Dec '{dec_txt}' is not a number. Type it in degrees (Input page), or press Look up again."
+            if not has_wcs:
+                for key, label in (("focal_mm", "Focal length"), ("pixel_um", "Pixel size")):
+                    why = box(key)
+                    if why:
+                        return f"{label} is {why}. Type it in the Optics box (Input page), then Solve again."
+        except Exception:
+            pass
+        return f"{exc}. Check RA, Dec, focal length and pixel size on the Input page, then Solve again."
+
     def _label_done(self, catalog, chart_id, stars, match_set, solved, placed, band, error, vet=None):
         self._end_job()
         self._solving = False
         self._update_step_hint()
         diag = getattr(self, "_chart_diag", {})
         auto = diag.get("auto", False)
+        late, self._late_solve = getattr(self, "_late_solve", None), None   # 2.4.0 fit-in F4 (8a)
+        if not auto and not late:
+            self._cat_retry = None   # a solve by hand starts the background retries afresh
         if error is not None:
             self.status.set("Not solved: the catalog request failed.")
             if auto:
-                self.log(f"✖ Solve: the catalog request failed ({error}). Click Solve again to retry.")
+                # 2.4.0 fit-in F4 (8a, m299): asked again by itself; ✖ only once the retries are used up
+                words = self._catalog_retry_later()
+                gave_up = "at the next solve" in words
+                self.log(("✖ " if gave_up else "") + f"Solve: the catalog request failed ({error}). {words}"
+                         + (" Press Solve again (top right) to try now." if gave_up else ""))
                 return
-            messagebox.showerror(APP_TITLE, f"Solve: {error}")
+            # 2.4.0 fit-in F4 (m305): what it means and what to do
+            outage = "catalog" in str(error).lower() or "answer" in str(error).lower()
+            messagebox.showerror(
+                APP_TITLE, f"Not solved: {error}\n\n"
+                + ("This is the catalog services, not your RA/Dec or Optics values. Press Solve again in a few "
+                   "minutes. Meanwhile you can mark stars and type the comp and check magnitudes by hand."
+                   if outage else
+                   "Check RA/Dec (Input page) and the Optics values, then press Solve again. You can mark stars "
+                   "meanwhile and type the comp and check magnitudes by hand."))
             return
         n = len(match_set)
         hits = solved["hits"] if solved else 0
@@ -16102,20 +18054,22 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 if self.mode_key == "discovery":
                     self._field_summary()
                 return
-            messagebox.showinfo(
+            # 2.4.0 fit-in F4 (m308): an error box (it was 'info'); the likely cause and what to do first, the
+            # numbers under them
+            messagebox.showerror(
                 APP_TITLE,
-                (f"Star catalogs did not answer, so the frame could not be solved ({hits} of {n} catalog stars "
-                 f"matched, {needed} needed).\n\n" if outage else
-                 f"The catalog stars did not lock onto this frame ({hits} of {n} matched, {needed} needed).\n\n")
-                + f"Target marker: ({tx:.0f}, {ty:.0f})   stars found in frame: {diag.get('sources', 0)}\n"
-                f"Plate scale used: {diag.get('scale', 0):.3f}\"/px (camera bin {diag.get('camera_bin', 1)}, "
-                f"app bin {self._image_binning()}, "
-                + ("monochrome)" if self.pattern.get() == core.MONO else "superpixel x2)") + "\n\n"
+                ("Not solved: the star catalogs did not answer.\n\n" if outage else
+                 "Not solved: the catalog stars did not lock onto this frame.\n\n")
                 + "\n\n".join(why) + "\n\n"
                 + ("Solve again in a few minutes. Meanwhile you can mark stars and type the comp and check "
                    "magnitudes by hand." if outage else
                    "Check that the Target marker is on your star, then RA/Dec, focal length, pixel size, and binning.\n"
-                   "You can always type the comp and check magnitudes in by hand.") + hint,
+                   "You can always type the comp and check magnitudes in by hand.") + hint
+                + f"\n\nThe numbers: {hits} of {n} catalog stars matched ({needed} needed); Target marker "
+                f"({tx:.0f}, {ty:.0f}); stars found in frame: {diag.get('sources', 0)}; plate scale used "
+                f"{diag.get('scale', 0):.3f}\"/px (camera bin {diag.get('camera_bin', 1)}, "
+                f"app bin {self._image_binning()}, "
+                + ("monochrome)." if self.pattern.get() == core.MONO else "superpixel x2)."),
             )
             return
         if diag.get("stacked"):
@@ -16127,8 +18081,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             off = diag.get("header_target_off")
             if off is not None and off > max(3.0 * self._num(self.radius, 8.0), 8.0):
                 tx, ty = diag["header_target_xy"]
-                self.log(f"  The header's solution puts {self.star_id.get() or 'the target'} at ({tx:.0f}, {ty:.0f}), "
-                         f"{off:.0f} px from the Target marker. Check the marker is on your star.")
+                # 2.4.0 fit-in F3 (m311): no Log twin before the question; one Log line with the answer after it
                 # 2.3.5 (m312): one question on both paths (the automatic one only logged it), Keep as the safe
                 # button; the chart labels follow the header either way.
                 name = self.star_id.get() or "the target"
@@ -16145,18 +18098,26 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                  "are no longer skipped.")
                     self._forget_target_search()   # review S9: as a click on another star does
                     self.target_xy = (float(tx), float(ty))
-                    self.log(f"  Target marker moved to ({tx:.0f}, {ty:.0f}), where the header's solution puts it.")
+                    self.log(f"  Target marker moved to ({tx:.0f}, {ty:.0f}), where the header's solution puts "
+                             f"{name} ({off:.0f} px from where it was).")
+                else:
+                    mx, my = self.target_xy if self.target_xy is not None else (float("nan"), float("nan"))
+                    self.log(f"  Target marker kept at ({mx:.0f}, {my:.0f}); the header's solution puts {name} "
+                             f"{off:.0f} px away at ({tx:.0f}, {ty:.0f}).", keep_status=True)
         if diag.get("field_solved"):
             self.log(f"Solve: field solved from star patterns ({solved['hits']} of {solved.get('match_count', n)} "
                      "bright catalog stars matched); no target needed.")
         if diag.get("moved_from") is not None:
             old = diag["moved_from"]
             self.target_xy = tuple(diag["target"])
-            self.log(f"Solve: the target marker at ({old[0]:.0f}, {old[1]:.0f}) was not on the target; the chart locked "
-                     f"with the target at ({self.target_xy[0]:.0f}, {self.target_xy[1]:.0f}), and the marker was moved there.")
-            messagebox.showinfo(APP_TITLE, f"The Target marker was on a neighboring star. The chart locked with the target "
-                                           f"{math.hypot(self.target_xy[0] - old[0], self.target_xy[1] - old[1]):.0f} px "
-                                           "away, and the marker has been moved there. Check it is your star.")
+            # 2.4.0 fit-in F3 (m314 / m315): one sentence, built once, for the Log and the box (a warning box: the
+            # marker moved without being asked), with the way back
+            moved = (f"⚠ The Target marker was on a neighboring star: the chart locked with the target "
+                     f"{math.hypot(self.target_xy[0] - old[0], self.target_xy[1] - old[1]):.0f} px away, and the "
+                     f"marker was moved there ({self.target_xy[0]:.0f}, {self.target_xy[1]:.0f}). Check it is your "
+                     "star; click with Target to move it back.")
+            self.log(moved)
+            messagebox.showwarning(APP_TITLE, moved)
         h, w = self.preview.shape
         in_frame = [(x, y, star) for x, y, star in placed if 4 <= x < w - 4 and 4 <= y < h - 4]
         # Snap matched stars onto their detected centers so clicks land exactly.
@@ -16293,17 +18254,18 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             # 2.2.14 (review S3): half of Gaia missing; say what that costs tonight.
             faint = gst.get("esa_faintest")
             self.log("  Gaia: the deep VizieR part did not answer (" + str(gst["deep"]) + "); stars fainter than G "
-                     + (f"{faint:.1f}" if faint else "about 15") + " have no Gaia magnitude. Solve again to retry.")
+                     + (f"{faint:.1f}" if faint else "about 15") + " have no Gaia magnitude for now. "
+                     + self._catalog_retry_later())
         if gst.get("esa") not in (None, "ok") and gst.get("deep") == "ok":
             self.log("  Gaia: the ESA archive's GSPC part did not answer (" + str(gst["esa"]) + "); no Gaia colors "
-                     "tonight (V from G and BP-RP only). Solve again to retry.")
+                     "for now (V from G and BP-RP only). " + self._catalog_retry_later())
         for cat, err in (diag.get("catalog_errors") or {}).items():
             if cat == "AAVSO sequence":
                 # 2.2.19 (#11): the HTTP status, "blocked" for a Cloudflare page, and the background retries.
                 retrying = (diag.get("catalog_retrying") or {}).get(cat)
                 if str(err).startswith("blocked"):
-                    self.log(f"  AAVSO sequence {err}: AAVSO's site refused the request; its stars are missing this "
-                             "time. Solve again later.")
+                    self.log(f"  AAVSO sequence {err}: AAVSO's site refused the request; its stars are missing for "
+                             "now. " + self._catalog_retry_later())
                 elif retrying:
                     self.log(f"  AAVSO sequence did not answer ({err}); asking again in the background ({retrying} "
                              "tries over about 20 s), so the solve goes on without it. The log says if it answers.")
@@ -16311,10 +18273,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     self.log(f"  AAVSO sequence did not answer ({err}); still waiting for it in the background. "
                              "The log says if it answers.")
                 else:
-                    self.log(f"  AAVSO sequence did not answer ({err}); its stars are missing this time. Solve again "
-                             "to retry.")
+                    self.log(f"  AAVSO sequence did not answer ({err}); its stars are missing for now. "
+                             + self._catalog_retry_later())
                 continue
-            self.log(f"  {cat} did not answer ({err}); its stars are missing this time. Solve again to retry.")
+            self.log(f"  {cat} did not answer ({err}); its stars are missing for now. "
+                     + self._catalog_retry_later())
         cached_notes = list((diag.get("catalog_from_cache") or {}).values())   # 2.2.21 (#21)
         for cache_note in cached_notes:
             self.log(f"  {cache_note}" + (f" Chart {chart_id} (goes in the AAVSO report)." if chart_id
@@ -16677,7 +18640,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # back the catalog suggestions below stand, and _survey_done suggests again with it.
         t_snr0 = self._star_snr(self.preview, self.target_xy)   # (as `faint` below: the survey judges in its window)
         self._survey_skipped_now = False
-        survey = self._comp_survey(cands, t_inst, math.isfinite(t_snr0) and t_snr0 < 30)
+        if self._series_no_survey():
+            # 2.4.0 fit-in F4 (#72, John 20 Nov): a loaded series never runs the survey or the catalog comp search
+            # (not even from a survey made before the series was loaded)
+            self._say_survey_skipped()
+            self._survey_skipped_now = True
+            survey = None
+        else:
+            survey = self._comp_survey(cands, t_inst, math.isfinite(t_snr0) and t_snr0 < 30)
         if survey is None and self._survey_skipped_now:
             # step 6b (Fable S4): the series' comps are all placed and the survey was skipped: no catalog-only
             # suggestions (unvetted) beside them. Re-review 1: the boxes' colour and brightness hints still need these
@@ -17035,9 +19005,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if not res or res.get("error"):
                 return None
             return self._survey_view(res, cands, t_inst, r, faint)
-        if self._series_comps_all_placed():
-            # step 6b (John 19 Nov): the series' comps are all placed: no survey (Comp health after the run judges
-            # them). Fable S4: below the cache, so a survey already done for this image is still used
+        if self._series_no_survey():
+            # step 6b (John 19 Nov), 2.4.0 fit-in F4 (#72, John 20 Nov): a loaded series: no survey, whether or not
+            # its comps are all placed (Comp health after the run judges them). Fable S4: below the cache, so a
+            # survey already done for this image is still used
             self._say_survey_skipped()
             self._survey_skipped_now = True
             return None
@@ -17262,19 +19233,34 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         threading.Thread(target=work, daemon=True).start()
 
     def _say_survey_skipped(self):
-        """step 6b: one Log line per image and target that the survey was skipped for the series' own comps."""
-        key = (self.preview_path, tuple(self.target_xy or ()))
+        """step 6b: one Log line per image and target that the survey was skipped for the series' own comps.
+        2.4.0 fit-in F4 (#72): for ANY loaded series; a comp that is off this image tonight is named in a plain
+        note (it is not measured tonight and stays in the series)."""
+        off, other = self._series_comps_unplaced()
+        key = (self.preview_path, tuple(self.target_xy or ()), tuple(off), tuple(other))
         if getattr(self, "_survey_skip_said", None) == key:
             return
         self._survey_skip_said = key
-        self.log("Comp survey skipped: the loaded series' comps are all placed on this image, so Run photometry can "
-                 "start at once (Comp health after the run shows how they did).", keep_status=True)
+        if not off and not other:
+            self.log("Comp survey skipped: the loaded series' comps are all placed on this image, so Run photometry "
+                     "can start at once (Comp health after the run shows how they did).", keep_status=True)
+            return
+        text = ("Comp survey and comp suggestions skipped: a series is loaded, and a series keeps its own comps "
+                "(Comp health after the run shows how they did).")
+        if off:
+            text += (f" {', '.join(off)} {'is' if len(off) == 1 else 'are'} not on this image tonight, so "
+                     f"{'it is' if len(off) == 1 else 'they are'} not measured; the name"
+                     f"{'' if len(off) == 1 else 's'} stay{'s' if len(off) == 1 else ''} in the series.")
+        if other:
+            text += (f" {', '.join(other)} {'has' if len(other) == 1 else 'have'} no marker yet: click the star "
+                     "with its box picked, or press Solve again.")
+        self.log(text, keep_status=True)
 
     def _drop_survey_for_series(self) -> bool:
         """step 6b: Run photometry pressed while the survey reads, with the series' comps all placed: the survey is
         called off (it would only change suggestions nobody needs) and the run starts now. True when dropped."""
         cache = getattr(self, "_survey_cache", None)
-        if cache is None or cache.get("state") != "loading" or not self._series_comps_all_placed():
+        if cache is None or cache.get("state") != "loading" or not self._series_no_survey():
             return False
         self._survey_cache = None   # its worker sees this and stops at the next frame
         self.busy_end(cache.pop("tok", None))
@@ -17823,10 +19809,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         for check_note in getattr(answered, "notes", None) or []:   # 2.2.21 (#21, #48)
             self.log(f"Variable-star check: {check_note}")
         if not answered:
-            self.field_check_text.set("Variable-star check: VSX and SIMBAD could not be reached, so the comps were "
-                                      "not checked. Solve again later.")
-            self.log("Variable-star check: VSX and SIMBAD could not be reached; comps and spares were not checked."
-                     + (f" ({answered.vsx_error})" if getattr(answered, "vsx_error", "") else ""))
+            words = self._catalog_retry_later()   # 2.4.0 fit-in F4 (8a, m346): asked again by itself
+            self.field_check_text.set("Variable-star check: VSX and SIMBAD could not be reached, so the comps are "
+                                      "not checked yet. " + words.replace("its stars are added", "the check is made"))
+            self.log("Variable-star check: VSX and SIMBAD could not be reached; comps and spares are not checked "
+                     "yet." + (f" ({answered.vsx_error})" if getattr(answered, "vsx_error", "") else "")
+                     + " " + words.replace("its stars are added", "the check is made"))
             return
         h, w = self.preview.shape
         try:
@@ -17842,15 +19830,32 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             f"; {flagged} of them are labeled stars (red circle), the rest are red × (Show variables). Comps and the "
             "check star are checked by position, whatever catalog you labeled with. Variables are never used as "
             "spares or in the color fit. Hover to see what they are."
-            + (" VSX was not reached, so VSX-only variables are not marked: Solve again later." if no_vsx else "")
+            + (" VSX was not reached, so VSX-only variables are not marked yet; it is asked again by itself."
+               if no_vsx else "")
             + "".join(" " + n for n in (getattr(answered, "notes", None) or [])))
         self.log(f"Variable-star check ({src}): {len(self.variable_marks)} known or suspected variables in the frame; "
                  f"{flagged} labeled star(s) flagged and left out of spares and the color fit."
-                 + (f" VSX not reached ({answered.vsx_error}); Solve again later to check against VSX."
+                 + (f" VSX not reached ({answered.vsx_error}). "
+                    + self._catalog_retry_later().replace("its stars are added", "the VSX check is made")
                     if no_vsx and getattr(answered, "vsx_error", "") else ""))
         self._scan_known_refresh()   # 2.2.19 (#14)
 
     # ---- Discovery mode ---------------------------------------------------------------
+    def _scan_floor_setup(self) -> dict:
+        """2.4.0 fit-in F4 (#115): what the field scan's error floor needs (core.scan_frame_floor), read on the
+        window thread: the telescope aperture and the site for the scintillation term, the field's position for
+        frames whose header has no pointing. A box that is empty or not a number is left out (that term is then 0)."""
+        def num(var):
+            try:
+                v = float(var.get())
+                return v if math.isfinite(v) else None
+            except Exception:
+                return None
+        d_mm, h = num(self.aperture_mm), num(self.elevation)
+        return {"aperture_m": d_mm / 1000.0 if d_mm and d_mm > 0 else None, "altitude_m": h or 0.0,
+                "lat": num(self.lat), "lon": num(self.lon), "ra_hours": num(self.ra_hours),
+                "dec_deg": num(self.dec_deg)}
+
     def _scan_electrons(self, lights, binning, pattern, mode, masters, precalibrated) -> float:
         """2.4.0 step 7a (#91): electrons per image unit for the field scan's per-point errors: the first light's
         EGAIN through core.photon_noise_setup (binning, superpixel, flat), else 1 e-/ADU. The median of a flat-dependent
@@ -18116,7 +20121,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             sky_in = self._num_box(self.sky_in, "Sky in")
             sky_out = self._num_box(self.sky_out, "Sky out")
             if not (0 < radius < sky_in < sky_out):
-                raise ValueError("Need aperture r < sky in < sky out")
+                # 2.4.0 fit-in F3 (x063): the backstop behind the red boxes says what they say
+                raise ValueError(self._aperture_problems()[0] or core.APERTURE_ORDER_TEXT)
             min_p, max_p = float(self.min_period.get()), float(self.max_period.get())
             if self.mode_key == "discovery" and hasattr(self, "disc_min_period"):
                 # 2.2.18 (item 16): Discovery's own period range, on its own page.
@@ -18165,10 +20171,19 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             except Exception:
                 cap = 800
         found_all = core.detect_sources(ref, max_sources=cap, nsigma=max(nsigma, 2.0), min_sep=max(2 * radius, 8.0))
+        # 2.4.0 fit-in F3 (area K, m351 / m352 / m353): what limited this scan is collected here and said where the
+        # result is read: the "Field scan done" Log line, the status line and the results header (result["limits"]).
+        # The lines at the start stay in the Log only (keep_status): hundreds of progress lines follow them.
+        limits = []
         if len(found_all) >= cap:
+            limits.append(f"brightest {cap} measured (limit reached"
+                          + ("; raise Most stars to measure to go fainter)" if discovery else ")"))
             self.log(f"Field scan: the {cap}-star limit was reached, so only the brightest {cap} stars are measured"
-                     + (" (raise \"Most stars to measure\" to go fainter)." if discovery else "."))
+                     + (" (raise \"Most stars to measure\" to go fainter)." if discovery else "."), keep_status=True)
         found = [(x, y) for x, y in found_all if edge <= x < w - edge and edge <= y < h - edge]
+        # 2.4.0 cleanup (F4 card 3, G): why each detected star was not measured, for the Known variables window
+        left_out = [(float(x), float(y), "edge") for x, y in found_all if not (edge <= x < w - edge and edge <= y < h - edge)]
+        cap_reached = len(found_all) >= cap
         crowded = 0
         crowd_test = None
         if discovery and found:
@@ -18178,16 +20193,17 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             try:
                 crowd_test = self._scan_crowding(ref, radius, sky_out, nsigma, cap)
             except Exception as exc:
-                self.log(f"Field scan: crowding test skipped ({type(exc).__name__}: {exc}).")
+                self._scan_no_crowding(limits, exc)
                 crowd_test = None
         if discovery and self.scan_skip_crowded.get() and found and crowd_test is not None:
             try:   # review: a failing crowding test never stops the scan
                 leak = crowd_test(found)
                 keep = [p for p, c in zip(found, leak) if not c >= core.LEAK_CROWDED]
                 crowded = len(found) - len(keep)
+                left_out += [(float(p[0]), float(p[1]), "crowded") for p, c in zip(found, leak) if c >= core.LEAK_CROWDED]
                 found = keep
             except Exception as exc:
-                self.log(f"Field scan: crowding test skipped ({type(exc).__name__}: {exc}).")
+                self._scan_no_crowding(limits, exc)
                 crowd_test = None
         excluded = 0
         if self.scan_excluded:
@@ -18195,6 +20211,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             for x, y in found:
                 if any(math.hypot(x - ex, y - ey) <= max(radius, 4.0) for ex, ey in self.scan_excluded):
                     excluded += 1
+                    left_out.append((float(x), float(y), "excluded"))
                 else:
                     keep.append((x, y))
             found = keep
@@ -18218,7 +20235,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 n_s += 1
                 labels.append(f"S{n_s:03d}")
         if len(xy) < 8:
-            messagebox.showinfo(APP_TITLE, "Fewer than 8 stars found in the frame; a field scan needs more.")
+            # 2.4.0 fit-in F4 (sheet sweep, m354): says what to do
+            messagebox.showinfo(APP_TITLE, "Fewer than 8 stars found in the frame; a field scan needs more. Lower "
+                                           "the Detection threshold (σ) in Scan settings, and check that the frame "
+                                           "is calibrated and in focus.")
             return
         # 2.2.19 (#26): stars kept with a neighbor (box unticked, or watched stars) get a "blended neighbor" caution.
         blended = []
@@ -18313,6 +20333,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     gaia_name[k] = next((n for n in core.star_names(star) if n.startswith("Gaia DR3 ")), "")
         catalog_used = f"catalog {core.band_label(self._band())} (best of AAVSO, APASS, Gaia, Tycho per star)"
         scan_electrons = self._scan_electrons(lights, binning, pattern, mode, masters, precal)   # 2.4.0 step 7a (#91)
+        scan_floor_setup = self._scan_floor_setup()   # 2.4.0 fit-in F4 (#115): scintillation + flat-field floor
         # Fable S6: where the night's suspects file goes is fixed when the scan starts (a Star ID, filter or Output
         # folder changed afterwards does not move it); "points" says whether the scan was on frames or stacks
         suspects_where = {"folder": self.output_dir.get().strip(),
@@ -18344,6 +20365,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 raw_peaks, clips = [], []   # 2.2.19 (#25)
                 meas = []   # 2.3.0 review: per frame (or stack), how many frames' raw cores each count stands on
                 merrs = []   # 2.4.0 step 7a (#91): each star's predicted magnitude error on each frame
+                scan_floors = []   # 2.4.0 fit-in F4 (#115): each frame's error floor (scintillation, flat field)
+                edge_rows = []   # 2.4.0 fit-in F4 (#115 edge rule): where each star's sky ring runs past the edge
                 # 2.3.0 review fix (#54): a stack has no raw pixels; its stars' peaks, raw cores and clipped counts
                 # are its member frames' (kept from the per-frame scan for the same star list)
                 stack_meta = stack_run["meta"] if stack_run else None
@@ -18426,8 +20449,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         # fails half-way can never leave the lists out of step (2.2.1).
                         merr_row = (core.scan_mag_errors(flux, noise, scan_electrons) if noise is not None
                                     else np.full(len(pos), np.nan))
+                        floor_row = core.scan_frame_floor(header, frame_jd, exp, scan_floor_setup)   # F4 (#115)
+                        edge_row = core.scan_near_edge(pos, img.shape, sky_out)
                         rows.append(row)
                         merrs.append(merr_row)
+                        scan_floors.append(floor_row)
+                        edge_rows.append(edge_row)
                         jds.append(frame_jd)
                         rec = stack_core.scan_record(path, frame_jd, exp, reg, side[1])   # 2.3.0 (#54)
                         if members is None:   # 2.3.0 review: what a stack of this frame needs for saturation
@@ -18472,6 +20499,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     if not found["checked"]:
                         recenter_note = self.NO_SCALE_NOTE
                     recenters = found["recenters"]
+                    if found.get("short"):   # 2.4.0 cleanup (E): a move that held under 5 frames, said plainly
+                        self.call_ui(self.log, "  " + core.short_move_text(
+                            found["short"], frame_no=lambda k: core.frame_label(frame_recs[k]["path"])))
                     if recenters:
                         ids, both = {}, np.zeros(len(seg), dtype=int)
                         for k, key in enumerate(zip(seg.tolist(), found["labels"])):
@@ -18505,7 +20535,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 # 2.4.0 step 7a (#91): with each star's own errors, for the excess chi2nu Suspect test
                 merr_all = np.vstack(merrs)
                 stats = core.field_variability(inst, exclude=sorted(saturated),
-                                               merr=merr_all if np.isfinite(merr_all).any() else None)
+                                               merr=merr_all if np.isfinite(merr_all).any() else None,
+                                               floor=scan_floors if len(scan_floors) == len(merr_all) else None,
+                                               near_edge=np.vstack(edge_rows) if len(edge_rows) == len(rows)
+                                               else None)
+                if np.isfinite(merr_all).any() and len(scan_floors) == len(merr_all):   # 2.4.0 fit-in F4 (#115)
+                    floor_line = core.scan_floor_text(scan_floors)
+                    if floor_line:
+                        self.call_ui(self.log, floor_line)
                 ex2 = stats.get("excess_chi2")
                 if ex2 is None:
                     ex2 = np.full(len(labels), np.nan)
@@ -18535,6 +20572,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     "blended": list(blended), "clipped_some": clipped_some,   # 2.2.19 (#25, #26)
                     "ref_path": ref_path,   # 2.2.19 (#14): the frame the positions belong to
                     "stack_frames": frame_recs,   # 2.3.0 (#54)
+                    "limits": list(limits),   # 2.4.0 fit-in F3 (area K): what limited this scan
                 }
                 too_faint = set()
                 limit = mag_limit
@@ -18555,11 +20593,18 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                  and result["mag"][i] > limit}
                 result["too_faint"] = sorted(too_faint)
                 # 2.4.0 step 7a (#91, John 21 Nov): a Suspect at the scatter level OR at the own-errors level
+                n_judged = stats.get("n_chi2")
+                if n_judged is None:
+                    n_judged = stats["n_good"]
+                edge_pts = stats.get("edge_points")
+                result["edge_points"] = ({i: int(edge_pts[i]) for i in range(len(labels)) if int(edge_pts[i]) > 0}
+                                         if edge_pts is not None else {})
                 why = {}
                 for i in range(len(labels)):
                     if (stats["usable"][i] and stats["scatter"][i] >= 0.005 and i not in saturated
                             and i not in too_faint):
-                        level = core.chi2_level(chi2_limit, stats["n_good"][i])   # Fable M1: short runs
+                        # Fable M1: short runs. F4 edge rule: the level follows the points the test judged
+                        level = core.chi2_level(chi2_limit, n_judged[i])
                         reason = core.suspect_reason(float(stats["excess"][i]), float(ex2[i]), excess_limit, level)
                         if reason:
                             why[i] = reason
@@ -18569,7 +20614,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
                 def score(i):
                     return core.suspect_score(float(stats["excess"][i]), float(ex2[i]), excess_limit,
-                                              core.chi2_level(chi2_limit, stats["n_good"][i]))
+                                              core.chi2_level(chi2_limit, n_judged[i]))
                 result["saturated"] = sorted(saturated)
                 if saturated:
                     how = ("a flat-topped (clipped) core" if precal else
@@ -18587,8 +20632,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 result["segments"] = n_segments
                 result["recenters"] = len(recenters)   # 2.4.0 step 8 (#66)
                 result["recenter_note"] = recenter_note   # review M1 / S3: shown in the scan's header
-                # re-review N2: the header counts what the Log counts (a re-center that came back is still one)
-                result["boundaries"] = int(n_fl) + len(recenters)
+                # re-review N2: the header counts what the Log counts (a re-center that came back is still one).
+                # 2.4.0 cleanup (F4 card 3, F): its own keys; "boundaries" is the frame list set below (the header
+                # printed that list, "[(63, 'recenter')]", on a re-center night)
+                result["n_flips"] = int(n_fl)
                 near = [i for i in range(len(labels))
                         if i not in cand and i not in saturated and i not in too_faint and stats["usable"][i]
                         and math.isfinite(stats["excess"][i])]
@@ -18648,7 +20695,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         try:
                             inst, fit, calibrated = core.field_star_colors(stacks[c1], stacks[c2], cat_color[key], frame_ok)
                         except Exception as exc:   # 2.2.16 (item 3): a color failure must not lose the scan
-                            self.call_ui(self.log, f"  Scan color: color fit failed: {type(exc).__name__}: {exc}")
+                            # 2.4.0 fit-in F4 (m365): plain words; the error's type goes to the log file
+                            log_to_file(f"Scan color ({key}): {type(exc).__name__}: {exc}")
+                            self.call_ui(self.log, f"  Scan color: the {key} color fit could not be made ({exc}); "
+                                                   "the scan goes on without that color.")
                             result[key] = None
                             continue
                         old = (saved_cal or {}).get(key)
@@ -18681,22 +20731,36 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         if "VSX" not in sources:   # 2.2.21 (#48): say so, never "not in SIMBAD" as if VSX was asked
                             self.call_ui(self.log, "  Variable-star check: VSX not reached"
                                          + (f" ({sources.vsx_error})" if getattr(sources, "vsx_error", "") else "")
-                                         + "; only SIMBAD was checked.")
+                                         + "; only SIMBAD was checked. Scan again later before reporting a "
+                                           "candidate.")   # 2.4.0 fit-in F4 (sheet sweep, m367)
+                        tol = max(8.0, 3.0 * solution["scale"])
+                        # 2.4.0 cleanup (F4 card 3, G): one entry per star: VSX and SIMBAD (or two VSX names) for the
+                        # same position are merged, so the star is listed (and counted) once
+                        known = core.merge_known_variables(known, tol)
                         result["known"] = [k for k in known
                                            if 0 <= core.sky_to_pixel(k["ra"], k["dec"], solution)[0] < w
                                            and 0 <= core.sky_to_pixel(k["ra"], k["dec"], solution)[1] < h]
-                        tol = max(8.0, 3.0 * solution["scale"])
+                        for k in result["known"]:   # G: where it sits, and why a star there was not measured
+                            kx, ky = core.sky_to_pixel(k["ra"], k["dec"], solution)
+                            k["why_not"] = core.known_not_measured_why(
+                                (kx, ky), left_out, (h, w), edge, max(tol / solution["scale"], 3.0), cap_reached, cap)
                         matches = []
                         for ra, dec in result["radec"]:
                             best = None
                             for k in known:
-                                d = core.sky_separation_arcsec(ra, dec, k["ra"], k["dec"])
-                                if d < tol and (best is None or d < best[0]):
-                                    best = (d, k)
+                                # review M2: a merged star is matched at every catalog's position for it (VSX's can
+                                # sit several arcsec off SIMBAD's), the hit being the merged entry
+                                for pm in (k.get("members") or [k]):
+                                    d = core.sky_separation_arcsec(ra, dec, pm["ra"], pm["dec"])
+                                    if d < tol and (best is None or d < best[0]):
+                                        best = (d, k)
                             matches.append(best[1] if best else None)
                         result["vsx"] = matches
                     except Exception as exc:
-                        self.call_ui(self.log, f"  Variable-star check skipped: {exc}")
+                        # 2.4.0 fit-in F4 (m368): the words of the 'VSX not reached' line, with what to do
+                        self.call_ui(self.log, f"  Variable-star check: not made ({exc}); the stars found are not "
+                                               "checked against VSX or SIMBAD. Scan again later before reporting "
+                                               "a candidate.")
                 self.call_ui(self._scan_done, result, None)
             except Exception as exc:
                 self.call_ui(self._scan_done, None, (str(exc), traceback.format_exc()))
@@ -18722,7 +20786,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         try:   # 2.3.0 (#54): the scan on the stacks keeps the per-frame scan for the Points switch
             self._stack_scan_done(result)
         except Exception as exc:
-            self.log(f"  (stacking step skipped: {type(exc).__name__}: {exc})")
+            log_to_file(f"scan of the stacks skipped: {type(exc).__name__}: {exc}")
+            # 2.4.0 fit-in F4 (m371): plain words; the error's type goes to the log file only
+            self.log(f"  The scan of the stacks was skipped ({exc}); "
+                     "the per-frame scan is complete.")
         saved_err = ""
         if self.mode_key == "discovery":
             try:   # 2.4.0 step 7a (#92): the night's Suspects kept beside its results (and earlier by-hand ones back)
@@ -18735,17 +20802,27 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         src = core.check_sources_text(result.get("vsx_sources") or ["VSX"])   # 2.2.21 (#48)
         by = result.get("suspect_by") or {}
         n_err = sum(1 for v in by.values() if v == "own errors")
+        limits = scan_limits_text(result)   # 2.4.0 fit-in F3 (area K): said with the result, not before the scan
         self.log(f"Field scan done: {len(result['labels'])} stars, {result['frames']} frames, {n} suspect(s)"
                  + (f" ({n_err} by their own error bars only)" if n_err else "")
                  + (f", {known} already known ({src})" if result.get("vsx") is not None
-                    else ", no sky positions (run Solve for the VSX/SIMBAD check)"))
-        self.status.set(f"Field scan: {n} suspect(s)."
+                    else ", no sky positions (run Solve for the VSX/SIMBAD check)")
+                 + (f". Limits: {limits}." if limits else ""))
+        self.status.set(f"Field scan: {n} suspect(s)." + (f" Limits: {limits}." if limits else "")
                         + (f" Suspects file not written ({saved_err})." if saved_err else ""))   # Fable N1
         if self.mode_key == "discovery":
             self._show_scan_on_output(result)
             self.show_step(STEP_OUTPUT)
         else:
             ScanWindow(self, result)
+
+    def _scan_no_crowding(self, limits: list, exc) -> None:
+        """2.4.0 fit-in F3 (m353 / m352): the crowding test could not run: one Log line (the Log's own, keep_status)
+        and one entry in the scan's limits, whichever of the two steps failed."""
+        words = "crowding not tested: check suspects on the image"
+        if words not in limits:
+            limits.append(words)
+            self.log(f"Field scan: crowding test skipped ({type(exc).__name__}: {exc}).", keep_status=True)
 
     def _page_discovery_output(self):
         page_host = page_scroll.PageScroll(self.pages)   # 2.4.0 F1c (#109): scrolls when too short
@@ -18755,9 +20832,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.discovery_host = ttk.Frame(card, style="Card.TFrame")
         self.discovery_host.pack(fill=BOTH, expand=True)
         self._discovery_placeholder()
-        nav = ttk.Frame(card, style="Card.TFrame")
-        nav.pack(fill=X, side="bottom", pady=(4, 0))
-        ttk.Button(nav, text="Back", command=lambda: self.show_step(STEP_PHOTO)).pack(side=RIGHT, padx=8, pady=4)
+        # 2.4.0 fit-in F3 (F2-e): one Back, on the Results row (placeholder and results alike), as on the Variables
+        # Output page; the page-level Back under it is gone
         return page_host
 
     def _discovery_placeholder(self):
@@ -18882,24 +20958,32 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     MARKER_STEP = "Markers before Run photometry"
 
+    MARKER_SNAP_FAR = 1.0   # x the aperture radius: a snap that would move a marker further than this is asked first
+
     def _warn_marker_offsets(self, radius: float) -> list:
-        """2.2.18 (item 5): before photometry, say in the Log when the frames would be measured off a marked star's
-        center (core.marker_offset follows what reduce_frame does: its own centring, refused beyond the jump limit).
-        Every frame is then measured beside the star and it reads faint (HD 219134, 2.2.17 rebuild: a check 9 px off
-        read 2.2 mag faint). Returns [(label, offset px)] of the markers it warned about. Never blocks the run."""
+        """2.2.18 (item 5): before photometry, find the markers the frames would be measured off-centre at
+        (core.marker_offset follows what reduce_frame does: its own centring, refused beyond the jump limit). Every
+        frame is then measured beside the star and it reads faint (HD 219134, 2.2.17 rebuild: a check 9 px off read
+        2.2 mag faint).
+        2.4.0 fit-in F4 (m378; John 26 Nov, call 3): such a marker is RE-CENTRED by itself (snapped to the star
+        there) with a plain note, and the run goes on with it. Only a snap that would move the marker FAR (more than
+        MARKER_SNAP_FAR x the aperture radius: it could be another star) is asked first; "Leave it" keeps the old
+        ⚠ finding. A faint star marked on purpose in a brighter one's wing is still left alone and only noted.
+        Returns [(label, offset px)] of the markers left off-centre. Never blocks the run."""
         if self.preview is None or not self.preview_is_debayered:
             return []
         seeing = self._seeing()
         fwhm = seeing if math.isfinite(seeing) else None
-        rows = [("Target", self.target_xy, "gauss")] + [(role_label(r), getattr(self, f"{r}_xy"), "dip")
-                                                        for r in COMP_ROLES] + [("Check", self.check_xy, "dip")]
-        warned = []
+        rows = [("target", "Target", self.target_xy, "gauss")] \
+            + [(r, role_label(r), getattr(self, f"{r}_xy"), "dip") for r in COMP_ROLES] \
+            + [("check", "Check", self.check_xy, "dip")]
+        warned, snapped = [], []
         # 2.4.0 step 4 (#71): each off-center marker is a finding of its own (Findings panel), replaced on the next
         # Run; near the frame edge the line says how far the marker is from it (step 3's margin, #78).
         store = getattr(self, "findings", None)
         if store is not None:
             store.drop_step(self.MARKER_STEP)
-        for label, xy, wing in rows:
+        for role, label, xy, wing in rows:
             if xy is None:
                 continue
             try:
@@ -18915,19 +20999,43 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                          f"{info['y']:.1f}). The marker looks like a faint star beside it, measured where it is marked; "
                          "if that is not the star you meant, clear it and click again.")
                 continue
+            far = info["offset"] > self.MARKER_SNAP_FAR * radius
+            move = True
+            if far:
+                try:
+                    move = ask_choice(
+                        self, APP_TITLE,
+                        f"The {where} is {info['offset']:.1f} px from the nearest star, at ({info['x']:.1f}, "
+                        f"{info['y']:.1f}). That is further than the aperture radius ({radius:g} px), so it may be "
+                        "another star than the one you meant.\n\nMove the marker onto that star? (Leave it: the "
+                        "frames are measured where it is marked, beside the star, and it reads faint.)",
+                        [("move", "Move it onto that star"), ("leave", "Leave it")], safe="leave") == "move"
+                except Exception:
+                    move = False
+            if move:
+                setattr(self, f"{role}_xy", (float(info["x"]), float(info["y"])))
+                snapped.append(label)
+                self.log(f"{label} marker re-centred on its star before the run: moved {info['offset']:.1f} px, from "
+                         f"({xy[0]:.1f}, {xy[1]:.1f}) to ({info['x']:.1f}, {info['y']:.1f}).", keep_status=True)
+                continue
             warned.append((label, info["offset"]))   # 2.3.6 (audit fix, m377): only real off-center markers
             edge = self._edge_text(xy) if label != "Target" else ""
             text = (f"⚠ {where} is {info['offset']:.1f} px from the center of the star there ({info['x']:.1f}, "
                     f"{info['y']:.1f})" + (f"; the stars are {fwhm:.1f} px across (FWHM)" if fwhm else "")
                     + (f"; the marker is {edge}" if edge else "")
-                    + ". The frames would be measured beside the star, so it would read faint. Clear it and click the "
-                      "star again (zoom in first) if that is not intended.")
+                    + ". Left where it is, as chosen: the frames are measured beside the star, so it reads faint. "
+                      "Clear it and click the star again (zoom in first) if that is not intended.")
             self.log(text, finding=False)
             if store is not None:
                 store.add("warn", text, step=self.MARKER_STEP, where="Before Run photometry")
-        if warned:
-            self.status.set("Check the Log: " + ", ".join(label for label, _o in warned)
-                            + (" is" if len(warned) == 1 else " are") + " marked off the center of the star.")
+        if snapped:
+            try:
+                self.refresh_preview()
+                self.update_star_panel()
+            except Exception:
+                traceback.print_exc()
+        # 2.4.0 fit-in F3 (m379, display half): no "Check the Log: …" status pointer: each line above is a finding,
+        # so the job summary and the Findings panel point at it (the run overwrote the status line at once anyway)
         return warned
 
     def _markers_in_order(self) -> bool:
@@ -18991,19 +21099,22 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                          + ", ".join(f"{label} {name}" for _r, label, name in mine) + ".", keep_status=True)
         if ghosts:
             listing = "\n".join(f"  • {label}: {name}" for _r, label, name in ghosts)
-            answer = messagebox.askyesnocancel(
-                APP_TITLE,
-                "These have a name in the Stars panel but no marker on this image, so they would not be measured:\n"
-                f"{listing}\n\nYes: clear those names and continue.\nNo: continue and leave them as they are.\n"
-                "Cancel: stop, so you can mark them.")
-            if answer is None:
+            # 2.4.0 fit-in F3 (m275 / m382): one question with two answers (the slot shows a plain hint until
+            # then); the third answer, run and leave the names, is gone
+            if ask_choice(
+                    self, APP_TITLE,
+                    "These have a name but no marker on this image, so they would not be measured:\n"
+                    f"{listing}",
+                    [("run", "Run without them (names cleared)"), ("stop", "Stop to mark them")],
+                    safe="stop") != "run":
                 return False
-            if answer:
-                for role, _label, _name in ghosts:
-                    self.clear_mark(role, redraw=False)
-                self._update_pick_label()
-                self.refresh_preview()
-                self.update_star_panel()
+            for role, _label, _name in ghosts:
+                self.clear_mark(role, redraw=False)
+            self._update_pick_label()
+            self.refresh_preview()
+            self.update_star_panel()
+            self.log("Run without (names cleared, no marker on this image): "
+                     + ", ".join(f"{label} {name}" for _r, label, name in ghosts) + ".", keep_status=True)
         return True
 
     def run_photometry(self, only=None, night: str = "", stack_run=None):
@@ -19024,7 +21135,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._run_after_survey = False
         self._remeasure = None
         self._unreadable_said = set()   # 2.4.0 (#94): each unreadable frame is named once per run
-        self._typed_site_check(action="Run photometry")   # 2.3.2 (item 1)
+        # 2.4.0 fit-in F4 (nit): a run restarted by a mode switch (_rerun_in_mode) keeps the answers just given
+        answered = bool(getattr(self, "_rerun_answered", False)) and only is None and stack_run is None
+        self._rerun_answered = False
+        if not answered:
+            self._typed_site_check(action="Run photometry")   # 2.3.2 (item 1)
         self._prune_rejected()   # 2.2.19 (#20)
         self._run_mount = None   # 2.2.18 (item 8): set once the run starts (below)
         if stack_run:
@@ -19053,9 +21168,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         except Exception:
             traceback.print_exc()
         self._camera_folders_snapshot(folders=False)   # step 4 review (M2): the sizes and limits this night is run with
-        if not self._aperture_sane():
+        if not answered and not self._aperture_sane():
             return
-        if not self._markers_in_order():
+        if not answered and not self._markers_in_order():
             return
         if only is not None:
             self._series_mode_answered = True   # 2.3.0 (#50): the frames go into the open night, in its mode
@@ -19107,7 +21222,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             sky_in = self._num_box(self.sky_in, "Sky in")
             sky_out = self._num_box(self.sky_out, "Sky out")
             if not (0 < radius < sky_in < sky_out):
-                raise ValueError("Need aperture r < sky in < sky out")
+                # 2.4.0 fit-in F3 (x063): the backstop behind the red boxes says what they say
+                raise ValueError(self._aperture_problems()[0] or core.APERTURE_ORDER_TEXT)
             for star in comps + ([check] if check is not None else []):
                 if math.hypot(star.x - target.x, star.y - target.y) < radius:
                     raise ValueError(f"{star.name} is marked on top of the target. Select it and click a different star.")
@@ -19435,6 +21551,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # across a flip with a frame that is not used.
         rebase_from = self.preview_path if (self.preview_path and self.preview_path not in lights
                                            and self.preview_path in self.rejected) else None
+        # 2.4.0 fit-in F4 (step 8 nit N3): the frame this run's alignments are measured against (session only)
+        self._run_ref_frame = (lights[0] if (rebase_from is not None and lights) else self.preview_path) or ""
         # 2.2.19 (#9): frames the reference search found without the target (they are skipped and listed).
         known_missing = self._target_missing_now(lights)   # 2.2.19 (r2: M1): only for the target it was found for
         edge_margin = radius + 1.0   # the target's aperture must be on the frame (a clipped sky ring is measured as before)
@@ -19455,8 +21573,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         turn_paths, turn_jd = [], []   # 2.3.0 (item 10): each angle's frame and time
         skipped = []      # 2.3.0 (#50): [{"path", "why", "comps", "target"}]
         self._run_skipped, self._run_night_out, self._run_flip_like = [], {}, []
+        self._run_night_why, self._run_night_use, self._run_night_few = {}, {}, {}   # 2.4.0 fit-in F4 (#79 item 4)
         if len(ref_sources) < 3:
-            self.log("⚠ Too few stars found on the reference frame to align frames. Positions will not follow drift.")
+            self.log("⚠ Too few stars found on the reference frame to align frames. Positions will not follow drift. "
+                     "Use a frame with more stars as the reference (reject this one on the Blink page), or check "
+                     "the focus and exposure.")   # 2.4.0 fit-in F4 (sweep): what to do
         if stack_run is not None:   # 2.3.0 (#54): the series' comp layout is put back when the stacks are done
             stack_run["saved"] = {"prev_stars": getattr(self, "_prev_stars", ([], "")),
                                   "comps_used": list(self.comps_used), "check_used": self.check_used}
@@ -19546,6 +21667,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             cancelled = False
             if rebase_from is not None and lights:
                 # 2.2.19 (#24): carry the markers to the first kept frame and use it as the reference.
+                # 2.4.0 fit-in F4 (nit, John 15 Nov): the busy bar says so while it is set up
+                self.call_ui(self._job_words, f"Setting up the reference (frame {core.frame_label(lights[0])})…")
                 try:
                     raw0, head0, cal0 = stack_load_frame(lights[0], binning, masters)   # 2.3.0 (#54): or a stack
                     new_ref = core.debayer(cal0, pattern, mode)
@@ -19632,12 +21755,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         last_good["sources"] = frame_sources
                         last_good["reg"] = reg
                         if not reg.get("flipped"):
-                            turns.append(float(reg.get("angle", 0.0)))
+                            frame_turn = float(reg.get("angle", 0.0))
+                            turns.append(frame_turn)
                             turn_paths.append(path)   # 2.3.0 (item 10): which frame each angle belongs to
                             try:
                                 turn_jd.append(float(core.mid_jd(header)))
                             except Exception:
                                 turn_jd.append(float("nan"))
+                    else:
+                        frame_turn = None
                     f_target = core.move_star(target, reg, data.shape)
                     fh, fw = data.shape[:2]
                     if not (edge_margin <= f_target.x < fw - edge_margin and edge_margin <= f_target.y < fh - edge_margin):
@@ -19718,7 +21844,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                 # field_defocus of their own, which cost ~0.5 s each and could decide otherwise)
                                 core.seed_field_defocus(img, defocus if donut else False)
                             chan_imgs[ch] = img
-                            chan[ch] = core.channel_inst_mags(img, stars_tc, radius, sky_in, sky_out, exp)
+                            chan[ch] = core.channel_inst_mags(img, stars_tc, radius, sky_in, sky_out, exp,
+                                                              ring_rule_from=1)   # #119: not the target
                         if cal_xy is not None and (i - 1) % cal_step == 0:
                             try:
                                 pos = core.move_points(cal_xy, reg, data.shape)
@@ -19752,6 +21879,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         )
                     else:
                         shift_text = ""
+                    obs._turn = frame_turn if (reg is not None and not reg.get("flipped")) else None   # F4 (8d)
                     obs._stack_reg = reg   # 2.3.0 (#54): the frame's drift, for the Stack step (not saved)
                     if stack_meta and path in stack_meta:
                         # 2.3.0 (#54): a stack's raw peaks and pier side are its frames'
@@ -19782,21 +21910,33 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     skipped.append({"path": p, "why": f"{target.name} is not on this frame", "comps": [],
                                     "target": True})
             self._run_skipped = sorted(skipped, key=lambda s: lights.index(s["path"]) if s["path"] in lights else 0)
-            if any(o.comp_drop for o in night_points):
-                # 2.3.0 (#50): frames measured without some of their comps are put on the night's ensemble scale
-                # (each comp to its own median offset; night_ensemble), so the light curve has no step there.
+            over_lin = (linear_limit is not None and math.isfinite(linear_limit) and not stack_run and any(
+                (v is not None and math.isfinite(float(v)) and float(v) >= linear_limit)
+                for o in night_points for c in comps for v in [(o.raw_peaks or {}).get(c.name)]))
+            if any(o.comp_drop for o in night_points) or over_lin:
+                # 2.4.0 fit-in F4 (#79 item 4, m218; RESULTS-CHANGING): ONE comp set per night. A comp missing from
+                # any frame (off the frame edge) or over the linear limit in any frame is left out of the whole
+                # night; every frame is the plain mean of the same comps. (2.3.0 #50 tied the part-night comp in.)
                 try:
                     names = [c.name for c in comps]
                     cat = {c.name: float(c.catalog_mag) for c in comps}
                     no_std = [o.check_std is None for o in night_points]   # a check without catalog V stays so
-                    res = core.recompute_with_comps(night_points, names, names, cat)
+                    res = core.recompute_with_comps(night_points, names, names, cat,
+                                                    linear_limit=None if stack_run else linear_limit)
                     for o, none in zip(night_points, no_std):
                         if none:
                             o.check_std = None
                     core.fill_comp_flux(night_points, names, cat)
                     self._run_night_out = (res.get("night_out") or {})
+                    self._run_night_why = (res.get("night_why") or {})
+                    self._run_night_use = (res.get("night_use") or {})
+                    self._run_night_few = (res.get("night_few") or {})
+                    core.clear_out_comp_flags(night_points, [n for v in self._run_night_use.values() for n in v],
+                                              names, sat_limit)
                 except Exception as exc:
-                    self.call_ui(self.log, f"⚠ Comps left out of some frames: their re-derivation was skipped ({exc}).")
+                    self.call_ui(self.log, f"⚠ Comps left out of the night: the magnitudes could not be worked out "
+                                           f"again without them ({exc}). Run photometry again; if it comes back, "
+                                           "leave that comp out with Use comps… (Output page).")
             # 2.2.19 (#9, #30, #24, #16): what the run found about the target's frames, centring and peaks
             try:
                 # 2.3.0 (#54): not again on the stacks (their values are sums, not raw counts; the frames had them)
@@ -19805,6 +21945,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     self.call_ui(self.log, line)
             except Exception as exc:
                 self.call_ui(self.log, f"  (centring and peak notes skipped: {type(exc).__name__}: {exc})")
+            if altaz and not stack_run:
+                try:   # 2.4.0 fit-in F4 (m031): the zenith keyhole, only when frames there really are smeared
+                    key_line = self.keyhole_note(night_points)
+                    if key_line:
+                        self.call_ui(self.log, "⚠ " + key_line)
+                except Exception as exc:
+                    log_to_file(f"Zenith keyhole note skipped: {type(exc).__name__}: {exc}")
             flip_like = []
             if turns and altaz:
                 # 2.3.0 (item 10): a ~180° turn in one frame gap on an "alt-az" night is a meridian flip (HD 189733 b,
@@ -19812,8 +21959,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 labs = core.frame_labels_for(list(turn_paths))
                 flip_like = core.flip_like_turns(list(turns), labs, list(turn_jd))   # sorted by time inside
                 self._run_flip_like = flip_like
-                for fl in flip_like:
-                    self.call_ui(self.log, "⚠ " + self.flip_like_text(fl))
+                if flip_like:
+                    # 2.4.0 fit-in F4 (#79 item 8d, x016; RESULTS-CHANGING): the half-turn is a meridian flip: the
+                    # frames turned against the reference frame are the flip segment (as reg["flipped"] marks them
+                    # on a German mount), so the fit's flip step, Comp health and the segments all see it.
+                    n_flip = core.mark_flip_by_turn(night_points)
+                    for fl in flip_like:
+                        self.call_ui(self.log, "  " + self.flip_like_text(fl))
+                    self.call_ui(self.log, f"  {n_flip} frame{'s' if n_flip != 1 else ''} marked as the flip segment.")
             if turns:
                 # 2.2.18 (item 8): how far the field turned on the sensor through the night.
                 unwrapped = np.degrees(np.unwrap(np.radians(turns)))   # review: a turn across ±180° is not 360°
@@ -19857,8 +22010,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     color_info = {"fits": fits, "used": used, "frames": n_frames, "saved": saved_cal,
                                   "catalogs": color_catalogs}   # 2.2.14 (item 1)
                 except Exception as exc:
-                    self.call_ui(self.log, f"Color calibration: color fit failed: {type(exc).__name__}: {exc} — "
-                                           "continuing without the color term.")
+                    # 2.4.0 fit-in F4 (m422, m428): one wording; the error's type goes to the log file
+                    log_to_file(f"Color calibration: {type(exc).__name__}: {exc}")
+                    self.call_ui(self.log, self.COLOR_FIT_FAILED.format(why=exc))
                     color_info = None
             self.call_ui(done_cb, night_points, mode, color_info)
 
@@ -19957,9 +22111,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 o.jump = 0
             self._run_note(self.NO_SCALE_NOTE)
             return []
+        short = []
         try:
             found = core.mark_recenters(night_points, [getattr(o, "_stack_reg", None) for o in night_points],
-                                        scale, factor)
+                                        scale, factor, out_short=short)
         except Exception as exc:
             for o in night_points:
                 o.jump = 0
@@ -19980,6 +22135,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                      "flip, so the stars sit on other pixels from there on. The frames after it are a new segment, "
                      "like the frames after a flip: the night table shows the step there (Flip/re-center step), and "
                      "'Line up segments' or 'Line up flip/re-center only (keep nights)' takes it out.")
+        if short:
+            # 2.4.0 cleanup (F4 card 2, E): a real move that held under 5 frames (GSC 03308-00462 13 Nov, frames
+            # 95-97, 64") is no segment of its own, and was not said anywhere: one plain line, on the page and in the Log
+            labels = {}
+            for m in short:
+                for k, o in zip(m["frames"], m["points"]):
+                    labels[k] = core.frame_label(o.path) or os.path.basename(o.path)
+            line = core.short_move_text(short, frame_no=lambda k: labels.get(k, k + 1))
+            self._run_note(line)   # (cleanup regression N2: _run_note writes the Log line; a self.log here doubled it)
         return found
 
     def _photometry_done(self, night_points, mode, color_info=None, cancelled=False, error=None):
@@ -20033,6 +22197,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         except Exception as exc:
             log_to_file(f"Sky-dominance check skipped: {type(exc).__name__}: {exc}")
 
+    # 2.4.0 fit-in F4 (m422, m428): the one line for a color fit that failed during a run
+    COLOR_FIT_FAILED = ("⚠ The color fit could not be made ({why}), so the night goes on without the color term: "
+                        "the magnitudes are not color-corrected. Run photometry again; if it fails again, untick "
+                        "Also measure R and B.")
+
     def _photometry_done_body(self, night_points, mode, color_info=None, cancelled=False, error=None) -> bool:
         """The done-step; True when the run's points went into the series (its findings then go with them)."""
         remeasure, self._remeasure = getattr(self, "_remeasure", None), None   # 2.3.0 (#50)
@@ -20043,7 +22212,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if cancelled:
             if error:   # 2.2.16 (item 3): the worker hit an error outside the per-frame guard
                 self._progress_end("Stopped by an error; nothing was added.")
-                self.log(f"✖ Photometry stopped by an error ({error}). Nothing was added to the series.")
+                self.log(f"✖ Photometry stopped by an error ({error}). Nothing was added to the series. Press Run "
+                         "photometry again; if it stops again, send the log file (Show log) with a bug report.")
                 self._restore_series_catalog(stars=True)
                 return
             self._progress_end("Canceled; nothing was added.")
@@ -20059,6 +22229,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             messagebox.showerror(APP_TITLE, "No frames produced a magnitude. The Calibrate page log says why each frame was skipped.")
             return
         night = f"JD{math.floor(night_points[0].jd)}"
+        # step 8 nit N3: which reference frame this night's alignments (and so its re-center segments) stand on
+        self.__dict__.setdefault("_night_ref_frame", {})[night] = getattr(self, "_run_ref_frame", "")
         self._run_comps = list(self.comps_used)   # 2.3.0 (item 10): the run's own comps, before any series layout
         # 2.2.7: new photometry is what the Transit fit page should show: drop an EXOTIC report left loaded there.
         if getattr(self, "transit_page", None) is not None and self.transit_page.report is not None:
@@ -20079,7 +22251,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             try:   # 2.2.16 (item 3): a bad color record must not lose the night
                 self._record_color_calibration(night, color_info)
             except Exception as exc:
-                self.log(f"⚠ Color fit failed: {type(exc).__name__}: {exc} — continuing without the color term.")
+                log_to_file(f"Color record: {type(exc).__name__}: {exc}")
+                self.log(self.COLOR_FIT_FAILED.format(why=exc))   # 2.4.0 fit-in F4 (m422, m428): one wording
         append = False
         plan = None
         same_mode = not self.series_mode or self.series_mode == self.mode_key or self.series_mode_unknown   # 2.2.14
@@ -20201,12 +22374,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                      "for another star, use New reduction on the Input page.")
         elif self.active_comps and set(self.active_comps) != set(self.comps_used):
             try:
-                result = core.recompute_with_comps(night_points, self.active_comps, self.comps_used, self._comp_catalog(),
+                result = self._recompute_with_comps(night_points, self.active_comps, self.comps_used, self._comp_catalog(),
                                                    self._star_aliases())
                 self.log(f"Applied the chosen comps ({', '.join(self.active_comps)}) to {night}"
-                         + (f"; {result['missing']} frame(s) lack one of them and are flagged nocomp." if result["missing"] else "."))
+                         + (f"; {result['missing']} frame(s) have none of them and are flagged nocomp." if result["missing"] else "."))
+                self._night_out_log(result)   # 2.4.0 fit-in F4 (#79 item 4)
             except ValueError as exc:
-                self.log(f"⚠ Could not apply the chosen comps to {night}: {exc}")
+                # 2.4.0 fit-in F4 (m435): what to do
+                self.log(f"⚠ Could not apply the chosen comps to {night}: {exc}. The night keeps the comps it was "
+                         "measured with; open Use comps… (Output page) and pick comps this night has.")
         self.legacy_mixed.discard(night)
         self.series_mode = self.mode_key
         self.series_mode_unknown = False   # 2.2.14 (item 19): the file records the mode from now on
@@ -20245,9 +22421,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self._refresh_period()
         self._log_zero_point_check(night)   # 2.2.14 (item 10)
         self._noise_note(night_points)
-        # 2.3.1 (nit): one pop-up for the edge problems and the frames left out (two came one after the other)
-        edge_lines = self._warn_edges(night, night_points)
-        self._warn_run_skips(night, edge_lines)   # 2.3.0 (#50, item 10): on screen, not only in the log
+        # 2.4.0 fit-in F3 (area F, John's call 2): one end-of-run summary, no box: one line per problem star in the
+        # Log and the Findings panel, which opens by itself when there is something to see
+        self._run_summary(night, night_points)
         try:
             self._stack_after_run(night, night_points)   # 2.3.0 (#54): noise check, Stack row
         except Exception as exc:
@@ -20265,11 +22441,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             why = self._flip_step_suspect(night_points, night)
             if why and why.get("text"):
                 step = why["step"]
+                # 2.4.0 cleanup (step 8 N6): a re-center step is held the same way as a flip step
+                rc = why.get("kind") == core.STEP_RECENTER
+                what, at = ("re-center step", "re-center") if rc else ("meridian-flip step", "flip")
                 save_now = ask_no(
-                    APP_TITLE, f"This night's meridian-flip step is {step:+.3f} mag ⚠ (the frames after the flip "
+                    APP_TITLE, f"This night's {what} is {step:+.3f} mag ⚠ (the frames after the {at} "
                                f"read {abs(step):.3f} mag {'fainter' if step > 0 else 'brighter'} than those before), "
                                f"and {why['text']}.\n\n"
-                               "That is usually an aperture problem at the flip, not the star (see the Log).\n\n"
+                               f"That is usually an aperture problem at the {at}, not the star (see the Log).\n\n"
                                f"Save {os.path.basename(self.series_path)} with this night now?\n"
                                "Yes saves it. No keeps the night on screen but leaves the file on disk as it was "
                                "(Save series keeps it later; Remove night… takes it out).")
@@ -20282,13 +22461,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         rec = dict(cand) if cand.get("night") == night else {"night": night, "points": []}
                         rec["stamp"] = self._hold_stamp()
                         rec["logged"] = False
+                        rec["kind"] = "re-center" if rc else "flip"   # 2.4.0 cleanup: the lines name the step
                         holds[night] = rec
-                    self.log(f"Not auto-saved: the night's flip step is {step:+.3f} mag. "
+                    self.log(f"Not auto-saved: the night's {'re-center' if rc else 'flip'} step is {step:+.3f} mag. "
                              f"{os.path.basename(self.series_path)} on disk is unchanged; Save series to keep the night.")
                     self.update_series_status()
             elif why is not None and why.get("step") is not None:
-                self.log(f"Flip step {why['step']:+.3f} mag on this night; the check star and the comps show no "
-                         "aperture problem at the flip, so the series was saved as usual.")
+                at = "re-center" if why.get("kind") == core.STEP_RECENTER else "flip"
+                self.log(f"{at.capitalize()} step {why['step']:+.3f} mag on this night; the check star and the comps "
+                         f"show no aperture problem at the {at}, so the series was saved as usual.")
         if save_now:
             # 2.3.5 (review r2 S2): a held night run again and saved (Yes, or no flip step this time) is no longer held.
             if self._series_holds().pop(night, None) is not None:
@@ -20309,34 +22490,56 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         when it has one that looks like the star (no reason to stop the save); {"step", "text"} with the reason when
         it looks like an aperture problem: the check star's step is also over the mark and at least half the
         target's, or the run saw comp and check jump together at the flip (_run_star_notes), or (no check star) the
-        step is over 5 x the night's point-to-point scatter."""
+        step is over 5 x the night's point-to-point scatter.
+        2.4.0 cleanup (step 8 N6, John 27 Nov): a re-center step (a pointing jump without a flip, #66) is held the
+        same way: the flip step is looked at first, then the largest re-center step over the mark; the result says
+        which ("kind": "flip" or "re-center")."""
         try:
             use = [not o.flag for o in night_points]
-            steps = core.flip_offsets(night_points, [o.mag for o in night_points], use=use)
-            step = (steps.get(night) or {}).get("offset")
+            steps = core.night_steps(night_points, [o.mag for o in night_points], use=use).get(night) or []
         except Exception:
             return None
-        if step is None or not math.isfinite(step) or abs(step) <= core.FLIP_STEP_MARK:
+        big = [st for st in steps if st.get("offset") is not None and math.isfinite(st["offset"])
+               and abs(st["offset"]) > core.FLIP_STEP_MARK]
+        if not big:
             return None
-        if getattr(self, "_last_flip_signature", False):
-            return {"step": step, "text": "the comp and check apertures jumped together at the flip"}
+        # review S1: every step over the mark is judged (the flip first, then the re-centers from the largest), and
+        # the first with a reason holds the save; a benign step no longer hides a suspicious one
+        big.sort(key=lambda x: (x["kind"] != core.STEP_FLIP, -abs(x["offset"])))
         kvals = [o.check_std if o.check_std is not None else float("nan") for o in night_points]
-        if any(math.isfinite(v) for v in kvals):
+        has_check = any(math.isfinite(v) for v in kvals)
+        ksteps = []
+        if has_check:
             try:
-                kstep = (core.flip_offsets(night_points, kvals, use=use).get(night) or {}).get("offset")
+                ksteps = core.night_steps(night_points, kvals, use=use).get(night) or []
             except Exception:
-                kstep = None
-            if kstep is not None and math.isfinite(kstep) and abs(kstep) > core.FLIP_STEP_MARK \
-                    and abs(kstep) >= 0.5 * abs(step):
-                return {"step": step, "text": f"the check star steps too ({kstep:+.3f} mag)"}
-            return {"step": step, "text": ""}
+                ksteps = []
+        mags = np.array([o.mag for o, u in zip(night_points, use) if u and math.isfinite(o.mag)])
+        p2p = (1.4826 * float(np.median(np.abs(np.diff(mags)))) / math.sqrt(2.0)) if mags.size >= 6 else 0.0
+        for st in big:
+            step, kind = st["offset"], st["kind"]
+            if kind == core.STEP_FLIP and getattr(self, "_last_flip_signature", False):
+                return {"step": step, "kind": kind, "text": "the comp and check apertures jumped together at the flip"}
+            if has_check:
+                # review nit: the check's step across the SAME two parts as the target's
+                kstep = next((k["offset"] for k in ksteps
+                              if k["part"] == st["part"] and k.get("prev") == st.get("prev")), None)
+                if kstep is not None and math.isfinite(kstep) and abs(kstep) > core.FLIP_STEP_MARK \
+                        and abs(kstep) >= 0.5 * abs(step):
+                    return {"step": step, "kind": kind, "text": f"the check star steps too ({kstep:+.3f} mag)"}
+            elif p2p > 0 and abs(step) > 5.0 * p2p:
+                return {"step": step, "kind": kind,
+                        "text": f"there is no check star, and the step is {abs(step) / p2p:.0f} × the night's "
+                                "point-to-point scatter"}
+        return {"step": big[0]["offset"], "kind": big[0]["kind"], "text": ""}
         mags = np.array([o.mag for o, u in zip(night_points, use) if u and math.isfinite(o.mag)])
         if mags.size >= 6:
             p2p = 1.4826 * float(np.median(np.abs(np.diff(mags)))) / math.sqrt(2.0)
             if p2p > 0 and abs(step) > 5.0 * p2p:
-                return {"step": step, "text": f"there is no check star, and the step is {abs(step) / p2p:.0f} × the "
-                                              "night's point-to-point scatter"}
-        return {"step": step, "text": ""}
+                return {"step": step, "kind": kind,
+                        "text": f"there is no check star, and the step is {abs(step) / p2p:.0f} × the night's "
+                                "point-to-point scatter"}
+        return {"step": step, "kind": kind, "text": ""}
 
     # ---- 2.2.15 (item 1): planet transits in a Variables campaign -------------------------------------------
     PLANET_RETRY_S = 600.0   # a failed lookup (offline, unknown star) is tried again after this long
@@ -20542,8 +22745,18 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return
         if not planets or self.series_mode != "variables":
             if user:
-                self.status.set("Planet transits: no transiting planet with an ephemeris was found for the Star ID "
-                                "(or the NASA Exoplanet Archive could not be reached).")
+                # 2.4.0 fit-in F4 (m448): "none listed" and "the Archive did not answer" are told apart
+                star = (ctx or {}).get("star_text") or self.star_id.get().strip()
+                how = tcore.nea_last_status(star)
+                if planets is None and how == "no answer":
+                    self.status.set(f"✖ Planet transits: the NASA Exoplanet Archive did not answer, so {star}'s "
+                                    "planets could not be checked. Press Planet transits… again in a minute.")
+                elif planets is not None or how in ("ok", "unknown"):
+                    self.status.set(f"Planet transits: the NASA Exoplanet Archive lists no transiting planet with "
+                                    f"an ephemeris for {star}, so there is nothing to leave out.")
+                else:
+                    self.status.set("Planet transits: no transiting planet with an ephemeris was found for the Star "
+                                    "ID (or the NASA Exoplanet Archive could not be reached).")
             return
         changed, asks, found = False, [], False
         for night, pts in points.items():
@@ -20634,7 +22847,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     self.status.set(f"Planet transit flags saved to {os.path.basename(self.series_path)}."
                                     + self._held_words())
             except OSError as exc:
-                self.log(f"⚠ Could not save the series with the planet transit flags: {exc}")
+                self.series_not_saved(exc, box=False)
 
     def edit_planet_transits(self):
         """2.2.15 (item 1): leave out or keep a night's frames that fell in a planet transit (the highlighted night,
@@ -20646,15 +22859,17 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self.status.set("")   # 2.2.20 (item 3): the busy bar says it
                 self._check_planet_transits(all_nights, user=True, source="series")
                 return
-            messagebox.showinfo(APP_TITLE, "No night has frames in a predicted planet transit. (The check runs in "
-                                           "Variables mode when the Star ID has transiting planets in the NASA "
-                                           "Exoplanet Archive.)")
+            # 2.4.0 fit-in F4 (m455): the answer to the button on the status line, no box
+            self.status.set("No night has frames in a predicted planet transit. (The check runs in Variables mode "
+                            "when the Star ID has transiting planets in the NASA Exoplanet Archive.)")
             return
         night = self.highlight_night if self.highlight_night in nights else (nights[0] if len(nights) == 1 else None)
         if night is None:
-            messagebox.showinfo(APP_TITLE, "Nights with frames in a planet transit: "
-                                + ", ".join(self.night_label(n, short=True) for n in nights)
-                                + ".\n\nClick one in the night table first, then Planet transits… again.")
+            # 2.4.0 fit-in F4 (m456): the night is chosen here, in the dialog
+            night = self._pick_night(nights, "Planet transits…",
+                                     f"{len(nights)} nights have frames in a predicted planet transit. Which night "
+                                     "do you want to look at?")
+        if night is None:
             return
         info = self._night_info(night)
         what = "; ".join(self._planet_hits_text(h) for h in info["planet_transits"])
@@ -20683,8 +22898,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         info["comp_drops"] = drops
         out = getattr(self, "_run_night_out", None) or {}
         info["night_out"] = sorted({n for v in out.values() for n in v})
+        # 2.4.0 fit-in F4 (#79 item 4, m218): why each comp is out for the night, and the comps the night stands on
+        info["night_why"] = {n: w for v in (getattr(self, "_run_night_why", None) or {}).values()
+                             for n, w in v.items()}
+        info["night_use"] = sorted({n for v in (getattr(self, "_run_night_use", None) or {}).values() for n in v}) \
+            if info["night_out"] else []
+        info["night_few"] = sorted({n for v in (getattr(self, "_run_night_few", None) or {}).values() for n in v})
         info["flip_like"] = list(getattr(self, "_run_flip_like", None) or [])
-        for key in ("skipped", "comp_drops", "night_out", "flip_like"):
+        for key in ("skipped", "comp_drops", "night_out", "night_why", "night_use", "night_few", "flip_like"):
             if not info[key]:
                 info.pop(key)
         # 2.3.0 (item 10): what this run really measured as comps (the comp box) and which of the series' comps (or
@@ -20699,34 +22920,83 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     as_spares.append(n)
         info["measured"] = {"comps": run_comps, "spares": as_spares}
 
-    def _warn_run_skips(self, night: str, edge_lines: list | None = None):
-        """2.3.0 (#50, item 10): say on screen (and in the log) what the run left out: skipped frames with their
-        reason, comps left out of some frames, and a ~180° turn on an alt-az night. 2.3.1: with the stars near the
-        frame edge (_warn_edges) in the same pop-up."""
+    def _run_summary(self, night: str, night_points: list) -> list:
+        """2.4.0 fit-in F3 (area F; John's call 2, 26 Nov: NO box). What the run left out, said once, at its end:
+        - skipped frames with their reason (⚠ only when over 10 % of the night, 2.3.6);
+        - ONE line per comp in use, or the check, that was left out of frames, with where it sat (edge, weak flat):
+          a ⚠ that says what to do when it missed more than 10 % of the night's frames, else a plain note (comp_skip_text; before: a "left out" line, a second ⚠ "near the frame edge" line ending
+          "Consider leaving it out", and a warning box repeating both: m458 / m459 / m471);
+        - a comp or check that only came near the edge and was measured all night: a plain Log line (no ⚠);
+        - spares near the edge: the log file only (2.4.0 step 6b).
+        Each ⚠ line is a finding (job summary "⚠ N things need a look", settings file, report NOTES by the 2.3.6
+        path). With a ⚠ here, a ~180° turn or an ensemble zero-point ⚠ in this run, the Findings panel opens.
+        Returns the ⚠ lines."""
         info = self._night_info(night)
-        text = self.comp_skip_text(night)
-        if text:
-            # 2.4.0 (#94): the Log does not repeat the unreadable frames it named as they were met
-            log_fn = getattr(self, "comp_skip_log_text", None)
-            log_text = log_fn(night) if log_fn is not None else text
-            for line in log_text.splitlines():
-                self.log(f"{night}: {line}", level=self._msg_level(line))   # 2.3.6 (audit fix): the line's own level
-        flips = info.get("flip_like") or []
-        edge_lines = list(edge_lines or [])
-        if not flips and not text and not edge_lines:
+        edges, quiet = self._run_edge_notes(night, night_points, info.get("comp_drops") or {})
+        said = []
+        log_fn = getattr(self, "comp_skip_log_text", None)   # 2.4.0 (#94): unreadable frames are not named twice
+        text = log_fn(night, edges=edges) if log_fn is not None else self.comp_skip_text(night, edges=edges)
+        for line in text.splitlines():
+            level = self._msg_level(line)   # 2.3.6 (audit fix): the line's own level
+            self.log(f"{night}: {line}", level=level)
+            if level != "note":
+                said.append(line)
+        for line in quiet:
+            self.log(f"{night}: {line}", keep_status=True)
+        job = [t for lv, t in (getattr(self, "_job_findings", None) or []) if lv in ("warn", "error")]
+        # 2.4.0 fit-in F4 (8d): a ~180° turn is treated as a flip now (a plain note), so it opens nothing
+        if said or any("Ensemble zero point" in t for t in job):
+            self._open_findings_for_run()
+        return said
+
+    def _open_findings_for_run(self):
+        """The Findings panel opens by itself after a run that has something to look at (never a modal box)."""
+        store = getattr(self, "findings", None)
+        if store is None or not len(store):
             return
-        # 2.3.6 run-through (John 16 Nov, "plain note please"): a plain skipped-frames note (10 % of the night or
-        # less) never pops up a warning box; it stays in the Log and on the Photometry page's skip line. Only that
-        # line: comps or the check left out of some frames still get the box (Fable review).
-        lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-        if not flips and not edge_lines and lines and all(
-                not ln.startswith(("⚠", "✖")) and _re.match(r"^\d+ frames? skipped:", ln) for ln in lines):
-            return
-        body = ["⚠ " + self.flip_like_text(fl) for fl in flips] + ([text] if text else [])
-        if edge_lines:
-            body.append("Near the frame edge or a weak part of the flat:\n  • " + "\n  • ".join(edge_lines))
-        messagebox.showwarning(APP_TITLE, f"{self.label_nights(night)}:\n\n" + "\n\n".join(body)
-                               + "\n\nThe Photometry page shows this beside the View box, under the Aperture line.")
+        try:
+            self.open_findings()
+        except Exception:
+            traceback.print_exc()
+
+    def _run_edge_notes(self, night: str, night_points: list, drops: dict) -> tuple[dict, list]:
+        """For _run_summary: ({comp name or "check": {"words", "flat_pct", "how"}} for the stars comp_skip_text has
+        a line for, [plain Log lines for comps / the check that came near the edge but were measured all night])."""
+        shape = getattr(self.preview, "shape", None) if self.preview is not None else None
+        if not shape:
+            return {}, []
+        try:
+            margin = 3.0 * float(self.sky_out.get())
+        except Exception:
+            margin = 60.0
+        flat = getattr(self.masters, "flat", None) if self.masters is not None else None
+        scale = 1.0 if self.pattern.get() == core.MONO else 2.0
+        try:
+            records = core.edge_records(night_points, shape, list(self.comps_used), self.check_used, margin, flat,
+                                        scale)
+        except Exception:
+            records = []
+        edges, quiet = {}, []
+        for rec in records:
+            if rec["kind"] == "spare":
+                # 2.4.0 step 6b (John 19 Nov, so-what test): nothing to do, so not on the page: the log file only
+                log_to_file(f"{night}: {rec['label']} {rec['words']} (a spare: only measured, not used).")
+                continue
+            key = "check" if rec["kind"] == "check" else rec["name"]
+            if key in drops:
+                edges[key] = {"words": rec["words"], "flat_pct": rec["flat_pct"]}
+            elif rec["kind"] == "check":
+                alt = self._check_alt_words(night_points, shape, margin) if rec["near"] else ""
+                quiet.append(f"{rec['label']} {rec['words']}; it was measured in every frame."
+                             + (f" {alt}" if alt else ""))
+            else:
+                quiet.append(f"{rec['label']} {rec['words']}; it was measured in every frame.")
+        if "check" in drops:
+            # 2.3.1 (nit; TrES-3 b 0705): the check lost frames: name a spare that stays farther in
+            alt = self._check_alt_words(night_points, shape, margin)
+            if alt:
+                edges.setdefault("check", {"words": "", "flat_pct": None})["how"] = alt
+        return edges, quiet
 
     def _update_skip_line(self):
         """2.3.0 (#50): the Photometry page's line about skipped frames and comps left out (shown only with text),
@@ -20745,7 +23015,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 flips = self._night_info(max(obs, key=lambda o: o.jd).night).get("flip_like") or []
         except Exception:
             flips = []
-        text = "\n".join([("⚠ " + self.flip_like_text(fl)) for fl in flips] + ([text] if text else []))
+        text = "\n".join([self.flip_like_text(fl) for fl in flips] + ([text] if text else []))   # F4 (8d): plain
         self.skip_text.set(text)
         try:   # 2.3.6 (John, S2): a few skipped frames are a plain note, so the line is in the plain colour too
             self.skip_label.configure(style="Warn.TLabel" if "⚠" in text else "Hint.TLabel")
@@ -20874,6 +23144,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         scale, factor = getattr(self, "_run_jump_scale", None) or (None, 1)
         known = [(getattr(p, "_stack_reg", None), p.segment, getattr(p, "jump", 0)) for p in old_pts
                  if getattr(p, "_stack_reg", None)]
+        # 2.4.0 fit-in F4 (step 8 nit N3): the added frames' registrations are against the image on the page now.
+        # When that is another frame than the night's run used (a new reference since), the two sets of shifts do
+        # not compare: each added frame then joins the segment of its neighbour in time (the fallback below).
+        was_ref = (getattr(self, "_night_ref_frame", None) or {}).get(night)
+        if known and was_ref is not None and was_ref != getattr(self, "_run_ref_frame", was_ref):
+            known = []
+            log_to_file(f"Measure skipped frames, {night}: the reference frame changed since the night's run; the "
+                        "added frames take their re-center segment from the frame before them.")
         for o in new_points:
             jump = None
             try:
@@ -20888,7 +23166,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.observations = core.merge_nights(self.observations, new_points)
         night_pts = [o for o in self.observations if o.night == night]
         try:
-            core.recompute_with_comps(night_pts, self.active_comps or self.comps_used, self.comps_used,
+            self._recompute_with_comps(night_pts, self.active_comps or self.comps_used, self.comps_used,
                                       self._comp_catalog(), self._star_aliases())
         except ValueError as exc:
             self.log(f"⚠ Measure skipped frames: could not re-derive {night} with the comps in use: {exc}")
@@ -20933,7 +23211,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             try:
                 saved = self._save_series_words()
             except OSError as exc:
-                messagebox.showwarning(APP_TITLE, f"Could not save the series: {exc}")
+                saved = self.series_not_saved(exc)
         self.status.set(f"{len(new_points)} skipped frame(s) measured and added to {night}.{saved}")
         tp = getattr(self, "transit_page", None)
         if self.mode_key == "transits" and tp is not None:
@@ -20942,68 +23220,22 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             except Exception:
                 traceback.print_exc()
 
-    def _warn_edges(self, night: str, night_points: list) -> list:
-        """2.2.3: tell when a comp, spare or check star sat near the frame edge (or in a weak part of the flat).
-        2.3.1: returns the lines for the pop-up (comps in use and the check); spares are only logged."""
-        shape = getattr(self.preview, "shape", None) if self.preview is not None else None
-        if not shape:
-            return []
-        try:
-            margin = 3.0 * float(self.sky_out.get())
-        except Exception:
-            margin = 60.0
-        flat = getattr(self.masters, "flat", None) if self.masters is not None else None
-        scale = 1.0 if self.pattern.get() == core.MONO else 2.0
-        try:
-            problems = core.edge_problems(night_points, shape, list(self.comps_used), self.check_used, margin,
-                                          flat, scale)
-        except Exception:
-            problems = []
-        # 2.3.1 (nit, John 4 Nov): a spare near the edge does not matter (it is only measured): a quiet log line. The
-        # pop-up is kept for the comps in use and the check; a check near the edge also names a better check star.
-        spares = [p for p in problems if p.startswith("spare ")]
-        loud = [p for p in problems if not p.startswith("spare ")]
-        for p in spares:
-            # 2.4.0 step 6b (John 19 Nov, so-what test): nothing to do, so not on the page: the log file only
-            log_to_file(f"{night}: {p.split(':')[0]} (a spare: only measured, not used).")
-        # review S1: the check's own line (edge distance or vignetting) is kept; the frames it was off the frame and a
-        # better spare are added to it
-        orig = next((p for p in loud if p.startswith("check ")), "")
-        extra = self._check_edge_line(night, night_points, shape, margin, "frame edge" in orig)
-        if extra:
-            loud = [p for p in loud if not p.startswith("check ")] + [(orig + " " if orig else f"check {self.check_used}: ") + extra]
-        for p in loud:
-            self.log(f"⚠ {night}: {p}")
-        return loud   # shown in _warn_run_skips' pop-up
-
-    def _check_edge_line(self, night: str, night_points: list, shape, margin: float, near: bool) -> str:
-        """2.3.1 (nit): the check star near the edge, or off it in some frames (TrES-3 b 0705: Gaia DR3 …4848 off the
-        edge in frames 194–213): how many frames lost their check value, and a spare that stays farther in."""
+    def _check_alt_words(self, night_points: list, shape, margin: float) -> str:
+        """2.3.1 (nit): what to do about a check star near or off the frame edge: a spare that stays farther in
+        (TrES-3 b 0705), else how far in to pick the next one."""
         check = self.check_used
         if not check:
             return ""
-        miss = core.check_missing_frames(night_points)
-        if not near and not miss:
-            return ""   # a vignetting-only problem keeps its own line as it is
-        import transit_ui as tu
-        pts = sorted(night_points, key=lambda o: o.jd)
-        nums = tu.frame_numbers([getattr(o, "path", "") for o in pts])
-        text = ""
-        if miss:
-            text = (f"The check star was off the frame in {len(miss)} frame{'s' if len(miss) != 1 else ''} "
-                    f"({tu.frame_ranges([nums[k] for k in miss])}), which have no check value. ")
         alt = core.check_edge_alternative(night_points, shape, margin, check)
         if alt:
             star = self._chart_star_named(alt["name"]) if hasattr(self, "_chart_star_named") else None
             mag = (star or {}).get("mag")
-            text += (f"A better check star stays farther in: {alt['name']}"
-                     + (f" ({core.band_label(self._band())} {float(mag):.2f})" if mag is not None else "")
-                     + f", {abs(alt['dmag']):.1f} mag {'fainter' if alt['dmag'] > 0 else 'brighter'} than {check}, "
-                     f"at least {alt['closest_px']:.0f} px in all night (measured as a spare). Pick it as the check "
-                     "next time.")
-        else:
-            text += f"Pick a check star at least {margin:.0f} px in next time."
-        return text if near or miss else ""
+            return (f"A better check star stays farther in: {alt['name']}"
+                    + (f" ({core.band_label(self._band())} {float(mag):.2f})" if mag is not None else "")
+                    + f", {abs(alt['dmag']):.1f} mag {'fainter' if alt['dmag'] > 0 else 'brighter'} than {check}, "
+                    f"at least {alt['closest_px']:.0f} px in all night (measured as a spare). Pick it as the check "
+                    "next time.")
+        return f"Pick a check star at least {margin:.0f} px in next time."
 
     def _photon_noise_setup(self, lights, binning, pattern, mode, masters, precalibrated, stars, radius, sky_in,
                             sky_out, log=None, all_lights=None, stacks: bool = False, gain_inputs=None,
@@ -21068,12 +23300,18 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                    f"({meas.get('why', '')})")
         try:
             setup = core.photon_noise_setup(header, binning, pattern, mode, flat, bias_removed, precalibrated, sky_k,
-                                            sky_level, sky_meas=meas)
+                                            sky_level, sky_meas=meas,
+                                            remembered=_sky_gain_recall(header))   # 2.4.0 fit-in F4 (8g)
         except Exception as exc:
             setup = {"electrons": None, "source": "old", "note": f"Photon noise: gain not worked out ({exc}); "
                                                                   "the pre-2.2.17 error model is used."}
+        _sky_gain_remember(header, setup, meas, binning, pattern, mode, flat, all_lights or lights,
+                           precalibrated=precalibrated)   # F4 (8g); review S3: never from pre-calibrated frames
         self._noise_model = {"source": setup.get("source", ""), "e_per_adu": setup.get("e_per_adu"),
                              "k": setup.get("k_median")}
+        for key_ in ("egain_ignored", "remembered"):   # 2.4.0 fit-in F4 (m473, 8g): for the settings file's Gain line
+            if setup.get(key_):
+                self._noise_model[key_] = setup[key_]
         if setup.get("sky_method"):   # 2.4.0 (#104): measured from the night's sky, or the one-frame lower limit
             self._noise_model["sky_method"] = setup["sky_method"]
             if setup.get("sky_meas"):
@@ -21190,7 +23428,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
         def full_load(path):
             return core.debayer(stack_load_frame(path, binning, masters)[2], pattern, mode)
-        load = sg.window_loader(binning, masters, pattern, mode, full_load=full_load, whole=whole)
+        # 2.4.0 fit-in F4: the saturation cut is made on the RAW pixels (the limit is a raw value)
+        load = sg.window_loader(binning, masters, pattern, mode, full_load=full_load, whole=whole, sat=sat)
         n_pairs = len(sg.pick_pairs(len([p for p in lights if p not in skip]), max_pairs))
         if log is not None and n_pairs:
             log(f"Measuring the gain from the night's sky ({n_pairs} frame pair{'s' if n_pairs != 1 else ''})…")
@@ -21439,8 +23678,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             failed = [e for e in eps if e.get("failed")]
             if failed and night not in self._loss_failed_logged:
                 self._loss_failed_logged.add(night)   # 2.2.14 review: once per night and session
+                # 2.4.0 fit-in F4 (m476): how many frames, and the setting that changes it
+                n_night = sum(1 for o in self.observations if o.night == night and "cloud" in str(o.flag or ""))
                 self.log(f"{self.label_nights(night)}: the cloud / transmission-loss check failed "
-                         f"({failed[0].get('error', '')}); every frame below the cloud limit is flagged cloud.")
+                         f"({failed[0].get('error', '')}), so every frame below the cloud limit is flagged cloud "
+                         f"({n_night} frame{'s' if n_night != 1 else ''}). Cloud limit on the Output page changes "
+                         "which frames those are.")
         # 2.2.14 (item 10): outliers right next to a cloud run (see core.apply_cloud_edge_flags for the rule).
         self._cloud_edge_count = core.apply_cloud_edge_flags(self.observations)
         return n
@@ -21474,24 +23717,19 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # 2.2.18 (item 4): labeled buttons instead of Yes/No (16 Oct: "now left out. Keep these points?" was read as
         # "keep as is", and a Yes put dew points back into the HD 219134 series).
         ex = self._transmission_excess(night)
-        return ("Use these points in the light curve (errors scaled for the lost light), or leave them out?\n\n"
-                f"\u201c{self.KEEP_USE}\u201d: each frame's photon error already comes from its own (reduced) fluxes, "
-                "and scintillation is a fraction of the light that arrives, so the error bars grow where the light is "
-                "lost. "
-                + (f"On top of that, every point used gets the {ex:.3f} mag star-to-star scatter measured in that "
-                   "stretch (in quadrature), so the error bars stay honest even if this was a smooth cloud bank. "
-                   if ex > 0 else "")
-                + f"\u201c{self.KEEP_LEAVE}\u201d (the default; also Escape or closing this window) leaves them "
+        # 2.4.0 fit-in F4 (sheet sweep, x025): two lines, what each button does; the why is in the manual (ch 12)
+        return ("Use these points in the light curve, or leave them out?\n\n"
+                f"\u201c{self.KEEP_USE}\u201d: they go into the light curve with larger error bars"
+                + (f" ({ex:.3f} mag added for the scatter measured in that stretch)" if ex > 0 else "")
+                + f".\n\u201c{self.KEEP_LEAVE}\u201d (the default; also Escape or closing this window): they stay "
                   "flagged, like cloud.")
 
     def _ask_keep(self, night: str, message: str, where: str) -> bool:
         """2.2.18 (item 4): the Keep question with labeled buttons; the answer is logged with the night and the time.
         True = use the points."""
         keep = ask_choice(self, APP_TITLE, message, [(True, self.KEEP_USE), (False, self.KEEP_LEAVE)], safe=False)
-        keep = keep is True
-        self.log(f"{self.label_nights(night)}: {core.HAZE_LABEL} question ({where}) answered "
-                 f"\u201c{self.KEEP_USE if keep else self.KEEP_LEAVE}\u201d.")
-        return keep
+        # 2.4.0 fit-in F3 (m477 / m480): the answer and its outcome are one Log line (_set_keep_transmission)
+        return keep is True
 
     def _offer_keep_transmission(self, night: str) -> None:
         """2.2.14 (item 18): after photometry, a night whose lost light is transmission loss (all stars fading
@@ -21515,17 +23753,28 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             "(comps, check, spares) faded by the same amount, smoothly, with a flat sky: "
             f"{core.HAZE_LABEL}, not cloud.\n\n" + self._keep_question(night)
             + " Transmission loss… on the Output page changes this later.", "after photometry")
-        self._set_keep_transmission(night, keep)
+        self._set_keep_transmission(night, keep, "after photometry")
 
-    def _set_keep_transmission(self, night: str, keep: bool) -> None:
+    def _set_keep_transmission(self, night: str, keep: bool, where: str = "") -> None:
+        """where = when the question was asked ("after photometry", "Transmission loss…"): 2.4.0 fit-in F3 (m477):
+        the one Log line for the answer and what follows from it."""
         info = self._night_info(night, create=True)
         if keep:
             info["keep_transmission"] = True
         else:
             info.pop("keep_transmission", None)
+        asked = f" (asked {'at ' if where.startswith('Transmission') else ''}{where})" if where else ""
         self.log(f"{self.label_nights(night)}: {core.HAZE_LABEL} points "
-                 + ("kept (errors follow the reduced light, plus the star-to-star scatter measured in that stretch)."
-                    if keep else "left out (flagged)."))
+                 + (f"kept{asked}: errors follow the reduced light plus the star-to-star scatter there."
+                    if keep else f"left out, flagged{asked}."))
+
+    def _pick_night(self, nights: list, title: str, message: str):
+        """2.4.0 fit-in F4 (m456, m482): one of `nights`, chosen in a small dialog (ask_night); None = Cancel."""
+        labels = [self.night_label(n, short=True) for n in nights]
+        if len(set(labels)) != len(labels):
+            labels = [f"{lab} ({n})" for lab, n in zip(labels, nights)]
+        k = ask_night(self, f"{APP_TITLE} — {title}", message, labels, start=len(labels) - 1)
+        return nights[k] if k is not None else None
 
     def edit_transmission(self):
         """2.2.14 (item 18): keep or leave out a night's transmission-loss points (the highlighted night, or the
@@ -21538,9 +23787,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return
         night = self.highlight_night if self.highlight_night in nights else (nights[0] if len(nights) == 1 else None)
         if night is None:
-            messagebox.showinfo(APP_TITLE, "Nights with " + core.HAZE_LABEL + ": "
-                                + ", ".join(self.night_label(n, short=True) for n in nights)
-                                + ".\n\nClick one in the night table first, then Transmission loss… again.")
+            # 2.4.0 fit-in F4 (m482): the night is chosen here, in the dialog
+            night = self._pick_night(nights, "Transmission loss…",
+                                     f"{len(nights)} nights have {core.HAZE_LABEL}. Which night do you want to "
+                                     "look at?")
+        if night is None:
             return
         n, words = self._transmission_summary(night)
         kept = bool(self._night_info(night).get("keep_transmission"))
@@ -21550,8 +23801,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             + ("used in the light curve" if kept else "left out (flagged)") + ".\n\n" + self._keep_question(night),
             "Transmission loss…")
         if keep != kept:
-            self._set_keep_transmission(night, keep)
+            self._set_keep_transmission(night, keep, "Transmission loss…")
             self.refit_period()
+        else:
+            self.log(f"{self.label_nights(night)}: {core.HAZE_LABEL} points still "
+                     + ("kept" if keep else "left out, flagged") + " (asked at Transmission loss…).",
+                     keep_status=True)
 
     def cancel_job(self):
         if getattr(self, "_run_after_survey", False):
@@ -21586,20 +23841,122 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         else:
             self.log("Cancel requested; stopping after the current frame…")
 
+    @staticmethod
+    def _bins_too_coarse(minutes: float, period_days: float) -> str:
+        """2.4.0 fit-in F3 (m486/m488): the one plain Bins row for a period too short for the chosen bins,
+        whether the known period or the peak found from the bins said so."""
+        return f"Bins    every point used ({minutes:g}-min bins too coarse for {period_days:.4g} d)"
+
     def _refresh_period(self):
+        """The period search, in three steps so Load series can run the middle one on a worker thread (2.4.0 fit-in
+        F4, #100 item 4): _period_prepare reads the boxes and the points (Tk thread), _period_job does the numbers
+        (no Tk, no self), _period_apply stores the result (Tk thread). Here: all three in line."""
+        job = self._period_prepare()
+        if job is not None:
+            self._period_apply(job, self._period_job(job))
+
+    def _times_csv_period(self):
+        """2.4.0 fit-in F4 (8c): the period last used in this star's saved times of max/min (the times CSV chosen
+        this session, else the one beside the series file, else in the output folder), or None."""
+        star = self.star_id.get().strip() or "target"
+        if self.extremum_csv and core.same_star_text(self.extremum_csv_star, star):
+            path = self.extremum_csv
+        elif self.series_path:
+            path = os.path.join(os.path.dirname(self.series_path), core.extremum_csv_name(star))
+        else:
+            folder = self.output_dir.get().strip()   # read only: never makes the folder (as _out_folder would)
+            path = os.path.join(folder, core.extremum_csv_name(star)) if folder else ""
+        try:
+            if not path or not os.path.exists(path):
+                return None
+            key = (path, os.path.getmtime(path), star)
+            cached = getattr(self, "_times_period_cache", None)
+            if cached and cached[0] == key:
+                return cached[1]
+            rows = [r for r in core.read_extremum_csv(path) if core.same_star_text(r.get("star"), star)]
+            got = core.extremum_noise_choice(csv_rows=rows)["period"]
+            self._times_period_cache = (key, got)
+            return got
+        except Exception:
+            return None
+
+    def _known_periods(self) -> list:
+        """2.4.0 fit-in F4 (8c): [(label, days)] the search range follows: VSX's period (looked up, or kept in the
+        series file), the period of the star's saved times of max/min, and the marked periods."""
+        known = []
+        if self.catalog_period:
+            known.append(("VSX", self.catalog_period))
+        saved = self._times_csv_period()
+        if saved:
+            known.append(("the saved times'", saved))
+        try:
+            known += [("Marked", m) for m in self._parse_marks()]
+        except Exception:
+            pass
+        return known
+
+    def _period_follow_known(self, span_days: float):
+        """2.4.0 fit-in F4 (#79 item 8c). RESULTS-CHANGING: a known period outside the Period search boxes, or at
+        their edge, widens the boxes to cover it before the search (core.period_range_follow), with one plain line
+        in the Period box and the Log. A known period longer than half the data span is left alone (no range can
+        test it yet). Returns the (lo, hi) to search, or None when the boxes cannot be read."""
+        try:
+            lo, hi = float(self.min_period.get()), float(self.max_period.get())
+        except Exception:
+            self._period_range_note = ""
+            return None
+        if not (0 < lo < hi):
+            self._period_range_note = ""
+            return lo, hi
+        known = self._known_periods()
+        got = core.period_range_follow(lo, hi, known, span_days)
+        new = (got["lo"], got["hi"])
+        kept = getattr(self, "_period_range_widened", None)
+        # F4 review S2: once SHOBS-P has widened the boxes for a known period and the user then changes them, his
+        # range stands for that known period (a second, shorter period of a known star must stay searchable). A new
+        # known period (another series or star) is followed again.
+        known_key = tuple(sorted((str(lab), round(float(p), 9)) for lab, p in got["widened"]))
+        own = getattr(self, "_period_range_own", None)
+        if kept and kept[0] != (lo, hi) and got["widened"] and len(kept) > 2 and kept[2] == known_key:
+            own = self._period_range_own = known_key   # the user changed the widened boxes
+            self._period_range_widened = None
+        if got["widened"] and own is not None and own == known_key:
+            what = ", ".join(f"{lab} {p:.5g} d" for lab, p in got["widened"])
+            self._period_range_note = f"searched {lo:g}–{hi:g} d as you set it: {what} is outside it or at its edge"
+            return lo, hi
+        if not got["widened"]:
+            self._period_range_own = None
+        if got["widened"] and new != (lo, hi):
+            self.min_period.set(new[0])
+            self.max_period.set(new[1])
+            note = core.period_range_note((lo, hi), new, got["widened"])
+            self._period_range_widened = (new, note, known_key)
+            self._period_range_note = note
+            self.log("Period search " + note[len("searched "):] + ".", keep_status=True)
+        elif kept and kept[0] == (lo, hi):
+            self._period_range_note = kept[1]   # the boxes are still the widened ones: the row stays
+        else:
+            self._period_range_widened = None
+            self._period_range_note = ""
+        return new
+
+    def _period_prepare(self):
+        """Tk thread: everything the period search needs, read from the boxes and the series. None under 8 usable
+        points (self.period is then None)."""
         self._apply_cloud()
         usable = self._usable()
         self.period = None
+        self._usable_count = len(usable)   # 2.4.0 fit-in F3 (F2-c): the Refit period gate reads it
         if len(usable) < 8:
-            return
+            return None
         corrected = self._analysis_values(usable)
         jd = np.array([o.jd for o in usable])
         values = np.array(corrected, dtype=float)
-        self._period_note = f"every point ({len(usable)})"
+        note = f"every point ({len(usable)})"
         point_nights = [o.night for o in usable]
         minutes = {"5 min bins": 5.0, "10 min bins": 10.0, "30 min bins": 30.0}.get(self.period_bins.get())
-        self._period_bins_note = ""
-        point_jd, point_values, point_note = jd, values, self._period_note
+        bins_note = ""
+        job = {"point_jd": jd, "point_values": values, "point_nights": point_nights, "point_note": note}
         if minutes:
             # 2.2.19 (#19): a period shorter than about 10 bins is smeared by them (BL Cam, 0.039 d, was searched in
             # 10-min bins: under 6 per cycle). With the VSX or a marked period that short, use every point.
@@ -21610,8 +23967,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 expected = []
             if expected and min(expected) < 10.0 * minutes / 1440.0:
                 short = min(expected)
-                self._period_bins_note = (f"Bins    {short:.4g} d spans only {short * 1440.0 / minutes:.1f} "
-                                          f"{minutes:g}-min bins: searched every point instead")
+                bins_note = self._bins_too_coarse(minutes, short)
                 minutes = None
         if minutes:
             # Bins make each night count by the hours observed, not by how many frames were taken,
@@ -21621,85 +23977,109 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 jd = np.array([b["jd"] for b in bins])
                 values = np.array([b["value"] for b in bins])
                 point_nights = [b["night"] for b in bins]
-                self._period_note = f"{len(bins)} {minutes:g}-min bins"
+                note = f"{len(bins)} {minutes:g}-min bins"
+        finite = jd[np.isfinite(jd)]
+        span = float(finite.max() - finite.min()) if finite.size else 0.0
+        rng = self._period_follow_known(span)   # 2.4.0 fit-in F4 (8c): the range follows the known period
+        self._period_range_used = rng   # 2.2.18 (item 16)
+        night_am = self._night_airmasses(usable)
+        nights = sorted({o.night for o in usable})
+        job.update(jd=jd, values=values, nights=point_nights, note=note, bins_note=bins_note, minutes=minutes,
+                   range=rng, night_am=night_am, corrected=list(corrected), usable_nights=[o.night for o in usable],
+                   labels={n: self.night_label(n, short=True) for n in nights})
+        return job
+
+    @staticmethod
+    def _period_job(job: dict) -> dict:
+        """Worker-safe (no Tk, no self): the Lomb-Scargle search and its checks. Returns {"period" (dict or None),
+        "error" (text or ''), "note", "bins_note", "log" [lines], "skip" (airmass-check skip word)}."""
+        out = {"period": None, "error": "", "note": job["note"], "bins_note": job["bins_note"], "log": [],
+               "skip": None}
+        rng = job["range"]
+        if rng is None:
+            out["error"] = "the Period search boxes need two numbers"
+            return out
+        lo, hi = rng
+        jd, values, point_nights, minutes = job["jd"], job["values"], job["nights"], job["minutes"]
         try:
-            self._period_range_used = (float(self.min_period.get()), float(self.max_period.get()))   # 2.2.18 (item 16)
-        except Exception:
-            self._period_range_used = None
-        try:
-            self.period = core.lomb_scargle(jd, values, float(self.min_period.get()), float(self.max_period.get()))
+            period = core.lomb_scargle(jd, values, lo, hi)
         except Exception as exc:
-            self.status.set(f"Period search: {exc}")
-            self.period = None
-        if self.period and minutes and len(jd) != len(point_jd) \
-                and self.period["period_days"] < 10.0 * minutes / 1440.0:
+            out["error"] = str(exc)
+            return out
+        if period and minutes and len(jd) != len(job["point_jd"]) and period["period_days"] < 10.0 * minutes / 1440.0:
             # 2.2.19 (#19): the best peak from bins is itself under 10 bins long: search every point instead.
             try:
-                again = core.lomb_scargle(point_jd, point_values, float(self.min_period.get()),
-                                          float(self.max_period.get()))
+                again = core.lomb_scargle(job["point_jd"], job["point_values"], lo, hi)
             except Exception:
                 again = None
             if again:
-                self._period_bins_note = (f"Bins    ⚠ the peak from {minutes:g}-min bins ({self.period['period_days']:.4g}"
-                                          f" d) spans under 10 bins: searched every point instead")
-                self.period = again
-                jd, values, point_nights = point_jd, point_values, [o.night for o in usable]
-                self._period_note = point_note
-        if self.period:
-            # 2.2.3: sanity checks on the best period (one-day aliases; a period carried by one night alone).
-            self.period["alias_text"] = core.period_alias_text(self.period["period_days"])
-            fap = self.period.get("fap", float("nan"))
-            loo = {"carried_by": [], "checked": 0}
-            if not (math.isfinite(fap) and fap > 0.05):
-                try:
-                    loo = core.period_leave_one_out(jd, values, point_nights, self.period,
-                                                    float(self.min_period.get()), float(self.max_period.get()))
-                except Exception:
-                    pass
-            self.period["carried_by"] = loo["carried_by"]
-            # 2.2.17 (item 10): a FAP that counts nights, and the airmass / color check of the nightly means.
-            # review: any failure there leaves the period as it was without the check, with one log line.
+                out["bins_note"] = App._bins_too_coarse(minutes, period["period_days"])
+                period = again
+                jd, values, point_nights = job["point_jd"], job["point_values"], job["point_nights"]
+                out["note"] = job["point_note"]
+        out["period"] = period
+        if not period:
+            return out
+        # 2.2.3: sanity checks on the best period (one-day aliases; a period carried by one night alone).
+        period["alias_text"] = core.period_alias_text(period["period_days"])
+        fap = period.get("fap", float("nan"))
+        loo = {"carried_by": [], "checked": 0}
+        if not (math.isfinite(fap) and fap > 0.05):
             try:
-                self._period_airmass_checks(usable, corrected, jd, values, point_nights)
-            except Exception as exc:
-                for key in ("night_fap", "airmass_trend", "night_means", "airmass_check"):
-                    self.period.pop(key, None)
-                self.log(f"Airmass check of the period not done ({exc}).")
+                loo = core.period_leave_one_out(jd, values, point_nights, period, lo, hi)
+            except Exception:
+                pass
+        period["carried_by"] = loo["carried_by"]
+        # 2.2.17 (item 10): a FAP that counts nights, and the airmass / color check of the nightly means: (b) its FAP
+        # counting nights (core.period_night_fap); (a) the nightly means of the fold's values against each night's
+        # median airmass (core.airmass_trend); (c) when they follow airmass, the period is demoted if it disappears
+        # with the trend taken out or without the high-airmass nights (core.period_airmass_check).
+        # review: any failure there leaves the period as it was without the check, with one log line.
+        try:
+            try:
+                period["night_fap"] = core.period_night_fap(jd, values, point_nights, period, lo, hi)
+            except Exception:
+                period["night_fap"] = None
+            night_am = job["night_am"]
+            means = core.nightly_means(job["corrected"], job["usable_nights"])
+            for m in means:
+                m["airmass"] = night_am.get(m["night"], float("nan"))
+            trend = core.airmass_trend(means)
+            period["airmass_trend"] = trend
+            period["night_means"] = means
+            if trend.get("skip"):
+                out["skip"] = ((trend.get("skip") or "", len(means)), trend["skip"])
+            try:
+                labels = job["labels"]
+                period["airmass_check"] = core.period_airmass_check(
+                    jd, values, point_nights, night_am, period, lo, hi, trend, name=lambda n: labels.get(n, str(n)))
+            except Exception:
+                period["airmass_check"] = None
+        except Exception as exc:
+            for key in ("night_fap", "airmass_trend", "night_means", "airmass_check"):
+                period.pop(key, None)
+            # 2.4.0 fit-in F4 (sheet sweep, m490): says what it means for the period
+            out["log"].append(f"Airmass check of the period not done ({exc}). The period stands as found, without "
+                              "that check.")
+        return out
 
-    def _period_airmass_checks(self, usable, corrected, jd, values, point_nights):
-        """2.2.17 (item 10): before a best period is shown as significant. (b) its FAP counting nights
-        (core.period_night_fap); (a) the nightly means of the fold's values (check-star corrected when that is on)
-        against each night's median airmass (core.airmass_trend); (c) when they follow airmass, the period is
-        demoted if it disappears with the trend taken out or without the high-airmass nights
-        (core.period_airmass_check). Airmass: the points' own, else from the target's RA/Dec and the site; without
-        either the check is skipped with one log line."""
-        try:
-            lo, hi = float(self.min_period.get()), float(self.max_period.get())
-        except (TypeError, ValueError):
-            return
-        try:
-            self.period["night_fap"] = core.period_night_fap(jd, values, point_nights, self.period, lo, hi)
-        except Exception:
-            self.period["night_fap"] = None
-        night_am = self._night_airmasses(usable)
-        means = core.nightly_means(corrected, [o.night for o in usable])
-        for m in means:
-            m["airmass"] = night_am.get(m["night"], float("nan"))
-        trend = core.airmass_trend(means)
-        self.period["airmass_trend"] = trend
-        self.period["night_means"] = means
-        key = (trend.get("skip") or "", len(means))
-        if trend.get("skip") and getattr(self, "_airmass_skip_logged", None) != key:
-            self._airmass_skip_logged = key
-            if trend["skip"] == "no airmass":
+    def _period_apply(self, job: dict, out: dict):
+        """Tk thread: the search's result becomes the Output page's period."""
+        self._period_note = out["note"]
+        self._period_bins_note = out["bins_note"]
+        self.period = out["period"]
+        # 2.4.0 fit-in F4 (sheet sweep, m487): why no search was made is said in the Period box itself (draw_output)
+        self._period_error = out["error"] or ""
+        if out["error"]:
+            self.status.set(f"Period search: {out['error']}")
+        skip = out.get("skip")
+        if skip and getattr(self, "_airmass_skip_logged", None) != skip[0]:
+            self._airmass_skip_logged = skip[0]
+            if skip[1] == "no airmass":
                 self.log("Airmass check of the period skipped: no airmass (type the site on the Input page and the "
                          "target's RA/Dec, or use frames with pointing in the headers).")
-        try:
-            self.period["airmass_check"] = core.period_airmass_check(
-                jd, values, point_nights, night_am, self.period, lo, hi, trend,
-                name=lambda n: self.night_label(n, short=True))
-        except Exception:
-            self.period["airmass_check"] = None
+        for line in out["log"]:
+            self.log(line)
 
     def _draw_airmass_corrected(self, ax, usable, zoom):
         """2.2.17 (item 10): with "Airmass-corrected night means" ticked, each night's mean of the fold's values with
@@ -21838,6 +24218,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         meta["align_flip"] = bool(self.align_flip.get())
         meta["pier_segments"] = bool(self.pier_segments.get())   # 2.2.14 (item 20)
         meta["period_bins"] = self.period_bins.get()
+        if self.catalog_period:
+            # 2.4.0 fit-in F4 (8c): VSX's elements stay with the series, so a series loaded with no lookup (offline,
+            # or straight from the Output page) still knows where its period lies (a new key; older versions ignore
+            # it)
+            meta["vsx_elements"] = {"period_d": self.catalog_period, "epoch": self.catalog_epoch,
+                                    "var_type": self.catalog_var_type or ""}
         meta["night_binning"] = self.night_bin
         meta["legacy_mixed_nights"] = sorted(self.legacy_mixed)
         meta["elevation"] = self.elevation.get()
@@ -21865,11 +24251,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def _apply_meta(self, meta: dict):
         # 2.2.4: a series file's site is shown for that series but never saved as your own site.
+        site_before = self._box_site()
         self._loading_meta = True
         try:
             self._apply_meta_values(meta)
         finally:
             self._loading_meta = False
+        try:
+            self._series_over_frames_setup(site_before)   # 2.4.0 fit-in F3 (review S2)
+        except Exception:
+            traceback.print_exc()
         # re-review 2 (item 4): the aperture and raw sat ADU a series brings are the series' own, whatever their
         # value: a camera change does not reset them, and a new camera's pending "set from the star sizes" is off
         # (a series at the default 8/14/22 keeps it; one equal to last night's sizes is not taken for carried over).
@@ -21967,6 +24358,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # 2.2.5: a series' target already has its RA/Dec; don't look it up again when the Star ID box loses focus.
         if meta.get("star_id") and meta.get("ra_hours"):
             self._last_lookup_name = str(meta["star_id"]).strip()
+        if meta.get("star_id"):
+            self._drop_target_findings()   # 2.4.0 cleanup (K+): the series' target replaces the last one
         # 2.2.5: the series says which comps 3-10 it uses; slots it does not name are emptied (a 2.2.4 or older
         # series has at most two comps).
         for r in COMP_ROLES[2:]:
@@ -21980,6 +24373,17 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 except (TypeError, ValueError):
                     pass
         self._migrate_min_period(meta)   # 2.2.19 (#19)
+        vsx = meta.get("vsx_elements")
+        if isinstance(vsx, dict) and not self.catalog_period:   # 2.4.0 fit-in F4 (8c); a lookup's own values win
+            try:
+                p = float(vsx.get("period_d"))
+                if math.isfinite(p) and p > 0:
+                    self.catalog_period = p
+                    e = vsx.get("epoch")
+                    self.catalog_epoch = float(e) if e not in (None, "") else self.catalog_epoch
+                    self.catalog_var_type = self.catalog_var_type or str(vsx.get("var_type") or "")
+            except (TypeError, ValueError):
+                pass
         self._mobs_series_pixel(meta)   # 2.4.0 (#107, review N3)
         if meta.get("binning"):
             want = int(meta["binning"])
@@ -22111,6 +24515,17 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                      f"{name} dropped from the watch list.")
         self.watch_list = keep
 
+    @staticmethod
+    def _held_why(holds: dict) -> str:
+        """2.4.0 cleanup (review nit): what the held nights were held for: "flip step ⚠", "re-center step ⚠" or
+        "flip or re-center step ⚠" (a record from before 2.4.0 has no kind: a flip)."""
+        kinds = {(rec or {}).get("kind") or "flip" for rec in (holds or {}).values()}
+        if kinds == {"re-center"}:
+            return "re-center step ⚠"
+        if len(kinds) > 1:
+            return "flip or re-center step ⚠"
+        return "flip step ⚠"
+
     def _series_holds(self) -> dict:
         """2.3.5 (#81): the nights held out of automatic saves (a flip step ⚠ the user said No to), {night: record}.
         A record keeps the night as the file had it: "points" (none for a new night), "bin", "color", "legacy",
@@ -22175,7 +24590,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if not getattr(self, "_hold_stale_logged", False):
                 self._hold_stale_logged = True
                 self.log(f"Not saved: {self._held_names(sorted(holds))} {'is' if len(holds) == 1 else 'are'} held "
-                         "(flip step ⚠) and the comps or catalog magnitudes changed since, so "
+                         f"({self._held_why(holds)}) and the comps or catalog magnitudes changed since, so "
                          f"{'its earlier version no longer matches' if len(holds) == 1 else 'their earlier versions no longer match'} the series. "
                          "Save series writes everything.")
             self.update_series_status()
@@ -22209,7 +24624,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 if not rec.get("logged"):
                     rec["logged"] = True
                     self.log(f"Saved {os.path.basename(path)} without the new {self.night_label(night, short=True)} "
-                             f"(held: flip step ⚠). {'Its earlier version stays in the file. ' if rec.get('points') else ''}"
+                             f"(held: {self._held_why({night: rec})}). "
+                             f"{'Its earlier version stays in the file. ' if rec.get('points') else ''}"
                              "Save series adds it; Remove night… drops it"
                              + (" (and its earlier version)." if rec.get("points") else "."))
             points.sort(key=lambda o: (o.jd if o.jd is not None and math.isfinite(o.jd) else float("inf")))
@@ -22282,7 +24698,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if held:
             # 2.3.5 (#81): one standing line instead of a ⚠ log line at every automatic save.
             return (f"Series: {name} — {len(nights)} night{'s' if len(nights) != 1 else ''}, last {label}. "
-                    f"{self._held_names(sorted(held))} {'is' if len(held) == 1 else 'are'} held (flip step ⚠), not "
+                    f"{self._held_names(sorted(held))} {'is' if len(held) == 1 else 'are'} held "
+                    f"({self._held_why({n: self._series_holds()[n] for n in held})}), not "
                     f"in the file: Save series adds {'it' if len(held) == 1 else 'them'}, Remove night… drops "
                     f"{'it' if len(held) == 1 else 'one'}.")
         return (f"Series: {name} — {len(nights)} night{'s' if len(nights) != 1 else ''}, last {label}. "
@@ -22307,10 +24724,68 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._add_tooltip(widget, words)
         return widget
 
+    def _cancel_why(self) -> str:
+        """2.4.0 fit-in F3 (F2-g): why Cancel (Calibrate) and Cancel run (Photometry) are greyed: "" while there is
+        something cancel_job acts on (a running job, a run waiting for the comp survey, a Fit transit or Fit nights
+        waiting for an ephemeris lookup)."""
+        if self.busy or getattr(self, "_run_after_survey", False):
+            return ""
+        tp = getattr(self, "transit_page", None)
+        if tp is not None:
+            if getattr(tp, "_fit_queued", None):
+                return ""
+            mn = getattr(tp, "_multinight", None)
+            if mn is not None and getattr(mn, "_fit_after_lookup", False):
+                return ""
+        return "Nothing is running."
+
+    TOOLTIP_REFRESH_MS = 250
+
     def _add_tooltip(self, widget, text):
         """2.2.16 (item 12): a small hover note on a widget (shown after a short pause, gone when the pointer leaves).
         Wraps at about 50 characters of the UI font, so it sizes itself on any screen."""
-        state = {"tip": None, "job": None}
+        state = {"tip": None, "job": None, "label": None, "words": "", "watch": None}
+
+        def now_words():
+            try:
+                return (text() if callable(text) else text) or ""
+            except Exception:
+                return ""
+
+        def close():
+            if state["watch"] is not None:
+                try:
+                    widget.after_cancel(state["watch"])
+                except Exception:
+                    pass
+                state["watch"] = None
+            if state["tip"] is not None:
+                try:
+                    state["tip"].destroy()
+                except Exception:
+                    pass
+            state["tip"] = state["label"] = None
+
+        def watch():
+            """2.4.0 fit-in F3 (F2-f): while the tip is up, its words follow the widget (a gated button that changes
+            state under the pointer kept the old reason): read again every 250 ms; no words, no tip."""
+            state["watch"] = None
+            if state["tip"] is None:
+                return
+            try:
+                if not widget.winfo_exists():
+                    close()
+                    return
+                words = now_words()
+                if not words:
+                    close()
+                    return
+                if words != state["words"]:
+                    state["label"].configure(text=words)
+                    state["words"] = words
+                state["watch"] = widget.after(self.TOOLTIP_REFRESH_MS, watch)
+            except Exception:
+                close()
 
         def show():
             state["job"] = None
@@ -22319,10 +24794,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             tip = None
             # 2.4.0 (#96, #101): the words may be a function (a tooltip that follows the widget's state); no words,
             # no tooltip.
-            try:
-                words = text() if callable(text) else text
-            except Exception:
-                words = ""
+            words = now_words()
             if not words:
                 return
             try:
@@ -22334,9 +24806,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 tip = Toplevel(widget)
                 tip.wm_overrideredirect(True)
                 tip.wm_geometry(f"+{x}+{y}")
-                ttk.Label(tip, text=words, style="Hint.TLabel", justify=LEFT, padding=int(6 * k), relief="solid",
-                          borderwidth=1, wraplength=wrap).pack()
-                state["tip"] = tip
+                label = ttk.Label(tip, text=words, style="Hint.TLabel", justify=LEFT, padding=int(6 * k),
+                                  relief="solid", borderwidth=1, wraplength=wrap)
+                label.pack()
+                state["tip"], state["label"], state["words"] = tip, label, words
+                if callable(text):   # fixed words never change
+                    state["watch"] = widget.after(self.TOOLTIP_REFRESH_MS, watch)
             except Exception:
                 state["tip"] = None
                 if tip is not None:   # never leave an empty borderless window behind
@@ -22356,12 +24831,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 except Exception:
                     pass
                 state["job"] = None
-            if state["tip"] is not None:
-                try:
-                    state["tip"].destroy()
-                except Exception:
-                    pass
-                state["tip"] = None
+            close()
 
         widget.bind("<Enter>", enter, add="+")
         widget.bind("<Leave>", leave, add="+")
@@ -22414,6 +24884,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.after_idle(self._stack_ui_update)   # 2.3.0 (#54): a series set aside takes its stacks' switch with it
         self._holds = {}   # 2.2.19 (#24): a held night belongs to the series set aside
         self._hold_stale_logged = False
+        self._period_range_widened = self._period_range_own = None   # F4 review S2: a new series follows again
         kept = self.color_cal.get(keep_night) if keep_night else None
         self.color_cal = {keep_night: kept} if kept else {}
         self.series_path = ""
@@ -22501,7 +24972,48 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         tp = getattr(self, "transit_page", None)
         if tp is not None:
             tp._fit_queued = None   # review S3: nothing queued outlives the window
+        try:
+            fit_process.shutdown()   # 2.4.0 cleanup (#118): the fit helper ends with the window
+        except Exception:
+            pass
         super().destroy()
+
+    def _series_slots_off(self) -> bool:
+        """2.4.0 cleanup regression (N4, re-review): True when the series' unmarked slot names should go at Close
+        series: no image is open, or the image in front is another field's. Call it while the series is still open."""
+        if self.preview is None or getattr(self, "_preview_foreign", ""):
+            return True
+        try:
+            return bool(self._series_off_this_image())
+        except Exception:
+            return False
+
+    def _clear_series_slots(self, off: bool | None = None):
+        """2.4.0 cleanup regression (N4): Close series empties the comp/check slots the series file filled that have
+        no marker on this image (Card 6: TYC 4006-1008-1 and TYC 4006-832-1 stayed in Comp 1 / Check on the next
+        field, 'no marker on this image'). A slot with a marker, or a name typed since, is yours and stays."""
+        brought = getattr(self, "_series_slot_names", None) or {}
+        self._series_slot_names = {}
+        # review S9: only when the image in front is not the series' field (another field's image, or none): on the
+        # series' own field its stars are still placed after the solve, and may be used tonight. off: decided by the
+        # caller BEFORE the series state was cleared (_series_off_this_image needs the series' comp positions)
+        if off is None:
+            off = self._series_slots_off()
+        if not off:
+            return
+        cleared = []
+        for role, key in brought.items():
+            if getattr(self, f"{role}_xy", None) is None and name_key(getattr(self, f"{role}_name").get()) == key:
+                getattr(self, "_slot_notes", {}).pop(role, None)
+                self.clear_mark(role, redraw=False)
+                cleared.append(role_label(role))
+        if cleared:
+            self._update_pick_label()
+            self.refresh_preview()
+            self.update_star_panel()
+            self.log("Series closed: its stars taken out of " + ", ".join(cleared) + (
+                " (they had no marker on this image, which is another field)." if self.preview is not None
+                else " (no image is open)."))
 
     def close_series(self, asked: bool = False):
         """2.2.15 (item 7): set the open series aside (the file on disk is not changed), as a new series starts: the
@@ -22517,6 +25029,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return
         had_file = bool(self.series_path)
         name = os.path.basename(self.series_path) if self.series_path else "The series"
+        slots_off = self._series_slots_off()   # (N4: judged while the series' positions are still known)
         self.observations = []
         self._clear_series_state()
         self._take_series_snapshot()
@@ -22529,7 +25042,35 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             except Exception:
                 pass
         self.log(f"Series closed: {name} (the file on disk is unchanged)." if had_file else "Series closed.")
+        self._clear_series_slots(slots_off)   # 2.4.0 cleanup regression (N4; review nit 12: after "Series closed")
+        self._site_back_after_series()
         self.status.set("Series closed. The next run is a single night (a new series).")
+
+    def _site_back_after_series(self):
+        """2.4.0 fit-in F4 (nit, 13 Nov). RESULTS-CHANGING for the next night reduced: a loaded series shows its own
+        site and observer code on the Input page; closing it used to leave them there, so the next night was
+        reduced (airmass, BJD, the report's observer code) with the closed series' site. They go back to what the
+        Input page held before the series was loaded. A box typed over since the load is the user's and is kept."""
+        held = getattr(self, "_site_before_series", None)
+        self._site_before_series = None
+        if not held:
+            return
+        before, series = held
+        back = []
+        self._loading_meta = True   # the user's own values coming back are not "typed" (no question, no save)
+        try:
+            for k in self._SERIES_SITE_KEYS:
+                var = getattr(self, k)
+                if str(var.get() or "") == series.get(k, "") and before.get(k, "") != series.get(k, ""):
+                    var.set(before.get(k, ""))
+                    back.append(k)
+        finally:
+            self._loading_meta = False
+        if back:
+            words = {"lat": "latitude", "lon": "longitude", "elevation": "elevation", "observer": "observer code"}
+            self.log("Input page: your own " + ", ".join(words[k] for k in back) + " "
+                     + ("is" if len(back) == 1 else "are") + " back (the closed series had "
+                     + self._site_words(series) + ").", keep_status=True)
 
     def _remember_series_dir(self, path: str):
         """2.2.3: the Save/Load series dialogs start in the folder used last time."""
@@ -22561,7 +25102,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         try:
             kept = self._write_series(path)
         except OSError as exc:
-            messagebox.showerror(APP_TITLE, f"Could not save: {exc}")
+            # 2.4.0 fit-in F4 (sheet sweep): says what to do
+            messagebox.showerror(APP_TITLE, f"Could not save the series to {os.path.basename(path)}: {exc}\n\n"
+                                            "Save it to another folder, or close the program that has the file open, "
+                                            "then press Save series again. The points are still open here.")
             return
         finally:
             self._explicit_save = False
@@ -22572,6 +25116,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         + f". Next night, load this file before reducing: {path}")
 
     def load_series(self):
+        if self.busy:
+            return   # greyed during a job (and while a series is loading); a silent backstop
         # 2.2.15 (review): an open series with unsaved points is offered a save first, as Close series does.
         if self.observations and not self._offer_series_save("load another"):
             return
@@ -22602,10 +25148,96 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             else:
                 self.busy_words(bar["tok"], f"Loading {name}… {words}")
                 self._busy_show_now()
+        # 2.4.0 fit-in F4 (#100 item 4, #116): the two slow parts, reading the file and the period search, run on
+        # a worker thread, so the window keeps answering and the bar keeps moving; everything that touches the
+        # window (the stars and settings, the questions, the drawing) stays on the window's own thread, between
+        # them. The job buttons are greyed while a worker runs (the run lock), as for any other job.
+        if self.SERIES_SYNC:   # tests: the same steps, in line
+            try:
+                self._load_series_file(path, step)
+            finally:
+                self.busy_end(bar["tok"])
+            return
+
+        def fail(exc):
+            traceback.print_exc()
+            self._series_lock(False)
+            step(None)
+            self.log(f"✖ Load series stopped: {type(exc).__name__}: {exc}. The series may be only partly loaded: "
+                     "load it again.")
+
+        tries = {"n": 0}
+
+        def read_done(got):
+            self._series_lock(False)
+            # 2.4.0 cleanup (F4 review nit): the Star ID changed while the worker read (or looked up): read again
+            # with the new one, so the same-star lookup never runs on the window's thread (at most twice more)
+            if got[1] is None and tries["n"] < 2 and self._series_read_stale(got):
+                tries["n"] += 1
+                start_read()
+                return
+            try:
+                self._load_series_file(path, step, got=got, sync=False, fail=fail)
+            except Exception as exc:
+                fail(exc)
+
+        def start_read():
+            # merge F4 (m509 on the worker): what the same-star lookup needs from the window, read on its thread
+            cur_id = self.star_id.get().strip()
+            cur_pos = (self.ra_hours.get(), self.dec_deg.get())
+            self._series_lock(True)
+            try:
+                threading.Thread(target=read, args=(cur_id, cur_pos), daemon=True).start()
+            except Exception as exc:
+                fail(exc)
+
+        def read(cur_id, cur_pos):
+            try:
+                got = (core.load_series(path), None)
+            except Exception as exc:
+                got = (None, exc)
+            if got[1] is None and cur_id:
+                meta = got[0][0] if isinstance(got[0], tuple) and got[0] else {}
+                new_id = str((meta or {}).get("star_id") or "").strip()
+                if new_id and name_key(new_id) != name_key(cur_id):
+                    # only names that differ can lead to the m509 question; the answer waits in got[2]
+                    self.call_ui(step, "where the two names point (SIMBAD / VSX)")   # review nit: the bar says so
+                    try:
+                        same = self._same_star_by_lookup(cur_id, meta, cur_pos=cur_pos)
+                    except Exception:
+                        same = None
+                    got = (got[0], None, {"same": same, "cur": cur_id})
+            if len(got) == 2:
+                got = (got[0], got[1], {"same": None, "cur": cur_id, "none": True})   # (no lookup was needed)
+            self.call_ui(read_done, got)
+        start_read()
+
+    def _series_read_stale(self, got) -> bool:
+        """2.4.0 cleanup: True when Load series' worker read the file for another Star ID than the Input page's
+        now, and the names differ, so _load_series_file would need the same-star lookup (a network call)."""
+        pre = got[2] if len(got) > 2 else None
+        if pre is None:
+            return False
+        cur = self.star_id.get().strip()
+        if pre.get("cur") == cur:
+            return False
+        meta = got[0][0] if isinstance(got[0], tuple) and got[0] else {}
+        new_id = str((meta or {}).get("star_id") or "").strip()
+        return bool(cur and new_id and name_key(new_id) != name_key(cur))
+
+    SERIES_SYNC = False   # tests set True: Load series runs in line (the threaded path has its own test)
+
+    def _series_lock(self, on: bool):
+        """2.4.0 fit-in F4 (#100 item 4): the run lock for the worker parts of Load series (job buttons greyed, wait
+        cursor). The busy bar is Load series' own (its words change step by step)."""
+        self.busy = bool(on)
+        if on and getattr(self, "_cancel", None) is None:
+            self._cancel = threading.Event()
         try:
-            self._load_series_file(path, step)
-        finally:
-            self.busy_end(bar["tok"])
+            self.config(cursor="watch" if on else "")
+            self.gates.refresh()
+        except Exception:
+            pass
 
     def _busy_show_now(self):
         """2.4.0 (#100): draw the busy bar and its words now, for a step that keeps the window's own thread (the
@@ -22618,12 +25250,19 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         except Exception:
             pass
 
-    def _load_series_file(self, path: str, step):
-        """The rest of Load series, with the busy bar's words changed at each step (step(None) ends the bar)."""
+    def _load_series_file(self, path: str, step, got=None, sync: bool = True, fail=None):
+        """The rest of Load series, with the busy bar's words changed at each step (step(None) ends the bar).
+        2.4.0 fit-in F4 (#100 item 4): got = (the file as read by the worker, or None, its error); sync=False runs
+        the period search on a worker thread and finishes in _load_series_finish. Tk thread only."""
         self._remember_series_dir(path)
         self.extremum_csv = self.extremum_csv_star = ""   # 2.2.14 review: the next times CSV follows this series
         try:
-            meta, observations = core.load_series(path)
+            if got is None:
+                meta, observations = core.load_series(path)
+            elif got[1] is not None:
+                raise got[1]
+            else:
+                meta, observations = got[0]
         except Exception as exc:
             step(None)
             messagebox.showerror(APP_TITLE, f"Could not read {os.path.basename(path)}:\n{exc}")
@@ -22636,6 +25275,29 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._series_gen = getattr(self, "_series_gen", 0) + 1   # 2.2.16 (item 9)
         # 2.2.16 (item 11): a series of another star never inherits this field's target, comps, check or watch stars.
         why, sure = self._other_target(meta.get("star_id"), meta.get("ra_hours"), meta.get("dec_deg"))
+        same = None
+        if why and not sure:
+            # 2.4.0 fit-in F4 (m509): both names are looked up and their positions compared before anything is
+            # asked; the question is left for a lookup that fails
+            pre = got[2] if got is not None and len(got) > 2 else None
+            if pre is not None and pre.get("cur") == self.star_id.get().strip():
+                same = pre.get("same")   # merge F4: looked up on the read worker, off the window's thread
+            elif not sync:
+                # 2.4.0 cleanup: never a network call on the window's thread; a Star ID still changing after two
+                # re-reads gets the question (as a failed lookup does)
+                same = None
+            else:
+                step("where the two names point (SIMBAD / VSX)")
+                same = self._same_star_by_lookup(self.star_id.get().strip(), meta)
+            if same is True:
+                self.log(f"Kept the marked stars: {meta.get('star_id')} and {self.star_id.get().strip()} are the "
+                         "same star (their catalog positions agree).")
+                why = ""
+            elif same is False:
+                self.log(f"{meta.get('star_id')} and {self.star_id.get().strip()} are different stars (their "
+                         "catalog positions are more than 1° apart): the comps, check star and watch stars marked "
+                         "for the other star are cleared.")
+                sure = True
         if why and not sure:
             # review: names alone cannot see aliases (HIP 114622 is HD 219134): ask; No (the default) keeps the field.
             cur = self.star_id.get().strip()
@@ -22664,10 +25326,19 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         auids_before = set(self.seq_auids)
         names_before = {role: name_key(getattr(self, f"{role}_name").get()) for role in COMP_ROLES + ("check",)}
         self._loading_points = observations   # review S4: the spares these points measured count as "in use"
+        # 2.4.0 fit-in F4 (nit, 13 Nov): the Input page's own site and observer code, as they were before the first
+        # series file changed them, so Close series can put them back (see _site_back_after_series)
+        site_before = {k: str(getattr(self, k).get() or "") for k in self._SERIES_SITE_KEYS}
         try:
             self._apply_meta(meta)
         finally:
             self._loading_points = None
+        site_now = {k: str(getattr(self, k).get() or "") for k in self._SERIES_SITE_KEYS}
+        held = getattr(self, "_site_before_series", None)
+        if held is not None:
+            self._site_before_series = (held[0], site_now)   # a series loaded over a series: the first "before" stands
+        elif site_now != site_before:
+            self._site_before_series = (site_before, site_now)
         for role, (name, mag) in kept_marked.items():
             getattr(self, f"{role}_name").set(name)
             getattr(self, f"{role}_mag").set(mag)
@@ -22687,6 +25358,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.log("Series loaded: markers from the previous run taken off " + ", ".join(stale)
                      + " (the series names other stars there); they are placed from the series after the solve.")
         self.highlight_night = None   # 2.2.15 review: a loaded series opens unzoomed
+        # 2.4.0 cleanup regression (N4): the comp/check names the file put in the slots, so Close series takes them
+        # away again when they have no marker (they named the closed series' stars, not this image's)
+        # review M5: a series loaded over a series (or the same file again) keeps the earlier load's names that are
+        # still in their slots
+        self._series_slot_names = series_slot_names_after_load(
+            getattr(self, "_series_slot_names", None) or {},
+            {role: getattr(self, f"{role}_name").get() for role in COMP_ROLES + ("check",)},
+            names_before, kept_marked)
         # 2.2.15 review: remember what the file brought, so Close series takes it away again.
         self._series_watch_names = {w.get("name") for w in self.watch_list} - watch_before
         self._series_auid_keys = set(self.seq_auids) - auids_before
@@ -22719,28 +25398,59 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # 2.2.14 (item 17): the next save of this file keeps it, as loaded now, as its _prev copy.
         self._prev_kept.discard(os.path.normcase(os.path.abspath(path)))
         step("the period search")
-        self._refresh_period()
+        job = self._period_prepare()
+        if sync or job is None:
+            if job is not None:
+                self._period_apply(job, self._period_job(job))
+            self._load_series_finish(path, step, observations, fp_file, left_out)
+            return
+        gen = self._series_gen
+
+        def searched(out):
+            self._series_lock(False)
+            try:
+                if gen != self._series_gen or self.observations is not observations:
+                    step(None)   # the series was closed or replaced while the search ran: nothing of it is shown
+                    return
+                if isinstance(out, Exception):
+                    self.log(f"Period search: {out}")
+                else:
+                    self._period_apply(job, out)
+                self._load_series_finish(path, step, observations, fp_file, left_out)
+            except Exception as exc:
+                (fail or (lambda e: step(None)))(exc)
+
+        def search():
+            try:
+                out = self._period_job(job)
+            except Exception as exc:
+                traceback.print_exc()
+                out = exc
+            self.call_ui(searched, out)
+        self._series_lock(True)
+        try:
+            threading.Thread(target=search, daemon=True).start()
+        except Exception as exc:
+            searched(exc)
+
+    def _load_series_finish(self, path: str, step, observations, fp_file, left_out):
+        """Load series, after the period search: the drawing and the closing lines. Tk thread."""
         # 2.2.15 (item 7): the series as on disk (review M1: a comp left out at Load is a change not saved yet)
         self._series_saved_fp = fp_file if left_out else self._series_fingerprint()
         step("drawing the light curve")
         self.draw_output()
         step(None)
-        self._warn_legacy(self.legacy_mixed, os.path.basename(path))
+        self._warn_legacy(self.legacy_mixed, os.path.basename(path), path)
         try:
             self._stack_files_note()   # 2.3.0 review fix (#54): stack files pruned from the cache: said, not needed
         except Exception:
             traceback.print_exc()
         nights = sorted({obs.night for obs in observations})
-        self.status.set(f"Loaded {len(observations)} points from {len(nights)} night(s). Reduce the new night, then choose Add.")
+        # 2.4.0 fit-in F3 (m512/m513, John's call 5): the status line alone, no pop-up to click away.
+        self.status.set(f"Loaded {len(observations)} points from {len(nights)} night(s). Reduce the new night, then "
+                        "choose Add; the series' comps and check are placed after the solve.")
         self._series_loaded_token = getattr(self, "_preview_token", 0)   # 2.3.5 (review r3 S2): the image at the load
         self._resolve_for_loaded_series()   # 2.3.4 (run-through): an image solved before the load gets the series' stars
-        messagebox.showinfo(
-            APP_TITLE,
-            f"Loaded {len(observations)} points, {len(nights)} night(s).\n\n"
-            "Point Input at the new night's bias, dark, flat, and lights, run the flow, and choose Yes when asked to add the night.\n\n"
-            "After the image is solved, the series' comps and check are placed on their stars by their saved sky "
-            "positions (names and magnitudes as saved). Check them before Run.",
-        )
         # 2.2.15 (item 1, review): nights without a planet-transit check get one now (one lookup in the background,
         # one question for all nights with frames in a transit; silent otherwise).
         unchecked = [n for n in nights if not self._night_info(n).get("planet_transits")]
@@ -22797,12 +25507,19 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         ttk.Label(cloud_box, text="Cloud flag: more than", style="Card.TLabel").pack(side=LEFT, padx=(0, 4))
         ttk.Entry(cloud_box, textvariable=self.cloud_limit, width=5).pack(side=LEFT)
         ttk.Label(cloud_box, text="% below the night's median", style="Card.TLabel").pack(side=LEFT, padx=(4, 6))
-        ttk.Button(cloud_box, text="Apply", command=self.refit_period).pack(side=LEFT)
+        # 2.4.0 fit-in F3 (F2-c): Apply, Transmission loss…, Planet transits… and Refit period are greyed without
+        # a series (and during a job), with the reason on hover. Apply stays live under 8 usable points: a looser
+        # cloud limit is one way back to 8.
+        apply_button = ttk.Button(cloud_box, text="Apply", command=self.refit_period)
+        apply_button.pack(side=LEFT)
+        self.gate(apply_button, self._series_why)
         groups.add("points", cloud_box)
         # 2.2.14 (item 18): keep or leave out a night's transmission-loss (dew/haze) points.
-        groups.add("points", ttk.Button(g, text="Transmission loss…", command=self.edit_transmission))
+        self.gate(groups.add("points", ttk.Button(g, text="Transmission loss…", command=self.edit_transmission)),
+                  self._series_why)
         # 2.2.15 (item 1): leave out or keep a night's frames taken during a planet's predicted transit.
-        groups.add("points", ttk.Button(g, text="Planet transits…", command=self.edit_planet_transits))
+        self.gate(groups.add("points", ttk.Button(g, text="Planet transits…", command=self.edit_planet_transits)),
+                  self._series_why)
         # 2.4.0 step 8 (#89): Trim, one night at a time (trim_ui.TrimMixin); greyed until a night is chosen.
         self._trim_build_ui(groups, g)
 
@@ -22846,6 +25563,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         groups.add("fit", from_box, pad=10)
         self.refit_period_button = groups.add("fit", ttk.Button(g, text="Refit period", style="Accent.TButton",
                                                                 command=self.refit_period))
+        self.gate(self.refit_period_button, self._refit_why)   # 2.4.0 fit-in F3 (F2-c)
 
         # ---- 5. Comps
         g = groups.parent("comps")
@@ -22872,9 +25590,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         axis_box.bind("<<ComboboxSelected>>", lambda _e: self.draw_output())
         groups.add("view", axis_frame, pad=14)
         bin_frame = ttk.Frame(g, style="Card.TFrame")
-        ttk.Label(bin_frame, text="Bin", style="Card.TLabel").pack(side=LEFT, padx=(0, 4))
+        # 2.4.0 fit-in F4 (nit, 20 Oct): "Plot bins", as on the Transit fit page: the page has three bin settings
+        # (this one, Period from, and Binning on the Input page) and a bare "Bin" did not say which it was
+        ttk.Label(bin_frame, text="Plot bins", style="Card.TLabel").pack(side=LEFT, padx=(0, 4))
         bin_box = ttk.Combobox(bin_frame, textvariable=self.bin_choice, values=BIN_CHOICES, width=10, state="readonly")
         bin_box.pack(side=LEFT)
+        self._add_tooltip(bin_box, "Bins for the light-curve plot only (◆ means with their errors). The period "
+                                   "search has its own choice (Period from), and saved files hold every point.")
         bin_box.bind("<<ComboboxSelected>>", lambda _e: self.draw_output())
         groups.add("view", bin_frame, pad=14)
         mark_frame = ttk.Frame(g, style="Card.TFrame")
@@ -22927,10 +25649,25 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         saves.frame.pack(side=LEFT, fill=X, expand=True)
         self.out_saves = saves
         g = saves.frame
+        # 2.4.0 fit-in F3 (area L, John's call 3): what the report and the CSV hold is chosen and shown here (the
+        # highlighted night by default), so no save asks "that night or the whole series?".
+        self.save_scope_text = StringVar(value="")
+        self.save_scope_box = ttk.Combobox(g, textvariable=self.save_scope_text, state="readonly", width=34)
+        self.save_scope_box.bind("<<ComboboxSelected>>", lambda _e: self._save_scope_picked())
+        saves.add(self.save_scope_box, pad=14)
+        self.gate(self.save_scope_box, self._series_why, busy=False,
+                  tip="What Save AAVSO report and Save light-curve CSV hold: the night highlighted in the night "
+                      "table, or the whole series.")
         # 2.4.0 fit-in F2 (m505 m582 m608 m569 m615): the saves are greyed until there is a light curve
         self.gate(saves.add(ttk.Button(g, text="Save series", command=self.save_series), pad=14), self._series_why)
         self.gate(saves.add(ttk.Button(g, text="Save AAVSO report", style="Accent.TButton", command=self.save_aavso)),
                   self._series_why, busy=False)
+        # 2.4.0 fit-in F3 (area L, John's call 4): what WebObs would reject is said as soon as it is so
+        self.webobs_needs = StringVar(value="")
+        saves.add(ttk.Label(g, textvariable=self.webobs_needs, style="Hint.TLabel"))
+        for _var in (self.observer, self.star_id):
+            _var.trace_add("write", lambda *_: self._mark_webobs())
+        self._sync_save_marks()
         notes_box = ttk.Frame(g, style="Card.TFrame")
         ttk.Label(notes_box, text="Notes", style="Card.TLabel").pack(side=LEFT, padx=(0, 4))
         notes_entry = ttk.Entry(notes_box, textvariable=self.notes, width=30)
@@ -22959,6 +25696,115 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def _series_why(self) -> str:
         return "" if self.observations else self.NO_SERIES
+
+    TOO_FEW_POINTS = "Need at least 8 usable points."
+
+    def _refit_why(self) -> str:
+        """2.4.0 fit-in F3 (F2-c): why Refit period cannot work. The count is the last period search's own
+        (_refresh_period), so the gate costs nothing and follows every change that refits."""
+        if not self.observations:
+            return self.NO_SERIES
+        count = getattr(self, "_usable_count", None)
+        return self.TOO_FEW_POINTS if count is not None and count < 8 else ""
+
+    # ---- 2.4.0 fit-in F3 (area L): the save scope on the Results row, and what WebObs would reject ---------------
+    def _scope_words(self, scope: str) -> str:
+        if scope == "night" and self.highlight_night:
+            return f"night {self.night_label(self.highlight_night, short=True, with_target=False)}"
+        n = len({o.night for o in self.observations})
+        return f"whole series ({n} night{'' if n == 1 else 's'})"
+
+    def _sync_save_scope(self) -> str:
+        """The scope box follows the night table: a newly highlighted night becomes the default (John's call 3),
+        no highlight means the whole series; a choice made in the box holds until the highlight changes."""
+        nights = {o.night for o in self.observations}
+        night = self.highlight_night if (self.highlight_night in nights and len(nights) >= 2) else None
+        key = (night, len(nights))
+        if key != getattr(self, "_save_scope_key", None):
+            self._save_scope_key = key
+            self._save_scope_choice = "night" if night else "series"
+        if not night:
+            self._save_scope_choice = "series"
+        values = ["Saving: " + self._scope_words("series")] + (["Saving: " + self._scope_words("night")] if night
+                                                               else [])
+        box = getattr(self, "save_scope_box", None)
+        if box is not None:
+            try:
+                box.configure(values=values)
+                self.save_scope_text.set(values[1 if self._save_scope_choice == "night" else 0]
+                                         if self.observations else "")
+            except Exception:
+                pass
+        return self._save_scope_choice
+
+    def _save_scope_picked(self):
+        try:
+            self._save_scope_choice = "night" if self.save_scope_box.current() == 1 else "series"
+        except Exception:
+            self._save_scope_choice = "series"
+        self._sync_save_scope()
+        try:
+            self.save_scope_box.selection_clear()
+        except Exception:
+            pass
+        self.status.set(f"Save AAVSO report and Save light-curve CSV now hold the "
+                        f"{self._scope_words(self._save_scope_choice)}.")
+
+    def webobs_rejects(self) -> list:
+        """What AAVSO WebObs would reject in a report saved now: [(key, words)], key 'observer' / 'star' / 'check'.
+        Advice (mixed filters, a comp without a real name) is not in this list: see _report_advice."""
+        out = []
+        if not self.observer.get().strip():
+            out.append(("observer", "the AAVSO observer code is empty (Input page)"))
+        if not self.star_id.get().strip():
+            out.append(("star", "the Star ID is empty (Input page)"))
+        # 2.2.5: two or more comps make an ensemble report, which AAVSO accepts only with a check star.
+        if len(self.active_comps or self.comps_used or []) > 1 and self.observations \
+                and not any(o.kmag is not None for o in self._usable()):
+            out.append(("check", "more than one comp and no check star (AAVSO takes an ensemble report only with "
+                                 "one)"))
+        return out
+
+    def _report_advice(self) -> list:
+        """Things worth knowing before an upload that WebObs does not reject: plain Log notes, never a question."""
+        out = []
+        if len({o.filt for o in self._usable()}) > 1:
+            out.append("AAVSO report: the series mixes filters; each row carries its own.")
+        # 2.2.14 (item 7): a comp without a real name (the run called it comp1) goes out as that placeholder.
+        given = getattr(self, "report_names", {}) or {}
+        for name in self.active_comps or self.comps_used or []:
+            if placeholder_star_name(given.get(name, name)) and not self.seq_auids.get(name):
+                out.append(f"AAVSO report: a comp has no star name (the report calls it “{name}”).")
+        return out
+
+    def _mark_webobs(self):
+        """An empty Observer code or Star ID box turns red as soon as it is empty while there is a light curve to
+        report (the Results row says "WebObs needs …"); nothing is marked before there is anything to send."""
+        try:
+            rejects = self.webobs_rejects() if self.observations else []
+        except Exception:
+            rejects = []
+        keys = {k for k, _w in rejects}
+        for key, entry in (("observer", getattr(self, "observer_entry", None)),
+                           ("star", getattr(self, "star_entry", None))):
+            if entry is None:
+                continue
+            try:
+                entry.configure(style="Invalid.TEntry" if key in keys else "TEntry")
+            except Exception:
+                pass
+        short = {"observer": "an observer code", "star": "a Star ID", "check": "a check star (more than one comp)"}
+        var = getattr(self, "webobs_needs", None)
+        if var is not None:
+            where = " (Input page)" if keys & {"observer", "star"} else ""
+            var.set("WebObs needs " + ", ".join(short[k] for k, _w in rejects) + where if rejects else "")
+
+    def _sync_save_marks(self):
+        try:
+            self._sync_save_scope()
+            self._mark_webobs()
+        except Exception:
+            traceback.print_exc()
 
     def _use_comps_why(self) -> str:
         if not self.observations:
@@ -23103,7 +25949,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 core.save_color_calibration(saved)
                 self.log(f"  Saved the color term for nights without enough labeled stars ({core.COLOR_CAL_FILE}).")
             except OSError as exc:
-                self.log(f"⚠ Could not save the color term: {exc}")
+                # 2.4.0 fit-in F4 (m519): a plain note (tonight is unaffected) with what to do
+                self.log(f"  Could not save the color term for later nights ({exc}). Tonight's results are not "
+                         f"affected. Check that this file can be written: {core.COLOR_CAL_FILE}.")
 
     @staticmethod
     def _version_tuple(text) -> tuple:
@@ -23124,9 +25972,26 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             nights |= {o.night for o in observations if o.night not in known}
         return nights
 
-    def _warn_legacy(self, nights: set, source: str):
+    def _warn_legacy(self, nights: set, source: str, path: str | None = None):
+        """2.4.0 fit-in F4 (sheet sweep, m520): the box is shown once per series file (remembered in the settings);
+        after that one plain Log line. The Output page's caution stays on those nights, and Save AAVSO report
+        refuses a report that holds them (_legacy_report_stop)."""
         if not nights:
             return
+        if path:
+            key = os.path.normcase(os.path.abspath(path))
+            seen = [p for p in (self.settings.get("legacy_warned") or []) if isinstance(p, str)]
+            if key in seen:
+                self.log(f"{source}: {len(nights)} night{'s' if len(nights) != 1 else ''} "
+                         f"({', '.join(sorted(nights))}) reduced by an early version that binned before the "
+                         "debayer; their filter and colors are not real. Run photometry on them again before "
+                         "reporting them (the Output page says so too).", keep_status=True)
+                return
+            self.settings["legacy_warned"] = (seen + [key])[-200:]
+            try:
+                self._save_settings()
+            except Exception:
+                traceback.print_exc()
         messagebox.showwarning(
             APP_TITLE,
             f"{source} has night(s) reduced by an early version of SHOBS-P that binned before the debayer:\n  {', '.join(sorted(nights))}\n\n"
@@ -23296,6 +26161,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.update_series_status()   # 2.2.15 (item 7): every change to the series ends in a redraw
         self.update_field_buttons()   # 2.4.0 (#101): a new night, reduction or series makes Save field image live
         self.update_trim_state()      # 2.4.0 step 8 (#89): Trim is live only with one night chosen
+        self._sync_save_marks()       # 2.4.0 fit-in F3 (area L): the scope box and the WebObs marks follow
         if self.out_canvas is None:
             return
         self._trim_axis = None
@@ -23468,10 +26334,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         ax = self.out_ax2
         cautions = []
         old_model = core.error_model_text(obs_list, lambda n: self.night_label(n, short=True))   # 2.2.17 (item 8)
-        if old_model:
-            cautions.append(old_model)
+        # 2.4.0 fit-in F4 (sheet sweep, x119): a plain line under the night table (it is on every redraw of such
+        # a series, so it does not shout); the saved plot keeps it with its other notes
+        self._output_note = old_model or ""
         period_lines = []
         self._period_range_fix = None   # 2.2.19 (#19)
+        self._period_verdict = None
         # 2.2: one short night cannot pin a period down; show the fold and periodogram grayed, with a note.
         span_used = (max(o.jd for o in usable) - min(o.jd for o in usable)) if usable else 0.0
         too_short = bool(self.period) and len(nights) == 1 and span_used < 2.0 * self.period["period_days"]
@@ -23493,7 +26361,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             ax.set_xticks([])
             ax.set_yticks([])
             ax.set_title("Too short for a period search")
-            period_lines = [too_short_period_text(span_used, shortest)]
+            hopeless_text = too_short_period_text(span_used, shortest)
+            period_lines = [period_verdict_line(None, {"no_search": hopeless_text[0].lower() + hopeless_text[1:]})]
         elif self.period and usable:
             p = self.period["period_days"]
             epoch = self.period["epoch_jd"]
@@ -23539,36 +26408,40 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                            and not nights_say_no and not am_check.get("demoted"))
             ax.set_title(f"Folded  P = {p:.5f} d" if significant else f"Best peak (not significant)  P = {p:.5f} d")
             ax.grid(True, alpha=0.3)
-            period_lines = []
-            if not significant:
-                if too_short:
-                    period_lines.append("No reliable period yet: one short night covers under two cycles of the "
-                                        "best peak. Add nights.")
-                elif carried_now and not (math.isfinite(fap) and fap > 0.01):
-                    period_lines.append(f"No reliable period: the peak depends on {', '.join(carried_now)} alone "
-                                        "(often an offset between nights, not the star).")
-                elif am_check.get("demoted") and not (math.isfinite(fap) and fap > 0.01):
-                    period_lines.append("No reliable period: the peak follows the nights' airmass; it is not shown "
-                                        "to be the star.")
-                elif nights_say_no and not (math.isfinite(fap) and fap > 0.01):
-                    period_lines.append(f"No significant period: counting nights, the peak's false-alarm "
-                                        f"probability is {night_fap:.1e} (a night's points share offsets).")
-                else:
-                    in_night = [float(np.std(corrected[np.array([o.night == n for o in usable])]))
-                                for n in nights if sum(o.night == n for o in usable) >= 3]
-                    night_meds = [float(np.median(corrected[np.array([o.night == n for o in usable])]))
-                                  for n in nights if sum(o.night == n for o in usable) >= 3]
-                    per_point = f"scatter {np.median(in_night):.3f} mag per point" if in_night else ""
-                    n2n = f"{np.std(night_meds):.3f} mag night to night" if len(night_meds) > 1 else ""
-                    detail = ", ".join(x for x in (per_point, n2n) if x)
-                    period_lines.append("No significant period: the star looks constant at this precision"
-                                        + (f" ({detail})." if detail else "."))
-            period_lines += [
-                ("Best    " if significant else "Peak    ")
-                + f"{p:.5f} d ({p * 24:.2f} h)" + ("" if significant else "   (not significant)")
-                + ("   (one short night: not reliable)" if too_short else ""),
-                f"Power   {self.period['power']:.2f}" + (f"   FAP {fap:.1e}" if math.isfinite(fap) else "")
-                + (f" (points), {night_fap:.1e} counting nights ("
+            # 2.4.0 fit-in F3 (area J): one verdict row (Reliable / ⚠ Doubtful / None) leads the box; the rows
+            # below give the reasons in plain words. Filled in further down, when every check has been read.
+            verdict_checks = {"fap": fap, "too_short": too_short, "carried_by": carried_now,
+                              "night_fap": night_fap, "airmass_demoted": bool(am_check.get("demoted"))}
+            if not (math.isfinite(fap) and fap <= 0.01) and not too_short:
+                in_night = [float(np.std(corrected[np.array([o.night == n for o in usable])]))
+                            for n in nights if sum(o.night == n for o in usable) >= 3]
+                night_meds = [float(np.median(corrected[np.array([o.night == n for o in usable])]))
+                              for n in nights if sum(o.night == n for o in usable) >= 3]
+                per_point = f"scatter {np.median(in_night):.3f} mag per point" if in_night else ""
+                n2n = f"{np.std(night_meds):.3f} mag night to night" if len(night_meds) > 1 else ""
+                detail = ", ".join(x for x in (per_point, n2n) if x)
+                verdict_checks["constant"] = ("the star looks constant at this precision"
+                                              + (f" ({detail})" if detail else ""))
+                # 2.4.0 fit-in F4 (nit, MP UMa 17 Nov): never "constant" while a night clearly changes
+                try:
+                    moving = core.in_night_changes(u_jd, corrected, [o.night for o in usable])
+                except Exception:
+                    moving = []
+                if moving:
+                    top = moving[0]
+                    more = len(moving) - 1
+                    verdict_checks["constant"] = (
+                        f"the star does change ({top['range']:.2f} mag within "
+                        f"{self.night_label(top['night'], short=True)}"
+                        + (f", and on {more} more night{'s' if more != 1 else ''}" if more else "")
+                        + f"; point scatter {top['noise']:.3f} mag), but these nights do not pin a period down. "
+                          "Add nights")
+            period_lines = [
+                "",   # the verdict row
+                ("Best    " if significant else "Peak    ") + f"{p:.5f} d ({p * 24:.2f} h)",
+                # 2.4.0 fit-in F4 (nit): core.fap_text, so an underflowed FAP reads "< 1e-99", not "0.0e+00"
+                f"Power   {self.period['power']:.2f}" + (f"   FAP {core.fap_text(fap)}" if math.isfinite(fap) else "")
+                + (f" (points), {core.fap_text(night_fap, (self.period.get('night_fap') or {}).get('floor'), (self.period.get('night_fap') or {}).get('nights'))} counting nights ("
                    + ("from the nightly means" if (self.period.get("night_fap") or {}).get("method") == "nightly means"
                       else "night offsets taken out") + ")"
                    if math.isfinite(night_fap) and math.isfinite(fap) else ""),   # 2.2.17 (item 10)
@@ -23579,61 +26452,62 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             ]
             if self.catalog_period:
                 period_lines.append(f"VSX     {self.catalog_period:.5f} d")
-            # 2.2.19 (#19): the VSX period or a marked period outside the range searched cannot be found: say so.
+            saved_p = self._times_csv_period()
+            if saved_p:
+                period_lines.append(f"Saved   {saved_p:.5f} d (the saved times' period)")
+            # 2.4.0 fit-in F4 (#79 item 8c): the search follows the known period (VSX, the saved times, the marked
+            # periods): _period_follow_known widened the boxes before the search, so the old "⚠ cannot find" row
+            # and its "Search … instead" button are gone. What is left is plain: a row saying the range was
+            # widened, or that the known period is longer than these nights can test.
+            if getattr(self, "_period_range_note", ""):
+                period_lines.append("Range   " + self._period_range_note)
             try:
                 lo_now, hi_now = float(self.min_period.get()), float(self.max_period.get())
-                outside, fix = core.period_range_check(
-                    ([("VSX", self.catalog_period)] if self.catalog_period else [])
-                    + [("Marked", m) for m in self._parse_marks()], lo_now, hi_now)
+                outside, _fix = core.period_range_check(self._known_periods(), lo_now, hi_now)
             except Exception:
-                outside, fix = [], None
+                outside = []
             if outside:
                 what = ", ".join(f"{lab} {pp:.5g} d" for lab, pp in outside)
-                all_jd = [o.jd for o in obs_list if math.isfinite(o.jd)]
+                all_jd = [o.jd for o in usable if math.isfinite(o.jd)]
                 data_span = (max(all_jd) - min(all_jd)) if all_jd else 0.0
                 # review: a period longer than half the data span cannot be found by widening the range (a Mira's
-                # 332 d on 3 nights): say so, and offer no button for it.
-                findable = [(lab, pp) for lab, pp in outside if pp <= data_span / 2.0]
-                if findable:
-                    _o, fix = core.period_range_check(findable, lo_now, hi_now)
-                    period_lines.append(f"Range   ⚠ {what} outside the search ({lo_now:g}–{hi_now:g} d)")
-                    cautions.append(f"The search ({lo_now:g}–{hi_now:g} d) cannot find {what}: the best peak above is "
-                                    "another period. Widen the Period search (the button in the Period box) and "
-                                    "refit.")
-                    self._period_range_fix = fix
-                else:
-                    period_lines.append(f"Range   {what} outside the search; the data span {data_span:.1f} d, "
-                                        "too short for it")
-                    cautions.append(f"{what} lies outside the search, and the data span only {data_span:.1f} d: "
-                                    "under two cycles, so no search can find it yet. Add nights.")
+                # 332 d on 3 nights): a plain row says so. (One short enough was covered before the search.)
+                period_lines.append(f"Range   {what} is outside the search: these points span {data_span:.1f} d, "
+                                    "under two cycles, too short to test it. Add nights.")
             if getattr(self, "_period_bins_note", ""):
                 period_lines.append(self._period_bins_note)
-            head = 0 if significant else 1
             # 2.3.1 (nit): on one short night the peak is already "not reliable"; a day alias or the search's edge
-            # adds nothing but ⚠ marks (the cautions below say what to do: add nights).
+            # adds nothing (the cautions below say what to do: add nights).
             if self.period.get("alias_text") and not too_short:
-                period_lines[head] += "   ⚠ near a day alias"
+                verdict_checks["alias"] = True
                 cautions.append(self.period["alias_text"])
             carried = self.period.get("carried_by") or []
             if carried:
-                period_lines.append("Check   ⚠ depends on " + ", ".join(carried) + " alone")
+                period_lines.append("Check   depends on " + ", ".join(carried) + " alone")   # (m524) plain
                 cautions.append(f"Leave {', '.join(carried)} out and this period disappears: one night carries it "
                                 "(often an offset between nights, not the star). Check that night before trusting it.")
             # 2.2.17 (item 10): nightly means that follow airmass, and what that does to the period.
             am_text = core.airmass_trend_text(am_trend)
             if am_text:
-                period_lines.append(f"Airmass ⚠ nightly means follow airmass ({am_trend['slope']:+.3f} mag per "
+                period_lines.append(f"Airmass nightly means follow airmass ({am_trend['slope']:+.3f} mag per "
                                     "airmass)" + ("; period demoted" if am_check.get("demoted") else ""))
                 cautions.append(am_text + (" " + am_check["why"] if am_check.get("why") else
                                            " The period survives with the trend taken out and without the "
                                            "high-airmass nights."))
+            elif am_trend.get("skip") == "no airmass":
+                # 2.4.0 fit-in F4 (sheet sweep, m490): a plain row where the period is read (the Log says it once)
+                period_lines.append("Airmass not checked (no site or RA/Dec)")
             edge_text = core.period_edge_text(self.period) if not too_short else ""
             if edge_text:
-                period_lines[head] += "   ⚠ at the edge"
-                cautions.append(edge_text)
+                # 2.4.0 fit-in F4 (8c): a plain row (no ⚠ line under the boxes); the verdict row still counts it
+                verdict_checks["edge"] = True
+                period_lines.append("Edge    " + edge_text)
             if math.isfinite(baseline) and p > baseline / 1.5 and not too_short:
+                verdict_checks["short_span"] = True
                 cautions.append(f"The data span only {baseline:.2f} d, under 1.5 cycles of the best period; it is not "
                                 "pinned down yet.")
+            period_lines[0] = period_verdict_line(p, verdict_checks)
+            self._period_verdict = period_verdict(p, verdict_checks)
             marked = self._parse_marks()
             if marked:
                 freqs = np.asarray(self.period["freqs"])
@@ -23645,9 +26519,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         period_lines.append(f"Marked  {m:g} d → power {np.interp(f, freqs[order], power[order]):.2f}")
                     else:
                         period_lines.append(f"Marked  {m:g} d (outside the search)")
+        elif getattr(self, "_period_error", ""):
+            # 2.4.0 fit-in F4 (sheet sweep, m487): the reason in plain words, where the period is read
+            ax.set_title("No period search")
+            period_lines = [period_verdict_line(None, {"no_search": f"no search: {self._period_error}. Check the "
+                                                                    "Period search range"})]
         else:
             ax.set_title("Not enough points for a period")
-            period_lines = ["Needs at least 8 usable points."]
+            period_lines = [period_verdict_line(None, {"no_search": "needs at least 8 usable points"})]
         legacy = [n for n in nights if n in self.legacy_mixed]
         if legacy:
             cautions.append(f"Re-reduce {', '.join(legacy)}: reduced by an early version that binned before the debayer, so the channels were mixed "
@@ -23848,7 +26727,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.caution_text = StringVar(value="")
         self.caution_label = ttk.Label(holder, textvariable=self.caution_text, style="Warn.TLabel", wraplength=1500,
                                        justify=LEFT)
-        for var in (self.spread_text, self.caution_text):
+        # 2.4.0 fit-in F4 (sheet sweep, x119): a plain line between the two (old nights keep their old error bars)
+        self.note_text = StringVar(value="")
+        self.note_label = ttk.Label(holder, textvariable=self.note_text, style="Card.TLabel", wraplength=1500,
+                                    justify=LEFT)
+        for var in (self.spread_text, self.note_text, self.caution_text):
             var.trace_add("write", lambda *_a: self._show_summary_lines())
         self._show_summary_lines()
 
@@ -23862,6 +26745,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     spread.pack(anchor=W, pady=(2, 0), after=self._summary_table_row)
             elif spread.winfo_manager():
                 spread.pack_forget()
+            note = getattr(self, "note_label", None)
+            if note is not None:
+                if self.note_text.get().strip():
+                    if not note.winfo_manager():
+                        if caution.winfo_manager():
+                            note.pack(anchor=W, before=caution)
+                        else:
+                            note.pack(anchor=W)
+                elif note.winfo_manager():
+                    note.pack_forget()
             if self.caution_text.get().strip():
                 if not caution.winfo_manager():
                     caution.pack(anchor=W)   # last in the holder: under the spread line when both show
@@ -24131,8 +27024,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def _fill_summary(self, series_lines, period_lines, color_lines, rows, cautions):
         # 2.2.3: kept so Save plot PNG can draw the same blocks above the plots.
+        note, self._output_note = getattr(self, "_output_note", ""), ""   # (x119) said by this draw only
         self._summary_snapshot = {"series": list(series_lines), "period": list(period_lines),
-                                  "color": list(color_lines), "rows": [dict(r) for r in rows], "cautions": list(cautions)}
+                                  "color": list(color_lines), "rows": [dict(r) for r in rows],
+                                  "cautions": list(cautions), "notes": [note] if note else []}
+        if hasattr(self, "note_text"):
+            self.note_text.set(note)
         self.summary_vars["series"].set("\n".join(series_lines))
         period_before = self.summary_vars["period"].get()
         self.summary_vars["period"].set("\n".join(period_lines))
@@ -24415,12 +27312,17 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if isinstance(entries, list):
                 have = self.reports_sent.setdefault(str(night), [])
                 have.extend(e for e in entries if isinstance(e, dict) and e not in have)
+        own_comps = ""
         if self.active_comps and set(self.active_comps) != set(self.comps_used):
             try:
-                core.recompute_with_comps(obs, self.active_comps, self.comps_used, self._comp_catalog(),
+                self._recompute_with_comps(obs, self.active_comps, self.comps_used, self._comp_catalog(),
                                           self._star_aliases())
             except ValueError as exc:
-                self.log(f"⚠ Could not apply the chosen comps to the added file: {exc}")
+                self.log(f"⚠ Could not apply the chosen comps to the added file: {exc}. Its nights keep the comps "
+                         "they were saved with: open Use comps… (Output page) and press Apply to put every night "
+                         "on the same comps.")   # 2.4.0 fit-in F4 (sheet sweep): says what to do
+                own_comps = (" ⚠ Its nights keep their own comps: expect an offset. Open Use comps… and press "
+                             "Apply.")   # (m530) stays on the status line, after "Added …"
         for night, info in (meta.get("color_cal") or {}).items():
             self.color_cal.setdefault(night, info)
         for night, info in (meta.get("night_binning") or {}).items():
@@ -24437,10 +27339,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             try:
                 saved = self._save_series_words()
             except OSError as exc:
-                messagebox.showwarning(APP_TITLE, f"Could not save the series: {exc}")
+                saved = self.series_not_saved(exc)
         nights = sorted({o.night for o in self.observations})
-        self.status.set(f"Added {os.path.basename(path)}: {len(self.observations)} points, {len(nights)} night(s).{saved}")
-        self._warn_legacy(legacy, os.path.basename(path))
+        self.status.set(f"Added {os.path.basename(path)}: {len(self.observations)} points, {len(nights)} night(s).{saved}"
+                        + own_comps)
+        self._warn_legacy(legacy, os.path.basename(path), path)
 
     def edit_night_note(self):
         # 2.4.0 fit-in F2 (m534, m535, John 24 Nov): the note is for the night chosen in the night table (the
@@ -24471,8 +27374,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         try:
             words = self._save_series_words(ask=False)   # re-review 3: a night note never re-derives the series
         except OSError as exc:
-            messagebox.showwarning(APP_TITLE, f"Could not save the series: {exc}")
-            self.status.set(f"Note for {night} " + ("set" if text else "removed") + ", but the file was not saved.")
+            self.series_not_saved(exc)   # 2.4.0 fit-in F3 (m536): its Log line is the status line
             return
         verb = ("saved." if text else "removed.") if not words.startswith(" Not saved") else ("set." if text else "removed.")
         self.status.set(f"Note for {night} " + verb + words)
@@ -24730,16 +27632,20 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         same = self._same_backup(path)
         if same:
             # review S2: this original is already kept (an earlier Load converted it): no second copy
-            self.log(f"Series updated to the new star format; the original is already kept as "
-                     f"{os.path.basename(same)}.")
+            # 2.4.0 cleanup (F4 card 5, J): the file on disk is not changed by a Load (the conversion is in memory
+            # until the series is saved), so the line says when it happens, not that it did
+            self.log(f"{os.path.basename(path)} is in the older star format: it is converted to the new one when the "
+                     f"series is next saved (the original is already kept as {os.path.basename(same)}).")
             return same
         try:
             kept = star_record.write_backup(path)
         except OSError as exc:
-            self.log(f"Series updated to the new star format in memory; a backup of the original could not be written "
-                     f"({exc}), so the first save keeps it as {os.path.basename(series_prev_path(path))} instead.")
+            self.log(f"{os.path.basename(path)} is in the older star format: it is converted to the new one when the "
+                     f"series is next saved; a backup of the original could not be written ({exc}), so that save "
+                     f"keeps it as {os.path.basename(series_prev_path(path))} instead.")
             return ""
-        self.log(f"Series updated to the new star format; the original is kept as {os.path.basename(kept)}.")
+        self.log(f"{os.path.basename(path)} is in the older star format: it is converted to the new one when the "
+                 f"series is next saved (the original is kept as {os.path.basename(kept)}).")
         return kept
 
     @staticmethod
@@ -24815,7 +27721,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         try:
             if not self._comp_selection_ok(kept):
                 return [], gone   # the re-derive was refused (points would be lost): the file's choice stays
-            result = core.recompute_with_comps(self.observations, kept, self.comps_used, self._comp_catalog(),
+            result = self._recompute_with_comps(self.observations, kept, self.comps_used, self._comp_catalog(),
                                                self._star_aliases())
             self._comp_selection_applied(kept, result, save=False)
         except Exception as exc:
@@ -24871,7 +27777,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if not self._comp_selection_ok(kept):
                 self.log(kept_words)   # the re-derive was refused (points would be lost)
                 return []
-            result = core.recompute_with_comps(self.observations, kept, self.comps_used, self._comp_catalog(),
+            result = self._recompute_with_comps(self.observations, kept, self.comps_used, self._comp_catalog(),
                                                self._star_aliases())
             self.log(f"{names} left out of the series' comps in use ({'its comp box was' if one else 'their comp boxes were'}"
                      f" cleared): every night is re-derived with {', '.join(kept)}, as Use comps… does.")
@@ -25612,24 +28518,37 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.check_used = plan["check"]
         if comps_changed or plan.get("remag"):
             try:
-                core.recompute_with_comps(night_points, self.comps_used, self.comps_used, catalog, aliases)
+                self._recompute_with_comps(night_points, self.comps_used, self.comps_used, catalog, aliases)
             except ValueError as exc:
-                self.log(f"⚠ Same-star names: could not re-derive this night with the series' magnitudes: {exc}")
+                self.log(f"⚠ Same-star names: could not re-derive this night with the series' magnitudes: {exc}. "
+                         "The night keeps tonight's catalog magnitudes, so it may sit off the other nights: open "
+                         "Use comps… (Output page) and press Apply.")   # 2.4.0 fit-in F4 (sheet sweep)
+        # 2.4.0 fit-in F4 (sheet sweep, m540): one line says it; each star's detail is in the Log only
         for old, new in plan["renamed"].items():
             mag = catalog.get(new)
             self.log(f"{old} is {new} (same star): series name"
                      + (f" and {bw} {mag:.3f}" if mag is not None and new in self.comps_used
-                        and not plan.get("band_mismatch") else "") + " used.")
-        for name, (t, s) in (plan.get("remag") or {}).items():
-            if name not in plan["renamed"].values():
-                self.log(f"{name}: the series' catalog {bw} {s:.3f}{(plan.get('sources') or {}).get(name, '')} used for this night, not tonight's {t:.3f} "
-                         f"(the night moves {s - t:+.3f} mag with it).")
+                        and not plan.get("band_mismatch") else "") + " used.", keep_status=True)
+        if plan["renamed"]:
+            n_ren = len(plan["renamed"])
+            self.log(f"Series names and magnitudes used for {n_ren} star{'s' if n_ren != 1 else ''} measured under "
+                     "another name tonight (same star; the Log lists them).")
+        # 2.4.0 fit-in F3 (m541/m543): the why is said once, in the line of the comp with the largest shift; the
+        # other comps go to the Log only, and the old "(The series' catalog magnitude wins …)" tail is gone.
+        remags = sorted(((name, t, s) for name, (t, s) in (plan.get("remag") or {}).items()
+                         if name not in plan["renamed"].values()), key=lambda r: -abs(r[2] - r[1]))
+        for k, (name, t, s) in enumerate(remags):
+            src = (plan.get("sources") or {}).get(name, "")
+            if k == 0:
+                self.log(f"{name}: the series' catalog {bw} {s:.3f}{src} is used for this night, not tonight's "
+                         f"{t:.3f} (the night moves {s - t:+.3f} mag), so every night stays on one zero point; Use "
+                         "comps… (Output page) can re-derive the series with other comps.")
+            else:
+                self.log(f"{name}: the series' catalog {bw} {s:.3f}{src} is used for this night, not tonight's "
+                         f"{t:.3f} (the night moves {s - t:+.3f} mag).", keep_status=True)
         if plan.get("check_mag"):
             t, s = plan["check_mag"]
             self.log(f"Check star {plan['check']}: the series' catalog {bw} {s:.3f}{(plan.get('sources') or {}).get(plan['check'], '')} used, not tonight's {t:.3f}.", keep_status=True)
-        if plan.get("remag") or plan.get("check_mag"):
-            self.log("  (The series' catalog magnitude wins, so every night stays on one zero point; Use comps… on the "
-                     "Output page can re-derive the whole series with other comps.)")
         # 2.2.14 (item 11): watch stars and spares measured under another name join the series' star.
         for kind, mapping, key in (("Watch star", plan.get("watch") or {}, "w"), ("Spare", plan.get("spares") or {}, "s")):
             for old, new in mapping.items():
@@ -25746,12 +28665,49 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return
         WatchWindow(self)
 
-    def choose_comps(self):
+    def choose_comps(self, untick=None):
+        """untick (2.4.0 fit-in F4, m754): comps the window opens with unticked (the Transit page's "Open Use comps,
+        untick X"); nothing is applied until the user presses Apply."""
         why = self._use_comps_why()
         if why:
             self.status.set(why)   # 2.4.0 fit-in F2 (m547): Use comps… is greyed with these words
             return
-        UseCompsWindow(self)
+        return UseCompsWindow(self, untick=untick)
+
+    def _recompute_with_comps(self, points, selection, comp_names, catalog, aliases=None, **kw) -> dict:
+        """2.4.0 fit-in F4 (#79 item 4, m218): core.recompute_with_comps with the page's linear limit (one comp set
+        per night: a comp off the frame or over the limit in any frame is out for the whole night), and each
+        night's record (night_out, night_why, night_use, night_few) kept in step, so the Photometry page, the
+        settings file and the Transit fit all name the same set. Main thread only (it reads a Tk box)."""
+        kw.setdefault("linear_limit", self._linear_limit())
+        result = core.recompute_with_comps(points, selection, comp_names, catalog, aliases, **kw)
+        try:
+            for night in result.get("night_use") or {}:
+                vals = {"night_out": sorted((result.get("night_out") or {}).get(night) or []),
+                        "night_why": dict((result.get("night_why") or {}).get(night) or {}),
+                        "night_few": sorted((result.get("night_few") or {}).get(night) or [])}
+                vals["night_use"] = sorted(result["night_use"][night]) if vals["night_out"] else []
+                info = self._night_info(night, create=any(vals.values()))   # no empty record for a clean night
+                for key, val in vals.items():
+                    if val:
+                        info[key] = val
+                    else:
+                        info.pop(key, None)
+                for store, key in ((getattr(self, "_run_night_out", None), "night_out"),
+                                   (getattr(self, "_run_night_why", None), "night_why"),
+                                   (getattr(self, "_run_night_use", None), "night_use"),
+                                   (getattr(self, "_run_night_few", None), "night_few")):
+                    if isinstance(store, dict) and night in store:
+                        store[night] = (result.get(key) or {}).get(night) or ([] if key != "night_why" else {})
+        except Exception:
+            traceback.print_exc()
+        return result
+
+    def _night_out_log(self, result: dict):
+        """2.4.0 fit-in F4 (#79 item 4): the Log's line per night with a comp left out (plain; ⚠ when the night is
+        left with fewer than core.NIGHT_SET_MIN comps)."""
+        for line in core.night_out_lines(result, lambda nt: self.night_label(nt, short=True)):
+            self.log(line)
 
     def apply_comp_selection(self, selection: list[str], confirmed: bool = False) -> bool:
         """Re-derive every magnitude from the chosen comps. Returns True when applied. confirmed (2.2.18 item 3,
@@ -25760,7 +28716,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return False
         catalog = self._comp_catalog()
         aliases = self._star_aliases()
-        result = core.recompute_with_comps(self.observations, selection, self.comps_used, catalog, aliases)
+        result = self._recompute_with_comps(self.observations, selection, self.comps_used, catalog, aliases)
         return self._comp_selection_applied(selection, result)
 
     def _comp_selection_ok(self, selection: list[str], extra_catalog: dict | None = None) -> bool:
@@ -25770,7 +28726,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         aliases = self._star_aliases()
         missing = [n for n in selection if catalog.get(n) is None]
         if missing:
-            messagebox.showerror(APP_TITLE, f"No catalog magnitude for {', '.join(missing)}.")
+            # 2.4.0 fit-in F4 (sheet sweep): says what to do
+            messagebox.showerror(APP_TITLE, f"No catalog magnitude for {', '.join(missing)}.\n\nType "
+                                            f"{'its' if len(missing) == 1 else 'their'} magnitude in the Catalog "
+                                            "mag column, or untick "
+                                            f"{'that star' if len(missing) == 1 else 'those stars'}.")
             return False
         no_base = sum(1 for o in self.observations if not math.isfinite(o.target_inst))
         if no_base:
@@ -25778,20 +28738,23 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                                   "(their comp magnitudes were not saved) and would be left out. Continue?"):
                 return False
         trial = []
-        # 2.3.0 (#50): a frame missing only some of the chosen stars is derived from the others (night_ensemble);
-        # only frames with none of them, or nights that never measured one, are flagged nocomp.
+        # 2.4.0 fit-in F4 (#79 item 4): one comp set per night (night_ensemble): a chosen star missing from some
+        # frames is left out of that night; only frames with none of the night's set, or nights that never measured
+        # one of the chosen stars, are flagged nocomp.
         by_night: dict = {}
         for o in self.observations:
             by_night.setdefault(o.night, []).append(o)
         for night, pts in by_night.items():
-            ens = core.night_ensemble(pts, selection, self.comps_used, aliases)["ens"]
+            ens = core.night_ensemble(pts, selection, self.comps_used, aliases,
+                                      linear_limit=self._linear_limit())["ens"]
             trial += [night for o, e in zip(pts, ens) if not math.isfinite(o.target_inst) or not math.isfinite(e)]
         if trial:
             nights = sorted(set(trial))
             if not ask_no(
                 APP_TITLE,
-                f"{len(trial)} point(s) on {', '.join(nights)} lack one of the chosen stars (it was not measured that "
-                "night, or not in those frames). They will be flagged 'nocomp' and left out. Continue?"):
+                f"{len(trial)} point(s) on {', '.join(nights)} would have no comparison star: one of the chosen "
+                "stars was not measured that night at all (another field's comp?). They will be flagged 'nocomp' "
+                "and left out. Continue?"):
                 return False
         return True
 
@@ -25808,18 +28771,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.draw_output()
         used = ", ".join(selection)
         self.log(f"Comps in use: {used}. {result['done']} points re-derived"
-                 + (f" ({result['partial']} of them from the comps present in that frame)" if result.get("partial")
-                    else "")
                  + (f", {result['missing']} flagged nocomp." if result["missing"] else "."))
-        for night, names in sorted((result.get("night_out") or {}).items()):
-            # 2.3.0 (#50): the rule said once: a comp measured in fewer than half a night's frames is not used there
-            self.log(f"  {self.night_label(night, short=True)}: {', '.join(names)} left out of the whole night "
-                     f"(measured in fewer than half its frames); the night uses the other comps.")
-        for night, names in sorted((result.get("night_few") or {}).items()):
-            # 2.3.0 review fix: the night's only comps are kept even when measured in few of its frames
-            self.log(f"  {self.night_label(night, short=True)}: {', '.join(names)} measured in fewer than half the "
-                     "night's frames but kept (no other comp in use there): only the frames where it was measured "
-                     "get a magnitude; the others are flagged nocomp.")
+        # 2.4.0 fit-in F4 (#79 item 4, m218): one comp set per night; a comp not in every frame of a night, or over
+        # the linear limit, is left out of that night (a plain line; ⚠ only when too few comps are left)
+        self._night_out_log(result)
         # 2.3.0 (#50): frames skipped because of a comp no longer in use can be measured now: say so (log, page).
         # 2.4.0 fit-in F2 (m555, John 24 Nov: ONE BUTTON): when the frames are here (the latest night's, in the
         # Lights folder, with an image loaded) a plain line and a Measure skipped frames button on the status line;
@@ -25832,17 +28787,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 recover.setdefault(name, []).extend(frames)
                 k = len([p for p in frames if p in here]) if night == latest else 0
                 n_here += k
+                # 2.4.0 fit-in F3 (m558 / m555 / m216): the Photometry page's sentence (recover_words), with the night
                 if k:
-                    self.log(f"{k} frame{'s' if k != 1 else ''} of {self.label_nights(night)} "
-                             f"{'were' if k != 1 else 'was'} skipped because of {name}, which is no longer a comp: "
-                             "Measure skipped frames (status line, or the Photometry page) measures "
-                             f"{'them' if k != 1 else 'it'} with the comps in use.")
+                    self.log(recover_words(k, name, True, self.label_nights(night)))
                 if len(frames) > k:
-                    m = len(frames) - k
-                    self.log(f"⚠ {m} frame{'s' if m != 1 else ''} of {self.label_nights(night)} "
-                             f"{'were' if m != 1 else 'was'} skipped because of {name}, which is no longer a comp — "
-                             "open that night's frames and Run photometry again to measure "
-                             f"{'them' if m != 1 else 'it'}.")
+                    self.log(recover_words(len(frames) - k, name, False, self.label_nights(night)))
         self._update_skip_line()
         self._log_zero_point_check()   # 2.2.14 (item 10)
         saved = ""
@@ -25850,7 +28799,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             try:
                 saved = self._save_series_words()
             except OSError as exc:
-                messagebox.showwarning(APP_TITLE, f"Could not save the series: {exc}")
+                # 2.4.0 fit-in F3 (m536 / m532 / m558): the one "Series not saved" message
+                saved = self.series_not_saved(exc) or ""
         n_rec = sum(len(v) for v in recover.values())
         n_away = n_rec - n_here
         self.status.set(f"Comps in use: {used}.{saved}"
@@ -26105,7 +29055,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             try:
                 saved = self._save_series_words()
             except OSError as exc:
-                messagebox.showwarning(APP_TITLE, f"Could not save the series: {exc}")
+                saved = self.series_not_saved(exc)
         self.status.set("Catalog magnitudes changed." + saved)
         # review: a uniform shift of a night cannot change its relative flux, so the transit fit is not redone.
         return True
@@ -26160,6 +29110,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return
         for night_key, line in zip(sorted(zp["warn"]), zp["text"]):
             if night is None or night_key == night:
+                # (sheet row m621 asked for a plain Log copy: not done. This ⚠ line is the run's finding: it is what
+                # lists the caution in the Findings panel and opens it after the run, _run_summary.)
                 self.log("⚠ Ensemble zero point, " + self.label_nights(line))
     def show_extremum(self):
         """2.2.14 (item 13): the time of maximum / minimum window for the loaded series."""
@@ -26177,7 +29129,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                    if not (set(o.flag.split()) - {"nocomp", core.TRANSIT_FLAG})]
                                   or self.observations, names, self.check_used, self._spares_in_series(), aliases,
                                   night_sign=self._pier_night_sign(),
-                                  linear_limit=self._linear_limit() or self._num(self.sat_limit, None))   # 2.2.19 (#16)
+                                  linear_limit=self._linear_limit() or self._num(self.sat_limit, None),   # 2.2.19 (#16)
+                                  limit_word="the linear limit" if self._linear_limit() else "the saturation level")
         if result is None:
             messagebox.showinfo(
                 APP_TITLE,
@@ -26186,7 +29139,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             )
             return
         if result.get("too_few"):
-            messagebox.showinfo(APP_TITLE, "The health check needs at least two stars (two comps, or a comp and a check star).")
+            # 2.4.0 fit-in F4 (sheet sweep, m621): says what to do
+            messagebox.showinfo(APP_TITLE, "The health check needs at least two stars (two comps, or a comp and a "
+                                           "check star). Mark a second comp or a check star on the Photometry page "
+                                           "and run photometry again.")
             return
         result["positions"] = self._star_positions(result)
         result["zero_point"] = self._zero_point_check()   # 2.2.14 (item 10)
@@ -26272,7 +29228,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             try:
                 saved = self._save_series_words()
             except OSError as exc:
-                messagebox.showwarning(APP_TITLE, f"Could not save the series: {exc}")
+                saved = self.series_not_saved(exc)
         self.status.set(f"Removed the night of {self.night_label(night, short=True)}. {len(self.observations)} points left.{saved}")
 
     @staticmethod
@@ -26393,10 +29349,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.status.set(f"✔ Period search {rng[0]:g}–{rng[1]:g} d done.")
 
     def refit_period(self):
+        """2.4.0 fit-in F3 (F2-c): no pop-up under 8 usable points: the Refit period button is greyed with that
+        reason, and the Period box says it (a check box or Apply that still lands here just redraws)."""
         if not self.observations:
             return
-        if len(self._usable()) < 8:
-            messagebox.showinfo(APP_TITLE, "Need at least 8 usable points.")
         self._refresh_period()
         self.draw_output()
 
@@ -26499,47 +29455,38 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def save_aavso(self):
         if not self.observations:
             return   # 2.4.0 fit-in F2 (m582): greyed without a light curve
-        problems = []
-        if not self.observer.get().strip():
-            problems.append("AAVSO observer code is empty")
-        if not self.star_id.get().strip():
-            problems.append("Star ID is empty")
-        good = core.suggest_star_name(self.star_id.get())
-        before = self.star_id.get()
-        rename = False
-        if good:
-            if messagebox.askyesno(APP_TITLE, f"The Star ID is \u201c{self.star_id.get().strip()}\u201d. AAVSO spells it "
-                                              f"\u201c{good}\u201d, and WebObs may not match the other spelling to the "
-                                              f"star.\n\nUse \u201c{good}\u201d in the report?"):
-                # 2.2.18 (item 21): the report and its file name use AAVSO's spelling, but the Star ID keeps it only
-                # when the report is saved; a cancel anywhere below puts the old name back.
-                rename = True
-                self.star_id.set(good)
-        saved = False
-        try:
-            saved = self._save_aavso_report(problems)
-        finally:
-            if rename and not saved:
-                self.star_id.set(before)
-            elif rename:
-                self.log(f"Star ID set to \u201c{good}\u201d (AAVSO's spelling), as used in the saved report.")
+        # 2.4.0 fit-in F3 (area L, John's call 6): AAVSO's spelling by itself, with one plain line (Look up does
+        # it; this is for a name no lookup has seen, such as one that came with a loaded series). No question.
+        self._aavso_spelling()
+        self._save_aavso_report()
 
-    def _save_aavso_report(self, problems: list) -> bool:
-        """The rest of save_aavso (2.2.18 item 21: split off so a cancel can undo the Star ID spelling). True when
-        the report was written."""
-        if len({o.filt for o in self._usable()}) > 1:
-            problems.append("the series mixes filters")
-        # 2.2.5: two or more comps make an ensemble report, which AAVSO accepts only with a check star.
-        if len(self.active_comps or self.comps_used or []) > 1 and not any(o.kmag is not None for o in self._usable()):
-            problems.append("ensemble report (more than one comp) without a check star; AAVSO requires one")
-        # 2.2.14 (item 7): a comp without a real name (the run called it comp1) goes out as that placeholder.
-        given = getattr(self, "report_names", {}) or {}
-        for name in self.active_comps or self.comps_used or []:
-            if placeholder_star_name(given.get(name, name)) and not self.seq_auids.get(name):
-                problems.append(f"a comp has no star name (the report would call it “{name}”)")
-        if problems:
-            if not ask_no(APP_TITLE, "Before you upload:\n  • " + "\n  • ".join(problems) + "\n\nSave the report anyway?"):
+    def _legacy_report_stop(self, points) -> bool:
+        """2.4.0 fit-in F4 (sheet sweep, m520): True (and said) when the report would hold a night reduced by an
+        early version that binned before the debayer: its filter and colors are not real, so it is not reported."""
+        bad = sorted({o.night for o in points if o.night in getattr(self, "legacy_mixed", set())})
+        if not bad:
+            return False
+        names = ", ".join(self.night_label(n, short=True) for n in bad)
+        text = (f"Report not saved: {names} {'was' if len(bad) == 1 else 'were'} reduced by an early version of "
+                "SHOBS-P that binned before the debayer, so the filter and colors of "
+                f"{'that night' if len(bad) == 1 else 'those nights'} are not real. Run photometry on "
+                f"{'it' if len(bad) == 1 else 'them'} again (or use Remove night…), or choose another night in the "
+                "Saving box.")
+        self.log("✖ " + text)
+        messagebox.showerror(APP_TITLE, text)
+        return True
+
+    def _save_aavso_report(self) -> bool:
+        """The rest of save_aavso. True when the report was written.
+        2.4.0 fit-in F3 (area L, John's call 4): the gate is split. What WebObs will reject (webobs_rejects) is
+        asked once, default No; advice (_report_advice) is a plain Log note and stops nothing."""
+        rejects = [words for _key, words in self.webobs_rejects()]
+        if rejects:
+            if not ask_no(APP_TITLE, "WebObs will reject this file:\n  • " + "\n  • ".join(rejects)
+                          + "\n\nSave the report anyway?"):
                 return False
+        for line in self._report_advice():
+            self.log(line, keep_status=True)
         if not self._name_report_check():
             return False
         if not self._notes_check():   # 2.2.20 (#46)
@@ -26552,11 +29499,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         points = [o for o in self._usable() if scope == "series" or o.night == self.highlight_night]
         in_transit = len(points) - len(self._report_points(points))
         points = self._report_points(points)   # 2.2.15 (item 1, review)
+        if self._legacy_report_stop(points):
+            return False
         if in_transit:
             self.log(f"AAVSO report: {in_transit} frame{'s' if in_transit != 1 else ''} in a planet transit left out "
                      "of the report.")
         if not points:
-            messagebox.showinfo(APP_TITLE, "No usable points to report for that choice.")
+            # 2.4.0 fit-in F4 (sheet sweep): says why and what to do
+            messagebox.showinfo(APP_TITLE, "No usable points to report for that choice: every point of it is "
+                                           "flagged, trimmed or inside a planet's transit. Choose another night or "
+                                           "the whole series in the Saving box, or untick Leave flagged points out.")
             return False
         # 2.2.18 (item 10): saving never warns about duplicates any more; Open AAVSO WebObs… does (an upload is what
         # duplicates, and many reports are never uploaded: HD 219134's go to Dr. Elliott).
@@ -26578,8 +29530,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._write_variables_settings(path, points)   # 2.3.1 (nit): Variables reports get a settings file too
         self._note_report(points, path, scope)
         self._field_image_with_report(path)   # 2.2.19 (#28)
-        self.saved_notice(path, "Upload with the AAVSO WebObs file tool after you check the observer code, chart, and "
-                                "comparison magnitude.")
+        self.saved_notice(path, f"It holds the {self._scope_words(scope)}. Upload with the AAVSO WebObs file tool "
+                                "after you check the observer code, chart, and comparison magnitude.")
         # 2.2.20 (item 4): with no AUID the status line says so once, before the upload offer
         warn = NO_AUID_WARNING if self._no_auid_needed() else ""
         if warn:
@@ -26691,6 +29643,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                              "never across a flip)")
             if setup.get("app_version"):
                 lines.append(f"Reduced with: SHOBS-P {setup['app_version']}")
+        # 2.4.0 fit-in F3 (area J): the Period box's verdict row, as on the page and in the saved plot (the period
+        # of the series on the page; ASCII, as the file is)
+        verdict = (getattr(self, "_summary_snapshot", None) or {}).get("period") or [""]
+        if str(verdict[0]).startswith("Period  "):
+            lines.append("Period verdict: " + str(verdict[0])[len("Period  "):].replace("⚠ ", "")
+                         .replace(" — ", " - ").replace("–", "-"))
         return lines
 
     def run_findings_lines(self) -> list:
@@ -27195,8 +30153,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             initialvalue=guess, parent=self)
         name = " ".join((answer or "").split())
         if not name or placeholder_star_name(name):
-            messagebox.showinfo(APP_TITLE, "Report not saved: it needs the check star's name (its AUID or catalog "
-                                           "name). Save it again and type the name.")
+            # 2.4.0 fit-in F4 (sheet sweep, m605): the status line and the Log, no box after a Cancel
+            self.log("Report not saved: it needs the check star's name (its AUID or catalog name). Press Save AAVSO "
+                     "report again and type the name.")
             return False
         self.report_names[used] = name
         self.log(f"AAVSO report: check star {used} reported as {name}.")
@@ -27204,20 +30163,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     # ---- 2.2.3: save just the highlighted night, and duplicate-upload warnings --------------
     def _save_scope(self, what: str) -> str | None:
-        """'night' or 'series' for a Save, or None when canceled. Asks only when a night is highlighted in a
-        series of more than one night."""
-        nights = {o.night for o in self.observations}
-        if not self.highlight_night or self.highlight_night not in nights or len(nights) < 2:
-            return "series"
-        answer = messagebox.askyesnocancel(
-            APP_TITLE,
-            f"{self._night_label(self.highlight_night)} is highlighted.\n\n"
-            f"Yes: save the {what} for just that night.\n"
-            f"No: save the {what} for the whole series ({len(nights)} nights).\n"
-            "Cancel: don't save.")
-        if answer is None:
-            return None
-        return "night" if answer else "series"
+        """'night' or 'series' for a Save. 2.4.0 fit-in F3 (area L, John's call 3): read from the scope box on
+        the Results row (the highlighted night by default); no question."""
+        return self._sync_save_scope()
 
     def _night_label(self, night: str) -> str:
         return self.night_label(night)
@@ -27299,15 +30247,29 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             # 2.2.19 (r2: S4): the worker writes from a snapshot taken here, so Use comps, catalog magnitudes or
             # Remove night recomputing the observations in place while it writes cannot mix old and new rows.
             import copy
-            obs, notes, scint = copy.deepcopy(obs), copy.deepcopy(notes), copy.deepcopy(scint)
-            # 2.2.19 (nit): written in a worker thread with a spinner (the window froze ~10 s: the CSV's frame-label
-            # column reads the frame folders' headers); the whole series when no night is highlighted, as before.
-            self._save_in_background(path, lambda: core.write_curve_csv(path, obs, notes, scint),
-                                     f"light-curve CSV ({len(obs)} points)")
+            # 2.4.0 fit-in F4 (#100 item 4, #116): the snapshot has to be taken on the window's own thread, and on
+            # a long series it takes a second or two: the busy bar is up before it starts, not only once the
+            # worker has run for a moment.
+            what = f"light-curve CSV ({len(obs)} points, {self._scope_words(scope)})"
+            tok = None
+            if len(obs) >= self.CSV_BAR_POINTS:
+                tok = self.busy_begin(f"Saving the {what}…")
+                self._busy_show_now()
+            try:
+                obs, notes, scint = copy.deepcopy(obs), copy.deepcopy(notes), copy.deepcopy(scint)
+                # 2.2.19 (nit): written in a worker thread with a spinner (the window froze ~10 s: the CSV's
+                # frame-label column reads the frame folders' headers); the whole series when no night is
+                # highlighted, as before.
+                self._save_in_background(path, lambda: core.write_curve_csv(path, obs, notes, scint), what)
+            finally:
+                if tok is not None:
+                    self.busy_end(tok, soon=True)   # the worker's own bar takes over without a flicker
             self._last_csv_scope = scope   # 2.2.18 (item 18): the Transit page's fit CSV joins this numbered set
         return path or ""
 
-    def _save_in_background(self, path: str, write, what: str):
+    CSV_BAR_POINTS = 2000   # Save light-curve CSV: from this many points the busy bar is up before the snapshot
+
+    def _save_in_background(self, path: str, write, what: str, asked: bool = True):
         """2.2.19 (nit): run write() (no Tk, no on-screen figure) in a worker thread. A save that is done within a
         moment finishes as before; a longer one shows "Saving the …" on the busy bar (2.2.20, item 3: no text
         spinner) until a ✔ / ✖ line. The file is created at once, so the next save's numbering (_family_path)
@@ -27341,9 +30303,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         os.remove(path)   # the placeholder of a save that failed
                 except OSError:
                     pass
-                self.log(f"✖ Could not save {path}: {state['error']}")
-                self.status.set(f"✖ Could not save the {what}: {state['error']}")
-                messagebox.showerror(APP_TITLE, f"Could not save the {what}:\n{state['error']}")
+                # 2.4.0 fit-in F3 (m609/m610): one sentence (guarded_write's words) for the Log, the status line
+                # and, only for a save the user pressed, the box.
+                exc = state["error"]
+                why = (exc.strerror if isinstance(exc, OSError) else None) or str(exc) or type(exc).__name__
+                text = (f"✖ {os.path.basename(path)} not saved ({why}). Save it to another folder, or close the "
+                        "program that has the file open.")
+                self.log(text)
+                if asked:
+                    messagebox.showerror(APP_TITLE, text.lstrip("✖ "))
                 return
             took = time.monotonic() - state["t0"]
             self.log(f"Saved {path}")
@@ -27436,9 +30404,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         table_h = (len(rows) + 1.5) * line_in
         # 2.2.14 review: the cautions wrapped to the picture's width (one long line was clipped at the right).
         caution_lines = []
-        if snap.get("cautions"):
+        if snap.get("cautions") or snap.get("notes"):
             from transit_ui import wrap_to_width
-            for c in snap["cautions"]:
+            for c in snap.get("notes") or []:   # 2.4.0 fit-in F4 (x119): a plain note, no mark
+                caution_lines += wrap_to_width(c, 0.97 * width_in * dpi, 8, dpi=dpi)
+            for c in snap.get("cautions") or []:
                 caution_lines += wrap_to_width("! " + c, 0.97 * width_in * dpi, 8, dpi=dpi)
             caution_lines = caution_lines[:14]
         extra = (len(caution_lines) * 0.8 + 0.7 if caution_lines else 0) * line_in + 0.55
@@ -27483,7 +30453,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         try:
             demo = core.write_demo_set(folder)
         except Exception as exc:
-            messagebox.showerror(APP_TITLE, f"Could not write the demo set: {exc}")
+            # 2.4.0 fit-in F4 (m617): what to do
+            messagebox.showerror(APP_TITLE, f"Could not write the demo set: {exc}\n\nChoose another folder, one "
+                                            "you can write to (for example in Documents).")
             return
         self.bias_dir.set(demo["bias"])
         self.dark_dir.set(demo["dark"])
@@ -27814,11 +30786,73 @@ class CompHealthWindow:
         self.app.add_watch_by_name(row["label"])
 
 
+USE_COMPS_FLIP_HINT = ("Flip step: how far the star steps against the other stars at the meridian flip (the largest "
+                       "over the nights with a flip; mmag, + = fainter after the flip). Two comps that step opposite "
+                       "ways cancel while both are in use; leave one out and the Transit fit may need a flip step.")
+
+
+def use_comps_flip_text(step) -> str:
+    """2.4.0 fit-in F4: the Use comps window's Flip step cell: '+65 mmag', or '—' with no flip (or too few frames on
+    one side)."""
+    try:
+        v = float(step)
+    except (TypeError, ValueError):
+        return "—"
+    return f"{v * 1000:+.0f} mmag" if math.isfinite(v) else "—"
+
+
+def use_comps_untick_text(names) -> str:
+    """2.4.0 fit-in F4 (m754): the line saying why a comp is unticked when the window is opened from the Transit
+    page."""
+    names = list(names)
+    return (f"{', '.join(names)} {'is' if len(names) == 1 else 'are'} unticked here because the Transit fit moves "
+            "most when it is left out. Press Apply to use the other comps (the transit is then fitted again), or "
+            "tick it again to keep it.")
+
+
+def _sky_gain_recall(header) -> dict | None:
+    """2.4.0 fit-in F4 (#79 item 8g): the gain the sky measured with this camera on earlier nights (sky_gain.recall);
+    None when there is none, and never an error."""
+    try:
+        return _sky_gain_mod().recall(header)
+    except Exception:
+        return None
+
+
+def _sky_gain_night(jd: float) -> str:
+    """The night's date (the local evening's, as the on-sky log names it) for the remembered gain."""
+    import onsky_log as ol
+    return ol.night_of(jd)
+
+
+def _sky_gain_remember(header, setup, meas, binning, pattern, mode, flat, lights, precalibrated=False) -> bool:
+    """2.4.0 fit-in F4 (#79 item 8g): after a night whose sky measured the gain, keep it for this camera (e-/ADU of
+    the stored values), so a later night that cannot measure it has a better fallback than the one-frame lower limit.
+    Never stops a run. F4 review S3: not from pre-calibrated lights (their values may be rescaled, so the use side
+    never takes a remembered gain for them either)."""
+    try:
+        if precalibrated:
+            return False
+        if not (meas and meas.get("ok")) or (setup or {}).get("sky_method") != "measured":
+            return False
+        sg = _sky_gain_mod()
+        g = sg.stored_e_per_adu(meas["k"], core.electrons_per_unit(1.0, binning, pattern, mode, flat))
+        night = ""
+        try:
+            night = _sky_gain_night(core.mid_jd(core.read_header(lights[0]))) if lights else ""
+        except Exception:
+            night = ""
+        return sg.remember(header, g, night=night, n_pairs=int(meas.get("n_pairs") or 0))
+    except Exception:
+        return False
+
+
 class UseCompsWindow:
     """Choose which measured stars (the run's comps and the spare comps) form the comparison ensemble."""
 
-    def __init__(self, app):
+    def __init__(self, app, untick=None):
         self.app = app
+        untick = [str(n) for n in (untick or [])]
         win = Toplevel(app)
         self.win = win
         win.title(f"{APP_TITLE} — comparison stars in use")
@@ -27858,8 +30892,11 @@ class UseCompsWindow:
         current = set(app.active_comps or app.comps_used)
         grid = ttk.Frame(inner, style="Card.TFrame")
         grid.pack(fill=X)
+        # 2.4.0 fit-in F4 (nit, 4 Nov): each star's step at the meridian flip, when a night has one
+        self.flip_steps = {row["label"]: row.get("flip_step", float("nan")) for row in health.get("summary", [])}
+        has_flip = any(isinstance(v, float) and math.isfinite(v) for v in self.flip_steps.values())
         for c, head in enumerate(("Use", "Star", "Role", "Catalog mag", "Nights measured", "Night offset",
-                                  "Scatter in night", "Comp health")):
+                                  "Scatter in night", "Comp health") + (("Flip step",) if has_flip else ())):
             ttk.Label(grid, text=head, style="Card.TLabel", font=(core.UI_FONT, 10, "bold")).grid(
                 row=0, column=c, sticky=W, padx=6, pady=(0, 4))
         self.vars = {}
@@ -27877,6 +30914,8 @@ class UseCompsWindow:
         widened_rows = 0
         for r, (name, role) in enumerate(names, 1):
             var = BooleanVar(value=name in current or bool(set(aliases.get(name, ())) & current))
+            if name in untick or set(aliases.get(name, ())) & set(untick):
+                var.set(False)   # m754: opened from the Transit page to try the fit without this comp
             self.vars[name] = var
             var.trace_add("write", lambda *_a: app.gates.refresh())   # 2.4.0 fit-in F2 (m625): Apply at once
             ttk.Checkbutton(grid, variable=var).grid(row=r, column=0, sticky=W, padx=6)
@@ -27909,6 +30948,9 @@ class UseCompsWindow:
                     continue
                 colour = "#b00020" if c == 7 and text.startswith("SUSPECT") else "#1c2b33"
                 ttk.Label(grid, text=text, style="Card.TLabel", foreground=colour).grid(row=r, column=c, sticky=W, padx=6, pady=2)
+            if has_flip:
+                ttk.Label(grid, text=use_comps_flip_text(self.flip_steps.get(name)), style="Card.TLabel").grid(
+                    row=r, column=8, sticky=W, padx=6, pady=2)
         # 2.2.18 (item 3): the check star's catalog magnitude (its plot and the next nights' check), typed here too.
         check = app.check_used or ""
         if check:
@@ -27929,6 +30971,15 @@ class UseCompsWindow:
                                              "nothing is measured again.",
                                  style="Hint.TLabel", wraplength=wrap, justify=LEFT))
         wrapped[-1].pack(anchor=W, pady=(8, 0))
+        if has_flip:
+            wrapped.append(ttk.Label(inner, text=USE_COMPS_FLIP_HINT, style="Hint.TLabel", wraplength=wrap,
+                                     justify=LEFT))
+            wrapped[-1].pack(anchor=W, pady=(8, 0))
+        gone = [n for n in untick if n in self.vars and not self.vars[n].get()]
+        if gone:
+            wrapped.append(ttk.Label(inner, text=use_comps_untick_text(gone), style="Card.TLabel", wraplength=wrap,
+                                     justify=LEFT))
+            wrapped[-1].pack(anchor=W, pady=(8, 0))
         if len(names) == len(app.comps_used):
             ttk.Label(inner, text="No spare comps in this series yet. Nights reduced after a Solve "
                                   "carry spares.", style="Hint.TLabel").pack(anchor=W, pady=(8, 0))
@@ -28138,10 +31189,14 @@ class SuggestWindow:
         elif ref_label == "field star":
             lines.insert(len(lines) - 1, "Discovery has no comps, so the test uses bright, isolated, unsaturated field "
                                          "stars: two as comps, one judged (the field star below).")
+        elif ref_label.startswith("steadiest spare"):
+            # 2.4.0 fit-in F4 (m627)
+            lines.insert(len(lines) - 1, f"No check star is marked, so the test judges on the {ref_label} of the "
+                                         "last run: a star that is neither the target nor one of the comps.")
         if single:
             lines.append(f"{'r (px)':>7}  {ref_label.split(' (')[0] + ' scatter':>23}  {'lowest':>7}")
         else:
-            lines.append(f"{'r (px)':>7}  {ref_label + ' scatter':>23}  {'lowest':>7}  {'target scatter':>17}  "
+            lines.append(f"{'r (px)':>7}  {ref_label.split(' (')[0] + ' scatter':>23}  {'lowest':>7}  {'target scatter':>17}  "
                          f"{'lowest':>7}")
         for row in rows:
             lines.append(f"{row['r']:>7g}  {row['ref_sigma']:>14.4f} ± {row['ref_err']:.4f}  {row['ref_win']:>6.0%}"
@@ -28299,6 +31354,14 @@ class ExtremumWindow:
         self.saved_button = ttk.Button(form, text="Elements from saved times", command=self._prefill_from_csv)
         self.saved_button.grid(row=2, column=7, sticky=W, padx=(6, 0))
         ttk.Label(form, textvariable=self.source, style="Hint.TLabel").grid(row=2, column=8, sticky=W, padx=(6, 0))
+        # 2.4.0 fit-in F4 (nit, John 15 Nov): the list and the diagram already show every saved time against the
+        # elements in the boxes; this writes those O−C values into the CSV too (the file as it was is kept).
+        self.store_oc_button = ttk.Button(form, text="Store O−C of all saved times with these elements",
+                                          command=self.store_oc)
+        self.store_oc_button.grid(row=3, column=1, columnspan=7, sticky=W, pady=(2, 0))
+        app.gate(self.store_oc_button, self._store_oc_why, busy=False,
+                 tip="Writes the O−C of every saved time of this star against the Period and Epoch above into the "
+                     "times CSV (cycle, O−C, period, epoch). The file as it was is kept beside it first.")
         self.result_text = StringVar(value="Choose the night and press Measure.")
         ttk.Label(top, textvariable=self.result_text, font=(core.MONO_FONT, 10), style="Card.TLabel",
                   justify=LEFT).pack(anchor=W, pady=(6, 4))
@@ -28351,6 +31414,10 @@ class ExtremumWindow:
     def _elements_redraw(self):
         self._redraw_job = None
         try:
+            self.app.gates.refresh()   # 2.4.0 fit-in F4: Store O−C follows the boxes
+        except Exception:
+            pass
+        try:
             if not self.win.winfo_exists():
                 return
         except Exception:
@@ -28360,15 +31427,33 @@ class ExtremumWindow:
 
     # -- inputs ---------------------------------------------------------------------------
     def _elements(self):
-        """(period, epoch) as floats, or (None, None) when either is missing or unreadable."""
+        """(period, epoch) as floats, or (None, None) when either is missing or unreadable.
+        2.4.0 fit-in F4 (nit, 11 Nov): an epoch pasted with its label ("JD 2461353.81255", "HJD=…", "BJD_TDB …") is
+        read (core.parse_epoch); it was silently ignored, and with it the O−C."""
         try:
-            p = float(self.period.get())
-            e = float(self.epoch.get())
+            p = float(self.period.get().strip().replace(",", "."))
         except ValueError:
             return None, None
-        if not (p > 0 and 2400000.0 < e < 2600000.0):
+        e = core.parse_epoch(self.epoch.get())
+        if e is None or not (p > 0 and 2400000.0 < e < 2600000.0):
             return None, None
         return p, e
+
+    def _elements_problem(self) -> str:
+        """'' when the Period and Epoch boxes are both empty or both read; else what is wrong, in plain words."""
+        ptxt, etxt = self.period.get().strip(), self.epoch.get().strip()
+        if not ptxt and not etxt:
+            return ""
+        if self._elements() != (None, None):
+            return ""
+        if etxt and core.parse_epoch(etxt) is None:
+            return (f"Epoch '{etxt}' is not a Julian Date: type it as 2461353.81255 (a leading JD, HJD or BJD is "
+                    "fine). No O−C until then.")
+        if etxt and not (2400000.0 < core.parse_epoch(etxt) < 2600000.0):
+            return f"Epoch {etxt} is not a full Julian Date (2 400 000 to 2 600 000). No O−C until then."
+        if ptxt and not etxt:
+            return ""   # a period alone is fine: it serves the error (the source line says so)
+        return "Period is not a number of days. No O−C until then."
 
     def _typed_period(self):
         """2.4.0 step 8 (#90): the Period box alone (no epoch needed), or None."""
@@ -28521,6 +31606,12 @@ class ExtremumWindow:
             return
         kind = "max" if self.kind.get() == "maximum" else "min"
         period, epoch = self._elements()
+        try:   # 2.4.0 fit-in F4 (nit): an unreadable Epoch is said, never ignored
+            problem = self._elements_problem()
+            if problem:
+                self.source.set(problem)
+        except Exception:
+            pass   # the words are extra: Measure itself never depends on them
         hw = None
         if self.window_min.get().strip():
             try:
@@ -28612,7 +31703,8 @@ class ExtremumWindow:
                 results.append(r)
             except ValueError as exc:
                 problems.append(str(exc))
-        ra, dec, lat, lon = job["coords"]
+        problems = list(dict.fromkeys(problems))   # 2.4.0 fit-in F4 (nit, 17 Nov): each reason once (two predicted
+        ra, dec, lat, lon = job["coords"]           # times in a night gave "not covered on both sides" twice)
         for r in results:
             # The period the error really used (None when there was none, or the noise model could not be fitted).
             r["noise_asked"], r["noise_source"], r["noise_why_not"] = noise_p, noise_source, noise_why_not
@@ -28798,6 +31890,35 @@ class ExtremumWindow:
                 f"\n   … and {more} earlier" if more > 0 else "")
         self.csv_text.set(text)
 
+    def _store_oc_why(self) -> str:
+        if self._elements() == (None, None):
+            return "Type a Period and an Epoch first (or press Elements from VSX)."
+        if not self._csv_rows():
+            return f"No saved times of {self._star()} yet."
+        return ""
+
+    def store_oc(self):
+        """2.4.0 fit-in F4 (nit): core.rewrite_extremum_oc for this star, with the elements in the boxes."""
+        period, epoch = self._elements()
+        path = self._default_csv()
+        if not (period and epoch and path):
+            return
+        try:
+            got = core.rewrite_extremum_oc(path, self._star(), period, epoch, self.system.get(),
+                                           self._elements_source(period, epoch))
+        except (OSError, ValueError) as exc:
+            text = f"O−C not stored: {exc}."
+            self.source.set(text)
+            self.app.log(text, keep_status=True)
+            return
+        text = (f"O−C of {got['rows']} saved time{'s' if got['rows'] != 1 else ''} of {self._star()} stored against "
+                f"P {period:.8f}, E {epoch:.5f} ({self.system.get()}) in {os.path.basename(path)}; the file as it "
+                f"was is kept as {os.path.basename(got['backup'])}.")
+        self.app.log(text)
+        self.source.set(f"O−C stored for {got['rows']} saved time{'s' if got['rows'] != 1 else ''}")
+        self._show_csv()
+        self.draw()
+
     def save(self):
         if not self.results:
             return
@@ -28834,7 +31955,10 @@ class ExtremumWindow:
             try:
                 done.append(core.save_extremum_row(path, row))
             except OSError as exc:
-                messagebox.showerror(APP_TITLE, f"Could not write {path}: {exc}", parent=self.win)
+                # 2.4.0 fit-in F4 (sheet sweep): says what to do
+                messagebox.showerror(APP_TITLE, f"Could not write {path}: {exc}\n\nClose the program that has the "
+                                                "file open (a spreadsheet?), then press Save again; the measured "
+                                                "time is still in this window.", parent=self.win)
                 return
         self.csv_path = path
         self.app.extremum_csv, self.app.extremum_csv_star = path, self._star()
@@ -29203,7 +32327,9 @@ class ExportWindow:
         try:
             save_export_setups(setups)
         except OSError as exc:
-            messagebox.showerror(APP_TITLE, f"Could not save setups: {exc}", parent=self.win)
+            # 2.4.0 fit-in F4 (sheet sweep): says what it means
+            messagebox.showerror(APP_TITLE, f"Could not save the export setups: {exc}\n\nThe setup still works in "
+                                            "this window; it will not be there next time.", parent=self.win)
             return
         self._setup_names = set(setups)
         self.setup_box.configure(values=sorted(setups))
@@ -29230,7 +32356,10 @@ class ExportWindow:
             lon = float(app.lon.get()) if app.lon.get().strip() else None
             times = core.convert_times(np.array([o.jd for o in points]), setup["time"], ra, dec, lat, lon)
         except Exception as exc:
-            messagebox.showerror(APP_TITLE, f"Time conversion: {exc}", parent=self.win)
+            # 2.4.0 fit-in F4 (sheet sweep): says what to do
+            messagebox.showerror(APP_TITLE, f"The times could not be converted to {setup['time']}: {exc}\n\nHJD and "
+                                            "BJD need the target's RA/Dec and the site (Input page); JD needs "
+                                            "neither.", parent=self.win)
             return
         if path is None:
             base = (app.star_id.get() or "target").replace(" ", "_")
@@ -29286,6 +32415,19 @@ class KnownVariablesWindow:
         top.pack(fill=BOTH, expand=True)
         ttk.Label(top, text="Known variables in the field", font=(core.UI_FONT, 15, "bold"), style="Card.TLabel").pack(anchor=W)
         known = r.get("known")
+        pairs = [(k, k) for k in known] if known is not None else None   # (shown, the entry the scan matched)
+        if known is not None and not any(k.get("members") for k in known):
+            # 2.4.0 cleanup (G): a scan saved before the merge: one row per star here too, shown under every name,
+            # found by the entry the scan matched (the saved result is not changed)
+            matched = {id(m) for m in (r.get("vsx") or []) if m is not None}
+            pairs = []
+            for g in core.merge_known_variables(known, 8.0):
+                mem = g.get("members") or [g]
+                orig = [k for k in known if any(k.get("name") == m.get("name") and k.get("ra") == m.get("ra")
+                                                for m in mem)]
+                hit = next((k for k in orig if id(k) in matched), orig[0] if orig else g)
+                pairs.append((g, hit))
+            known = [g for g, _hit in pairs]
         if known is None:
             why = ("VSX and SIMBAD could not be reached during the scan. Scan again when online."
                    if r.get("radec") is not None else
@@ -29322,10 +32464,13 @@ class KnownVariablesWindow:
         matches = r.get("vsx") or []
         cand = set(r.get("candidates") or [])
         entries = []
-        for k in known:
-            idx = next((i for i, m in enumerate(matches) if m is k), None)
+        for k, k_match in pairs:
+            idx = next((i for i, m in enumerate(matches) if m is k_match), None)
             if idx is None:
-                entries.append((1, k, None, ("", "", "", "", "not measured (faint, saturated, blended, or not detected)")))
+                # 2.4.0 cleanup (F4 card 3, G): the real reason (edge, crowded, excluded, beyond the star limit, not
+                # detected); a scan saved before the reasons were kept says what it can
+                entries.append((1, k, None, ("", "", "", "", k.get("why_not")
+                                             or "not measured (faint, saturated, blended, or not detected)")))
                 continue
             sc, ex = r["scatter"][idx], r["excess"][idx]
             if idx in set(r.get("saturated") or []):
@@ -29343,7 +32488,8 @@ class KnownVariablesWindow:
                              f"{ex:.1f}" if math.isfinite(ex) else "", seen)))
         entries.sort(key=lambda e: (e[0], -(r["excess"][e[2]] if e[2] is not None and math.isfinite(r["excess"][e[2]]) else 0)))
         for _order, k, idx, cells in entries:
-            kind = f"{k.get('type', '')} ({k.get('desc', '')})" if k.get("source") == "SIMBAD" else k.get("desc", "")
+            kind = k.get("merged_desc") or (f"{k.get('type', '')} ({k.get('desc', '')})" if k.get("source") == "SIMBAD"
+                                            else k.get("desc", ""))   # cleanup G: one row per star
             item = tree.insert("", END, values=(k["name"], k.get("source", ""), kind, *cells))
             self.rows[item] = idx
             self.known_rows[item] = k
@@ -29368,7 +32514,9 @@ class KnownVariablesWindow:
         if idx is None:
             k = self.known_rows.get(sel[0]) if sel else None
             if k:
-                self.view.app._add_watch_sky(k["name"], k["ra"], k["dec"], self.view.app._variable_hover(k).replace("\n", " "))
+                # 2.4.0 cleanup (G): a merged row watches the star under its first name (VSX's when it has one)
+                self.view.app._add_watch_sky(str(k["name"]).split(" / ")[0], k["ra"], k["dec"],
+                                             self.view.app._variable_hover(k).replace("\n", " "))
             return
         if not self._view_alive():
             return
@@ -29431,11 +32579,8 @@ class ScanView:
         self._cal_text = cal
         self.header_text = StringVar(value="")   # Fable S5: refreshed when a star is added by hand
         self._header_tail = (
-                 (f"Each star's light curve was lined up across {result.get('boundaries', result['segments'] - 1)} "
-                  "meridian flip(s), rotator move(s) or re-center(s) first. " if result.get("recenters") else
-                  # 2.4.0 step 8 (#66; re-review N2: counted as the Log counts them)
-                  f"Each star's light curve was lined up across {result['segments'] - 1} meridian flip(s) or rotator "
-                    "move(s) first. " if result.get("segments", 1) > 1 else "")
+                 (f"Each star's light curve was lined up across {scan_moves_words(result)} first. "
+                  if result.get("recenters") or result.get("segments", 1) > 1 else "")
                  + (result["recenter_note"] + " " if result.get("recenter_note") else "")   # review M1 / S3
                  + "Click a point or a row to see its light curve; click it again (or press Esc) to clear it. Drag "
                  "on the scatter plot to pick several stars, then Mark on image. A suspect is a lead, not a "
@@ -29541,9 +32686,8 @@ class ScanView:
         # 2.2.19 (#19): known variables whose VSX period lies outside the period search, with a one-click fix.
         self.range_frame = ttk.Frame(top, style="Card.TFrame")
         self.range_text = StringVar(value="")
-        ttk.Label(self.range_frame, textvariable=self.range_text, style="Warn.TLabel").pack(side=LEFT)
-        self.range_button = ttk.Button(self.range_frame, text="", command=self._apply_range_fix)
-        self.range_button.pack(side=LEFT, padx=(8, 0))
+        # 2.4.0 fit-in F4 (8c): a plain line (the search follows the known period by itself): no ⚠ style, no button
+        ttk.Label(self.range_frame, textvariable=self.range_text, style="Hint.TLabel").pack(side=LEFT)
         self._range_fix = None
         self._range_packed = False
         self._range_before = nav
@@ -29603,8 +32747,10 @@ class ScanView:
         n = len(r["candidates"])
         n_hand = n - len(self._scan_suspects())
         level = r.get("chi2_limit")
+        limits = scan_limits_text(r)   # 2.4.0 fit-in F3 (area K): first, so it is not buried in the header
         self.header_text.set(
-            f"{len(r['labels'])} stars, {r['frames']} frames. Magnitudes are {self._cal_text}. "
+            (f"Limits of this scan: {limits}. " if limits else "")
+            + f"{len(r['labels'])} stars, {r['frames']} frames. Magnitudes are {self._cal_text}. "
             f"{n} suspect(s)" + (f" ({n_hand} added by hand)" if n_hand else "")
             + f": stars that scatter at least {r.get('excess_limit', 3.0):g}x more than stars of the same brightness"
             + (f", or whose scatter against their own error bars (χ²ν) is at least {level:g}x that of stars as bright"
@@ -29719,7 +32865,11 @@ class ScanView:
         if getattr(self, "selected", None) is not None:
             self._sync_tree()   # the shown star's row selected again after the refill
     def _update_range_note(self):
-        """2.2.19 (#19): say when known variables in the list have VSX periods outside the scan's period search."""
+        """2.2.19 (#19): known variables in the list whose VSX periods lie outside the scan's period search.
+        2.4.0 fit-in F4 (#79 item 8c, RESULTS-CHANGING for those stars' Best period): the search follows the known
+        period. Such a star is searched again over a range widened to hold its VSX period (its own periodogram
+        only; the scan's range and every other star are untouched), and a plain line says so. A VSX period longer
+        than half the scan's span cannot be tested by any range: a plain line says that instead. No ⚠, no button."""
         frame = getattr(self, "range_frame", None)
         if frame is None:
             return
@@ -29728,16 +32878,54 @@ class ScanView:
         vsx = r.get("vsx")
         expected = []
         if rng and vsx is not None:
-            for i in set(self.rows.values()):
+            for i in sorted(set(self.rows.values())):
                 hit = vsx[i] if i < len(vsx) else None
                 if hit and hit.get("period"):
-                    expected.append((hit.get("name", "VSX"), hit.get("period")))
-        outside, fix = core.period_range_check(expected, float(rng[0]), float(rng[1])) if expected else ([], None)
-        self._range_fix = fix
-        if outside:
-            names = ", ".join(f"{n} {p:.4g} d" for n, p in outside[:3]) + (" …" if len(outside) > 3 else "")
-            self.range_text.set(f"⚠ VSX period outside the search ({rng[0]:g}–{rng[1]:g} d): {names}.")
-            self.range_button.configure(text=f"Search {fix[0]:g}–{fix[1]:g} d instead")
+                    expected.append((i, hit.get("name", "VSX"), hit.get("period")))
+        widened, too_long = [], []
+        if expected:
+            try:
+                jd = np.asarray(r["jd"], dtype=float)
+                span = float(np.nanmax(jd) - np.nanmin(jd)) if jd.size else 0.0
+            except Exception:
+                jd, span = None, 0.0
+            for i, name, p in expected:
+                got = core.period_range_follow(float(rng[0]), float(rng[1]), [(name, p)], span)
+                too_long += got["too_long"]
+                if not got["widened"] or jd is None:
+                    continue
+                own = (got["lo"], got["hi"])
+                widened.append((name, float(p), own))
+                per = (r.get("periods") or {}).get(i)
+                if per and tuple(per.get("range") or ()) == own:
+                    continue   # searched over its own range already
+                try:
+                    lc = np.asarray(r["light_curves"], dtype=float)[:, i]
+                    good = np.isfinite(lc)
+                    ls = core.lomb_scargle(jd[good], lc[good], own[0], own[1])
+                except Exception:
+                    ls = None
+                if ls:
+                    r.setdefault("periods", {})[i] = {"period": ls["period_days"], "power": ls["power"], "ls": ls,
+                                                      "range": own}
+                    for item, k in self.rows.items():   # the row filled a moment ago shows the new search
+                        if k == i:
+                            try:
+                                self.tree.set(item, "period", period_cell(r["periods"][i]))
+                            except Exception:
+                                pass
+        self._range_fix = None
+        parts = []
+        if widened:
+            parts.append("Searched over a wider range to cover the VSX period: "
+                         + ", ".join(f"{n} {p:.4g} d ({own[0]:g}–{own[1]:g} d)" for n, p, own in widened[:3])
+                         + (" …" if len(widened) > 3 else "") + ".")
+        if too_long:
+            parts.append("VSX period too long for this scan to test (under two cycles): "
+                         + ", ".join(f"{n} {p:.4g} d" for n, p in too_long[:3])
+                         + (" …" if len(too_long) > 3 else "") + ".")
+        if parts:
+            self.range_text.set("  ".join(parts))
             if not self._range_packed:
                 frame.pack(fill=X, side="bottom", pady=(4, 0), before=self._range_before)
                 self._range_packed = True
@@ -29746,18 +32934,8 @@ class ScanView:
             self._range_packed = False
 
     def _apply_range_fix(self):
-        fix = self._range_fix
-        app = self.app
-        if not fix:
-            return
-        if app.mode_key != "discovery" or not hasattr(app, "disc_min_period"):
-            app.min_period.set(fix[0])
-            app.max_period.set(fix[1])
-            app.status.set(f"Period search set to {fix[0]:g}–{fix[1]:g} d: run the field scan again to use it.")
-            return
-        app.disc_min_period.set(fix[0])
-        app.disc_max_period.set(fix[1])
-        app._disc_period_changed(force=True)
+        """Kept for old callers: since 2.4.0 fit-in F4 the search follows the known period by itself."""
+        return
 
     def cautions(self, i) -> list[str]:
         """2.2.2: reasons to doubt a candidate before celebrating."""
@@ -29885,9 +33063,11 @@ class ScanView:
             ax.set_xscale("log")
             edge = ls.get("edge")
             # 2.2.19 (nit): a peak at the search edge is not a period ("20 d (edge)" for a drifting star).
-            ax.set_title((f"Lomb-Scargle   {period_cell(per)}  ⚠ peak at the search edge" if edge
+            # 2.4.0 fit-in F4 (8c): plain words in the title, no ⚠ and no red (a peak at the edge is a note; a
+            # known variable is searched over a range that holds its VSX period, see _update_range_note)
+            ax.set_title((f"Lomb-Scargle   {period_cell(per)}  (the peak is at the edge of the search)" if edge
                           else f"Lomb-Scargle   best {per['period']:.4f} d"),
-                         fontsize=10, color="#b00020" if edge else "black")
+                         fontsize=10, color="black")
             ax.set_xlabel("Period (days)")
             ax.set_ylabel("Power")
         else:
@@ -29964,7 +33144,7 @@ class ScanView:
             if box:
                 self.selected = box[0]
                 self._sync_tree()   # review: the table shows the star whose curve is drawn
-            self.app.status.set(f"{len(self.picked)} star(s) picked on the scatter plot: Mark on image shows them.")
+            self._say_picked()
             self.draw()
             return
         # Distance in plot units: magnitude on x, log scatter on y.
@@ -29981,12 +33161,27 @@ class ScanView:
                 self.selected = k
         elif k == self.selected:
             self.clear_selection()   # 2.2.19 (#13): a second click clears
+            self._say_picked()
             return
         else:
             self.selected = k
             self.picked = [k]
         self._sync_tree()
+        self._say_picked()
         self.draw()
+
+    def _say_picked(self):
+        """2.4.0 fit-in F4 (nit, 14 Nov): the status line counts the picked stars after every pick (a click, a
+        Ctrl+click, a drag), as the plot's legend does. It used to be written only after a drag, so a click after
+        an empty drag left "0 star(s) picked" beside the legend's "picked (1)"."""
+        ok = set(int(k) for k in self._plot_points())
+        n = len([k for k in self.picked if k in ok])   # the ones drawn (the legend's count)
+        if n == 0:
+            self.app.status.set("No star picked on the scatter plot.")
+        elif n == 1:
+            self.app.status.set("1 star picked on the scatter plot: Mark on image shows it.")
+        else:
+            self.app.status.set(f"{n} stars picked on the scatter plot: Mark on image shows them.")
 
     def _sync_tree(self):
         """Select the table row of the selected star (when it has one), without starting another redraw."""
@@ -30240,6 +33435,12 @@ class ScanView:
         """<field>_<filter>_<date>_SHOBS-P_scan, the 2.2.5 file-name pattern (2.2.9)."""
         app = self.app
         field = (app.star_id.get() or "").strip() or "field"
+        if app.mode_key == "discovery":
+            # 2.4.0 fit-in F4 (nit, 20 Oct): Discovery has no Star ID box, so the name left in it by another mode
+            # (the last variable or planet host) no longer names the scan's files. They take the field folder's
+            # name, as the night's suspects file does (core.suspects_field_name), else "field".
+            field = core.suspects_field_name(str((self.r.get("suspects_where") or {}).get("folder")
+                                                 or app.output_dir.get()).strip(), "")
         jds = self._scan_jds()
         date = ""
         if jds:
@@ -30314,6 +33515,11 @@ def main():
     global UPDATE_CHECK
     UPDATE_CHECK = True   # 2.3.3 (#57): the real program asks GitHub (tests and the self-test never do)
     iers_bg.start(log_to_file)   # 2.4.0 fit-in F1 (#116): the 21.7 s post-solve freeze was astropy downloading IERS-A
+    # 2.4.0 cleanup (#118): the long fits run in a helper process (the window keeps its speed); started now, in
+    # the background, so the first fit does not wait for it
+    fit_process.ENABLED = True
+    fit_process.set_logger(log_to_file)
+    fit_process.warm_up()
     app = App()
     app._ui_watch = ui_watch.UIWatch(log_to_file).start()   # 2.4.0 fit-in F1 (#116): stalls and where, in the log file
     app.mainloop()
