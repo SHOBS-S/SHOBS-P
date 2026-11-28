@@ -3130,11 +3130,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 return
             if not self._offer_series_save("switch modes"):   # 2.2.15 review 2: unsaved points are offered a save
                 return
+            slots_off = self._series_slots_off()   # (N4: judged while the series' positions are still known)
             self.observations = []
             self._clear_series_state()   # 2.2.15 review
             self._take_series_snapshot()
             self._site_back_after_series()   # 2.4.0 fit-in F4: as Close series does
-            self._clear_series_slots()   # 2.4.0 cleanup regression (review M4): so are its stars' names
+            self._clear_series_slots(slots_off)   # 2.4.0 cleanup regression (review M4): so are its stars' names
             self.draw_output()
             tp = getattr(self, "transit_page", None)
             if tp is not None:
@@ -24962,21 +24963,28 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             pass
         super().destroy()
 
-    def _clear_series_slots(self):
+    def _series_slots_off(self) -> bool:
+        """2.4.0 cleanup regression (N4, re-review): True when the series' unmarked slot names should go at Close
+        series: no image is open, or the image in front is another field's. Call it while the series is still open."""
+        if self.preview is None or getattr(self, "_preview_foreign", ""):
+            return True
+        try:
+            return bool(self._series_off_this_image())
+        except Exception:
+            return False
+
+    def _clear_series_slots(self, off: bool | None = None):
         """2.4.0 cleanup regression (N4): Close series empties the comp/check slots the series file filled that have
         no marker on this image (Card 6: TYC 4006-1008-1 and TYC 4006-832-1 stayed in Comp 1 / Check on the next
         field, 'no marker on this image'). A slot with a marker, or a name typed since, is yours and stays."""
         brought = getattr(self, "_series_slot_names", None) or {}
         self._series_slot_names = {}
         # review S9: only when the image in front is not the series' field (another field's image, or none): on the
-        # series' own field its stars are still placed after the solve, and may be used tonight
-        foreign = bool(getattr(self, "_preview_foreign", ""))
-        if not foreign and self.preview is not None:
-            try:
-                foreign = self._series_off_this_image()
-            except Exception:
-                foreign = False
-        if self.preview is not None and not foreign:
+        # series' own field its stars are still placed after the solve, and may be used tonight. off: decided by the
+        # caller BEFORE the series state was cleared (_series_off_this_image needs the series' comp positions)
+        if off is None:
+            off = self._series_slots_off()
+        if not off:
             return
         cleared = []
         for role, key in brought.items():
@@ -25006,6 +25014,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return
         had_file = bool(self.series_path)
         name = os.path.basename(self.series_path) if self.series_path else "The series"
+        slots_off = self._series_slots_off()   # (N4: judged while the series' positions are still known)
         self.observations = []
         self._clear_series_state()
         self._take_series_snapshot()
@@ -25018,7 +25027,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             except Exception:
                 pass
         self.log(f"Series closed: {name} (the file on disk is unchanged)." if had_file else "Series closed.")
-        self._clear_series_slots()   # 2.4.0 cleanup regression (N4; review nit 12: after the "Series closed" line)
+        self._clear_series_slots(slots_off)   # 2.4.0 cleanup regression (N4; review nit 12: after "Series closed")
         self._site_back_after_series()
         self.status.set("Series closed. The next run is a single night (a new series).")
 

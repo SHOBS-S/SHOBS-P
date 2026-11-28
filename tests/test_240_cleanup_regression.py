@@ -237,7 +237,25 @@ class TestN4CloseSeriesSlots(unittest.TestCase):
             clear_mark=lambda role, redraw=True: cleared.append(role),
             _update_pick_label=lambda: None, refresh_preview=lambda: None, update_star_panel=lambda: None,
             log=said.append)
+        a._series_slots_off = lambda: App._series_slots_off(a)
         return a, cleared, said
+
+    def test_judged_before_the_series_state_is_cleared(self):
+        # re-review: _series_off_this_image needs the series' comp positions, which _clear_series_state drops, so
+        # Close series and the mode switch decide first and pass the answer in
+        a, cleared, _ = self._app(foreign="")
+        a._series_off_this_image = lambda: True        # the series is still open: another field
+        off = App._series_slots_off(a)
+        a._series_off_this_image = lambda: False       # after its state was cleared nothing can be told
+        App._clear_series_slots(a, off)
+        self.assertEqual(sorted(cleared), ["check", "comp"])
+        src = _src()
+        for anchor in ("    def close_series(self, asked: bool = False):",
+                       'if not self._offer_series_save("switch modes"):'):
+            i = src.index(anchor)
+            part = src[i:i + 2500]
+            self.assertLess(part.index("slots_off = self._series_slots_off()"), part.index("self._clear_series_state()"))
+            self.assertIn("self._clear_series_slots(slots_off)", part)
 
     def test_unmarked_series_names_go_on_another_fields_image(self):
         a, cleared, said = self._app()
@@ -269,9 +287,9 @@ class TestN4CloseSeriesSlots(unittest.TestCase):
         src = _src()
         i = src.index("    def close_series(self, asked: bool = False):")
         part = src[i:i + 2500]
-        self.assertLess(part.index('"Series closed."'), part.index("self._clear_series_slots()"))
+        self.assertLess(part.index('"Series closed."'), part.index("self._clear_series_slots(slots_off)"))
         i = src.index('self._site_back_after_series()   # 2.4.0 fit-in F4: as Close series does')
-        self.assertIn("self._clear_series_slots()", src[i:i + 200])   # review M4
+        self.assertIn("self._clear_series_slots(slots_off)", src[i:i + 200])   # review M4
 
     def test_a_load_over_a_load_keeps_the_names(self):
         src = _src()   # review M5
