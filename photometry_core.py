@@ -27,9 +27,12 @@ def dtg(when=None) -> str:
     return now.strftime("%d%H%MZ ") + now.strftime("%b %y").upper()
 
 
+BETA_STAMP = ""   # 2.4.0 beta: set by clearv_app in a beta copy ("2.4.0 beta, not for submission")
+
+
 def created_line() -> str:
-    """The comment line that stamps a written file (CSV, AAVSO reports)."""
-    return f"# Created {dtg()} by SHOBS-P"
+    """The comment line that stamps a written file (CSV, AAVSO reports). In a beta copy it names the beta."""
+    return f"# Created {dtg()} by SHOBS-P" + (f" {BETA_STAMP}" if BETA_STAMP else "")
 
 
 def wheel_units(delta) -> int:

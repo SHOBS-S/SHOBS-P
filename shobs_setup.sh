@@ -701,6 +701,12 @@ case "$ACTION" in
         exit $?
         ;;
     desktop)
+        # 2.4.0 beta: a beta copy adds no menu entry, so it cannot take over the one of the release you submit with.
+        if [ -f "$APP_DIR/BETA - NOT FOR SUBMISSION.txt" ]; then
+            echo 'This is a SHOBS-P beta copy: it adds no menu entry, so your SHOBS-P icon stays on the release.'
+            echo 'Start the beta with ./run_linux.sh in this folder.'
+            exit 6
+        fi
         apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
         file="$apps/shobs-p.desktop"
         mkdir -p "$apps" || exit 4

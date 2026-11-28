@@ -244,6 +244,26 @@ kept.
 Your settings (site, telescope, and so on) are kept in your user folder (your home folder), not in the SHOBS-P folder, so an
 update does not lose them. Chapter 3 lists what is remembered.
 
+## A beta copy (testers)
+
+Before a version is released, a few testers may get a **beta copy**. You can tell one by the file
+`BETA - NOT FOR SUBMISSION.txt` in its folder, by the window title (*… 2.4.0 BETA, NOT FOR SUBMISSION*) and by the
+version at the bottom of the side bar (*Version 2.4.0 beta, not for submission*).
+
+- **Nothing made with a beta goes to a data repository** (AAVSO WebObs, the AAVSO Exoplanet Database / Exoplanet
+  Watch, ExoFOP, ExoClock). In a beta the submission saves are greyed: **Save AAVSO report** on the Variables Output
+  page, and **Save AAVSO exoplanet report…**, **Save ExoFOP package…** and **Save for ExoClock…** on the Transit fit
+  page. Hovering over one says why. Every file a beta writes (CSVs, report settings files, plots) says
+  *beta, not for submission*.
+- **Keep the release installed** and use it for anything you submit. A beta unzips into its own folder
+  (`clearv_photometry_beta`), so it never replaces the release.
+- **Start the beta from its folder**: `run_windows.bat` on Windows, **Start SHOBS-P.command** on a Mac,
+  `./run_linux.sh` on Linux. A beta makes no Desktop, Start menu or applications-menu icon (its zip has no
+  **Create shortcuts.bat** or **Create shortcut.command**, and `./run_linux.sh --desktop` says no), so your SHOBS-P
+  icon keeps starting the release.
+- The beta and the release share your settings (site, telescope, camera…) and SHOBS-P's Python environment. Check
+  the Input page when you switch between them.
+
 ## When something goes wrong
 
 - If something fails inside the program, a box says **Something went wrong:** with the error and what to do (run the step again; if it happens again,

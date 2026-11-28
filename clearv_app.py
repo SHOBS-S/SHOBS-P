@@ -83,6 +83,17 @@ except ImportError:
 
 APP_TITLE = "Shiloh Hill Observatory – Photometry (SHOBS-P)"
 APP_VERSION = "2.4.0"
+# 2.4.0 beta (John 28 Nov 2026): a beta copy for testers. A beta install has the marker file BETA_MARKER beside this
+# file (tools/make_release_zip.py --beta puts it in; git never tracks it, and a release zip refuses to carry it).
+# In a beta, every written file and the window say so, and the submission saves (AAVSO, ExoFOP, ExoClock) are
+# greyed: nothing from a beta goes to a data repository. The numeric APP_VERSION is unchanged (series files,
+# version checks); APP_STAMP is what people read.
+BETA_MARKER = "BETA - NOT FOR SUBMISSION.txt"
+BETA = os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), BETA_MARKER))
+APP_STAMP = f"{APP_VERSION} beta, not for submission" if BETA else APP_VERSION
+core.BETA_STAMP = APP_STAMP if BETA else ""   # every created_line() (CSV and report headers) says so
+BETA_WHY = ("This is a 2.4.0 beta: submission files are switched off. Use SHOBS-P 2.3.6 for anything you submit "
+            "to AAVSO, Exoplanet Watch, ExoFOP or ExoClock.")
 # 2.3.3 (#57): the GitHub repository whose releases the new-version check asks about (shobs_update.py)
 REPO = "SHOBS-S/SHOBS-P"
 # 2.3.0 (item 11): the Input page's calibration boxes (a folder of raw frames or one SHOBS-P master each)
@@ -101,7 +112,7 @@ ASCL_ID = ""
 def citation_text(version: str = None) -> str:
     """2.2.18 (item 15): the suggested citation, with this build's version (CITATION.cff: authors, title, DOI)."""
     text = (f"Armbrust, J. W., and Shiloh Hill Observatory, SHOBS-P: Shiloh Hill Observatory Photometry, "
-            f"version {version or APP_VERSION}, Zenodo, doi:{CITATION_DOI}")
+            f"version {version or APP_STAMP}, Zenodo, doi:{CITATION_DOI}")
     if ASCL_ID.strip():
         text += f", ascl:{ASCL_ID.strip()}"
     return text
@@ -1880,7 +1891,7 @@ class NewVersionWindow:
         ttk.Label(body, text=f"{note.get('app') or APP_SHORT} {note.get('version') or note.get('tag')} is available"
                   + (f" (released {when})" if when else ""), font=(core.UI_FONT, 13, "bold"),
                   style="Card.TLabel").pack(anchor=W)
-        ttk.Label(body, text=f"You have {APP_VERSION}. What's new:", style="Card.TLabel").pack(anchor=W, pady=(4, 2))
+        ttk.Label(body, text=f"You have {APP_STAMP}. What's new:", style="Card.TLabel").pack(anchor=W, pady=(4, 2))
         self.lines = []
         for h in note.get("highlights") or []:
             ttk.Label(body, text=f"•  {h}", style="Card.TLabel", justify=LEFT, wraplength=wrap).pack(
@@ -1939,7 +1950,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def __init__(self):
         super().__init__()
-        self.title(APP_TITLE)
+        self.title(APP_TITLE + ("  —  2.4.0 BETA, NOT FOR SUBMISSION" if BETA else ""))
         self.configure(bg="#e7eef2")
         self.settings = self._load_settings()
         self.text_size = text_size_setting(self.settings)   # 2.4.0 fit-in F1 (#109)
@@ -2050,7 +2061,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._sensor_conflict = None           # A2: a color mask seen while the Bayer pattern is MONO
         self._sensor_conflict_answered = None
         self.scale_approx = False              # the plate scale is only approximate: widen Solve's search
-        self.app_version = APP_VERSION
+        self.app_version = APP_STAMP   # 2.4.0 beta: the stamps transit_ui and multinight write
+        self.beta_why = BETA_WHY if BETA else ""   # 2.4.0 beta: why the submission saves are greyed
         self.elevation = StringVar(value=str(self.settings.get("site_elevation", "")))
         for _key, _var in (("site_lat", self.lat), ("site_lon", self.lon), ("site_elevation", self.elevation)):
             _var.trace_add("write", lambda *_a, k=_key, v=_var: self._remember_site(k, v))
@@ -2735,7 +2747,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             btn = ttk.Button(self.side, text=f"{i + 1}   {name}", style="Step.TButton", command=lambda n=i: self.show_step(n))
             btn.pack(fill=X, padx=10, pady=2)
             self.step_buttons.append(btn)
-        ttk.Label(self.side, text=f"Version {APP_VERSION}", style="SideHint.TLabel").pack(side="bottom", anchor=W, padx=16, pady=10)
+        ttk.Label(self.side, text=f"Version {APP_STAMP}", style="SideHint.TLabel", wraplength=170).pack(side="bottom", anchor=W, padx=16, pady=10)
         ttk.Button(self.side, text="Credits and sources", style="Step.TButton", command=self.show_credits).pack(
             side="bottom", fill=X, padx=10, pady=(0, 4)
         )
@@ -3055,7 +3067,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                 filetypes=[("Text", "*.txt")])
         if path:
             with open(path, "w", encoding="utf-8") as fh:
-                fh.write(f"{APP_TITLE} {APP_VERSION}\n\nHow to cite SHOBS-P:\n  {citation_text()}\n\n"
+                fh.write(f"{APP_TITLE} {APP_STAMP}\n\nHow to cite SHOBS-P:\n  {citation_text()}\n\n"
                          + core.credits_text())   # 2.2.18 (item 15)
             self.status.set(f"Wrote {path}")
 
@@ -5025,6 +5037,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         ExoClock_info.txt beside it (what to pick on the form), both in their own folder
         ExoClock_<planet>_<YYYYMMDD>_<obscode>_SHOBS-P (2.4.0 fit-in F3, #113). Returns the upload file's path ('' if
         none)."""
+        if self.beta_why:   # 2.4.0 beta: the button is greyed; a backstop for any other way in
+            self.status.set(self.beta_why)
+            return ""
         tp = getattr(self, "transit_page", None)
         r = getattr(tp, "result", None) if tp is not None else None
         if not r:
@@ -25661,7 +25676,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # 2.4.0 fit-in F2 (m505 m582 m608 m569 m615): the saves are greyed until there is a light curve
         self.gate(saves.add(ttk.Button(g, text="Save series", command=self.save_series), pad=14), self._series_why)
         self.gate(saves.add(ttk.Button(g, text="Save AAVSO report", style="Accent.TButton", command=self.save_aavso)),
-                  self._series_why, busy=False)
+                  lambda: self.beta_why or self._series_why(), busy=False)   # 2.4.0 beta: never in a beta
         # 2.4.0 fit-in F3 (area L, John's call 4): what WebObs would reject is said as soon as it is so
         self.webobs_needs = StringVar(value="")
         saves.add(ttk.Label(g, textvariable=self.webobs_needs, style="Hint.TLabel"))
@@ -29436,7 +29451,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             comps,
             check,
             self.chart_id(),   # 2.4.0 (#97): never empty ('na')
-            software=f"{APP_TITLE} {APP_VERSION}",
+            software=f"{APP_TITLE} {APP_STAMP}",
             notes=self.notes.get() + self._sloan_report_note(points)   # 2.2.17 (item 1): '' unless Sloan
             + self.stack_report_note(points, lead=bool(self.notes.get().strip() or self._sloan_report_note(points))),
             filt=self._filter_code(),
@@ -29455,6 +29470,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def save_aavso(self):
         if not self.observations:
             return   # 2.4.0 fit-in F2 (m582): greyed without a light curve
+        if self.beta_why:   # 2.4.0 beta: the button is greyed; a backstop for any other way in
+            self.status.set(self.beta_why)
+            return
         # 2.4.0 fit-in F3 (area L, John's call 6): AAVSO's spelling by itself, with one plain line (Look up does
         # it; this is for a name no lookup has seen, such as one that came with a loaded series). No question.
         self._aavso_spelling()
@@ -29696,7 +29714,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self.run_findings_lines() if self._findings_apply_to(points) else [])   # 2.3.6 (#79 item 2; S3)
             path = self._unique_path(os.path.splitext(report_path)[0] + "_settings.txt")
             with core.AsciiWriter(path, newline="\n") as fh:
-                fh.write(f"SHOBS-P {APP_VERSION} settings for {os.path.basename(report_path)}\n"
+                fh.write(f"SHOBS-P {APP_STAMP} settings for {os.path.basename(report_path)}\n"
                          + "\n".join(lines) + "\n")
         except Exception as exc:
             self.log(f"⚠ Settings file not written: {exc}", keep_status=True)   # 2.3.6 (m588): keeps the Saved… line
@@ -29847,7 +29865,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         parts.append(f"rings: aperture r {r:g} and sky {si:g}–{so:g} px to scale")
         if self.chart_id().lower() != "na":   # 2.4.0 (#97): 'na' is the default now, not a chart
             parts.append(f"AAVSO chart {self.chart_id()}")
-        parts.append(f"SHOBS-P {APP_VERSION}")
+        parts.append(f"SHOBS-P {APP_STAMP}")
         return {"title": f"{star} — field" + (f", {date} UT" if date else ""), "subtitle": " · ".join(parts),
                 "radius": r, "sky_in": si, "sky_out": so, "north": vec[0] if vec else None,
                 "east": vec[1] if vec else None, "arcsec_px": arcsec, "marks": marks, "seq": seq,
@@ -30372,7 +30390,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         from matplotlib.backends.backend_agg import FigureCanvasAgg
 
         snap = getattr(self, "_summary_snapshot", None)
-        stamp = f"Created {core.dtg()} · {APP_TITLE} {APP_VERSION}"
+        stamp = f"Created {core.dtg()} · {APP_TITLE} {APP_STAMP}"
         buf = io.BytesIO()
         if not snap:
             mark = self.out_fig.text(0.99, 0.005, stamp, fontsize=7, color="#7a8a94", ha="right", va="bottom")
@@ -30416,7 +30434,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         fig = Figure(figsize=(width_in, ph / dpi + head_in), dpi=dpi, facecolor="white")
         FigureCanvasAgg(fig)
         total = ph / dpi + head_in
-        title = f"{self.star_id.get().strip() or 'Target'}   {APP_TITLE} {APP_VERSION}   Created {core.dtg()}"
+        title = f"{self.star_id.get().strip() or 'Target'}   {APP_TITLE} {APP_STAMP}   Created {core.dtg()}"
         fig.text(0.01, 1 - 0.25 / total, title, fontsize=11, weight="bold", va="top")
         top = 1 - 0.5 / total
         x = 0.01
@@ -32166,7 +32184,7 @@ class WatchWindow:
 
         def write():
             with core.AsciiWriter(path) as fh:
-                fh.write(f"# {APP_TITLE} {APP_VERSION}: watch stars, measured against the comps in use; "
+                fh.write(f"# {APP_TITLE} {APP_STAMP}: watch stars, measured against the comps in use; "
                          "untransformed\n")
                 fh.write(core.created_line() + "\n")
                 fh.write("star,jd,mag,night,file\n")
@@ -32369,7 +32387,7 @@ class ExportWindow:
                 return
         comps = ", ".join(app.active_comps or app.comps_used) or app.comp_name.get()
         meta = {
-            "software": f"{APP_TITLE} {APP_VERSION}",
+            "software": f"{APP_TITLE} {APP_STAMP}",
             "target": app.star_id.get(), "observer": app.observer.get(),
             "filter": "/".join(sorted({o.filt for o in points})),
             "comps": comps, "check": app.check_used or app.check_name.get(),
@@ -33463,7 +33481,7 @@ class ScanView:
         night = self.app.night_label(f"JD{math.floor(min(jds))}", jd=min(jds)) if jds else ""
         return (f"{night}   {len(r['labels'])} stars measured, {r['frames']} frames, {len(r['candidates'])} suspect(s)"
                 + (f"   zero point from {zp['n']} {r.get('zp_catalog', 'catalog')} stars ± {zp['err']:.3f}" if zp else "")
-                + f"   SHOBS-P {APP_VERSION}")
+                + f"   SHOBS-P {APP_STAMP}")
 
     def save_png(self):
         """2.2.9: the scan plots as shown, with a one-line summary above them."""
@@ -33510,7 +33528,7 @@ def main():
         stream = _LogFileStream()
         sys.stdout = sys.stdout or stream
         sys.stderr = sys.stderr or stream
-    log_to_file(f"{APP_TITLE} {APP_VERSION} started (Python {sys.version.split()[0]}).")
+    log_to_file(f"{APP_TITLE} {APP_STAMP} started (Python {sys.version.split()[0]}).")
     enable_windows_dpi()
     global UPDATE_CHECK
     UPDATE_CHECK = True   # 2.3.3 (#57): the real program asks GitHub (tests and the self-test never do)

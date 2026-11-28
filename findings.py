@@ -79,7 +79,12 @@ def parse_chapter23(md_text: str) -> list[dict]:
         if len(cells) < 3:
             continue
         pats = []
-        for seg in re.findall(r"\*([^*]+)\*", cells[0]):
+        # 2.4.0 beta build (found 28 Nov): **bold** button and box names in the first cell are not messages. The old
+        # single-star search paired the stars of two bold names and took the words between them (or the bold names
+        # themselves) as patterns, so ~40 rows matched the wrong text. Italic messages are taken with the bold names
+        # removed; a row that quotes no italic message (a button or dialog title) keeps its bold names, as before.
+        italic = re.findall(r"\*([^*]+)\*", re.sub(r"\*\*[^*]+\*\*", " ", cells[0]))
+        for seg in italic or re.findall(r"\*\*([^*]+)\*\*", cells[0]):
             seg = bare(seg)
             if len(re.sub(r"…", "", seg).strip()) >= MIN_LITERAL:
                 pats.append(seg)
