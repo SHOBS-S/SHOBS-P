@@ -14,9 +14,10 @@ when an app file (*.py, *.sh, *.command, *.ps1, *.bat, requirements.txt) in the 
 module left out of the zip would stop the shipped app with ModuleNotFoundError. Commit (or delete) it first.
 
 2.4.0 beta (John 28 Nov 2026): --beta builds a beta copy for testers instead: top folder clearv_photometry_beta (so
-unzipping it never replaces the release folder), the marker file BETA_MARKER at the top (the app then stamps every
-file and greys the submission saves), and no Create shortcut(s) files (a beta must never take over the release's
-icon). A release build refuses when git tracks the marker file.
+unzipping it never replaces the release folder), the marker file BETA_MARKER at the top (the testers' terms, and
+what the launchers check), BETA_BUILD = True baked into the zipped clearv_app.py (beta review M2: the app stays a
+beta when the marker is lost), a beta section at the top of README.txt, and no Create shortcut(s) files (a beta
+must never take over the release's icon). A release build refuses when git tracks the marker file.
 """
 from __future__ import annotations
 
@@ -41,18 +42,31 @@ BETA_TEXT = """SHOBS-P {version} BETA - NOT FOR SUBMISSION
 This folder is a beta copy of SHOBS-P {version} for testing. It is not a release.
 
 The one condition: nothing made with this beta goes to any data repository: not AAVSO (WebObs or the
-AAVSO Exoplanet Database / Exoplanet Watch), not ExoFOP, not ExoClock. Use your SHOBS-P 2.3.6 release for
-anything you submit. In this copy the submission saves are greyed out, and every file it writes says
-"beta, not for submission".
+AAVSO Exoplanet Database / Exoplanet Watch, or a VSX submission), not ExoFOP, not ExoClock. Use your SHOBS-P
+2.3.6 release for anything you submit. In this copy the submission saves and upload pages are greyed out,
+and its reports, CSVs, settings files and plots say "BETA - not for submission".
 
 Keep 2.3.6 installed. Unzip this beta into its own folder (clearv_photometry_beta), never over 2.3.6.
 Start it from this folder: run_windows.bat (Windows), "Start SHOBS-P.command" (Mac) or ./run_linux.sh (Linux).
-It makes no Desktop or menu icon, so your SHOBS-P icon keeps starting 2.3.6. Both versions share your
-settings, so check the site and camera when you switch.
+It makes no Desktop or menu icon, so your SHOBS-P icon keeps starting 2.3.6. Run one version at a time.
+
+The beta keeps its own settings (its first start copies your 2.3.6 settings), its own log
+(.shobs_p_beta.log in your home folder: send it with a bug report), its own colour term, and its own
+calibration masters ("SHOBS-P masters (beta)" folders). It can open your series, but it never writes into
+them: its changes go to NAME_BETA.cvseries beside them, which 2.3.6 cannot open. Times of maximum/minimum
+go to NAME_BETA.csv the same way.
 
 The manual's screenshots are from 2.3.x. Where a picture and the screen differ, the text is right.
 
 Please send findings, bugs and nits to John Armbrust (krossbow@nctv.com). Thank you for testing!
+"""
+
+BETA_README = """*** THIS IS A BETA COPY, NOT A RELEASE ***
+Read "BETA - NOT FOR SUBMISSION.txt" in this folder first. Nothing made with this beta goes to any data
+repository. This beta has no "Create shortcuts.bat" / "Create shortcut.command": start it with
+run_windows.bat (Windows), "Start SHOBS-P.command" (Mac) or ./run_linux.sh (Linux) in this folder, and keep
+your 2.3.6 release for submissions. The install steps below are for the release.
+
 """
 
 APP_PATTERNS = ("*.py", "*.sh", "*.command", "*.ps1", "*.bat", "requirements.txt",
@@ -135,6 +149,15 @@ def main() -> int:
             path = os.path.join(src, rel)
             with open(path, "rb") as fh:
                 data = fh.read()
+            if args.beta and rel == "clearv_app.py":
+                # beta review M2: baked in, so the copy stays a beta without its marker file
+                if data.count(b"\nBETA_BUILD = False\n") != 1:
+                    problems.append("clearv_app.py: the line 'BETA_BUILD = False' was not found exactly once")
+                data = data.replace(b"\nBETA_BUILD = False\n", b"\nBETA_BUILD = True\n")
+            if args.beta and rel == "README.txt":
+                crlf = b"\r\n" in data
+                head = BETA_README.replace("\n", "\r\n" if crlf else "\n").encode("utf-8")
+                data = head + data
             executable = any(fnmatch.fnmatch(rel.split("/")[-1], p) for p in EXECUTABLE)
             if executable and b"\r\n" in data:
                 problems.append(rel + " has Windows (CRLF) line endings: bash cannot run it")

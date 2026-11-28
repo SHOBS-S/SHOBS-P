@@ -9075,12 +9075,36 @@ def _float_or_nan(value) -> float:
         return float("nan")
 
 
+BETA_SERIES = False   # beta review M1: set by clearv_app in a beta copy
+BETA_SERIES_KEY = "shobs_p_beta"
+BETA_SERIES_NOTE = ("Made by a SHOBS-P beta copy: not for submission. Only a beta opens this file; measure the nights "
+                    "again in a released SHOBS-P to report them.")
+
+
+def is_beta_series_file(path: str) -> bool:
+    """Beta review M1: True when the file is a series written by a beta copy (its points are under beta keys)."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            head = fh.read(4096)
+    except OSError:
+        return False
+    return f'"{BETA_SERIES_KEY}"' in head
+
+
 def save_series(path: str, meta: dict, observations: list[Obs]) -> None:
-    payload = {
-        "version": 1,
-        "meta": meta,
-        "observations": [obs_to_dict(obs) for obs in observations],
-    }
+    points = [obs_to_dict(obs) for obs in observations]
+    if BETA_SERIES:
+        # Beta review M1: a beta series keeps its meta and points under beta keys, with empty release keys, so the
+        # 2.3.6 release (which has no version check) finds no points and no comps in it, and a later release refuses
+        # it (load_series). The beta key is written first, so is_beta_series_file finds it in the first bytes.
+        payload = {BETA_SERIES_KEY: BETA_SERIES_NOTE, "version": 1, "meta": {}, "observations": [],
+                   "beta_meta": meta, "beta_observations": points}
+    else:
+        payload = {
+            "version": 1,
+            "meta": meta,
+            "observations": points,
+        }
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(payload, fh, indent=2)
@@ -9090,6 +9114,10 @@ def save_series(path: str, meta: dict, observations: list[Obs]) -> None:
 def load_series(path: str) -> tuple[dict, list[Obs]]:
     with open(path, encoding="utf-8") as fh:
         payload = json.load(fh)
+    if isinstance(payload, dict) and BETA_SERIES_KEY in payload:
+        if not BETA_SERIES:
+            raise ValueError(BETA_SERIES_NOTE)
+        payload = {"meta": payload.get("beta_meta") or {}, "observations": payload.get("beta_observations") or []}
     observations = [obs_from_dict(raw) for raw in payload.get("observations", [])]
     observations.sort(key=lambda obs: obs.jd)
     return payload.get("meta", {}), observations
@@ -10554,7 +10582,8 @@ def color_fit_text(name: str, fit: dict | None) -> str:
     return text
 
 
-def load_color_calibration(path: str = COLOR_CAL_FILE) -> dict | None:
+def load_color_calibration(path: str | None = None) -> dict | None:
+    path = path or COLOR_CAL_FILE   # beta review M1: read at call time (a beta has its own file)
     try:
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
@@ -10563,7 +10592,8 @@ def load_color_calibration(path: str = COLOR_CAL_FILE) -> dict | None:
         return None
 
 
-def save_color_calibration(cal: dict, path: str = COLOR_CAL_FILE) -> None:
+def save_color_calibration(cal: dict, path: str | None = None) -> None:
+    path = path or COLOR_CAL_FILE
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(cal, fh, indent=2)
@@ -12005,7 +12035,7 @@ def _write_extremum_rows(path: str, rows: list, capped_row=None) -> None:
     with AsciiWriter(path) as fh:
         fh.write((created or created_line()) + "\n")
         if created:
-            fh.write(f"# Updated {dtg()} by SHOBS-P\n")
+            fh.write(f"# Updated {dtg()} by SHOBS-P" + (f" {BETA_STAMP}" if BETA_STAMP else "") + "\n")
         for ln in notes:
             fh.write(ln + "\n")
         fh.write(",".join(columns) + "\n")
@@ -12020,6 +12050,22 @@ def _extremum_key_t(r: dict) -> float:
         if isinstance(v, float) and math.isfinite(v):
             return v
     return float("nan")
+
+
+def beta_write_path(path: str) -> str:
+    """Beta review S3: where a beta writes a running file (times CSV) it would otherwise update in place. A release
+    file is never written by a beta: its copy X_BETA.csv beside it is (made from the release file the first time),
+    so beta-measured rows never sit unmarked in the file the release reads. Outside a beta: path itself."""
+    if not BETA_SERIES or not path:
+        return path
+    stem, ext = os.path.splitext(path)
+    if stem.upper().endswith("_BETA"):
+        return path
+    beta = f"{stem}_BETA{ext}"
+    if os.path.isfile(path) and not os.path.exists(beta):
+        import shutil
+        shutil.copy2(path, beta)
+    return beta
 
 
 def save_extremum_row(path: str, row: dict) -> str:

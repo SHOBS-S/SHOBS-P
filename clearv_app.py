@@ -88,10 +88,20 @@ APP_VERSION = "2.4.0"
 # In a beta, every written file and the window say so, and the submission saves (AAVSO, ExoFOP, ExoClock) are
 # greyed: nothing from a beta goes to a data repository. The numeric APP_VERSION is unchanged (series files,
 # version checks); APP_STAMP is what people read.
+# Beta review M2: the switch fails closed. tools/make_release_zip.py --beta also sets BETA_BUILD = True in the zipped
+# copy of this file, so losing or deleting the marker file does not turn a beta into a plain 2.4.0.
 BETA_MARKER = "BETA - NOT FOR SUBMISSION.txt"
-BETA = os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), BETA_MARKER))
-APP_STAMP = f"{APP_VERSION} beta, not for submission" if BETA else APP_VERSION
+BETA_BUILD = False
+BETA = BETA_BUILD or os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), BETA_MARKER))
+# No comma in the stamp (beta review S4): it goes into CSV first lines written through csv.writer.
+APP_STAMP = f"{APP_VERSION} BETA - not for submission" if BETA else APP_VERSION
 core.BETA_STAMP = APP_STAMP if BETA else ""   # every created_line() (CSV and report headers) says so
+core.BETA_SERIES = BETA   # beta review M1: beta series files are written so that only a beta opens them
+if BETA:
+    # Beta review M1/S6: a beta keeps its own colour term, masters and stacks, so the release never picks up
+    # anything the beta measured or built.
+    core.COLOR_CAL_FILE = os.path.join(os.path.expanduser("~"), ".shiloh_photometry_colorcal_beta.json")
+    core.MASTER_DIR = "SHOBS-P masters (beta)"
 BETA_WHY = ("This is a 2.4.0 beta: submission files are switched off. Use SHOBS-P 2.3.6 for anything you submit "
             "to AAVSO, Exoplanet Watch, ExoFOP or ExoClock.")
 # 2.3.3 (#57): the GitHub repository whose releases the new-version check asks about (shobs_update.py)
@@ -111,8 +121,11 @@ ASCL_ID = ""
 
 def citation_text(version: str = None) -> str:
     """2.2.18 (item 15): the suggested citation, with this build's version (CITATION.cff: authors, title, DOI)."""
+    if BETA and not version:   # beta review N8: the DOI does not cover a beta
+        return ("A SHOBS-P beta copy is not cited: cite the released version (Armbrust, J. W., and Shiloh Hill "
+                f"Observatory, SHOBS-P: Shiloh Hill Observatory Photometry, Zenodo, doi:{CITATION_DOI}).")
     text = (f"Armbrust, J. W., and Shiloh Hill Observatory, SHOBS-P: Shiloh Hill Observatory Photometry, "
-            f"version {version or APP_STAMP}, Zenodo, doi:{CITATION_DOI}")
+            f"version {version or APP_VERSION}, Zenodo, doi:{CITATION_DOI}")
     if ASCL_ID.strip():
         text += f", ascl:{ASCL_ID.strip()}"
     return text
@@ -171,6 +184,28 @@ def series_slot_names_after_load(prior: dict, now: dict, names_before: dict, kep
                 if role not in kept_marked and str(text or "").strip()
                 and name_key(text) != names_before.get(role)})
     return out
+
+
+def _beta_below(version: str) -> str:
+    """Beta review S5: the version a beta compares with releases: just below its own ("2.4.0" -> "2.3.999"; shobs_update reads 1-3 digits a part),
+    so that the release of the same number counts as newer."""
+    try:
+        parts = [int(x) for x in version.split(".")]
+    except ValueError:
+        return version
+    for i in range(len(parts) - 1, -1, -1):
+        if parts[i] > 0:
+            parts[i] -= 1
+            return ".".join(str(p) for p in parts[:i + 1] + [999] * (len(parts) - i - 1))
+    return version
+
+
+def beta_series_path(path: str) -> str:
+    """Beta review M1: where a beta saves its copy of a release series: X.cvseries -> X_BETA.cvseries."""
+    stem, ext = os.path.splitext(path)
+    if stem.upper().endswith("_BETA"):
+        return path
+    return f"{stem}_BETA{ext or '.cvseries'}"
 
 
 def series_prev_path(path: str) -> str:
@@ -256,6 +291,12 @@ def designation_coords(text):
 MARKED_LABELS = ("Target", "Check", "Comp", "Comp 2") + tuple(f"Comp {i}" for i in range(1, MAX_COMPS + 1))
 SETTINGS_FILE = os.path.join(os.path.expanduser("~"), ".shobs_p_settings.json")
 LOG_FILE = os.path.join(os.path.expanduser("~"), ".shobs_p.log")
+# Beta review S6: a beta keeps its own settings and log. Its first start copies the release's settings (site,
+# telescope, folders), so testers need not type them again; after that the two never touch each other's file.
+RELEASE_SETTINGS_FILE = SETTINGS_FILE
+if BETA:
+    SETTINGS_FILE = os.path.join(os.path.expanduser("~"), ".shobs_p_settings_beta.json")
+    LOG_FILE = os.path.join(os.path.expanduser("~"), ".shobs_p_beta.log")
 LOG_MAX_BYTES = 5 * 1024 * 1024   # 2.2.18 (item 24): past this the log moves to .shobs_p.log.1 (one old file kept)
 _LOG_LOCK = threading.Lock()
 
@@ -2898,7 +2939,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     # ---- 2.3.3 (#57): a newer release ----
     def check_for_update(self):
         """Ask GitHub, in the background, whether a newer release is out (once a day at most; never downloads)."""
-        shobs_update.start(self, APP_SHORT, REPO, APP_VERSION, self.settings, lambda _st: self._save_settings(),
+        # Beta review S5: a beta counts itself just below its version, so the release of 2.4.0 itself is announced.
+        shobs_update.start(self, APP_SHORT, REPO, _beta_below(APP_VERSION) if BETA else APP_VERSION, self.settings, lambda _st: self._save_settings(),
                            self.show_update)
 
     UPDATE_STATUS_ROOM = 640   # px kept for the status message beside the note (as SHOBS-SCHED)
@@ -3196,6 +3238,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.status.set(f"{m['name']} mode. Calibrated frames and marked stars are kept.")
 
     def _load_settings(self) -> dict:
+        if BETA and not os.path.exists(SETTINGS_FILE) and os.path.isfile(RELEASE_SETTINGS_FILE):
+            try:   # beta review S6: the first start of a beta copies the release's settings, once
+                shutil.copyfile(RELEASE_SETTINGS_FILE, SETTINGS_FILE)
+            except OSError:
+                pass
         try:
             with open(SETTINGS_FILE, encoding="utf-8") as fh:
                 data = json.load(fh)
@@ -5291,6 +5338,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         another report get one question (open anyway?). Returns None when the page must not open, else a plan for
         _mark_sent once it has opened ({} when there is nothing to mark: nothing saved for this page, or every
         night of the last report already marked for it, e.g. Open ExoFOP… used to browse)."""
+        if self.beta_why:   # beta review S1: no upload pages from a beta (Open ExoFOP… still browses)
+            if page == "exofop":
+                return {}
+            self.status.set(self.beta_why)
+            return None
         last = self._last_report(page)
         if not last or not last["nights"]:
             return {}
@@ -5325,7 +5377,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def _mark_sent(self, page: str, plan: dict) -> None:
         """After the upload page opened: the plan's nights are marked sent to it (stored in the series)."""
-        if not plan or not plan.get("nights"):
+        if not plan or not plan.get("nights") or self.beta_why:   # beta review S1: a beta marks nothing sent
             return
         where = self.UPLOAD_PAGES[page][0]
         stamp = time.strftime("%Y-%m-%d %H:%M")
@@ -20031,7 +20083,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             e["also_on"] = list(r)
         where = result.get("suspects_where") or {}
         doc = core.suspects_document(result, str(where.get("field") or (self.star_id.get() or "")).strip(), night,
-                                     str(where.get("filter") or self._filter_code()), APP_VERSION)
+                                     str(where.get("filter") or self._filter_code()), APP_STAMP)   # beta N1
         doc["points"] = str(where.get("points") or "frames")   # Fable S6: a scan of the frames or of the stacks
         doc["suspects"] = entries
         tmp = path + ".tmp"
@@ -24586,6 +24638,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # Re-review 3 (M1): not asked (ask=False) on bookkeeping writes — a report note or sent mark (the report on
         # disk was written from the numbers as they are), a night note, planet-transit flags — so the numbers never
         # change under a report already saved; the user's clear stays pending and the next real save asks.
+        if BETA and os.path.isfile(path) and not core.is_beta_series_file(path):
+            # Beta review M1: never into a release series, whatever the caller (Save series' dialog included)
+            beta_path = beta_series_path(path)
+            self.log(f"Beta: {os.path.basename(path)} is a release series, so this beta never writes into it; "
+                     f"saved as {os.path.basename(beta_path)} instead.")
+            path = beta_path
         if ask:
             try:
                 self._save_comps_question()
@@ -25105,6 +25163,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             start_dir = self.settings.get("series_dir", "")
         name = (os.path.basename(self.series_path) if self.series_path
                 else f"{(self.star_id.get() or 'variable').replace(' ', '_')}.cvseries")
+        if BETA:
+            name = os.path.basename(beta_series_path(name))   # beta review M1
         kwargs = {"title": "Save observation series", "initialfile": name, "defaultextension": ".cvseries",
                   "filetypes": [("SHOBS-P series", "*.cvseries"), ("JSON", "*.json")]}
         if start_dir and os.path.isdir(start_dir):
@@ -25394,6 +25454,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.transit_page.close_report(quiet=True)   # 2.2.7: a loaded series replaces a loaded report
         self.legacy_mixed = self._legacy_nights(meta, observations)
         self.series_path = path
+        if BETA and not core.is_beta_series_file(path):
+            # Beta review M1: a beta never writes into a release series. It works on a copy that is saved, by hand
+            # or automatically, as <name>_BETA.cvseries in the beta's own format (2.3.6 and the release cannot open
+            # it), so nothing the beta measures reaches a report made by the release.
+            self.series_path = beta_series_path(path)
+            self.log(f"Beta: {os.path.basename(path)} is a release series, so this beta never writes into it. "
+                     f"Changes are saved as {os.path.basename(self.series_path)} beside it.")
         # 2.4.0 step 4 (S033; review M1): a "comps in use" star that no comp box of the file holds is never trimmed
         # silently: Load asks once (Leave it out re-derives every night as Use comps… does; Keep it leaves the file's
         # choice). The file's own fingerprint is taken first, so a re-derive shows as unsaved.
@@ -25690,7 +25757,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._add_tooltip(notes_entry, "Notes for the AAVSO report (its NOTES field).")
         saves.add(notes_box)
         # 2.2.15 (item 8): AAVSO's upload page for the saved report.
-        saves.add(ttk.Button(g, text="Open AAVSO WebObs…", command=self.open_webobs))
+        self.gate(saves.add(ttk.Button(g, text="Open AAVSO WebObs…", command=self.open_webobs)),
+                  lambda: self.beta_why, busy=False)   # beta review S1
         self.gate(saves.add(ttk.Button(g, text="Save light-curve CSV", command=self.save_csv)), self._series_why,
                   busy=False)
         self.gate(saves.add(ttk.Button(g, text="Export…", command=self.open_export)), self._series_why)
@@ -31922,6 +31990,7 @@ class ExtremumWindow:
         if not (period and epoch and path):
             return
         try:
+            path = core.beta_write_path(path)   # beta review S3
             got = core.rewrite_extremum_oc(path, self._star(), period, epoch, self.system.get(),
                                            self._elements_source(period, epoch))
         except (OSError, ValueError) as exc:
@@ -31946,6 +32015,11 @@ class ExtremumWindow:
             path = self.csv_path
             if not path:
                 return
+        try:
+            path = core.beta_write_path(path)   # beta review S3: a beta writes its own _BETA copy
+        except OSError as exc:
+            messagebox.showerror(APP_TITLE, f"Could not make the beta copy of {path}: {exc}", parent=self.win)
+            return
         period, epoch = self._elements()
         kind = "max" if self.kind.get() == "maximum" else "min"
         done = []
@@ -32198,7 +32272,8 @@ class WatchWindow:
             self.app.status.set(f"Wrote {rows[0]} rows to {path}")
 
 
-EXPORT_SETUPS_FILE = os.path.join(os.path.expanduser("~"), ".shiloh_photometry_exports.json")
+EXPORT_SETUPS_FILE = os.path.join(os.path.expanduser("~"), ".shiloh_photometry_exports"
+                                  + ("_beta" if BETA else "") + ".json")   # beta review S6
 COLUMN_LABELS = (("err", "Error"), ("night", "Night"), ("segment", "Segment (flip, re-center)"), ("flag", "QC flag"),
                  ("airmass", "Airmass"), ("check", "Check star"), ("comp", "Comp instrumental"),
                  ("fwhm", "FWHM"), ("color", "B-V"), ("note", "Night note"))

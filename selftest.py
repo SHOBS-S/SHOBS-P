@@ -53,7 +53,7 @@ def main() -> None:
     import photometry_core as core
     import transit_core as tc
     import clearv_app as ca
-    out(f"  SHOBS-P {ca.APP_VERSION}   numpy {np.__version__}")
+    out(f"  SHOBS-P {getattr(ca, 'APP_STAMP', ca.APP_VERSION)}   numpy {np.__version__}")   # beta N1
     try:
         import astropy
         import photutils

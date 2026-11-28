@@ -489,12 +489,14 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         self.save_aavso_button = _rbutton(text="Save AAVSO exoplanet report…", command=self.save_aavso,
                                           style="Accent.TButton")
         # 2.2.15 (items 8, 9): the upload pages, beside the saves they are for.
-        _rbutton(text="Open AAVSO Exoplanet Database…", command=self.open_aavso_exoplanet)
+        _gate(app, _rbutton(text="Open AAVSO Exoplanet Database…", command=self.open_aavso_exoplanet),
+              lambda: getattr(app, "beta_why", ""), busy=False)   # beta review S1
         self.save_package_button = _rbutton(text="Save ExoFOP package…", command=self.save_package)
         _rbutton(text="Open ExoFOP…", command=self.open_exofop)
         # 2.2.20 (#47): ExoClock's upload file (+ its _info.txt) and its upload page (App.save_exoclock).
         self.save_exoclock_button = _rbutton(text="Save for ExoClock…", command=app.save_exoclock)
-        _rbutton(text="Go to ExoClock…", command=app.open_exoclock)
+        _gate(app, _rbutton(text="Go to ExoClock…", command=app.open_exoclock),
+              lambda: getattr(app, "beta_why", ""), busy=False)   # beta review S1
         # 2.2.18 (item 18): with a fit shown, the fit CSV (time, flux, error, model, residual) is saved with it.
         self.save_csv_button = _rbutton(text="Save light-curve CSV…", command=self.save_csv)
         # 2.2.7: the plot as shown, with the verdict and results above it; works for report fits too.

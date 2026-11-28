@@ -132,6 +132,21 @@
   {
    "section": "Anywhere",
    "patterns": [
+    "Beta: … is a release series, so this beta never writes into it. Changes are saved as …_BETA.cvseries beside it.",
+    "… saved as …_BETA.cvseries instead."
+   ],
+   "todo": "Nothing. Keep using the release's own series file for submissions."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
+    "Could not read …: Made by a SHOBS-P beta copy: not for submission. Only a beta opens this file; measure the nights again in a released SHOBS-P to report them."
+   ],
+   "todo": "Open the release's own series, or measure those nights again in the release."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
     "Another step is running. This is available again when it finishes."
    ],
    "todo": "Wait, or press Cancel / Cancel run."
@@ -2976,7 +2991,7 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "✓ Transit detected … ⚠ Size: depth … % is …σ deeper (shallower) than … (Rp/R\\"
+    "✓ Transit detected … ⚠ Size: depth … % is …σ deeper (shallower) than … (Rp/R*)² …: check the comps, dilution by a neighbour, and the detrend"
    ],
    "todo": "See 18. Inconclusive or none: check the comps, a neighbour in the aperture, another Detrend."
   },
@@ -3085,7 +3100,7 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "The free shape ran away AND the fit with the published shape has Rp/R\\"
+    "The free shape ran away AND the fit with the published shape has Rp/R* …, …× the published …: the transit model is absorbing structure in the light curve …"
    ],
    "todo": "Treat depth and Tc as suspect: check the comps, the residuals, high-airmass frames and clouds."
   },
@@ -3214,15 +3229,14 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "goes to … . The light curve does not hold the published shape. First look at Comp health, then trim a cloudy end."
+    "Shape: a/R* = … is …σ from the published … ± …; left free, Rp/R* goes to … . The light curve does not hold the published shape. First look at Comp health, then trim a cloudy end."
    ],
    "todo": "Open Comp health…; trim a cloudy end; see 18. Inconclusive or none."
   },
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "Shape: left free, Rp/R\\",
-    "…); the reported values lean on the published a/R\\"
+    "Shape: left free, Rp/R* goes to … (b …, a/R* …); the reported values lean on the published a/R* and b."
    ],
    "todo": "Nothing."
   },
@@ -3371,7 +3385,7 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "This fit used the priors saved in …_settings.txt (period, T0, a/R\\"
+    "This fit used the priors saved in …_settings.txt (period, T0, a/R*, b, limb darkening), not today's looked-up values. “Fit with the current priors” fits with today's."
    ],
    "todo": "Nothing; press Fit with the current priors to go back."
   },
@@ -3529,7 +3543,7 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "Nights in 2 filters (CV, SR): each filter gets its own depth and limb darkening; a/R\\"
+    "Nights in 2 filters (CV, SR): each filter gets its own depth and limb darkening; a/R*, b and the timing are shared. Untick “Depth and limb darkening per filter” for one depth for all."
    ],
    "todo": "Nothing; untick the box for one depth for all (the note then ends … one depth and one limb darkening, as chosen.)."
   },

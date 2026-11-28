@@ -64,12 +64,12 @@ class TestBetaCopy(unittest.TestCase):
         self.assertEqual(self.out.returncode, 0, self.out.stderr[-2000:])
         lines = self.out.stdout.strip().splitlines()
         self.assertEqual(lines[0], "True")
-        self.assertEqual(lines[1], f"{ca.APP_VERSION} beta, not for submission")
-        self.assertTrue(lines[2].endswith(f"by SHOBS-P {ca.APP_VERSION} beta, not for submission"), lines[2])
+        self.assertEqual(lines[1], f"{ca.APP_VERSION} BETA - not for submission")
+        self.assertTrue(lines[2].endswith(f"by SHOBS-P {ca.APP_VERSION} BETA - not for submission"), lines[2])
         self.assertIn("submission files are switched off", lines[3])
 
     def test_stamped_created_line_still_counts_as_a_stamp(self):
-        line = "# Created 281200Z NOV 26 by SHOBS-P 2.4.0 beta, not for submission"
+        line = "# Created 281200Z NOV 26 by SHOBS-P 2.4.0 BETA - not for submission"
         self.assertTrue(transit_ui._CREATED_LINE.match(line))
         self.assertTrue(transit_ui._CREATED_LINE.match("# Created 281200Z NOV 26 by SHOBS-P"))
 
@@ -140,6 +140,7 @@ class TestBetaZip(unittest.TestCase):
         r = subprocess.run([sys.executable, os.path.join(HERE, "tools", "make_release_zip.py"), out, *extra],
                            capture_output=True, text=True, timeout=300)
         self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-2000:])
+        self._last = out
         with zipfile.ZipFile(out) as zf:
             return zf.namelist(), zf
 
@@ -151,11 +152,142 @@ class TestBetaZip(unittest.TestCase):
             self.assertNotIn(f"clearv_photometry_beta/{gone}", names)
         self.assertIn("clearv_photometry_beta/run_windows.bat", names)
         self.assertIn("clearv_photometry_beta/Start SHOBS-P.command", names)
+        with zipfile.ZipFile(self._last) as zf:
+            app = zf.read("clearv_photometry_beta/clearv_app.py").decode("utf-8")
+            readme = zf.read("clearv_photometry_beta/README.txt").decode("utf-8")
+        self.assertIn("\nBETA_BUILD = True\n", app)       # review M2: baked in
+        self.assertNotIn("\nBETA_BUILD = False\n", app)
+        self.assertTrue(readme.startswith("*** THIS IS A BETA COPY, NOT A RELEASE ***"), readme[:80])   # S2
 
     def test_release_zip_has_no_marker(self):
         names, _ = self._build()
         self.assertFalse(any(ca.BETA_MARKER in n for n in names))
+        with zipfile.ZipFile(self._last) as zf:
+            self.assertIn("\nBETA_BUILD = False\n", zf.read("clearv_photometry/clearv_app.py").decode("utf-8"))
         self.assertIn("clearv_photometry/Create shortcuts.bat", names)
+
+
+class TestBetaFiles(unittest.TestCase):
+    """Review M1/S3: a beta never writes into a release series or times CSV, and a release never opens a beta series."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.addCleanup(setattr, core, "BETA_SERIES", False)
+
+    def test_beta_series_round_trip_and_release_refuses_it(self):
+        path = os.path.join(self.dir, "X_BETA.cvseries")
+        core.BETA_SERIES = True
+        core.save_series(path, {"mode": "variables", "comp1_name": "C1"}, [])
+        self.assertTrue(core.is_beta_series_file(path))
+        meta, obs = core.load_series(path)
+        self.assertEqual(meta.get("comp1_name"), "C1")
+        core.BETA_SERIES = False
+        with self.assertRaises(ValueError) as cm:
+            core.load_series(path)
+        self.assertIn("beta", str(cm.exception))
+        import json
+        with open(path, encoding="utf-8") as fh:
+            raw = json.load(fh)
+        self.assertEqual((raw["meta"], raw["observations"]), ({}, []))   # what 2.3.6 (no check) finds: nothing
+
+    def test_release_series_is_not_beta(self):
+        path = os.path.join(self.dir, "X.cvseries")
+        core.save_series(path, {"mode": "variables"}, [])
+        self.assertFalse(core.is_beta_series_file(path))
+        self.assertEqual(ca.beta_series_path(path), os.path.join(self.dir, "X_BETA.cvseries"))
+        self.assertEqual(ca.beta_series_path(os.path.join(self.dir, "X_BETA.cvseries")),
+                         os.path.join(self.dir, "X_BETA.cvseries"))
+
+    def test_times_csv_goes_to_a_beta_copy(self):
+        path = os.path.join(self.dir, "times.csv")
+        with open(path, "w") as fh:
+            fh.write("# Created 011200Z NOV 26 by SHOBS-P\nstar,type\n")
+        self.assertEqual(core.beta_write_path(path), path)     # not a beta: unchanged
+        core.BETA_SERIES = True
+        beta = core.beta_write_path(path)
+        self.assertEqual(beta, os.path.join(self.dir, "times_BETA.csv"))
+        with open(beta) as fh:
+            self.assertIn("star,type", fh.read())              # started from the release file
+        self.assertEqual(core.beta_write_path(beta), beta)
+
+    def test_beta_below(self):
+        self.assertEqual(ca._beta_below("2.4.0"), "2.3.999")
+        self.assertEqual(ca._beta_below("2.4.1"), "2.4.0")
+        import shobs_update
+        self.assertTrue(shobs_update.is_newer("2.4.0", ca._beta_below("2.4.0")))
+        self.assertFalse(shobs_update.is_newer("2.3.6", ca._beta_below("2.4.0")))
+
+
+class TestWriterCallSites(unittest.TestCase):
+    """Review S7: each submission writer has one caller, and that caller is behind the beta stop."""
+
+    def test_one_call_site_each(self):
+        import re
+        src = {n: _src(n) for n in ("clearv_app.py", "transit_ui.py", "multinight.py", "transit_core.py",
+                                    "photometry_core.py", "stack_ui.py", "neighbors_ui.py")}
+        calls = {"core.aavso_report(": 1, "aavso_exoplanet_report(": 1, "exoclock_upload_text(": 1,
+                 "_write_package_files(": 1}
+        for needle, want in calls.items():
+            n = sum(len(re.findall(r"(?<!def )" + re.escape(needle), text)) for text in src.values())
+            self.assertEqual(n, want, needle)
+
+
+@unittest.skipUnless(os.environ.get("DISPLAY"), "needs a display (xvfb-run)")
+class TestBetaApp(unittest.TestCase):
+    """Review S7: the real App built in a beta copy (own HOME): the submission buttons are greyed with the reason,
+    the release settings are copied once, and the beta's files are its own."""
+
+    def test_app_in_a_beta_copy(self):
+        d = tempfile.mkdtemp()
+        home = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        self.addCleanup(shutil.rmtree, home, True)
+        for path in glob.glob(os.path.join(HERE, "*.py")) + [os.path.join(HERE, "message_help.json")]:
+            shutil.copy(path, d)
+        with open(os.path.join(d, ca.BETA_MARKER), "w") as fh:
+            fh.write("beta\n")
+        with open(os.path.join(home, ".shobs_p_settings.json"), "w") as fh:
+            fh.write('{"observer": "ZZZ", "check_updates": false}')
+        code = r"""
+import json, os, clearv_app as ca, photometry_core as core
+app = ca.App()
+app.update()
+app.gates.refresh()
+want = ["Save AAVSO report", "Open AAVSO WebObs…", "Save AAVSO exoplanet report…", "Save ExoFOP package…",
+        "Save for ExoClock…", "Open AAVSO Exoplanet Database…", "Go to ExoClock…"]
+seen = {}
+def walk(w):
+    for c in w.winfo_children():
+        try:
+            t = c.cget("text")
+        except Exception:
+            t = None
+        if t in want:
+            seen[t] = (c.instate(["disabled"]), app.gates.reason(c))
+        walk(c)
+walk(app)
+print(json.dumps({"seen": seen, "settings": ca.SETTINGS_FILE, "log": ca.LOG_FILE, "color": core.COLOR_CAL_FILE,
+                  "masters": core.MASTER_DIR, "observer": app.settings.get("observer"),
+                  "title": app.title(), "why": ca.BETA_WHY}))
+app.destroy()
+"""
+        env = dict(os.environ, HOME=home, USERPROFILE=home)
+        out = subprocess.run([sys.executable, "-c", code], cwd=d, env=env, capture_output=True, text=True, timeout=300)
+        self.assertEqual(out.returncode, 0, out.stderr[-3000:])
+        import json
+        got = json.loads(out.stdout.strip().splitlines()[-1])
+        self.assertEqual(len(got["seen"]), 7, got["seen"])
+        for text, (disabled, reason) in got["seen"].items():
+            self.assertTrue(disabled, text)
+            self.assertEqual(reason, got["why"], text)
+        self.assertTrue(got["settings"].endswith(".shobs_p_settings_beta.json"))
+        self.assertTrue(got["log"].endswith(".shobs_p_beta.log"))
+        self.assertTrue(got["color"].endswith("_beta.json"))
+        self.assertEqual(got["masters"], "SHOBS-P masters (beta)")
+        self.assertEqual(got["observer"], "ZZZ")                       # copied from the release once
+        self.assertIn("BETA", got["title"])
+        self.assertTrue(os.path.isfile(os.path.join(home, ".shobs_p_settings_beta.json")))
 
 
 if __name__ == "__main__":
