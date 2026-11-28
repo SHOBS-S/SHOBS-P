@@ -189,7 +189,10 @@ class TestBetaFiles(unittest.TestCase):
         import json
         with open(path, encoding="utf-8") as fh:
             raw = json.load(fh)
-        self.assertEqual((raw["meta"], raw["observations"]), ({}, []))   # what 2.3.6 (no check) finds: nothing
+        self.assertEqual(raw["meta"], {})
+        # re-review S1: 2.3.6 (no check) does float(raw["jd"]) on each point: this one stops it ("Could not read")
+        with self.assertRaises(ValueError):
+            [float(o["jd"]) for o in raw["observations"]]
 
     def test_release_series_is_not_beta(self):
         path = os.path.join(self.dir, "X.cvseries")
@@ -210,6 +213,28 @@ class TestBetaFiles(unittest.TestCase):
         with open(beta) as fh:
             self.assertIn("star,type", fh.read())              # started from the release file
         self.assertEqual(core.beta_write_path(beta), beta)
+
+    def test_free_name_and_read_path(self):
+        x = os.path.join(self.dir, "X.cvseries")
+        self.assertEqual(ca.beta_free_path(x), os.path.join(self.dir, "X_BETA.cvseries"))
+        open(os.path.join(self.dir, "X_BETA.cvseries"), "w").close()
+        self.assertEqual(ca.beta_free_path(x), os.path.join(self.dir, "X_BETA2.cvseries"))
+        self.assertEqual(ca.beta_free_path(os.path.join(self.dir, "X_BETA.cvseries")),
+                         os.path.join(self.dir, "X_BETA2.cvseries"))        # re-review S2: never itself
+        t = os.path.join(self.dir, "t.csv")
+        open(t, "w").close()
+        self.assertEqual(core.beta_read_path(t), t)
+        core.BETA_SERIES = True
+        self.assertEqual(core.beta_read_path(t), t)                         # no beta copy yet: the release file
+        open(os.path.join(self.dir, "t_BETA.csv"), "w").close()
+        self.assertEqual(core.beta_read_path(t), os.path.join(self.dir, "t_BETA.csv"))
+
+    def test_release_refuses_a_beta_master(self):
+        cards = core._master_cards("bias", 1, [], [], "2.4.0", {})
+        self.assertNotIn("SHOBSBET", cards)
+        core.BETA_SERIES = True
+        self.assertIn("SHOBSBET", core._master_cards("bias", 1, [], [], "2.4.0", {}))
+        self.assertIn('header.get("SHOBSBET") and not BETA_SERIES', _src("photometry_core.py"))
 
     def test_beta_below(self):
         self.assertEqual(ca._beta_below("2.4.0"), "2.3.999")
@@ -267,7 +292,28 @@ def walk(w):
             seen[t] = (c.instate(["disabled"]), app.gates.reason(c))
         walk(c)
 walk(app)
-print(json.dumps({"seen": seen, "settings": ca.SETTINGS_FILE, "log": ca.LOG_FILE, "color": core.COLOR_CAL_FILE,
+import tempfile
+d = tempfile.mkdtemp()
+x = os.path.join(d, "X.cvseries")
+core.BETA_SERIES = False
+core.save_series(x, {"mode": "variables", "star": "T"}, [])
+core.BETA_SERIES = True
+before = open(x, "rb").read()
+app.SERIES_SYNC = True
+app._load_series_file(x, lambda *_a: None)
+loaded_as = app.series_path
+app._write_series(app.series_path)
+app._write_series(x)               # Save series' dialog pointed at the release file: the open beta copy
+other = os.path.join(d, "Y_BETA.cvseries")   # a release-form file that happens to be named _BETA
+core.BETA_SERIES = False
+core.save_series(other, {"mode": "variables"}, [])
+core.BETA_SERIES = True
+other_before = open(other, "rb").read()
+app._write_series(other)
+redirect = {"same": open(x, "rb").read() == before, "loaded_as": os.path.basename(loaded_as),
+            "beta": core.is_beta_series_file(os.path.join(d, "X_BETA.cvseries")),
+            "files": sorted(os.listdir(d)), "other_same": open(other, "rb").read() == other_before}
+print(json.dumps({"redirect": redirect, "seen": seen, "settings": ca.SETTINGS_FILE, "log": ca.LOG_FILE, "color": core.COLOR_CAL_FILE,
                   "masters": core.MASTER_DIR, "observer": app.settings.get("observer"),
                   "title": app.title(), "why": ca.BETA_WHY}))
 app.destroy()
@@ -288,6 +334,13 @@ app.destroy()
         self.assertEqual(got["observer"], "ZZZ")                       # copied from the release once
         self.assertIn("BETA", got["title"])
         self.assertTrue(os.path.isfile(os.path.join(home, ".shobs_p_settings_beta.json")))
+        r = got["redirect"]                                              # re-review N1: through the App
+        self.assertTrue(r["same"], r)                                    # the release series is untouched
+        self.assertEqual(r["loaded_as"], "X_BETA.cvseries", r)
+        self.assertTrue(r["beta"], r)
+        self.assertNotIn("X_BETA2.cvseries", r["files"], r)              # Save onto X: into the open beta copy
+        self.assertTrue(r["other_same"], r)                              # re-review S2: Y_BETA (release) kept
+        self.assertIn("Y_BETA2.cvseries", r["files"], r)
 
 
 if __name__ == "__main__":

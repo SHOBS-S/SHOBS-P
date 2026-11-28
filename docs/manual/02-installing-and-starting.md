@@ -248,7 +248,7 @@ update does not lose them. Chapter 3 lists what is remembered.
 
 Before a version is released, a few testers may get a **beta copy**. You can tell one by the file
 `BETA - NOT FOR SUBMISSION.txt` in its folder, by the window title (*… 2.4.0 BETA, NOT FOR SUBMISSION*) and by the
-version at the bottom of the side bar (*Version 2.4.0 beta, not for submission*).
+version at the bottom of the side bar (*Version 2.4.0 BETA - not for submission*).
 
 - **Nothing made with a beta goes to a data repository** (AAVSO WebObs, the AAVSO Exoplanet Database / Exoplanet
   Watch, a VSX submission, ExoFOP, ExoClock). In a beta the submission saves are greyed: **Save AAVSO report** and
@@ -265,9 +265,10 @@ version at the bottom of the side bar (*Version 2.4.0 beta, not for submission*)
 - **A beta keeps its own files.** Its first start copies the release's settings (site, telescope, folders); after
   that it keeps its own settings, its own log (`.shobs_p_beta.log` in your home folder: send that one with a bug
   report), its own colour term and its own calibration masters (in `SHOBS-P masters (beta)` folders).
-- **A beta never writes into your series or times files.** It can open a release series, but its changes (a night
-  added, comps changed, Save series) go to `NAME_BETA.cvseries` beside it, in a form only a beta opens: the release
-  cannot load it, so nothing the beta measured reaches a release report. Times of maximum or minimum go to
+- **A beta never changes your series or times files.** It can open a release series, but its changes (a night
+  added, comps changed, Save series) go to `NAME_BETA.cvseries` beside it (`NAME_BETA2.cvseries` and so on when that
+  name is taken), in a form only a beta opens: a release says it cannot read it, so nothing the beta measured
+  reaches a release report. When you open the release series again later, the beta offers its earlier beta copy. Times of maximum or minimum go to
   `NAME_BETA.csv` beside your times CSV (a copy of it, the first time). A beta copy is not cited: cite the release.
 
 ## When something goes wrong

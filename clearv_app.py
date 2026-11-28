@@ -102,6 +102,14 @@ if BETA:
     # anything the beta measured or built.
     core.COLOR_CAL_FILE = os.path.join(os.path.expanduser("~"), ".shiloh_photometry_colorcal_beta.json")
     core.MASTER_DIR = "SHOBS-P masters (beta)"
+    import stack_core as _stack_core   # re-review S4: and its own stacks
+    _stack_core.STACK_CACHE_DIR = os.path.join(os.path.expanduser("~"), ".shobs_p_cache", "stacks_beta")
+    import sky_gain as _sky_gain   # re-review S4: the remembered sky gain, which the 2.4.0 release will read
+    _sky_gain.REMEMBER_FILE = "shobs_p_sky_gain_beta.json"
+    # re-review N6: the read-error words name the beta's own log
+    core.READ_ERR_WORDS = tuple(w if w != core.READ_ERR_UNSURE else "could not be read (see .shobs_p_beta.log)"
+                                for w in core.READ_ERR_WORDS)
+    core.READ_ERR_UNSURE = "could not be read (see .shobs_p_beta.log)"
 BETA_WHY = ("This is a 2.4.0 beta: submission files are switched off. Use SHOBS-P 2.3.6 for anything you submit "
             "to AAVSO, Exoplanet Watch, ExoFOP or ExoClock.")
 # 2.3.3 (#57): the GitHub repository whose releases the new-version check asks about (shobs_update.py)
@@ -206,6 +214,21 @@ def beta_series_path(path: str) -> str:
     if stem.upper().endswith("_BETA"):
         return path
     return f"{stem}_BETA{ext or '.cvseries'}"
+
+
+def beta_free_path(path: str) -> str:
+    """Re-review S2/S3: a new name for a beta's copy of the release series `path` that no file has yet:
+    X_BETA.cvseries, else X_BETA2, X_BETA3… (never a release file that happens to be named …_BETA, never an
+    existing beta copy, which holds the beta's earlier work)."""
+    stem, ext = os.path.splitext(path)
+    ext = ext or ".cvseries"
+    if stem.upper().endswith("_BETA"):
+        stem = stem[:-5]
+    for n in range(1, 1000):
+        cand = f"{stem}_BETA{'' if n == 1 else n}{ext}"
+        if not os.path.exists(cand):
+            return cand
+    return f"{stem}_BETA_{int(time.time())}{ext}"
 
 
 def series_prev_path(path: str) -> str:
@@ -23934,6 +23957,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             folder = self.output_dir.get().strip()   # read only: never makes the folder (as _out_folder would)
             path = os.path.join(folder, core.extremum_csv_name(star)) if folder else ""
         try:
+            path = core.beta_read_path(path)   # re-review S5
             if not path or not os.path.exists(path):
                 return None
             key = (path, os.path.getmtime(path), star)
@@ -24639,8 +24663,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # disk was written from the numbers as they are), a night note, planet-transit flags — so the numbers never
         # change under a report already saved; the user's clear stays pending and the next real save asks.
         if BETA and os.path.isfile(path) and not core.is_beta_series_file(path):
-            # Beta review M1: never into a release series, whatever the caller (Save series' dialog included)
-            beta_path = beta_series_path(path)
+            # Beta review M1: never into a release series, whatever the caller (Save series' dialog included);
+            # re-review S2: to a name no file has yet (a release file named …_BETA is not overwritten either)
+            beta_path = beta_free_path(path)
+            mine = self.series_path or ""
+            if mine and core.is_beta_series_file(mine) and os.path.splitext(mine)[0].upper().startswith(
+                    os.path.splitext(beta_series_path(path))[0].upper()):
+                beta_path = mine   # the beta copy of this very series that is open now: saved into, not a third copy
             self.log(f"Beta: {os.path.basename(path)} is a release series, so this beta never writes into it; "
                      f"saved as {os.path.basename(beta_path)} instead.")
             path = beta_path
@@ -25188,7 +25217,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._hold_stale_logged = False
         self.update_series_status()   # 2.3.5 (#81): the series line drops the held night
         self.status.set(f"Series saved" + (f" (the version before is kept as {kept})" if kept else "")
-                        + f". Next night, load this file before reducing: {path}")
+                        + f". Next night, load this file before reducing: {self.series_path or path}")   # beta N2
 
     def load_series(self):
         if self.busy:
@@ -25205,6 +25234,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         path = filedialog.askopenfilename(**kwargs)
         if not path:
             return
+        if BETA and not core.is_beta_series_file(path):
+            # Re-review S3: this release series already has a beta copy holding the beta's earlier work: offer it
+            earlier = beta_series_path(path)
+            if os.path.isfile(earlier) and core.is_beta_series_file(earlier):
+                if messagebox.askyesno(
+                        APP_TITLE, f"{os.path.basename(path)} has a beta copy, {os.path.basename(earlier)}, with "
+                        "this beta's earlier work on it.\n\nOpen the beta copy?\n\n(No opens a fresh copy of the "
+                        "release series, saved under a new …_BETA name: the earlier beta copy is kept as it is.)"):
+                    path = earlier
         # 2.4.0 (#100, item 4): a large series (thousands of points, dozens of nights) takes a few seconds to load,
         # most of it the period search and the drawing: the busy bar says so, step by step.
         name = os.path.basename(path)
@@ -25457,8 +25495,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if BETA and not core.is_beta_series_file(path):
             # Beta review M1: a beta never writes into a release series. It works on a copy that is saved, by hand
             # or automatically, as <name>_BETA.cvseries in the beta's own format (2.3.6 and the release cannot open
-            # it), so nothing the beta measures reaches a report made by the release.
-            self.series_path = beta_series_path(path)
+            # it), so nothing the beta measures reaches a report made by the release. Re-review S3: under a name no
+            # file has yet (an earlier beta copy is offered by Load series before this; it is never overwritten).
+            self.series_path = beta_free_path(path)
             self.log(f"Beta: {os.path.basename(path)} is a release series, so this beta never writes into it. "
                      f"Changes are saved as {os.path.basename(self.series_path)} beside it.")
         # 2.4.0 step 4 (S033; review M1): a "comps in use" star that no comp box of the file holds is never trimmed
@@ -25519,6 +25558,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         """Load series, after the period search: the drawing and the closing lines. Tk thread."""
         # 2.2.15 (item 7): the series as on disk (review M1: a comp left out at Load is a change not saved yet)
         self._series_saved_fp = fp_file if left_out else self._series_fingerprint()
+        if BETA and os.path.normcase(os.path.abspath(self.series_path or "")) != os.path.normcase(os.path.abspath(path)):
+            self._series_saved_fp = None   # re-review S3: the beta copy is not on disk yet: shows as not saved
         step("drawing the light curve")
         self.draw_output()
         step(None)
@@ -31899,11 +31940,11 @@ class ExtremumWindow:
         name = core.extremum_csv_name(self._star())
         app = self.app
         if self.csv_path:
-            return self.csv_path
+            return core.beta_read_path(self.csv_path)   # re-review S5: a beta reads its own copy once it has one
         if app.series_path:
-            return os.path.join(os.path.dirname(app.series_path), name)
+            return core.beta_read_path(os.path.join(os.path.dirname(app.series_path), name))
         folder = app._out_folder()
-        return os.path.join(folder, name) if folder else ""
+        return core.beta_read_path(os.path.join(folder, name)) if folder else ""
 
     def choose_csv(self):
         start = self._default_csv()
@@ -31991,6 +32032,7 @@ class ExtremumWindow:
             return
         try:
             path = core.beta_write_path(path)   # beta review S3
+            self.csv_path = path   # re-review S5: the list and plot read the file just written
             got = core.rewrite_extremum_oc(path, self._star(), period, epoch, self.system.get(),
                                            self._elements_source(period, epoch))
         except (OSError, ValueError) as exc:

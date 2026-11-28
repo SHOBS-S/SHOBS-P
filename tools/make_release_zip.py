@@ -151,9 +151,10 @@ def main() -> int:
                 data = fh.read()
             if args.beta and rel == "clearv_app.py":
                 # beta review M2: baked in, so the copy stays a beta without its marker file
-                if data.count(b"\nBETA_BUILD = False\n") != 1:
+                import re as _re   # re-review N4: also in a CRLF checkout
+                data, n = _re.subn(rb"\nBETA_BUILD = False(\r?\n)", rb"\nBETA_BUILD = True\1", data)
+                if n != 1:
                     problems.append("clearv_app.py: the line 'BETA_BUILD = False' was not found exactly once")
-                data = data.replace(b"\nBETA_BUILD = False\n", b"\nBETA_BUILD = True\n")
             if args.beta and rel == "README.txt":
                 crlf = b"\r\n" in data
                 head = BETA_README.replace("\n", "\r\n" if crlf else "\n").encode("utf-8")
@@ -171,6 +172,9 @@ def main() -> int:
                                                 args.top, " BETA" if args.beta else ""))
     for p in problems:
         print("PROBLEM: " + p)
+    if problems and args.beta:
+        os.remove(args.out)   # re-review N4: a beta zip with a problem (e.g. not baked) is never left behind
+        print("The beta zip was deleted because of the problem above.")
     return 1 if problems else 0
 
 

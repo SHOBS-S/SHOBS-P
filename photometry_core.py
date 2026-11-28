@@ -27,7 +27,8 @@ def dtg(when=None) -> str:
     return now.strftime("%d%H%MZ ") + now.strftime("%b %y").upper()
 
 
-BETA_STAMP = ""   # 2.4.0 beta: set by clearv_app in a beta copy ("2.4.0 beta, not for submission")
+BETA_STAMP = ""   # 2.4.0 beta: set by clearv_app in a beta copy ("2.4.0 BETA - not for submission")
+BETA_SERIES = False   # beta review M1: True in a beta copy (set by clearv_app): series, masters, times files
 
 
 def created_line() -> str:
@@ -1084,6 +1085,8 @@ _COPY_KEYS = ("GAIN", "OFFSET", "EGAIN", "CCD-TEMP", "SET-TEMP", "BAYERPAT", "IN
 def _master_cards(kind: str, binning: int, paths: list[str], headers: list[dict], version: str, extra: dict) -> dict:
     first = headers[0] if headers else {}
     cards = {"SHOBSP": (str(version), "built by SHOBS-P (Shiloh Hill Observatory - Photometry)"),
+             # re-review N8: a beta's masters say so; a release refuses them (prepare_masters' load)
+             **({"SHOBSBET": (True, "built by a SHOBS-P beta copy: not for submission")} if BETA_SERIES else {}),
              "MASTTYPE": (kind.upper(), "SHOBS-P master type"),
              "IMAGETYP": ("Master Dark Flat" if kind == "darkflat" else f"Master {kind.title()}", ""),
              "SHBIN": (int(binning), "binning applied when stacking"),
@@ -1413,6 +1416,10 @@ def prepare_masters(bias_paths: list[str], dark_paths: list[str], flat_paths: li
         return "dark flat" if kind == "darkflat" else kind   # 2.3.0 (item 11)
 
     def load(kind, path, header, how):
+        if header.get("SHOBSBET") and not BETA_SERIES:
+            # re-review N8: a master a beta copy built is not used by a release (picked by hand from its folder)
+            raise ValueError(f"{os.path.basename(path)} was built by a SHOBS-P beta copy, so this release does not "
+                             "use it. Choose the raw frames' folder (or a master this release built) instead.")
         data, _h = read_fits(path)
         masters.headers[kind] = header
         summary = master_summary(header)
@@ -9075,7 +9082,6 @@ def _float_or_nan(value) -> float:
         return float("nan")
 
 
-BETA_SERIES = False   # beta review M1: set by clearv_app in a beta copy
 BETA_SERIES_KEY = "shobs_p_beta"
 BETA_SERIES_NOTE = ("Made by a SHOBS-P beta copy: not for submission. Only a beta opens this file; measure the nights "
                     "again in a released SHOBS-P to report them.")
@@ -9097,7 +9103,10 @@ def save_series(path: str, meta: dict, observations: list[Obs]) -> None:
         # Beta review M1: a beta series keeps its meta and points under beta keys, with empty release keys, so the
         # 2.3.6 release (which has no version check) finds no points and no comps in it, and a later release refuses
         # it (load_series). The beta key is written first, so is_beta_series_file finds it in the first bytes.
-        payload = {BETA_SERIES_KEY: BETA_SERIES_NOTE, "version": 1, "meta": {}, "observations": [],
+        # Re-review S1: the one release "point" has a text time, so 2.3.6 (float(raw["jd"])) says "Could not read"
+        # and opens nothing, instead of opening an empty series and later saving over this file.
+        payload = {BETA_SERIES_KEY: BETA_SERIES_NOTE, "version": 1, "meta": {},
+                   "observations": [{"jd": "BETA series: open it with the SHOBS-P beta, not a release"}],
                    "beta_meta": meta, "beta_observations": points}
     else:
         payload = {
@@ -12066,6 +12075,18 @@ def beta_write_path(path: str) -> str:
         import shutil
         shutil.copy2(path, beta)
     return beta
+
+
+def beta_read_path(path: str) -> str:
+    """Re-review S5: in a beta, the file a running file is read from: its _BETA copy once that exists (the beta's
+    own saved times are there), else the release file. Outside a beta: path itself."""
+    if not BETA_SERIES or not path:
+        return path
+    stem, ext = os.path.splitext(path)
+    if stem.upper().endswith("_BETA"):
+        return path
+    beta = f"{stem}_BETA{ext}"
+    return beta if os.path.isfile(beta) else path
 
 
 def save_extremum_row(path: str, row: dict) -> str:

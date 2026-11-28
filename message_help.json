@@ -147,6 +147,20 @@
   {
    "section": "Anywhere",
    "patterns": [
+    "Calibration failed: … was built by a SHOBS-P beta copy, so this release does not use it. Choose the raw frames' folder (or a master this release built) instead."
+   ],
+   "todo": "Choose the raw frames' folder; the release builds its own master."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
+    "… has a beta copy, …_BETA.cvseries, with this beta's earlier work on it. Open the beta copy?"
+   ],
+   "todo": "Yes opens the beta copy; No starts a fresh copy under a new …_BETA name (the earlier one is kept)."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
     "Another step is running. This is available again when it finishes."
    ],
    "todo": "Wait, or press Cancel / Cancel run."
