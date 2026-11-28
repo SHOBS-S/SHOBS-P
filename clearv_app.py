@@ -3134,6 +3134,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self._clear_series_state()   # 2.2.15 review
             self._take_series_snapshot()
             self._site_back_after_series()   # 2.4.0 fit-in F4: as Close series does
+            self._clear_series_slots()   # 2.4.0 cleanup regression (review M4): so are its stars' names
             self.draw_output()
             tp = getattr(self, "transit_page", None)
             if tp is not None:
@@ -15027,9 +15028,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if filled and mode != "target":
             # 2.4.0 cleanup (F4 card 5, D): a comp or check clicked is logged too (after a right-click clear the Log
             # showed only the earlier miss, "not in the downloaded catalogs", and never the new star)
-            out = self._comp_edge_unused_words(mode, xy)   # cleanup regression (N1)
-            if out:
-                self._slot_say(mode, f"⚠ {filled}{snap_note} It will not be used: {out}.", bad=True)
+            if self._comp_edge_unused_words(mode, xy):   # cleanup regression (N1)
+                self._say_edge_unused(mode, xy, filled + snap_note, filled + snap_note)
             else:
                 self._slot_say(mode, ("✓ " if "=" in filled else "") + filled + snap_note, bad="=" not in filled)
         elif filled:
@@ -15064,9 +15064,29 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             note = self._edge_note(role, xy)
         except Exception:
             return ""
-        if note.startswith("⚠") and "left out of the whole night" in note:
-            return note[1:].strip()
-        return ""
+        if not (note.startswith("⚠") and "left out of the whole night" in note):
+            return ""
+        # "drifts to the frame edge later in the night: its sky ring … runs past the edge on frames 2, 38 (…), so it
+        # would be left out of the whole night — pick a star further in" -> "it drifts …, and its sky ring … runs past
+        # the edge on frames 2, 38 (…) — pick a star further in" (review nit 11: no "left out" twice)
+        words = note[1:].strip().replace(", so it would be left out of the whole night", "")
+        words = words.replace(": ", ", and ", 1)
+        return ("it is " if words.startswith("only ") else "it ") + words
+
+    def _say_edge_unused(self, role: str, xy, base: str, note: str):
+        """2.4.0 cleanup regression (N1, review M2-M3, S8): the line for a comp found and marked that the one edge
+        rule leaves out of the whole night: a ⚠ in the Log, the status line and the slot's Findings entry (cleared
+        with the slot), no ✓. note: the slot's own line in the Stars panel (the panel's edge line says the rest)."""
+        why = self._comp_edge_unused_words(role, xy)
+        base = base.strip()
+        if base.startswith(f"{role_label(role)}: "):
+            base = base[len(role_label(role)) + 2:]
+        line = (f"⚠ {role_label(role)}: {base.rstrip('. ')}. It will be left out of the whole night: {why}.")
+        self.status.set(line)
+        self.log(line, finding=False, keep_status=True)
+        self._place_finding(role, line)
+        self._slot_notes[role] = (getattr(self, f"{role}_name").get().strip(), note, True)
+        self.update_star_panel()
 
     def _comp_ring_off_frame(self, xy) -> str:
         """2.4.0 fit-in F4 (m027): a comp clicked so near the frame edge that its sky ring is off the frame on this
@@ -16172,7 +16192,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         elif self._comp_edge_unused_words(role, xy):
             # cleanup regression (N1): HAT-P-32 b comp 4 at (42, 696) was logged "✓ … Marker at" while the star
             # panel said it would be left out of the night
-            self._slot_say(role, f"⚠ {msg} It will not be used: {self._comp_edge_unused_words(role, xy)}.", bad=True)
+            self._say_edge_unused(role, xy, msg, msg)
         else:
             self._slot_say(role, ("" if bad else "✓ ") + msg)   # 2.2.14 (item 14)
         if self._say_watch_clash(role):   # 2.4.0 step 4 (S033): a comp is never a Watch star too
@@ -24948,6 +24968,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         field, 'no marker on this image'). A slot with a marker, or a name typed since, is yours and stays."""
         brought = getattr(self, "_series_slot_names", None) or {}
         self._series_slot_names = {}
+        # review S9: only when the image in front is not the series' field (another field's image, or none): on the
+        # series' own field its stars are still placed after the solve, and may be used tonight
+        foreign = bool(getattr(self, "_preview_foreign", ""))
+        if not foreign and self.preview is not None:
+            try:
+                foreign = self._series_off_this_image()
+            except Exception:
+                foreign = False
+        if self.preview is not None and not foreign:
+            return
         cleared = []
         for role, key in brought.items():
             if getattr(self, f"{role}_xy", None) is None and name_key(getattr(self, f"{role}_name").get()) == key:
@@ -24958,8 +24988,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self._update_pick_label()
             self.refresh_preview()
             self.update_star_panel()
-            self.log("Series closed: its stars taken out of " + ", ".join(cleared) + " (they had no marker on this "
-                     "image).")
+            self.log("Series closed: its stars taken out of " + ", ".join(cleared) + (
+                " (they had no marker on this image, which is another field)." if self.preview is not None
+                else " (no image is open)."))
 
     def close_series(self, asked: bool = False):
         """2.2.15 (item 7): set the open series aside (the file on disk is not changed), as a new series starts: the
@@ -24975,7 +25006,6 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return
         had_file = bool(self.series_path)
         name = os.path.basename(self.series_path) if self.series_path else "The series"
-        self._clear_series_slots()   # 2.4.0 cleanup regression (N4)
         self.observations = []
         self._clear_series_state()
         self._take_series_snapshot()
@@ -24988,6 +25018,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             except Exception:
                 pass
         self.log(f"Series closed: {name} (the file on disk is unchanged)." if had_file else "Series closed.")
+        self._clear_series_slots()   # 2.4.0 cleanup regression (N4; review nit 12: after the "Series closed" line)
         self._site_back_after_series()
         self.status.set("Series closed. The next run is a single night (a new series).")
 
@@ -25305,10 +25336,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.highlight_night = None   # 2.2.15 review: a loaded series opens unzoomed
         # 2.4.0 cleanup regression (N4): the comp/check names the file put in the slots, so Close series takes them
         # away again when they have no marker (they named the closed series' stars, not this image's)
-        self._series_slot_names = {role: name_key(getattr(self, f"{role}_name").get())
-                                   for role in COMP_ROLES + ("check",)
-                                   if role not in kept_marked and getattr(self, f"{role}_name").get().strip()
-                                   and name_key(getattr(self, f"{role}_name").get()) != names_before.get(role)}
+        # review M5: a series loaded over a series (or the same file again) keeps the earlier load's names that are
+        # still in their slots
+        prior = getattr(self, "_series_slot_names", None) or {}
+        brought = {role: key for role, key in prior.items()
+                   if role not in kept_marked and name_key(getattr(self, f"{role}_name").get()) == key}
+        brought.update({role: name_key(getattr(self, f"{role}_name").get())
+                        for role in COMP_ROLES + ("check",)
+                        if role not in kept_marked and getattr(self, f"{role}_name").get().strip()
+                        and name_key(getattr(self, f"{role}_name").get()) != names_before.get(role)})
+        self._series_slot_names = brought
         # 2.2.15 review: remember what the file brought, so Close series takes it away again.
         self._series_watch_names = {w.get("name") for w in self.watch_list} - watch_before
         self._series_auid_keys = set(self.seq_auids) - auids_before

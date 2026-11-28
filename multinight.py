@@ -2191,7 +2191,8 @@ class MultiNightWindow:
             out = []
             for n in todo:
                 try:
-                    out.append((n, fit_process.call(quick_single_tc, n, planet, detrend=key), ""))
+                    out.append((n, fit_process.call(quick_single_tc, n, planet, detrend=key,
+                                                                 fallback_note=lambda w: app.call_ui(self.prog_text.set, w)), ""))
                 except Exception as exc:
                     out.append((n, None, str(exc).splitlines()[0] if str(exc) else type(exc).__name__))
             app.call_ui(self._single_done, tok, out)
@@ -2295,7 +2296,9 @@ class MultiNightWindow:
         def work():
             try:
                 # 2.4.0 cleanup (#118): in the helper process, so the window keeps its speed
-                fit = fit_process.call(joint_fit, use, planet, per_filter=pf, mcmc_steps=steps, progress=progress, cancel=cancel,
+                fit = fit_process.call(joint_fit, use, planet,
+                                       fallback_note=lambda w: app.call_ui(self.prog_text.set, w),   # (review S7)
+                                       per_filter=pf, mcmc_steps=steps, progress=progress, cancel=cancel,
                                 log=lambda m: app.call_ui(app.log, m), detrend=key)
                 app.call_ui(self._done, token, fit, None)
             except Exception as exc:

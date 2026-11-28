@@ -1945,7 +1945,9 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                         planet["k_published"], planet["depths_listed"] = ks, ds
                         app.call_ui(keep_rp, ks, ds, ok)   # Fable N9: the page's dicts change on the Tk thread
                     # 2.4.0 cleanup (#118): in the helper process, so the window keeps its speed
-                    result = fit_process.call(tc.fit_transit, t, flux, err, am, planet, detrend_airmass=da, detrend_time=dt,
+                    result = fit_process.call(tc.fit_transit, t, flux, err, am, planet,
+                                              fallback_note=lambda w: app.call_ui(self._say_in_window, w),
+                                              detrend_airmass=da, detrend_time=dt,
                                             detrend_curve=dq, detrend_auto=auto,
                                             mcmc_steps=steps, progress=progress, cancel=cancel,
                                             log=lambda m: app.call_ui(app.log, m), after_flip=after,
@@ -2085,7 +2087,9 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                                             flip_gated=bool(r.get("flip_test")) or not r.get("flip"),
                                             flagged_mask=job["flagged_mask"],
                                             progress=lambda j, n: app.call_ui(self._comp_progress, token, j, n),
-                                            cancel=cancel, log=lambda msg: app.call_ui(app.log, msg))
+                                            cancel=cancel, log=lambda msg: app.call_ui(app.log, msg),
+                                            # cleanup review S7: a check run in the window says so
+                                            fallback_note=lambda w: app.call_ui(self._say_in_window, w))
                 app.call_ui(self._comp_check_done, token, r, loo, None)
             except Exception as exc:
                 app.call_ui(self._comp_check_done, token, r, None, str(exc))
@@ -2255,7 +2259,8 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                     # 2.4.0 fit-in F2 (banked nit 9): a detrend picked by hand: Auto's hidden pass is counted too
                     detrend_progress=lambda j, n, label=None, sub=None: app.call_ui(
                         self._robust_progress, token, "choosing the detrend… " + detrend_step_words(j, n, label, sub)),
-                    log=lambda msg: app.call_ui(app.log, msg, True))
+                    log=lambda msg: app.call_ui(app.log, msg, True),
+                    fallback_note=lambda w: app.call_ui(self._say_in_window, w))   # (cleanup review S7)
                 if rob is not None and why_not:
                     rob["measure_note"] = why_not
                     rob["note"] = tc.robustness_text(rob)
@@ -3041,6 +3046,19 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             self.notes.insert(END, ("⚠ " if level == "warn" else "• ") + text + "\n\n", level)
         self.notes.configure(state="disabled")
         self._show_notes(bool(flags))
+
+    def _say_in_window(self, text: str):
+        """2.4.0 cleanup regression (card 1, review S6/S7): a fit, comp check or robustness check that runs in the
+        window's process (the fit helper is not running) says so in the notes, once, as a plain line."""
+        try:
+            if text in self.notes.get("1.0", END):
+                return
+            self.notes.configure(state="normal")
+            self.notes.insert(END, "• " + text + "\n\n", "info")
+            self.notes.configure(state="disabled")
+            self._show_notes(True)
+        except Exception:
+            pass
 
     def _show_notes(self, show: bool):
         """2.2.11: with notes, table two thirds and notes one third; without, the table takes the whole strip."""

@@ -48,6 +48,12 @@ _broken_why = ""                           # set once a helper could not start: 
 _deaths = 0                                # helpers that stopped during a fit (review S3): after 2, stay in-thread
 MAX_DEATHS = 2
 _closed = False
+_warm_done = threading.Event()             # review S6: set when warm_up's helper started (or could not)
+_warm_done.set()                           # (nothing is warming until warm_up runs)
+
+
+IN_WINDOW_NOTE = ("The fit helper is not running, so this fit runs in the window's own process and the window may be "
+                  "slow until it ends (the log file says why).")
 
 
 def in_window_note() -> str:
@@ -56,8 +62,7 @@ def in_window_note() -> str:
     the helper is fine (or not switched on: tests, the self-test)."""
     if not ENABLED or _closed or not _broken_why:
         return ""
-    return ("The fit helper is not running, so this fit runs in the window's own process and the window may be slow "
-            "until it ends (the log file says why).")
+    return IN_WINDOW_NOTE
 
 
 def set_logger(func) -> None:
@@ -195,6 +200,7 @@ def warm_up() -> None:
     def run():
         global _broken_why
         if _closed or not ENABLED:
+            _warm_done.set()
             return
         try:
             with _lock:
@@ -205,6 +211,9 @@ def warm_up() -> None:
             _broken_why = f"{type(exc).__name__}: {exc}"
             _say(f"Fit helper process could not start ({_broken_why}); fits run in the window's process "
                  "(the window may be slow while one runs).")
+        finally:
+            _warm_done.set()
+    _warm_done.clear()
     threading.Thread(target=run, daemon=True, name="fit-helper-warm").start()
 
 
@@ -235,9 +244,27 @@ def _own_function(func) -> tuple | None:
 def call(func, *args, cancel=None, **kwargs):
     """func(*args, **kwargs) in the helper process; see the module notes. Blocks the calling thread."""
     global _broken_why, _deaths
-    where = _own_function(func)
-    if where is None or not ENABLED or _broken_why or _closed:
+    # review S6/S7: fallback_note(text) is called (on this thread) whenever the fit runs in the window's process
+    # because of the helper (not started, could not take it, stopped), so the page can say so; never passed on
+    fallback_note = kwargs.pop("fallback_note", None)
+
+    def here(why_note=True):
+        if why_note and fallback_note is not None:
+            try:
+                fallback_note(IN_WINDOW_NOTE)
+            except Exception:
+                pass
         return func(*args, cancel=cancel, **kwargs) if cancel is not None else func(*args, **kwargs)
+
+    where = _own_function(func)
+    if where is None or not ENABLED or _closed:
+        return here(False)
+    if not _warm_done.is_set():
+        # review S6: a fit pressed while the first helper is still starting waits for it (on this worker thread),
+        # instead of starting a second one and waiting its own 60 s
+        _warm_done.wait(START_TIMEOUT_S + 5.0)
+    if _broken_why:
+        return here()
     callbacks = {k: v for k, v in kwargs.items() if callable(v)}
     plain = {k: v for k, v in kwargs.items() if k not in callbacks}
     job = (where[0], where[1], args, plain, sorted(callbacks), cancel is not None)
@@ -246,21 +273,21 @@ def call(func, *args, cancel=None, **kwargs):
     except Exception as exc:
         _say(f"Fit helper process could not take the fit ({type(exc).__name__}: {exc}); it runs in the window's "
              "process instead.")
-        return func(*args, cancel=cancel, **kwargs) if cancel is not None else func(*args, **kwargs)
+        return here()
     try:
         h = _take()
     except Exception as exc:
         _broken_why = f"{type(exc).__name__}: {exc}"
         _say(f"Fit helper process could not start ({_broken_why}); this fit and the next run in the window's "
              "process (the window may be slow while one runs).")
-        return func(*args, cancel=cancel, **kwargs) if cancel is not None else func(*args, **kwargs)
+        return here()
     try:
         h.send(("job",) + job)
     except Exception as exc:
         h.kill()
         _say(f"Fit helper process could not take the fit ({type(exc).__name__}: {exc}); it runs in the window's "
              "process instead.")
-        return func(*args, cancel=cancel, **kwargs) if cancel is not None else func(*args, **kwargs)
+        return here()
     cancel_sent_at = None
     ok = False
     died = False
@@ -321,7 +348,7 @@ def call(func, *args, cancel=None, **kwargs):
                 if h in _all:
                     _all.remove(h)
     if died:
-        return func(*args, cancel=cancel, **kwargs) if cancel is not None else func(*args, **kwargs)
+        return here()
 
 
 # ---- the helper's side ----------------------------------------------------------------------------------------
@@ -343,8 +370,12 @@ def _windows_std_handles_off_the_pipes() -> None:
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     k32.SetStdHandle.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
     k32.SetStdHandle.restype = ctypes.c_int
-    k32.SetStdHandle(0xFFFFFFF6, msvcrt.get_osfhandle(0))   # STD_INPUT_HANDLE  -> NUL
-    k32.SetStdHandle(0xFFFFFFF5, msvcrt.get_osfhandle(1))   # STD_OUTPUT_HANDLE -> the stderr pipe (fd 1 = copy of 2)
+    for which, fd, what in ((0xFFFFFFF6, 0, "input"), (0xFFFFFFF5, 1, "output")):
+        # STD_INPUT_HANDLE -> NUL, STD_OUTPUT_HANDLE -> the stderr pipe (fd 1 = copy of 2)
+        if not k32.SetStdHandle(which, msvcrt.get_osfhandle(fd)):
+            # review nit: said (the window's log file gets it as a "Fit helper:" line) so a recurrence can be traced
+            print(f"could not move the standard {what} handle (Windows error {ctypes.get_last_error()})",
+                  file=sys.stderr, flush=True)
 
 
 def _child_main() -> int:

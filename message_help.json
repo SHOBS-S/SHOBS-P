@@ -1770,14 +1770,17 @@
   {
    "section": "Photometry",
    "patterns": [
-    "Comp 4: … Marker at (42, 696). It will not be used: drifts to the frame edge later in the night: its sky ring (out to … px) runs past the edge on frames …, so it would be left out of the whole night — pick a star further in."
+    "… It will be left out of the whole night: it … — pick a star further in.",
+    "Comp 4: Gaia DR3 353351430505421312 V = 12.659 (APASS DR9). Marker at (42, 696). It will be left out of the whole night: it drifts to the frame edge later in the night, and its sky ring (out to 43 px) runs past the edge on frames 2, 38, … — pick a star further in.",
+    "… it is only 12 px from the frame edge, and its sky ring … runs past the edge — pick a star further in."
    ],
    "todo": "Pick a star further in (right-click the comp to clear it)."
   },
   {
    "section": "Photometry",
    "patterns": [
-    "Series closed: its stars taken out of Comp 1, Check (they had no marker on this image)."
+    "Series closed: its stars taken out of Comp 1, Check (they had no marker on this image, which is another field).",
+    "… (no image is open)."
    ],
    "todo": "Nothing."
   },
