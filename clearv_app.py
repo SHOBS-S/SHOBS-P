@@ -25236,8 +25236,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return
         if BETA and not core.is_beta_series_file(path):
             # Re-review S3: this release series already has a beta copy holding the beta's earlier work: offer it
-            earlier = beta_series_path(path)
-            if os.path.isfile(earlier) and core.is_beta_series_file(earlier):
+            # check 3 N1: the newest beta copy (X_BETA, X_BETA2, …), not only the first
+            stem, ext = os.path.splitext(path)
+            copies = [c for c in [beta_series_path(path)] + [f"{stem}_BETA{n}{ext or '.cvseries'}" for n in range(2, 100)]
+                      if os.path.isfile(c) and core.is_beta_series_file(c)]
+            earlier = max(copies, key=os.path.getmtime) if copies else ""
+            if earlier:
                 if messagebox.askyesno(
                         APP_TITLE, f"{os.path.basename(path)} has a beta copy, {os.path.basename(earlier)}, with "
                         "this beta's earlier work on it.\n\nOpen the beta copy?\n\n(No opens a fresh copy of the "

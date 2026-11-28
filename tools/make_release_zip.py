@@ -54,7 +54,9 @@ The beta keeps its own settings (its first start copies your 2.3.6 settings), it
 (.shobs_p_beta.log in your home folder: send it with a bug report), its own colour term, and its own
 calibration masters ("SHOBS-P masters (beta)" folders). It can open your series, but it never writes into
 them: its changes go to NAME_BETA.cvseries beside them, which 2.3.6 cannot open. Times of maximum/minimum
-go to NAME_BETA.csv the same way.
+go to NAME_BETA.csv the same way. Opening a release series in the beta just to look shows it as not saved
+(the beta copy is not on disk yet), so Close or Load series offers to save it: say No if you only looked.
+Your 2.3.6 release should never be pointed at a "SHOBS-P masters (beta)" folder or a NAME_BETA file.
 
 The manual's screenshots are from 2.3.x. Where a picture and the screen differ, the text is right.
 

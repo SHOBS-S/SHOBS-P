@@ -7,7 +7,7 @@ page numbers. Same method as the SHOBS-SCHED manual.
     python tools/build_manual_pdf.py [output.pdf] [--beta]
 
 --beta (2.4.0 beta, John 28 Nov 2026): the edition for testers of a beta copy: the title page and every footer say
-"beta, not for submission", and the title page says the screenshots are from 2.3.x (one reshoot session comes
+"BETA - not for submission", and the title page says the screenshots are from 2.3.x (one reshoot session comes
 before the release) and that the text is right where a picture and the screen differ.
 """
 import datetime
@@ -145,7 +145,7 @@ def build(pdf_out, beta=False):
         '<section class="title"><h1>%s</h1>' % TITLE,
         '<div class="sub">Shiloh Hill Observatory Photometry, version %s</div>' % VERSION,
         '<div class="tag">Variable stars, exoplanet transits and field scans, from your frames to AAVSO and ExoFOP.</div>',
-        '<div class="date">%s, %d %s %d</div>' % (EDITION + (" (beta, not for submission)" if beta else ""),
+        '<div class="date">%s, %d %s %d</div>' % (EDITION + (" (BETA - not for submission)" if beta else ""),
             today.day, today.strftime("%B"), today.year)
         + ((BETA_NOTE % VERSION) if beta else "") + "</section>",
         contents(chapters),
@@ -160,7 +160,7 @@ def build(pdf_out, beta=False):
 
     from playwright.sync_api import sync_playwright
     footer = ('<div style="width:100%;font-size:7pt;color:#777;text-align:center;'
-              'font-family:DejaVu Sans,sans-serif;">' + TITLE + ' ' + VERSION + (' beta, not for submission' if beta else '') +
+              'font-family:DejaVu Sans,sans-serif;">' + TITLE + ' ' + VERSION + (' BETA - not for submission' if beta else '') +
               ' · <span class="pageNumber"></span> / <span class="totalPages"></span></div>')
     with sync_playwright() as pw:
         b = pw.chromium.launch()

@@ -268,7 +268,10 @@ version at the bottom of the side bar (*Version 2.4.0 BETA - not for submission*
 - **A beta never changes your series or times files.** It can open a release series, but its changes (a night
   added, comps changed, Save series) go to `NAME_BETA.cvseries` beside it (`NAME_BETA2.cvseries` and so on when that
   name is taken), in a form only a beta opens: a release says it cannot read it, so nothing the beta measured
-  reaches a release report. When you open the release series again later, the beta offers its earlier beta copy. Times of maximum or minimum go to
+  reaches a release report. When you open the release series again later, the beta offers its newest beta copy. A release series
+  opened in the beta just to look shows as not saved (its beta copy is not on disk yet), so **Close series** or
+  **Load series** offers to save it: say **No** if you only looked. Never point the release at a
+  `SHOBS-P masters (beta)` folder or a `…_BETA` file. Times of maximum or minimum go to
   `NAME_BETA.csv` beside your times CSV (a copy of it, the first time). A beta copy is not cited: cite the release.
 
 ## When something goes wrong

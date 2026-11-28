@@ -1316,6 +1316,9 @@ def find_saved_master(paths: list[str], kind: str, binning: int, depends: dict, 
         return None, f"saved master unreadable ({exc})"
     if master_stamp(header) != kind.upper():
         return None, "saved file is not a SHOBS-P master"
+    if bool(header.get("SHOBSBET")) != bool(BETA_SERIES):
+        # check 3 N2: a beta's master found where a release looks (or the other way round) is rebuilt, not refused
+        return None, "built by a beta copy" if header.get("SHOBSBET") else "built by a release (this is a beta)"
     try:
         if int(header.get("SHBIN", -1)) != int(binning):
             return None, "built with another binning"
