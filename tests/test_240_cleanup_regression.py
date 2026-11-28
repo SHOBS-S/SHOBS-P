@@ -177,7 +177,8 @@ class TestN1LeftOutComp(unittest.TestCase):
             self.assertTrue(line.startswith("⚠ Comp 4: Gaia DR3"), line)
             self.assertNotIn("Comp 4: Comp 4", line)
             self.assertNotIn("✓", line)
-            self.assertIn("(APASS DR9). ", line.replace(")  Marker", "). Marker"))   # (review M2: the period)
+            self.assertIn("(APASS DR9). ", line)   # (review M2: the period; re-review nit 3: before "Marker at" too)
+            self.assertNotIn("  Marker", line)
             self.assertEqual(line.count("left out of the whole night"), 1)
             self.assertTrue(line.endswith("— pick a star further in."), line)
             self.assertEqual(said[0][1].get("finding"), False)          # review S8: the slot's own finding
@@ -293,7 +294,7 @@ class TestN4CloseSeriesSlots(unittest.TestCase):
 
     def test_a_load_over_a_load_keeps_the_names(self):
         src = _src()   # review M5
-        self.assertIn("prior = getattr(self, \"_series_slot_names\", None) or {}", src)
+        self.assertIn("self._series_slot_names = series_slot_names_after_load(", src)   # (behaviour: TestReReviewFixes)
 
 
 # ---- N5: no aperture verdict from another field's image -------------------------------------------------------
@@ -306,6 +307,77 @@ class TestN5ForeignImageAperture(unittest.TestCase):
                                   radius=types.SimpleNamespace(get=lambda: (_ for _ in ()).throw(AssertionError)))
         App._aperture_caution(a)
         self.assertEqual(said, [])
+
+
+class TestReReviewFixes(unittest.TestCase):
+    """Second Fable review (28 Nov): S1 and nits 1-5."""
+
+    def test_m5_load_over_load_behaviour(self):
+        f = clearv_app.series_slot_names_after_load
+        k = clearv_app.name_key
+        first = f({}, {"comp": "TYC 1-1-1", "check": "TYC 2-2-2", "comp2": ""}, {"comp": "", "check": "", "comp2": ""},
+                  {})
+        self.assertEqual(first, {"comp": k("TYC 1-1-1"), "check": k("TYC 2-2-2")})
+        # the same file again: no name changed, the earlier load's names still count
+        again = f(first, {"comp": "TYC 1-1-1", "check": "TYC 2-2-2"}, {"comp": k("TYC 1-1-1"), "check": k("TYC 2-2-2")},
+                  {})
+        self.assertEqual(again, first)
+        # B over A: the comp is B's now, the check (shared) stays counted, a kept slot never counts
+        b = f(first, {"comp": "TYC 9-9-9", "check": "TYC 2-2-2"}, {"comp": k("TYC 1-1-1"), "check": k("TYC 2-2-2")},
+              {"check": ("TYC 2-2-2", "")})
+        self.assertEqual(b, {"comp": k("TYC 9-9-9")})
+        # a name typed over since the first load is not the series'
+        typed = f(first, {"comp": "mine", "check": "TYC 2-2-2"}, {"comp": k("mine"), "check": k("TYC 2-2-2")}, {})
+        self.assertEqual(typed, {"check": k("TYC 2-2-2")})
+
+    def test_s1_the_in_window_line_goes_when_the_check_ends(self):
+        import tkinter
+        import transit_ui
+        try:
+            root = tkinter.Tk()
+        except tkinter.TclError:
+            self.skipTest("no display")
+        try:
+            notes = tkinter.Text(root)
+            notes.insert("end", "• a caution\n\n", "info")
+            shown = []
+            page = types.SimpleNamespace(notes=notes, _show_notes=shown.append)
+            transit_ui.TransitPage._say_in_window(page, fit_process.IN_WINDOW_NOTE)
+            self.assertIn("window's own process", notes.get("1.0", "end"))
+            transit_ui.TransitPage._drop_in_window(page)
+            self.assertNotIn("window's own process", notes.get("1.0", "end"))
+            self.assertIn("a caution", notes.get("1.0", "end"))
+        finally:
+            root.destroy()
+
+    def test_s1_both_done_handlers_drop_it(self):
+        ui = _src("transit_ui.py")
+        for fn in ("def _comp_check_done", "def _robust_done"):
+            i = ui.index(fn)
+            self.assertIn("self._drop_in_window()", ui[i:i + 250])
+
+    def test_nits_1_2_cancel_and_close_heard_during_the_warm_up_wait(self):
+        import threading
+        import time
+        was = (fit_process.ENABLED, fit_process._closed, fit_process._broken_why)
+        fit_process.ENABLED, fit_process._closed, fit_process._broken_why = True, False, ""
+        fit_process._warm_done.clear()
+        try:
+            ev = threading.Event()
+            threading.Timer(0.3, ev.set).start()
+            t0 = time.monotonic()
+            with self.assertRaises(RuntimeError):
+                fit_process.call(clearv_app.tcore.total_duration, 2.15, 6.0, 0.1, 0.15, cancel=ev)
+            self.assertLess(time.monotonic() - t0, 3.0)
+            fit_process._closed = True
+            t0 = time.monotonic()
+            out = fit_process.call(clearv_app.tcore.total_duration, 2.15, 6.0, 0.1, 0.15)
+            self.assertAlmostEqual(out, clearv_app.tcore.total_duration(2.15, 6.0, 0.1, 0.15))
+            self.assertLess(time.monotonic() - t0, 3.0)
+            self.assertFalse(fit_process._all)   # no helper started after the window closed
+        finally:
+            fit_process._warm_done.set()
+            fit_process.ENABLED, fit_process._closed, fit_process._broken_why = was
 
 
 if __name__ == "__main__":

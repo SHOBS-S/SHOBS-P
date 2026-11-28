@@ -261,8 +261,16 @@ def call(func, *args, cancel=None, **kwargs):
         return here(False)
     if not _warm_done.is_set():
         # review S6: a fit pressed while the first helper is still starting waits for it (on this worker thread),
-        # instead of starting a second one and waiting its own 60 s
-        _warm_done.wait(START_TIMEOUT_S + 5.0)
+        # instead of starting a second one and waiting its own 60 s; re-review nits 1-2: Cancel and the window
+        # closing are heard while it waits
+        until = time.monotonic() + START_TIMEOUT_S + 5.0
+        while not _warm_done.wait(0.2) and time.monotonic() < until:
+            if cancel is not None and cancel.is_set():
+                raise RuntimeError("Canceled")
+            if _closed:
+                break
+        if _closed:
+            return here(False)
     if _broken_why:
         return here()
     callbacks = {k: v for k, v in kwargs.items() if callable(v)}

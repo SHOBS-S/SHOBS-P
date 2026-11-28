@@ -149,6 +149,19 @@ def role_label(role: str) -> str:
     return {"target": "Target", "check": "Check", "watch": "Watch"}.get(role, role.title())
 
 
+def series_slot_names_after_load(prior: dict, now: dict, names_before: dict, kept_marked) -> dict:
+    """2.4.0 cleanup regression (N4, review M5): {role: name_key} of the comp/check names a loaded series put in the
+    slots, so Close series can take them away again. prior: the same from an earlier load (a series loaded over a
+    series, or the same file again: its names still in their slots stay counted); now: the slots' names after this
+    load; names_before: their name_key before it; kept_marked: slots kept as they were (not the file's)."""
+    out = {role: key for role, key in (prior or {}).items()
+           if role not in kept_marked and name_key(now.get(role, "")) == key}
+    out.update({role: name_key(text) for role, text in now.items()
+                if role not in kept_marked and str(text or "").strip()
+                and name_key(text) != names_before.get(role)})
+    return out
+
+
 def series_prev_path(path: str) -> str:
     """2.2.14 (item 17): where Save series keeps the version before: X.cvseries -> X_prev.cvseries. '' for a file
     that is itself a _prev copy (saving onto it keeps no copy of the copy)."""
@@ -15082,6 +15095,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         base = base.strip()
         if base.startswith(f"{role_label(role)}: "):
             base = base[len(role_label(role)) + 2:]
+        # re-review nit 3: "(APASS DR9)  Marker at (42, 696)." reads "(APASS DR9). Marker at (42, 696)." in this line
+        import re
+        base = re.sub(r"(?<=[^.\s])\s{2,}(Marker at \()", r". \1", base)
         line = (f"⚠ {role_label(role)}: {base.rstrip('. ')}. It will be left out of the whole night: {why}.")
         self.status.set(line)
         self.log(line, finding=False, keep_status=True)
@@ -25347,14 +25363,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # away again when they have no marker (they named the closed series' stars, not this image's)
         # review M5: a series loaded over a series (or the same file again) keeps the earlier load's names that are
         # still in their slots
-        prior = getattr(self, "_series_slot_names", None) or {}
-        brought = {role: key for role, key in prior.items()
-                   if role not in kept_marked and name_key(getattr(self, f"{role}_name").get()) == key}
-        brought.update({role: name_key(getattr(self, f"{role}_name").get())
-                        for role in COMP_ROLES + ("check",)
-                        if role not in kept_marked and getattr(self, f"{role}_name").get().strip()
-                        and name_key(getattr(self, f"{role}_name").get()) != names_before.get(role)})
-        self._series_slot_names = brought
+        self._series_slot_names = series_slot_names_after_load(
+            getattr(self, "_series_slot_names", None) or {},
+            {role: getattr(self, f"{role}_name").get() for role in COMP_ROLES + ("check",)},
+            names_before, kept_marked)
         # 2.2.15 review: remember what the file brought, so Close series takes it away again.
         self._series_watch_names = {w.get("name") for w in self.watch_list} - watch_before
         self._series_auid_keys = set(self.seq_auids) - auids_before

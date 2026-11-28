@@ -2103,6 +2103,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
     def _comp_check_done(self, token, r, loo, error):
         if token is not getattr(self, "_loo_token", None):
             return
+        self._drop_in_window()   # cleanup re-review S1
         self._checking = False
         self.app._end_job()
         done_text = getattr(self, "_loo_done_text", "")
@@ -2379,6 +2380,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
     def _robust_done(self, token, r, rob, error):
         if token is not getattr(self, "_robust_token", None):
             return
+        self._drop_in_window()   # cleanup re-review S1
         self._robust_token = None
         app = self.app
         app._end_job()
@@ -3054,9 +3056,24 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             if text in self.notes.get("1.0", END):
                 return
             self.notes.configure(state="normal")
-            self.notes.insert(END, "• " + text + "\n\n", "info")
+            self.notes.insert(END, "• " + text + "\n\n", ("info", "in_window"))
             self.notes.configure(state="disabled")
             self._show_notes(True)
+        except Exception:
+            pass
+
+    def _drop_in_window(self):
+        """Re-review S1: the "runs in the window's own process" line belongs to the check that was running; it goes
+        when that check ends, however it ends (a canceled or failed check leaves the fit's notes as they were)."""
+        try:
+            ranges = self.notes.tag_ranges("in_window")
+            if not ranges:
+                return
+            self.notes.configure(state="normal")
+            for i in range(len(ranges) - 2, -1, -2):
+                self.notes.delete(ranges[i], ranges[i + 1])
+            self.notes.configure(state="disabled")
+            self._show_notes(bool(self.notes.get("1.0", END).strip()))
         except Exception:
             pass
 
