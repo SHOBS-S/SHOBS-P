@@ -7,6 +7,8 @@ import json
 import re as _re
 import math
 import os
+import threading
+import time as _hdr_time
 import sys
 import warnings
 
@@ -1125,6 +1127,7 @@ def write_master(path: str, data: np.ndarray, cards: dict) -> None:
     try:
         fits.PrimaryHDU(np.asarray(data, dtype=np.float32), header=hdr).writeto(tmp, overwrite=True)
         os.replace(tmp, path)
+        forget_header(path)   # 2.4.0: the header cache reads it again
     finally:
         if os.path.exists(tmp):
             try:
@@ -9174,6 +9177,7 @@ def write_demo_set(folder: str, n_lights: int = 40) -> dict:
 
     def save(path, data, header=None):
         fits.PrimaryHDU(np.clip(data, 0, 65535).astype(np.uint16), header=header).writeto(path, overwrite=True)
+        forget_header(path)   # 2.4.0: the header cache reads it again
 
     dirs = {}
     for kind in ("bias", "dark", "flat", "lights"):
@@ -12456,8 +12460,80 @@ def write_export(path: str, observations: list[Obs], values: list[float], setup:
 
 # ---- 2.2: plate solutions in the FITS header, calibration sanity, names, comps ----------------
 
+# 2.4.0 (card 1 rerun, 29 Nov): headers read once per file. Scan folders / Calibrate read every light's and flat's
+# header on the window's thread (6.6 s frozen on a W: night of 255 lights); a worker now reads them first
+# (prefetch_headers) and the checks on the window's thread find them here. One entry per path, with the file's size
+# and modified time (a changed file is read again); a file modified in the last few seconds is not kept (a same-size
+# rewrite inside a coarse clock tick, FAT / network drives), and SHOBS-P's own writes forget theirs (forget_header).
+# Commentary cards (COMMENT / HISTORY) are kept as text, so an entry never holds the astropy Header alive. Oldest
+# entries go first past HEADER_CACHE_MAX. Any thread (the lock guards the dict; the reads happen outside it).
+_HEADER_CACHE: "collections.OrderedDict" = None
+_HEADER_CACHE_LOCK = threading.Lock()
+HEADER_CACHE_MAX = 4000
+HEADER_FRESH_S = 3.0
+_header_cache_need = 0   # re-review N1: prefetch_headers' last list, so a night of more frames does not thrash
+
+
+def _header_cache():
+    global _HEADER_CACHE
+    if _HEADER_CACHE is None:
+        import collections
+        _HEADER_CACHE = collections.OrderedDict()
+    return _HEADER_CACHE
+
+
+def _header_path_key(path: str) -> str:
+    return os.path.normcase(os.path.abspath(path))
+
+
+def _header_stamp(path: str):
+    st = os.stat(path)
+    return st.st_size, st.st_mtime_ns
+
+
+def forget_header(path: str) -> None:
+    """SHOBS-P wrote this file: its header is read again next time."""
+    with _HEADER_CACHE_LOCK:
+        _header_cache().pop(_header_path_key(path), None)
+
+
+def _plain_header(header: dict) -> dict:
+    out = {}
+    for key, value in header.items():
+        if type(value).__name__ == "_HeaderCommentaryCards":
+            value = str(value)
+        out[key] = value
+    return out
+
+
 def read_header(path: str) -> dict:
-    """Just the header of a FITS (or XISF) file (fast: the pixels are not read)."""
+    """Just the header of a FITS (or XISF) file (fast: the pixels are not read). A copy of the cached header when
+    this file (same size and modified time) was read before. COMMENT / HISTORY come as text."""
+    key = _header_path_key(path)
+    try:
+        stamp = _header_stamp(path)
+    except OSError:
+        stamp = None
+    if stamp is not None:
+        with _HEADER_CACHE_LOCK:
+            cache = _header_cache()
+            got = cache.get(key)
+            if got is not None and got[0] == stamp:
+                cache.move_to_end(key)
+                return dict(got[1])
+    header = _plain_header(_read_header_file(path))
+    # re-review N3: a modified time in the future (a drive's clock ahead of this computer's) also counts as fresh
+    if stamp is not None and _hdr_time.time() - stamp[1] / 1e9 > HEADER_FRESH_S:
+        with _HEADER_CACHE_LOCK:
+            cache = _header_cache()
+            cache[key] = (stamp, header)
+            cache.move_to_end(key)
+            while len(cache) > max(HEADER_CACHE_MAX, _header_cache_need):
+                cache.popitem(last=False)
+    return dict(header)
+
+
+def _read_header_file(path: str) -> dict:
     if path.lower().endswith(".xisf"):
         return read_xisf(path, header_only=True)[1]
     if fits is None:
@@ -12467,6 +12543,55 @@ def read_header(path: str) -> dict:
         if hdu.header.get("NAXIS", 0) == 0 and len(hdul) > 1:
             hdu = hdul[1]
         return dict(hdu.header)
+
+
+def headers_cached(paths) -> bool:
+    """True when every file's header is already in the cache (nothing left for prefetch_headers to read)."""
+    for path in paths:
+        try:
+            stamp = _header_stamp(path)
+        except OSError:
+            continue
+        with _HEADER_CACHE_LOCK:
+            got = _header_cache().get(_header_path_key(path))
+        if got is None or got[0] != stamp:
+            return False
+    return True
+
+
+def warm_file(path: str, cancel=None, chunk: int = 4 << 20) -> None:
+    """Read a file's bytes once and drop them (a worker thread), so the full read on the window's thread right after
+    comes from the system's file cache (a network drive answers slowly the first time)."""
+    try:
+        with open(path, "rb") as fh:
+            while fh.read(chunk):
+                if cancel is not None and cancel.is_set():
+                    return
+    except OSError:
+        pass
+
+
+def prefetch_headers(paths, progress=None, cancel=None) -> int:
+    """Read the headers of these files into the cache (a worker thread, before checks on the window's thread).
+    progress(done, total) after each file; cancel: a threading.Event. A file that cannot be read is passed over (the
+    check that reads it later says so). Returns the number read."""
+    global _header_cache_need
+    paths = list(paths)
+    # re-review N1: room for this whole list; check 5: never less than an earlier list's (a small box pick read while a
+    # night's read runs must not shrink the room); bounded by the largest list read in this session
+    _header_cache_need = max(_header_cache_need, len(paths) + 100)
+    done = 0
+    for i, path in enumerate(paths):
+        if cancel is not None and cancel.is_set():
+            break
+        try:
+            read_header(path)
+            done += 1
+        except Exception:
+            pass
+        if progress is not None:
+            progress(i + 1, len(paths))
+    return done
 
 
 def _sip_terms(header: dict, prefix: str) -> list[tuple[int, int, float]]:

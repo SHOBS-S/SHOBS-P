@@ -687,6 +687,11 @@ def write_stack(path: str, img: np.ndarray, header: dict) -> None:
     tmp = path + ".part"
     fits.PrimaryHDU(data=np.asarray(img, dtype=np.float32), header=hdr).writeto(tmp, overwrite=True)
     os.replace(tmp, path)
+    try:
+        import photometry_core
+        photometry_core.forget_header(path)   # 2.4.0: the header cache reads it again
+    except Exception:
+        pass
 
 
 def read_stack(path: str) -> tuple[np.ndarray, dict]:
