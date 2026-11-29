@@ -127,6 +127,69 @@ class TestHeaderCache(unittest.TestCase):
         self.assertEqual(core.prefetch_headers([p], cancel=stop), 0)
 
 
+class TestWithTheRealWindow(unittest.TestCase):
+    """Calibrate pressed on the sample night: from the press to the end of run_calibration, no header is read from
+    disk on the window's thread (the worker read them all)."""
+
+    def test_calibrate_reads_no_header_on_the_window_thread(self):
+        tmp = tempfile.mkdtemp()
+        _clear()
+        dirs = core.write_demo_set(os.path.join(tmp, "night"), n_lights=20)
+        for root, _d, files in os.walk(tmp):
+            for f in files:
+                if f.lower().endswith((".fits", ".fit")):
+                    t = time.time() - 600
+                    os.utime(os.path.join(root, f), (t, t))
+        _clear()
+        boxes = [(mock.patch.object(clearv_app.messagebox, n, mock.Mock(return_value=False)))
+                 for n in ("askyesno", "showerror", "showinfo", "showwarning", "askokcancel", "askyesnocancel")]
+        for b in boxes:
+            b.start()
+        self.addCleanup(lambda: [b.stop() for b in boxes])
+        app = App()
+        app.withdraw()
+        try:
+            app.light_dir.set(dirs["lights"])
+            app.flat_dir.set(dirs["flat"])
+            app.bias_dir.set(dirs["bias"])
+            app.dark_dir.set(dirs["dark"])
+            app.update()
+            main = threading.get_ident()
+            reads = []
+            phase = {"now": "before"}
+            real = core._read_header_file
+
+            def counted(path):
+                if threading.get_ident() == main and phase["now"] == "counting":
+                    reads.append(os.path.basename(path))
+                return real(path)
+
+            real_rc = app.run_calibration
+
+            def rc():
+                try:
+                    return real_rc()
+                finally:
+                    phase["now"] = "done"
+
+            app.run_calibration = rc
+            with mock.patch.object(core, "_read_header_file", side_effect=counted):
+                phase["now"] = "counting"
+                app._calibrate_pressed()
+                t0 = time.time()
+                while phase["now"] != "done" and time.time() - t0 < 60:
+                    app.update()
+                    time.sleep(0.01)
+                self.assertEqual(phase["now"], "done")
+                self.assertEqual(reads, [])
+                t0 = time.time()
+                while app.busy and time.time() - t0 < 120:
+                    app.update()
+                    time.sleep(0.01)
+        finally:
+            app.destroy()
+
+
 class _Var:
     def __init__(self, v=""):
         self.v = v
@@ -169,10 +232,13 @@ class TestReadHeadersFirst(unittest.TestCase):
             _flush_pending_lookup=lambda: calls.append(("flush",)),
             call_ui=lambda f, *args: q.put((f, args)),
             after_idle=lambda f: q.put((f, ())),
+            rejected=set(),
             log=lambda text, keep_status=False: calls.append(("log", text)))
         a._header_folders = lambda: App._header_folders(a)
         a._header_work_list = App._header_work_list
-        a._read_light_headers_then = lambda cont, what: App._read_light_headers_then(a, cont, what)
+        a._warm_list = App._warm_list
+        a._read_headers_round = lambda cont, what: App._read_headers_round(a, cont, what)
+        self.calls = calls
         return a, q, calls
 
     def _drain(self, q, until):
@@ -183,6 +249,7 @@ class TestReadHeadersFirst(unittest.TestCase):
             except queue.Empty:
                 continue
             f(*args)
+            getattr(self, "calls", []).append(("tick",))   # one callback of the window's event loop ended
 
     def test_frames_read_on_a_worker_then_no_header_reads_on_the_window_thread(self):
         a, q, calls = self._app()
@@ -194,8 +261,8 @@ class TestReadHeadersFirst(unittest.TestCase):
         self.assertIn(("lock", True), calls)
         self._drain(q, lambda: ran)
         self.assertEqual(ran, [main])                 # the step itself runs on the window's thread
-        self.assertLess(calls.index(("lock", False)), len(calls))
-        self.assertIn(("end", 7), calls)
+        i = calls.index(("lock", False))
+        self.assertEqual(calls[i + 1], ("end", 7))
         self.assertTrue(any(c[0] == "words" and "18 of 18" in c[1] for c in calls), calls)   # 12 lights + 4 flats + 1 dark flat + 1 bias
         # what Scan folders / Calibrate then do on the window's thread reads no header from disk
         with mock.patch.object(core, "_read_header_file", side_effect=AssertionError("read on the window thread")):
@@ -206,7 +273,7 @@ class TestReadHeadersFirst(unittest.TestCase):
 
     def test_already_read_goes_straight_on(self):
         a, q, calls = self._app()
-        core.prefetch_headers(App._header_work_list(App._header_folders(a))[0])
+        core.prefetch_headers(App._header_work_list(App._header_folders(a)))
         ran = []
         with mock.patch.object(core, "prefetch_headers") as pre:
             App._read_light_headers_then(a, lambda: ran.append(1), "Scan folders")
@@ -289,13 +356,48 @@ class TestReadHeadersFirst(unittest.TestCase):
 
     def test_bytes_warmed_first_light_and_flats_without_a_bayer_keyword(self):
         a, q, calls = self._app()
-        heads, warm = App._header_work_list(App._header_folders(a))
-        self.assertEqual(warm[0], core.list_fits(self.lights_dir)[0])
-        self.assertEqual(len(warm), 1 + 5)            # no BAYERPAT: up to five flats (flats before dark flats)
+        folders = App._header_folders(a)
+        lights = core.list_fits(self.lights_dir)
+        warm = App._warm_list(folders, rejected={lights[0]})
+        self.assertEqual(warm[0], lights[1])          # the first light Calibrate uses (frame 0 rejected)
+        self.assertEqual(len(warm), 1 + 5 + 2)        # no BAYERPAT: five flats (flats first) and two more lights
+        self.assertEqual(os.path.basename(warm[5]), "DarkFlat_0001.fit")
         _write(os.path.join(self.lights_dir, "Light_0000.fit"), extra={"BAYERPAT": "RGGB"})
-        _clear()
-        heads, warm = App._header_work_list(App._header_folders(a))
-        self.assertEqual(len(warm), 1)
+        self.assertEqual(App._warm_list(folders), [lights[0]])
+
+    def test_release_and_step_in_one_callback(self):
+        a, q, calls = self._app()
+        ran = []
+        App._read_light_headers_then(a, lambda: (calls.append(("step",)), ran.append(1)), "Calibrate")
+        self._drain(q, lambda: ran)
+        i = calls.index(("lock", False))
+        self.assertEqual(calls[i:i + 3], [("lock", False), ("end", 7), ("step",)])   # no click can get in between
+
+    def test_a_long_night_does_not_thrash_the_cache(self):
+        paths = core.list_fits(self.lights_dir)
+        with mock.patch.object(core, "HEADER_CACHE_MAX", 3):
+            core.prefetch_headers(paths)
+            self.assertTrue(core.headers_cached(paths))
+
+    def test_two_threads_read_at_once(self):
+        paths = core.list_fits(self.lights_dir)
+        errors = []
+
+        def reader():
+            try:
+                for _ in range(20):
+                    for p in paths:
+                        self.assertEqual(core.read_header(p)["IMAGETYP"], "LIGHT")
+            except Exception as exc:
+                errors.append(exc)
+
+        threads = [threading.Thread(target=reader) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(30)
+        self.assertEqual(errors, [])
+        self.assertTrue(core.headers_cached(paths))
 
     def test_buttons_go_through_it(self):
         with open(os.path.join(HERE, "clearv_app.py"), encoding="utf-8") as fh:

@@ -12398,6 +12398,7 @@ _HEADER_CACHE: "collections.OrderedDict" = None
 _HEADER_CACHE_LOCK = threading.Lock()
 HEADER_CACHE_MAX = 4000
 HEADER_FRESH_S = 3.0
+_header_cache_need = 0   # re-review N1: prefetch_headers' last list, so a night of more frames does not thrash
 
 
 def _header_cache():
@@ -12448,12 +12449,13 @@ def read_header(path: str) -> dict:
                 cache.move_to_end(key)
                 return dict(got[1])
     header = _plain_header(_read_header_file(path))
-    if stamp is not None and abs(_hdr_time.time() - stamp[1] / 1e9) > HEADER_FRESH_S:
+    # re-review N3: a modified time in the future (a drive's clock ahead of this computer's) also counts as fresh
+    if stamp is not None and _hdr_time.time() - stamp[1] / 1e9 > HEADER_FRESH_S:
         with _HEADER_CACHE_LOCK:
             cache = _header_cache()
             cache[key] = (stamp, header)
             cache.move_to_end(key)
-            while len(cache) > HEADER_CACHE_MAX:
+            while len(cache) > max(HEADER_CACHE_MAX, _header_cache_need):
                 cache.popitem(last=False)
     return dict(header)
 
@@ -12500,7 +12502,9 @@ def prefetch_headers(paths, progress=None, cancel=None) -> int:
     """Read the headers of these files into the cache (a worker thread, before checks on the window's thread).
     progress(done, total) after each file; cancel: a threading.Event. A file that cannot be read is passed over (the
     check that reads it later says so). Returns the number read."""
+    global _header_cache_need
     paths = list(paths)
+    _header_cache_need = len(paths) + 100   # re-review N1: room for this whole list (the next prefetch resets it)
     done = 0
     for i, path in enumerate(paths):
         if cancel is not None and cancel.is_set():

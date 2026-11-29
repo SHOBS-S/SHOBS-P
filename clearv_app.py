@@ -7799,51 +7799,66 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                                self.dark_dir))
 
     @staticmethod
-    def _header_work_list(folders: tuple) -> tuple[list, list]:
-        """(files whose headers to read, files whose bytes to warm) for these boxes (Lights, Flat, Dark flats, Bias,
-        Dark). Every light, flat and dark flat (the checks read each one's header); the first frame of a Bias / Dark
-        folder (or the master file in the box); bytes: the first light, plus up to five flats when the first light
-        names no Bayer pattern (the mono/color check reads them whole). Any thread."""
+    def _header_work_list(folders: tuple) -> list:
+        """Files whose headers Scan folders / Calibrate read, for these boxes (Lights, Flat, Dark flats, Bias, Dark):
+        every file in the Lights folder (split_lights reads each), every flat and dark flat and a master file in the
+        box (Calibrate sorts them by header), the first raw frame of a Bias / Dark folder and a master in its box
+        (core.calibration_source, as Calibrate lists them). Any thread."""
         lights_dir, flat_dir, dflat_dir, bias_dir, dark_dir = folders
-        heads, warm = [], []
-        lights = core.list_fits(lights_dir) if lights_dir and not os.path.isfile(lights_dir) else []
-        heads += lights
-        for box in (flat_dir, dflat_dir):
-            if box and os.path.isfile(box):
-                heads.append(box)
-            elif box:
-                heads += core.list_fits(box)
-        for box in (bias_dir, dark_dir):
-            if box and os.path.isfile(box):
-                heads.append(box)
-            elif box:
-                heads += core.list_fits(box)[:1]
-        if lights:
-            warm.append(lights[0])
-            try:
-                first = core.read_header(lights[0])
-            except Exception:
-                first = {}
-            if not core.header_bayer(first) and flat_dir and not os.path.isfile(flat_dir):
-                flats = sorted(core.list_fits(flat_dir), key=lambda f: ("dark" in os.path.basename(f).lower(), f))
-                warm += flats[:5]
-        return heads, warm
+        heads = core.list_fits(lights_dir) if lights_dir and not os.path.isfile(lights_dir) else []
+        for box, first_only in ((flat_dir, False), (dflat_dir, False), (bias_dir, True), (dark_dir, True)):
+            if not box:
+                continue
+            frames, master = core.calibration_source(box)
+            heads += frames[:1] if first_only else frames
+            if master:
+                heads.append(master)
+        return heads
+
+    @staticmethod
+    def _warm_list(folders: tuple, rejected=()) -> list:
+        """Files read whole on the window's thread right after (warmed on the worker first, so a network drive's
+        first slow read is not there): the first light Calibrate uses (after split_lights, from the header cache);
+        when that light names no Bayer pattern, also what the mono/color check reads (up to five flats, flats before
+        dark flats, and up to three lights). Any thread, after the headers were read."""
+        lights_dir, flat_dir = folders[0], folders[1]
+        if not lights_dir or os.path.isfile(lights_dir):
+            return []
+        lights = [p for p in core.split_lights(core.list_fits(lights_dir))[0] if p not in rejected]
+        if not lights:
+            return []
+        warm = [lights[0]]
+        try:
+            first = core.read_header(lights[0])
+        except Exception:
+            first = {}
+        if not core.header_bayer(first):
+            frames = core.calibration_source(flat_dir)[0] if flat_dir else []
+            warm += sorted(frames, key=lambda f: ("dark" in os.path.basename(f).lower(), f))[:5]
+            warm += lights[1:3]
+        return warm
 
     def _read_light_headers_then(self, cont, what: str):
         """2.4.0 (card 1 rerun, 29 Nov): Scan folders (also run by Calibrate on lights not scanned yet) and Calibrate
         check every light's and flat's header on the window's thread; on a 255-light night on W: that froze the window
         6.6 s with no busy bar. A worker now lists the folders and reads those headers into core's header cache (and
-        the first light's bytes into the system's file cache), with the busy bar ("Calibrate: reading the frames'
-        headers… 120 of 300"); the step then runs as before and finds them there. Cancel stops the reading and calls
-        the step off. Frames already read (unchanged) go straight on. A folder changed while it read: read again."""
+        the files read whole right after into the system's file cache), with the busy bar ("Calibrate: reading the
+        frames' headers… 120 of 300"); the step then runs as before and finds them there. Cancel stops the reading
+        and calls the step off. Frames already read (unchanged) go straight on. A box changed meanwhile: read again.
+        The run lock is released and the step started in one callback, outside the UI queue's drain (re-review S1:
+        no gap in which a click already queued finds the buttons live)."""
         if self.busy:
             self.status.set("Another step is still running. Press it again when that one has finished.")
             return
         self._flush_pending_lookup()   # review N5: a Star ID just typed is looked up first, as _start_job does
+        self._read_headers_round(cont, what)
+
+    def _read_headers_round(self, cont, what: str):
         folders = self._header_folders()
         if not any(folders):
             cont()
             return
+        rejected = set(getattr(self, "rejected", ()) or ())
         cancel = threading.Event()
         self._cancel = cancel
         self._reading_headers = True
@@ -7857,16 +7872,17 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         def work():
             error = None
             try:
-                heads, warm = self._header_work_list(folders)
+                heads = self._header_work_list(folders)
                 if not core.headers_cached(heads):
                     core.prefetch_headers(heads, progress=progress, cancel=cancel)
-                for path in warm:
+                for path in self._warm_list(folders, rejected):
                     if cancel.is_set():
                         break
                     core.warm_file(path, cancel=cancel)
             except Exception as exc:   # a folder that cannot be listed: the checks themselves say so
                 error = exc
-            self.call_ui(finish, error)
+            # out of the UI queue's drain first, then release and go on in one callback (re-review S1)
+            self.call_ui(lambda: self.after_idle(lambda: finish(error)))
 
         def finish(error):
             self._reading_headers = False
@@ -7880,9 +7896,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self.log(f"{what} called off while the frames' headers were being read.", keep_status=True)
                 return
             if self._header_folders() != folders:   # review N2: a box changed meanwhile: read the new frames too
-                self.after_idle(lambda: self._read_light_headers_then(cont, what))
+                self._read_headers_round(cont, what)
                 return
-            self.after_idle(cont)   # review N3: not inside the UI queue's drain (a question there would hold it)
+            cont()   # normally run from an idle callback, not the UI queue's drain (a question asked there would
+            #          hold the other workers' updates); a later step's update_idletasks() may still run it there
 
         threading.Thread(target=work, daemon=True).start()
 

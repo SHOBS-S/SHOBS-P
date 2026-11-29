@@ -24,8 +24,8 @@ rows you filled in), calibrates the first light so you can see it, and then move
    **Calibrate: reading the frames' headers… 120 of 300** (from 2.4.0; a few seconds on a network drive, at once
    when they were read before; **Cancel** calls the calibration off), then **Building calibration masters…**, then
    for example **Building calibration masters: median-combining 40 bias frames…** (and the same for the darks and
-   flats), then **Calibrating the first light…**. Building masters from scratch can take a few minutes for a hundred full frames; reusing saved masters takes seconds. The window stays
-   usable meanwhile.
+   flats), then **Calibrating the first light…**. Building masters from scratch can take a few minutes for a
+   hundred full frames; reusing saved masters takes seconds. The window stays usable meanwhile.
 5. When it is done, SHOBS-P switches to the **Photometry** page by itself and starts solving the image. The status
    bar says **Calibrated and debayered. The image is being solved; …**
 
