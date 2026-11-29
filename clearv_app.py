@@ -5600,7 +5600,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         nav.pack(fill=X, side="bottom", pady=(12, 0))
         # 2.4.0 fit-in F3 (F2-h): both are greyed while a job runs, like every other button that starts something
         # (they stayed live under the busy lock). Calibrate calls scan_folders() itself, not through the button.
-        self.scan_folders_button = ttk.Button(nav, text="Scan folders", command=self.scan_folders)
+        self.scan_folders_button = ttk.Button(nav, text="Scan folders", command=self._scan_folders_pressed)
         self.scan_folders_button.pack(side=LEFT)
         self.gate(self.scan_folders_button, None, busy=True)
         self.demo_button = ttk.Button(nav, text="Try it with sample data…", command=self.write_demo)
@@ -7784,6 +7784,64 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.log(f"{found['name']}: {cache_note}", keep_status=True)   # 2.3.6 (x089): the Log, not the status line
         # 2.2.15 (GitHub #3): the image was solved before the lookup answered: put the Target marker on it now.
         self._try_auto_target("lookup")
+
+    HEADERS_SYNC = False   # tests set True: the lights' headers are read in line before Scan folders / Calibrate
+
+    def _scan_folders_pressed(self):
+        """The Scan folders button: the lights' headers are read on a worker first (busy bar), then the checks."""
+        self._read_light_headers_then(self.scan_folders, "Scan folders")
+
+    def _calibrate_pressed(self):
+        """The Build masters and calibrate button: as Scan folders, the headers first, then Calibrate."""
+        self._read_light_headers_then(self.run_calibration, "Calibrate")
+
+    def _read_light_headers_then(self, cont, what: str):
+        """2.4.0 (card 1 rerun, 29 Nov): Scan folders (also run by Calibrate on lights not scanned yet) checks every
+        light's header on the window's thread; on a 255-light night on W: that froze the window 6.6 s with no busy
+        bar. A worker now lists the Lights folder and reads the headers into core's header cache, with the busy bar
+        ("Reading the lights' headers… 120 of 255"); the checks then run as before and find them there. Cancel stops
+        the reading and calls the step off. A folder already read (same files, unchanged) goes straight on."""
+        if self.busy:
+            self.status.set("Another step is still running. Press it again when that one has finished.")
+            return
+        folder = self.light_dir.get().strip()
+        if not folder or os.path.isfile(folder) or self.HEADERS_SYNC:
+            if folder and self.HEADERS_SYNC and not os.path.isfile(folder):
+                core.prefetch_headers(core.list_fits(folder))
+            cont()
+            return
+        cancel = threading.Event()
+        self._cancel = cancel
+        tok = self.busy_begin(f"{what}: reading the lights' headers…")
+        self._series_lock(True)
+
+        def progress(done, total):
+            if done == total or done % 10 == 0:
+                self.call_ui(self.busy_words, tok, f"{what}: reading the lights' headers… {done} of {total}")
+
+        def work():
+            error = None
+            try:
+                paths = core.list_fits(folder)
+                if not core.headers_cached(paths):
+                    core.prefetch_headers(paths, progress=progress, cancel=cancel)
+            except Exception as exc:   # a folder that cannot be listed: the checks themselves say so
+                error = exc
+            self.call_ui(finish, error)
+
+        def finish(error):
+            self._series_lock(False)
+            self.busy_end(tok)
+            if error is not None:
+                log_to_file(f"{what}: reading the lights' headers first failed ({type(error).__name__}: {error}); "
+                            "the checks read them as they go.")
+            if cancel.is_set():
+                self.status.set(f"{what} called off.")
+                self.log(f"{what} called off while the lights' headers were being read.", keep_status=True)
+                return
+            cont()
+
+        threading.Thread(target=work, daemon=True).start()
 
     def scan_folders(self):
         if not getattr(self, "_scan_from_calibrate", False):   # review N11: Calibrate already asked
@@ -10442,7 +10500,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         cal_row = ttk.Frame(card, style="Card.TFrame")
         cal_row.pack(anchor=W)
         self.calibrate_button = ttk.Button(cal_row, text="Build masters and calibrate", style="Accent.TButton",
-                                           command=self.run_calibration)
+                                           command=self._calibrate_pressed)
         self.calibrate_button.pack(side=LEFT)
         self.gate(self.calibrate_button, None, busy=True)   # 2.4.0 fit-in F2 (#79 item 6, m003)
         # 2.4.0 fit-in F3 (F2-g): greyed (with the reason on hover) while there is nothing to cancel

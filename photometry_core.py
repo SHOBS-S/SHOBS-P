@@ -7,6 +7,7 @@ import json
 import re as _re
 import math
 import os
+import threading
 import sys
 import warnings
 
@@ -12383,8 +12384,42 @@ def write_export(path: str, observations: list[Obs], values: list[float], setup:
 
 # ---- 2.2: plate solutions in the FITS header, calibration sanity, names, comps ----------------
 
+# 2.4.0 (card 1 rerun, 29 Nov): headers read once per file. Scan folders / Calibrate read every light's header on the
+# window's thread (6.6 s frozen on a W: night of 255 lights); a worker now reads them first (prefetch_headers) and the
+# checks on the window's thread find them here. Keyed by path, with the file's size and modified time so a changed
+# file is read again. Any thread (the lock guards the dict; the reads happen outside it).
+_HEADER_CACHE: dict = {}
+_HEADER_CACHE_LOCK = threading.Lock()
+HEADER_CACHE_MAX = 20000
+
+
+def _header_key(path: str):
+    st = os.stat(path)
+    return (os.path.normcase(os.path.abspath(path)), st.st_size, st.st_mtime_ns)
+
+
 def read_header(path: str) -> dict:
-    """Just the header of a FITS (or XISF) file (fast: the pixels are not read)."""
+    """Just the header of a FITS (or XISF) file (fast: the pixels are not read). A copy of the cached header when
+    this file (same size and modified time) was read before."""
+    try:
+        key = _header_key(path)
+    except OSError:
+        key = None
+    if key is not None:
+        with _HEADER_CACHE_LOCK:
+            got = _HEADER_CACHE.get(key)
+        if got is not None:
+            return dict(got)
+    header = _read_header_file(path)
+    if key is not None:
+        with _HEADER_CACHE_LOCK:
+            if len(_HEADER_CACHE) >= HEADER_CACHE_MAX:
+                _HEADER_CACHE.clear()
+            _HEADER_CACHE[key] = header
+    return dict(header)
+
+
+def _read_header_file(path: str) -> dict:
     if path.lower().endswith(".xisf"):
         return read_xisf(path, header_only=True)[1]
     if fits is None:
@@ -12394,6 +12429,38 @@ def read_header(path: str) -> dict:
         if hdu.header.get("NAXIS", 0) == 0 and len(hdul) > 1:
             hdu = hdul[1]
         return dict(hdu.header)
+
+
+def headers_cached(paths) -> bool:
+    """True when every file's header is already in the cache (nothing left for prefetch_headers to read)."""
+    for path in paths:
+        try:
+            key = _header_key(path)
+        except OSError:
+            continue
+        with _HEADER_CACHE_LOCK:
+            if key not in _HEADER_CACHE:
+                return False
+    return True
+
+
+def prefetch_headers(paths, progress=None, cancel=None) -> int:
+    """Read the headers of these files into the cache (a worker thread, before checks on the window's thread).
+    progress(done, total) after each file; cancel: a threading.Event. A file that cannot be read is passed over (the
+    check that reads it later says so). Returns the number read."""
+    paths = list(paths)
+    done = 0
+    for i, path in enumerate(paths):
+        if cancel is not None and cancel.is_set():
+            break
+        try:
+            read_header(path)
+            done += 1
+        except Exception:
+            pass
+        if progress is not None:
+            progress(i + 1, len(paths))
+    return done
 
 
 def _sip_terms(header: dict, prefix: str) -> list[tuple[int, int, float]]:
