@@ -255,6 +255,13 @@ It is what:
 **Scan folders** and **Try it with sample data…** are greyed while a job runs (from 2.4.0), like the other buttons
 that start something.
 
+From 2.4.0 the frames' FITS headers (lights, flats, dark flats, and the first bias and dark) are read first, with
+the busy bar saying for example **Scan folders: reading the frames' headers… 120 of 300** (the window stays usable;
+on a network drive this can take a few seconds for a big night). **Cancel** on the Calibrate page calls the scan
+off. Pressing **Scan folders** again on the same, unchanged frames goes straight on: their headers were already read.
+Choosing a folder (Browse, or typing its path) does the same before its own checks (the field check on new lights,
+the calibration plan line), with the busy bar saying for example **Lights folder: reading the frames' headers…**.
+
 When it is done, the status bar says **Folders scanned.** (or what it found).
 
 > **Caution:** **Next: Blink** does not scan. If you skip **Scan folders**, the checks below are not made until you
