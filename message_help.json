@@ -693,6 +693,20 @@
   {
    "section": "Calibrate",
    "patterns": [
+    "Calibrate called off while the frames' headers were being read."
+   ],
+   "todo": "Press Build masters and calibrate again when you are ready; headers already read are not read again."
+  },
+  {
+   "section": "Calibrate",
+   "patterns": [
+    "Scan folders called off while the frames' headers were being read."
+   ],
+   "todo": "Press Scan folders again when you are ready; headers already read are not read again."
+  },
+  {
+   "section": "Calibrate",
+   "patterns": [
     "2 dark frames (60 s) are in the Lights folder, and the Dark box is empty. Use them as darks?"
    ],
    "todo": "Yes uses them for this run (the files stay where they are). See 7. Calibrate."
@@ -1714,14 +1728,6 @@
     "Run photometry called off (it was waiting for the comp survey)."
    ],
    "todo": "Press Run photometry again when you are ready."
-  },
-  {
-   "section": "Photometry",
-   "patterns": [
-    "Calibrate called off while the lights' headers were being read.",
-    "Scan folders …"
-   ],
-   "todo": "Press Build masters and calibrate (or Scan folders) again when you are ready; headers already read are not read again."
   },
   {
    "section": "Photometry",

@@ -7785,61 +7785,104 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # 2.2.15 (GitHub #3): the image was solved before the lookup answered: put the Target marker on it now.
         self._try_auto_target("lookup")
 
-    HEADERS_SYNC = False   # tests set True: the lights' headers are read in line before Scan folders / Calibrate
-
     def _scan_folders_pressed(self):
-        """The Scan folders button: the lights' headers are read on a worker first (busy bar), then the checks."""
+        """The Scan folders button: the frames' headers are read on a worker first (busy bar), then the checks."""
         self._read_light_headers_then(self.scan_folders, "Scan folders")
 
     def _calibrate_pressed(self):
         """The Build masters and calibrate button: as Scan folders, the headers first, then Calibrate."""
         self._read_light_headers_then(self.run_calibration, "Calibrate")
 
+    def _header_folders(self) -> tuple:
+        """The Input boxes whose frames' headers Scan folders / Calibrate read (as typed)."""
+        return tuple(v.get().strip() for v in (self.light_dir, self.flat_dir, self.darkflat_dir, self.bias_dir,
+                                               self.dark_dir))
+
+    @staticmethod
+    def _header_work_list(folders: tuple) -> tuple[list, list]:
+        """(files whose headers to read, files whose bytes to warm) for these boxes (Lights, Flat, Dark flats, Bias,
+        Dark). Every light, flat and dark flat (the checks read each one's header); the first frame of a Bias / Dark
+        folder (or the master file in the box); bytes: the first light, plus up to five flats when the first light
+        names no Bayer pattern (the mono/color check reads them whole). Any thread."""
+        lights_dir, flat_dir, dflat_dir, bias_dir, dark_dir = folders
+        heads, warm = [], []
+        lights = core.list_fits(lights_dir) if lights_dir and not os.path.isfile(lights_dir) else []
+        heads += lights
+        for box in (flat_dir, dflat_dir):
+            if box and os.path.isfile(box):
+                heads.append(box)
+            elif box:
+                heads += core.list_fits(box)
+        for box in (bias_dir, dark_dir):
+            if box and os.path.isfile(box):
+                heads.append(box)
+            elif box:
+                heads += core.list_fits(box)[:1]
+        if lights:
+            warm.append(lights[0])
+            try:
+                first = core.read_header(lights[0])
+            except Exception:
+                first = {}
+            if not core.header_bayer(first) and flat_dir and not os.path.isfile(flat_dir):
+                flats = sorted(core.list_fits(flat_dir), key=lambda f: ("dark" in os.path.basename(f).lower(), f))
+                warm += flats[:5]
+        return heads, warm
+
     def _read_light_headers_then(self, cont, what: str):
-        """2.4.0 (card 1 rerun, 29 Nov): Scan folders (also run by Calibrate on lights not scanned yet) checks every
-        light's header on the window's thread; on a 255-light night on W: that froze the window 6.6 s with no busy
-        bar. A worker now lists the Lights folder and reads the headers into core's header cache, with the busy bar
-        ("Reading the lights' headers… 120 of 255"); the checks then run as before and find them there. Cancel stops
-        the reading and calls the step off. A folder already read (same files, unchanged) goes straight on."""
+        """2.4.0 (card 1 rerun, 29 Nov): Scan folders (also run by Calibrate on lights not scanned yet) and Calibrate
+        check every light's and flat's header on the window's thread; on a 255-light night on W: that froze the window
+        6.6 s with no busy bar. A worker now lists the folders and reads those headers into core's header cache (and
+        the first light's bytes into the system's file cache), with the busy bar ("Calibrate: reading the frames'
+        headers… 120 of 300"); the step then runs as before and finds them there. Cancel stops the reading and calls
+        the step off. Frames already read (unchanged) go straight on. A folder changed while it read: read again."""
         if self.busy:
             self.status.set("Another step is still running. Press it again when that one has finished.")
             return
-        folder = self.light_dir.get().strip()
-        if not folder or os.path.isfile(folder) or self.HEADERS_SYNC:
-            if folder and self.HEADERS_SYNC and not os.path.isfile(folder):
-                core.prefetch_headers(core.list_fits(folder))
+        self._flush_pending_lookup()   # review N5: a Star ID just typed is looked up first, as _start_job does
+        folders = self._header_folders()
+        if not any(folders):
             cont()
             return
         cancel = threading.Event()
         self._cancel = cancel
-        tok = self.busy_begin(f"{what}: reading the lights' headers…")
+        self._reading_headers = True
+        tok = self.busy_begin(f"{what}: reading the frames' headers…")
         self._series_lock(True)
 
         def progress(done, total):
             if done == total or done % 10 == 0:
-                self.call_ui(self.busy_words, tok, f"{what}: reading the lights' headers… {done} of {total}")
+                self.call_ui(self.busy_words, tok, f"{what}: reading the frames' headers… {done} of {total}")
 
         def work():
             error = None
             try:
-                paths = core.list_fits(folder)
-                if not core.headers_cached(paths):
-                    core.prefetch_headers(paths, progress=progress, cancel=cancel)
+                heads, warm = self._header_work_list(folders)
+                if not core.headers_cached(heads):
+                    core.prefetch_headers(heads, progress=progress, cancel=cancel)
+                for path in warm:
+                    if cancel.is_set():
+                        break
+                    core.warm_file(path, cancel=cancel)
             except Exception as exc:   # a folder that cannot be listed: the checks themselves say so
                 error = exc
             self.call_ui(finish, error)
 
         def finish(error):
+            self._reading_headers = False
             self._series_lock(False)
             self.busy_end(tok)
             if error is not None:
-                log_to_file(f"{what}: reading the lights' headers first failed ({type(error).__name__}: {error}); "
+                log_to_file(f"{what}: reading the frames' headers first failed ({type(error).__name__}: {error}); "
                             "the checks read them as they go.")
             if cancel.is_set():
                 self.status.set(f"{what} called off.")
-                self.log(f"{what} called off while the lights' headers were being read.", keep_status=True)
+                self.log(f"{what} called off while the frames' headers were being read.", keep_status=True)
                 return
-            cont()
+            if self._header_folders() != folders:   # review N2: a box changed meanwhile: read the new frames too
+                self.after_idle(lambda: self._read_light_headers_then(cont, what))
+                return
+            self.after_idle(cont)   # review N3: not inside the UI queue's drain (a question there would hold it)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -23894,7 +23937,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.status.set("Nothing is running.")
             return
         self._cancel.set()
-        if getattr(getattr(self, "transit_page", None), "_checking", False):
+        if getattr(self, "_reading_headers", False):   # 2.4.0 review N4: Scan folders / Calibrate reading headers
+            self.log("Cancel requested; stopping the header reading…")
+        elif getattr(getattr(self, "transit_page", None), "_checking", False):
             self.log("Cancel requested; stopping the comp check after the current refit…")   # 2.2.16 (item 6)
         else:
             self.log("Cancel requested; stopping after the current frame…")

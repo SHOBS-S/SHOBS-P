@@ -255,10 +255,10 @@ It is what:
 **Scan folders** and **Try it with sample data…** are greyed while a job runs (from 2.4.0), like the other buttons
 that start something.
 
-From 2.4.0 the lights' FITS headers are read first, with the busy bar saying for example **Scan folders: reading the
-lights' headers… 120 of 255** (the window stays usable; on a network drive this can take a few seconds for a big
-night). **Cancel** on the Calibrate page calls the scan off. Pressing **Scan folders** again on the same, unchanged
-lights goes straight on: their headers were already read.
+From 2.4.0 the frames' FITS headers (lights, flats, and the first bias and dark) are read first, with the busy bar
+saying for example **Scan folders: reading the frames' headers… 120 of 300** (the window stays usable; on a network
+drive this can take a few seconds for a big night). **Cancel** on the Calibrate page calls the scan off. Pressing
+**Scan folders** again on the same, unchanged frames goes straight on: their headers were already read.
 
 When it is done, the status bar says **Folders scanned.** (or what it found).
 
