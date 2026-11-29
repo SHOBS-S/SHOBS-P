@@ -7824,10 +7824,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         lights_dir, flat_dir = folders[0], folders[1]
         if not lights_dir or os.path.isfile(lights_dir):
             return []
-        lights = [p for p in core.split_lights(core.list_fits(lights_dir))[0] if p not in rejected]
+        found = core.split_lights(core.list_fits(lights_dir))[0]
+        lights = [p for p in found if p not in rejected]
         if not lights:
-            return []
-        warm = [lights[0]]
+            return found[:1]
+        # check 3 N1: Scan folders reads the folder's first light whole (rejected or not), Calibrate its first kept one
+        warm = ([found[0]] if found[0] != lights[0] else []) + [lights[0]]
         try:
             first = core.read_header(lights[0])
         except Exception:
@@ -7875,7 +7877,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 heads = self._header_work_list(folders)
                 if not core.headers_cached(heads):
                     core.prefetch_headers(heads, progress=progress, cancel=cancel)
-                for path in self._warm_list(folders, rejected):
+                # check 3 S1: after a Cancel nothing more is read (the warm list reads the lights' headers itself)
+                for path in ([] if cancel.is_set() else self._warm_list(folders, rejected)):
                     if cancel.is_set():
                         break
                     core.warm_file(path, cancel=cancel)

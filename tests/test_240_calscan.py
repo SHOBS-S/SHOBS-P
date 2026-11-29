@@ -38,6 +38,7 @@ def _write(path, kind="LIGHT", extra=None, age_s=60.0, comments=0):
 def _clear():
     with core._HEADER_CACHE_LOCK:
         core._header_cache().clear()
+        core._header_cache_need = 0   # check 3 N2: no room left over from another test's prefetch
 
 
 class TestHeaderCache(unittest.TestCase):
@@ -133,6 +134,7 @@ class TestWithTheRealWindow(unittest.TestCase):
 
     def test_calibrate_reads_no_header_on_the_window_thread(self):
         tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp, ignore_errors=True))   # check 3 N3
         _clear()
         dirs = core.write_demo_set(os.path.join(tmp, "night"), n_lights=20)
         for root, _d, files in os.walk(tmp):
@@ -146,6 +148,7 @@ class TestWithTheRealWindow(unittest.TestCase):
         for b in boxes:
             b.start()
         self.addCleanup(lambda: [b.stop() for b in boxes])
+        base_threads = threading.active_count()
         app = App()
         app.withdraw()
         try:
@@ -153,7 +156,14 @@ class TestWithTheRealWindow(unittest.TestCase):
             app.flat_dir.set(dirs["flat"])
             app.bias_dir.set(dirs["bias"])
             app.dark_dir.set(dirs["dark"])
-            app.update()
+            # the boxes' typed-path timers (~400 ms; they read the first bias/dark/flat for the plan line) run first:
+            # they belong to setting the boxes, not to the press; under a loaded suite one fired during the press
+            t0 = time.time()
+            while (time.time() - t0 < 1.5) or (getattr(app, "_folder_jobs", None) and time.time() - t0 < 10):
+                app.update()
+                time.sleep(0.02)
+            self.assertFalse(getattr(app, "_folder_jobs", None))
+            _clear()                                  # the press must read everything itself, on its worker
             main = threading.get_ident()
             reads = []
             phase = {"now": "before"}
@@ -161,7 +171,9 @@ class TestWithTheRealWindow(unittest.TestCase):
 
             def counted(path):
                 if threading.get_ident() == main and phase["now"] == "counting":
-                    reads.append(os.path.basename(path))
+                    import traceback
+                    where = " < ".join(f.name for f in reversed(traceback.extract_stack()[-8:-1]))
+                    reads.append(f"{os.path.basename(path)} ({where})")
                 return real(path)
 
             real_rc = app.run_calibration
@@ -186,6 +198,14 @@ class TestWithTheRealWindow(unittest.TestCase):
                 while app.busy and time.time() - t0 < 120:
                     app.update()
                     time.sleep(0.01)
+            # check 3 N3: let the follow-on work (the solve on its worker) finish before the window goes
+            t0 = time.time()
+            while threading.active_count() > base_threads and time.time() - t0 < 60:
+                app.update()
+                time.sleep(0.02)
+            for _ in range(20):
+                app.update()
+                time.sleep(0.01)
         finally:
             app.destroy()
 
@@ -319,6 +339,32 @@ class TestReadHeadersFirst(unittest.TestCase):
         self.assertIn(("log", "Cancel requested; stopping the header reading…"), calls)
         self.assertTrue(any(c[0] == "log" and "called off while the frames' headers" in c[1] for c in calls))
 
+    def test_cancel_stops_the_reading_with_the_real_prefetch(self):
+        a, q, calls = self._app()
+        real = core._read_header_file
+        reads = []
+        started = threading.Event()
+
+        def slow(path):
+            reads.append(path)
+            started.set()
+            time.sleep(0.05)
+            return real(path)
+
+        ran = []
+        with mock.patch.object(core, "_read_header_file", side_effect=slow):
+            App._read_light_headers_then(a, lambda: ran.append(1), "Calibrate")
+            started.wait(5)
+            a.busy = True
+            App.cancel_job(a)
+            n_at_cancel = len(reads)
+            t0 = time.time()
+            self._drain(q, lambda: ("lock", False) in calls)
+            took = time.time() - t0
+        self.assertEqual(ran, [])
+        self.assertLessEqual(len(reads), n_at_cancel + 1)   # at most the one header being read when Cancel came
+        self.assertLess(took, 1.0)
+
     def test_a_folder_changed_meanwhile_is_read_too(self):
         a, q, calls = self._app()
         other = os.path.join(self.tmp, "Lights2")
@@ -359,9 +405,9 @@ class TestReadHeadersFirst(unittest.TestCase):
         folders = App._header_folders(a)
         lights = core.list_fits(self.lights_dir)
         warm = App._warm_list(folders, rejected={lights[0]})
-        self.assertEqual(warm[0], lights[1])          # the first light Calibrate uses (frame 0 rejected)
-        self.assertEqual(len(warm), 1 + 5 + 2)        # no BAYERPAT: five flats (flats first) and two more lights
-        self.assertEqual(os.path.basename(warm[5]), "DarkFlat_0001.fit")
+        self.assertEqual(warm[:2], lights[:2])        # the folder's first light (Scan folders) and the first kept one
+        self.assertEqual(len(warm), 2 + 5 + 2)        # no BAYERPAT: five flats (flats first) and two more lights
+        self.assertEqual(os.path.basename(warm[6]), "DarkFlat_0001.fit")
         _write(os.path.join(self.lights_dir, "Light_0000.fit"), extra={"BAYERPAT": "RGGB"})
         self.assertEqual(App._warm_list(folders), [lights[0]])
 
