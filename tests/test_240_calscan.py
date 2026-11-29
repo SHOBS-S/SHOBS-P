@@ -159,10 +159,16 @@ class TestWithTheRealWindow(unittest.TestCase):
             # the boxes' typed-path timers (~400 ms; they read the first bias/dark/flat for the plan line) run first:
             # they belong to setting the boxes, not to the press; under a loaded suite one fired during the press
             t0 = time.time()
-            while (time.time() - t0 < 1.5) or (getattr(app, "_folder_jobs", None) and time.time() - t0 < 10):
+            quiet_since = None
+            while time.time() - t0 < 20:
                 app.update()
                 time.sleep(0.02)
+                idle = not getattr(app, "_folder_jobs", None) and not app.busy
+                quiet_since = (quiet_since or time.time()) if idle else None
+                if quiet_since and time.time() - quiet_since > 0.6 and time.time() - t0 > 0.6:
+                    break   # check 4 N2: the timers AND the box checks they start (worker + after jobs) are done
             self.assertFalse(getattr(app, "_folder_jobs", None))
+            self.assertFalse(app.busy)
             _clear()                                  # the press must read everything itself, on its worker
             main = threading.get_ident()
             reads = []
@@ -172,7 +178,7 @@ class TestWithTheRealWindow(unittest.TestCase):
             def counted(path):
                 if threading.get_ident() == main and phase["now"] == "counting":
                     import traceback
-                    where = " < ".join(f.name for f in reversed(traceback.extract_stack()[-8:-1]))
+                    where = " < ".join(f.name for f in reversed(traceback.extract_stack()[-14:-1]))
                     reads.append(f"{os.path.basename(path)} ({where})")
                 return real(path)
 
@@ -208,6 +214,92 @@ class TestWithTheRealWindow(unittest.TestCase):
                 time.sleep(0.01)
         finally:
             app.destroy()
+
+
+class TestBoxChecksOnAWorker(unittest.TestCase):
+    """Calfix check 4 (S1): choosing a Lights folder with a Star ID filled read up to 41 light headers (all of them
+    for a folder pointing at two fields) on the window's thread, and a Flat folder up to 20; now on a worker first."""
+
+    def test_choosing_the_lights_reads_no_header_on_the_window_thread(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp, ignore_errors=True))
+        dirs = core.write_demo_set(os.path.join(tmp, "night"), n_lights=20)
+        for root, _d, files in os.walk(tmp):
+            for f in files:
+                t = time.time() - 600
+                os.utime(os.path.join(root, f), (t, t))
+        boxes = [(mock.patch.object(clearv_app.messagebox, n, mock.Mock(return_value=False)))
+                 for n in ("askyesno", "showerror", "showinfo", "showwarning", "askokcancel", "askyesnocancel")]
+        for b in boxes:
+            b.start()
+        self.addCleanup(lambda: [b.stop() for b in boxes])
+        base_threads = threading.active_count()
+        app = App()
+        app.withdraw()
+        try:
+            app.update()
+            app._loading_meta = True                  # set the boxes without their typed-path timers
+            app.star_id.set("HAT-P-32")
+            app.flat_dir.set(dirs["flat"])
+            app.bias_dir.set(dirs["bias"])
+            app.dark_dir.set(dirs["dark"])
+            app.light_dir.set(dirs["lights"])
+            app._loading_meta = False
+            for _ in range(30):
+                app.update()
+                time.sleep(0.01)
+            _clear()
+            main = threading.get_ident()
+            reads, picked = [], []
+            real = core._read_header_file
+            real_pick = app._frames_folder_picked
+
+            def counted(path):
+                if threading.get_ident() == main:
+                    reads.append(os.path.basename(path))
+                return real(path)
+
+            def pick(key):
+                try:
+                    return real_pick(key)
+                finally:
+                    picked.append(key)
+
+            app._frames_folder_picked = pick
+            with mock.patch.object(core, "_read_header_file", side_effect=counted):
+                app._folder_chosen(app.light_dir, "Lights")
+                t0 = time.time()
+                while not picked and time.time() - t0 < 30:
+                    app.update()
+                    time.sleep(0.01)
+            self.assertEqual(picked, ["Lights"])
+            self.assertEqual(reads, [])
+            t0 = time.time()
+            while threading.active_count() > base_threads and time.time() - t0 < 60:
+                app.update()
+                time.sleep(0.02)
+        finally:
+            app.destroy()
+
+    def test_a_typed_path_waits_while_a_step_runs(self):
+        a = types.SimpleNamespace(_folder_jobs={}, _loading_meta=False, busy=True, _folder_counted={},
+                                  _folder_job_cancel=lambda key: None)
+        timers = []
+        a.after = lambda ms, f: timers.append((ms, f)) or len(timers)
+        chosen = []
+        a._folder_chosen = lambda var, key: chosen.append(key)
+        var = _Var(self._dir())
+        App._folder_typed(a, var, "Lights", now=True)
+        self.assertEqual(chosen, [])                  # re-armed, not run, while busy
+        self.assertEqual(timers[-1][0], 400)
+        a.busy = False
+        timers[-1][1]()
+        self.assertEqual(chosen, ["Lights"])
+
+    def _dir(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
+        return d
 
 
 class _Var:

@@ -259,6 +259,8 @@ From 2.4.0 the frames' FITS headers (lights, flats, dark flats, and the first bi
 the busy bar saying for example **Scan folders: reading the frames' headers… 120 of 300** (the window stays usable;
 on a network drive this can take a few seconds for a big night). **Cancel** on the Calibrate page calls the scan
 off. Pressing **Scan folders** again on the same, unchanged frames goes straight on: their headers were already read.
+Choosing a folder (Browse, or typing its path) does the same before its own checks (the field check on new lights,
+the calibration plan line), with the busy bar saying for example **Lights folder: reading the frames' headers…**.
 
 When it is done, the status bar says **Folders scanned.** (or what it found).
 

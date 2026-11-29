@@ -3383,9 +3383,22 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if key == "Lights":
             self._update_setup_strip()   # 2.4.0 fit-in F3 (A1): the strip is about the lights that were scanned
         if key in ("Lights", "Dark"):
-            self.after(50, lambda k=key: self._frames_folder_picked(k))   # 2.2.19 (#20)
+            then = (lambda k=key: self._frames_folder_picked(k))   # 2.2.19 (#20)
         elif key in ("Bias", "Dark flats", "Flat"):
-            self.after(50, self._update_dark_exposure_note)   # 2.3.0 (item 11): the calibration note
+            then = self._update_dark_exposure_note   # 2.3.0 (item 11): the calibration note
+        else:
+            return
+        # 2.4.0 (calfix check 4, S1): these checks read the frames' headers (the Lights field check up to 41, all of
+        # a folder pointing at two fields; the plan line up to 20 flats): read on a worker first, with the busy bar
+        self.after(50, lambda: self._after_frame_headers(then, f"{key} folder"))
+
+    def _after_frame_headers(self, then, what: str):
+        """Run a box's checks once the frames' headers are read (worker + busy bar, _read_light_headers_then); while
+        a job runs they read as before (the job holds the run lock and its own bar)."""
+        if self.busy:
+            then()
+        else:
+            self._read_light_headers_then(then, what)
 
     def _folder_job_cancel(self, key):
         jobs = self.__dict__.setdefault("_folder_jobs", {})
@@ -3407,6 +3420,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
         def go():
             self._folder_jobs.pop(key, None)
+            if getattr(self, "busy", False):   # calfix check 4 (N1): not while a step (or a header read) runs
+                self._folder_jobs[key] = self.after(400, go)
+                return
             path = variable.get().strip()
             if path == self._folder_counted.get(key):
                 return
