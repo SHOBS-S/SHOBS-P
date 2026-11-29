@@ -3444,7 +3444,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         def run_checks():
             if gens.get(key) != my or self._header_folders()[index] != folders[index]:
                 return   # a newer pick (or another path in the box) has its own read and checks
-            if getattr(self, "busy", False):
+            # check 6 (M1): nor inside Scan folders / Calibrate's own checks (their questions are open then)
+            if getattr(self, "busy", False) or getattr(self, "_step_checks", False):
                 self.after(400, run_checks)
                 return
             then()
@@ -7968,12 +7969,22 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if self._header_folders() != folders:   # review N2: a box changed meanwhile: read the new frames too
                 self._read_headers_round(cont, what)
                 return
-            cont()   # normally run from an idle callback, not the UI queue's drain (a question asked there would
-            #          hold the other workers' updates); a later step's update_idletasks() may still run it there
+            # normally run from an idle callback, not the UI queue's drain (a question asked there would hold the
+            # other workers' updates); a later step's update_idletasks() may still run it there. check 6 (M1): a
+            # folder pick's checks wait while this step's own checks (and their questions) run.
+            self._step_checks = True
+            try:
+                cont()
+            finally:
+                self._step_checks = False
 
         threading.Thread(target=work, daemon=True).start()
 
     def scan_folders(self):
+        # check 6 (M1): Scan folders makes every folder's checks itself: a pick still reading drops its own
+        gens = self.__dict__.setdefault("_pick_gen", {})
+        for k in App.PICK_BOX:
+            gens[k] = gens.get(k, 0) + 1
         if not getattr(self, "_scan_from_calibrate", False):   # review N11: Calibrate already asked
             self._typed_site_check(action="Scan folders")   # 2.3.2 (item 1): before the header compares sites
         self._scanned_lights = self.light_dir.get().strip()   # 2.3.2 (item 4): Calibrate knows these were scanned

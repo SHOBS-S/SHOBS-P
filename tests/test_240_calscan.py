@@ -349,6 +349,85 @@ class TestBoxChecksOnAWorker(unittest.TestCase):
         self.assertEqual(len(on_lights), 4 + 4 + 1)  # every light, every flat, the first bias
         self.assertEqual(len(on_bias), 1 + 4 + 1)    # the first light, every flat, the first bias
 
+    def test_scan_folders_pressed_during_a_pick_drops_the_picks_checks(self):
+        """check 6 (M1): Browse Lights, then Scan folders while the pick still reads: the pick's field checks never
+        run (Scan folders makes them itself), so its questions can never open inside Scan folders' own."""
+        tmp = self._dir()
+        dirs = core.write_demo_set(os.path.join(tmp, "night"), n_lights=20)
+        for root, _d, files in os.walk(tmp):
+            for f in files:
+                t = time.time() - 600
+                os.utime(os.path.join(root, f), (t, t))
+        boxes = [(mock.patch.object(clearv_app.messagebox, n, mock.Mock(return_value=False)))
+                 for n in ("askyesno", "showerror", "showinfo", "showwarning", "askokcancel", "askyesnocancel")]
+        for b in boxes:
+            b.start()
+        self.addCleanup(lambda: [b.stop() for b in boxes])
+        base_threads = threading.active_count()
+        app = App()
+        app.withdraw()
+        try:
+            app.update()
+            app._loading_meta = True
+            app.star_id.set("HAT-P-32")
+            for var, key in ((app.flat_dir, "flat"), (app.bias_dir, "bias"), (app.dark_dir, "dark"),
+                             (app.light_dir, "lights")):
+                var.set(dirs[key])
+            app._loading_meta = False
+            for _ in range(30):
+                app.update()
+                time.sleep(0.01)
+            _clear()
+            picked, scanned = [], []
+            real_pick, real_scan = app._frames_folder_picked, app.scan_folders
+            app._frames_folder_picked = lambda key: (picked.append(key), real_pick(key))
+            app.scan_folders = lambda: (scanned.append(1), real_scan())
+            real = core._read_header_file
+
+            def slow(path):
+                time.sleep(0.03)
+                return real(path)
+
+            with mock.patch.object(core, "_read_header_file", side_effect=slow):
+                app._folder_chosen(app.light_dir, "Lights")
+                t0 = time.time()
+                while time.time() - t0 < 0.2:          # the pick's read has started
+                    app.update()
+                    time.sleep(0.01)
+                app._scan_folders_pressed()
+                t0 = time.time()
+                while (not scanned or app.busy) and time.time() - t0 < 30:
+                    app.update()
+                    time.sleep(0.01)
+                t0 = time.time()
+                while time.time() - t0 < 3:            # long enough for the pick's read and its 400 ms re-arms
+                    app.update()
+                    time.sleep(0.01)
+            self.assertEqual(scanned, [1])
+            self.assertEqual(picked, [])
+            t0 = time.time()
+            while threading.active_count() > base_threads and time.time() - t0 < 60:
+                app.update()
+                time.sleep(0.02)
+        finally:
+            app.destroy()
+
+    def test_a_picks_checks_wait_while_a_steps_own_checks_run(self):
+        d = self._dir()
+        _write(os.path.join(d, "Flat_0001.fit"), kind="FLAT")
+        a, q, calls = self._pick_app()
+        a._step_checks = True
+        a.flat_dir.set(d)
+        ran = []
+        App._after_frame_headers(a, lambda: ran.append(1), "Flat")
+        self._run(q, lambda: ("end", 9) in calls)
+        for _ in range(3):
+            self._run(q, lambda: False, limit=0.15)
+        self.assertEqual(ran, [])
+        a._step_checks = False
+        self._run(q, lambda: ran)
+        self.assertEqual(ran, [1])
+
     def test_a_typed_path_waits_while_a_step_runs(self):
         a = types.SimpleNamespace(_folder_jobs={}, _loading_meta=False, busy=True, _folder_counted={},
                                   _folder_job_cancel=lambda key: None)
@@ -570,6 +649,14 @@ class TestReadHeadersFirst(unittest.TestCase):
         self.assertEqual(os.path.basename(warm[6]), "DarkFlat_0001.fit")
         _write(os.path.join(self.lights_dir, "Light_0000.fit"), extra={"BAYERPAT": "RGGB"})
         self.assertEqual(App._warm_list(folders), [lights[0]])
+
+    def test_the_steps_checks_flag_is_on_only_while_it_runs(self):
+        a, q, calls = self._app()
+        seen = []
+        App._read_light_headers_then(a, lambda: seen.append(getattr(a, "_step_checks", None)), "Scan folders")
+        self._drain(q, lambda: seen)
+        self.assertEqual(seen, [True])
+        self.assertFalse(a._step_checks)
 
     def test_release_and_step_in_one_callback(self):
         a, q, calls = self._app()
