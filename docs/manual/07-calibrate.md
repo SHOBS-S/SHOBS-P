@@ -20,8 +20,9 @@ rows you filled in), calibrates the first light so you can see it, and then move
    The two gray lines to the right say what will be reported, for example "AAVSO filter code TG" and "Green
    channel, V comps". Chapter 4 explains the choices.
 3. Press **Build masters and calibrate**.
-4. Watch the log, and the busy bar at the bottom of the window (chapter 3). Its words follow the steps:
-   **Building calibration masters…**, then for example **Building calibration masters: median-combining 40 bias
+4. Watch the log, and the busy bar at the bottom of the window (chapter 3). Its words follow the steps: on lights
+   not scanned yet, first **Calibrate: reading the lights' headers… 120 of 255** (from 2.4.0; **Cancel** calls the
+   calibration off), then **Building calibration masters…**, then for example **Building calibration masters: median-combining 40 bias
    frames…** (and the same for the darks and flats), then **Calibrating the first light…**. Building masters from
    scratch can take a few minutes for a hundred full frames; reusing saved masters takes seconds. The window stays
    usable meanwhile.

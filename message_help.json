@@ -1718,6 +1718,14 @@
   {
    "section": "Photometry",
    "patterns": [
+    "Calibrate called off while the lights' headers were being read.",
+    "Scan folders …"
+   ],
+   "todo": "Press Build masters and calibrate (or Scan folders) again when you are ready; headers already read are not read again."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
     "Run photometry did not start: the page changed while the comp survey read the frames. Press Run photometry again."
    ],
    "todo": "Press Run photometry again."
