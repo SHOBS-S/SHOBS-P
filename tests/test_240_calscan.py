@@ -281,6 +281,74 @@ class TestBoxChecksOnAWorker(unittest.TestCase):
         finally:
             app.destroy()
 
+    def _pick_app(self, busy=False):
+        q = queue.Queue()
+        calls = []
+        a = types.SimpleNamespace(busy=busy, light_dir=_Var(""), flat_dir=_Var(""), darkflat_dir=_Var(""),
+                                  bias_dir=_Var(""), dark_dir=_Var(""), PICK_BOX=App.PICK_BOX,
+                                  busy_begin=lambda w: calls.append(("begin", w)) or 9,
+                                  busy_words=lambda tok, w: calls.append(("words", w)),
+                                  busy_end=lambda tok: calls.append(("end", tok)),
+                                  _series_lock=lambda on: calls.append(("lock", on)),
+                                  call_ui=lambda f, *args: q.put((f, args)),
+                                  after_idle=lambda f: q.put((f, ())),
+                                  after=lambda ms, f: q.put((f, ())))
+        a._header_folders = lambda: App._header_folders(a)
+        a._box_header_list = App._box_header_list
+        return a, q, calls
+
+    def _run(self, q, until, limit=10):
+        t0 = time.time()
+        while not until() and time.time() - t0 < limit:
+            try:
+                f, args = q.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            f(*args)
+
+    def test_a_pick_takes_no_lock_and_a_newer_pick_replaces_it(self):
+        d1, d2 = self._dir(), self._dir()
+        for d in (d1, d2):
+            for i in range(3):
+                _write(os.path.join(d, f"Light_{i:04d}.fit"))
+        a, q, calls = self._pick_app()
+        a.light_dir.set(d1)
+        ran = []
+        App._after_frame_headers(a, lambda: ran.append("first"), "Lights")
+        a.light_dir.set(d2)
+        App._after_frame_headers(a, lambda: ran.append("second"), "Lights")
+        self._run(q, lambda: ran and sum(1 for c in calls if c[0] == "end") == 2)
+        self.assertEqual(ran, ["second"])             # the first pick's checks are dropped
+        self.assertNotIn(("lock", True), calls)       # no button greys under a click
+        self.assertTrue(core.headers_cached(core.list_fits(d2)))
+
+    def test_a_pick_waits_for_a_running_step(self):
+        d = self._dir()
+        _write(os.path.join(d, "Flat_0001.fit"), kind="FLAT")
+        a, q, calls = self._pick_app(busy=True)
+        a.flat_dir.set(d)
+        ran = []
+        App._after_frame_headers(a, lambda: ran.append(1), "Flat")
+        self._run(q, lambda: ("end", 9) in calls)
+        for _ in range(3):                            # still busy: the checks wait (re-armed)
+            self._run(q, lambda: False, limit=0.15)
+        self.assertEqual(ran, [])
+        a.busy = False
+        self._run(q, lambda: ran)
+        self.assertEqual(ran, [1])
+
+    def test_box_header_list(self):
+        lights, flats, bias = self._dir(), self._dir(), self._dir()
+        for i in range(4):
+            _write(os.path.join(lights, f"Light_{i:04d}.fit"))
+            _write(os.path.join(flats, f"Flat_{i:04d}.fit"), kind="FLAT")
+            _write(os.path.join(bias, f"Bias_{i:04d}.fit"), kind="BIAS")
+        folders = (lights, flats, "", bias, "")
+        on_lights = App._box_header_list(folders, 0)
+        on_bias = App._box_header_list(folders, 3)
+        self.assertEqual(len(on_lights), 4 + 4 + 1)  # every light, every flat, the first bias
+        self.assertEqual(len(on_bias), 1 + 4 + 1)    # the first light, every flat, the first bias
+
     def test_a_typed_path_waits_while_a_step_runs(self):
         a = types.SimpleNamespace(_folder_jobs={}, _loading_meta=False, busy=True, _folder_counted={},
                                   _folder_job_cancel=lambda key: None)

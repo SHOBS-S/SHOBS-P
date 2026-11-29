@@ -12504,7 +12504,9 @@ def prefetch_headers(paths, progress=None, cancel=None) -> int:
     check that reads it later says so). Returns the number read."""
     global _header_cache_need
     paths = list(paths)
-    _header_cache_need = len(paths) + 100   # re-review N1: room for this whole list (the next prefetch resets it)
+    # re-review N1: room for this whole list; check 5: never less than an earlier list's (a small box pick read while a
+    # night's read runs must not shrink the room); bounded by the largest list read in this session
+    _header_cache_need = max(_header_cache_need, len(paths) + 100)
     done = 0
     for i, path in enumerate(paths):
         if cancel is not None and cancel.is_set():

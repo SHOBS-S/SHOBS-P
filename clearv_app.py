@@ -3388,17 +3388,68 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             then = self._update_dark_exposure_note   # 2.3.0 (item 11): the calibration note
         else:
             return
-        # 2.4.0 (calfix check 4, S1): these checks read the frames' headers (the Lights field check up to 41, all of
-        # a folder pointing at two fields; the plan line up to 20 flats): read on a worker first, with the busy bar
-        self.after(50, lambda: self._after_frame_headers(then, f"{key} folder"))
+        # 2.4.0 (calfix check 4 S1, check 5): these checks read the frames' headers (the Lights field check up to 41,
+        # all of a folder pointing at two fields; the plan line up to 20 flats): read on a worker first, with the bar
+        self.after(50, lambda: self._after_frame_headers(then, key))
 
-    def _after_frame_headers(self, then, what: str):
-        """Run a box's checks once the frames' headers are read (worker + busy bar, _read_light_headers_then); while
-        a job runs they read as before (the job holds the run lock and its own bar)."""
-        if self.busy:
+    PICK_BOX = {"Lights": 0, "Flat": 1, "Dark flats": 2, "Bias": 3, "Dark": 4}
+
+    @staticmethod
+    def _box_header_list(folders: tuple, index: int) -> list:
+        """The headers a chosen box's checks read: every light when the Lights box was chosen (the field check), every
+        flat and dark flat (the plan line sorts them by header), the first bias and dark, and the master file of a
+        box (the plan line). Any thread."""
+        heads = []
+        for i, box in enumerate(folders):
+            if not box:
+                continue
+            if i == 0:
+                frames = core.list_fits(box) if not os.path.isfile(box) else []
+                master = None
+            else:
+                frames, master = core.calibration_source(box)
+            heads += frames if (i == index == 0 or i in (1, 2)) else frames[:1]
+            if master:
+                heads.append(master)
+        return heads
+
+    def _after_frame_headers(self, then, key: str):
+        """2.4.0 (calfix check 5): a chosen box's checks run once the headers they read are in core's header cache,
+        read on a worker with the busy bar ("Lights folder: reading the frames' headers… 20 of 41"). No run lock: no
+        button greys under a click, and a newer pick of the same box replaces this one (its checks are then not run).
+        While a step runs the checks wait for it (as the typed-path timer does), as before they never ran inside one."""
+        index = self.PICK_BOX[key]
+        folders = self._header_folders()
+        gens = self.__dict__.setdefault("_pick_gen", {})
+        gens[key] = my = gens.get(key, 0) + 1
+        tok = self.busy_begin(f"{key} folder: reading the frames' headers…")
+
+        def progress(done, total):
+            if done == total or done % 10 == 0:
+                self.call_ui(self.busy_words, tok, f"{key} folder: reading the frames' headers… {done} of {total}")
+
+        def work():
+            try:
+                heads = self._box_header_list(folders, index)
+                if not core.headers_cached(heads):
+                    core.prefetch_headers(heads, progress=progress)
+            except Exception as exc:   # the checks read them as they go and say what is wrong
+                log_to_file(f"{key} folder: reading the frames' headers first failed ({type(exc).__name__}: {exc}).")
+            self.call_ui(lambda: self.after_idle(finish))
+
+        def finish():
+            self.busy_end(tok)
+            run_checks()
+
+        def run_checks():
+            if gens.get(key) != my or self._header_folders()[index] != folders[index]:
+                return   # a newer pick (or another path in the box) has its own read and checks
+            if getattr(self, "busy", False):
+                self.after(400, run_checks)
+                return
             then()
-        else:
-            self._read_light_headers_then(then, what)
+
+        threading.Thread(target=work, daemon=True).start()
 
     def _folder_job_cancel(self, key):
         jobs = self.__dict__.setdefault("_folder_jobs", {})
