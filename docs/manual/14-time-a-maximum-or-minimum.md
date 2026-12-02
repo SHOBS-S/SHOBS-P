@@ -124,7 +124,7 @@ The result text gives, for each extremum found that night:
 
 On the left plot, the red curve is the polynomial fit and the red line the adopted time. The blue dashed line is Kwee-van Woerden, the green dotted line Fourier, and the purple dash-dot line the predicted time C.
 
-Where does the error come from? SHOBS-P refits the polynomial 500 times with stretches of the night's own noise added, and allows for noise that lasts minutes (red noise). The error is never smaller than half the difference from the Fourier time (and, for a minimum, from Kwee-van Woerden). So if the methods disagree, the error says so. The night's own noise is what is left after a Fourier series at the star's period is taken out of the whole night; that is why the error needs a period, and why SHOBS-P finds one itself. Only when it has none at all is the error measured from the fit window alone, where it can be low by a factor of 2–3; the result then says so with a ⚠ (above). (The details are for the methods document, planned.)
+Where does the error come from? SHOBS-P refits the polynomial 500 times with stretches of the night's own noise added, and allows for noise that lasts minutes (red noise). From 2.4.0 the error is never smaller than half the **spread of all three methods** (the polynomial, Kwee-van Woerden and the Fourier series, for a maximum as well as a minimum; before, KvW counted only for a minimum). So if the methods disagree, the error says so: on GSC 03308-00462 one night the polynomial's own error was 0.85 min while the three methods spread over about 3.7 min, and the error is now about 1.9 min. The night's own noise is what is left after a Fourier series at the star's period is taken out of the whole night; that is why the error needs a period, and why SHOBS-P finds one itself. Only when it has none at all is the error measured from the fit window alone, where it can be low by a factor of 2–3; the result then says so with a ⚠ (above). (The details are for the methods document, planned.)
 
 **Errors from before 2.4.0.** A time measured in 2.3 with **Period** or **Epoch** empty had no period for its error, and its ± is probably 2–3 times too small (GSC 03308-00462, 13–14 Nov 2026: ± 1.4 min without a period, ± 3 to 4 min with one). The saved-times list marks such a row: *(timed without a period: ± may be 2-3× too small; measure again)*. Measure that night again and save; the new row replaces the old one. Errors measured in 2.4.0 can also differ a little from 2.3's for the same night, because the period is now fitted to the night.
 
@@ -149,6 +149,14 @@ by itself, so the file stays a record of what was used. So a CSV started in 2.3 
 the saved times' elements holds O − C columns against two sets of elements. The window does not mix them: the list and
 the diagram work every row out again against the elements in the boxes. If you analyse the CSV elsewhere, use the time
 columns (`hjd`, `bjd_tdb`) with one set of elements, not the stored `o_c_min` column.
+
+**One set of elements per star (2.4.0).** When you press **Save** with a Period and Epoch in the boxes that differ
+from the elements the star's saved times already use, SHOBS-P asks first: **Restate all against these elements**
+(the new time is saved, and every saved time of the star is worked out again against the boxes, as **Store O−C** below
+does, with the file as it was kept as a backup), or **Save on the file's elements** (when the file holds one set: the
+new time's O − C is worked out against that set instead), or **Cancel**. With the boxes empty and one set in the file,
+the new time's O − C is worked out against the file's set. So a new row can no longer land on VSX's elements beside
+rows on your own.
 
 **Store O−C of all saved times with these elements** (from 2.4.0; the button under the elements, greyed until the
 Period and Epoch boxes are filled and the star has saved times) puts the file on one set of elements when you want

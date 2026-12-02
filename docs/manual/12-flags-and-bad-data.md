@@ -163,6 +163,14 @@ After a meridian flip, the camera sees the field rotated by 180°. Each star now
 
 SHOBS-P finds the flip in each night (from the frames' ROTATOR or PIERSIDE header, or from the image itself) and rings points after the flip with **○** in the light curve. With ROTATOR readings, camera angles within 10° of each other count as one pier side (30° and 37° are one side, 210° and 217° the other), since the angle a solve or the camera software reports can wander a few degrees from night to night without the camera being turned. The **Flip/re-center step** column shows each night's step, with ⚠ when it is large.
 
+**On a variable star (Variables mode, 2.4.0)** the step is measured on the **check star**, not on the target: the
+check is reduced against the same comps, so it carries the same instrument step but none of the target's own changes
+(a pulsation at its minimum right after a re-center read as a step of +0.045 ⚠ on GSC 03308-00462 30 Nov). The cell
+then says *(check)*, for example *re-center +0.007 (check)*. On a night without a check star the target's step is
+kept only when a straight-line fit on each side, read right at the boundary, agrees with it; otherwise the cell says
+*(not constrained)*, with no ⚠, the night is not held back from the auto-save for it, and **Line up flip/re-center
+only** leaves that part where it is.
+
 You have three ways to take steps out. Each is a checkbox on the Output page. They affect the plots, the period search and **Export…** files. They do not change the stored points or the AAVSO report.
 
 - **Line up flip/re-center only (keep nights)** shifts the after-flip part of each night to match its before-flip part, and the part after each re-center to match the part before it (see "A re-center without a flip" below). Night-to-night changes are kept. Use it for one night, or when flips happen at different times each night.

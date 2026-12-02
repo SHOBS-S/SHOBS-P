@@ -258,7 +258,7 @@ class TestApp(unittest.TestCase):
         self.assertIn('text="Line up flip/re-center only (keep nights)"', src)
         self.assertNotIn('"Line up flip only (keep nights)"', src)
         self.assertIn('("flip", "Flip/re-center step", 130)', src)
-        self.assertIn("core.align_steps(obs_list, list(mag), flip_steps)", src)
+        self.assertIn("core.align_steps(obs_list, list(mag), core.constrained_steps(flip_steps))", src)   # 9a
         self.assertIn("self._mark_recenters(night_points)", src)
         self.assertLess(src.index("self._mark_rotator_excursion(night_points)\n"),
                         src.index("self._mark_recenters(night_points)"))   # the flip is known first

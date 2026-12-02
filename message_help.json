@@ -257,6 +257,30 @@
   {
    "section": "Input",
    "patterns": [
+    "APASS J024812.2+505255 from the position in its name (not known to SIMBAD or VSX): RA … h, Dec …°",
+    "from the solved image's catalogs",
+    "from the position typed (SIMBAD and VSX were not asked)"
+   ],
+   "todo": "Nothing. For an AAVSO report the star needs an AUID (VSX)."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "RA '…' is not a time in hours (type 2.80339 or 02 48 12.2).",
+    "Dec '…' is not an angle in degrees (type 50.88194 or +50 52 55)."
+   ],
+   "todo": "Type it in either form; a sexagesimal entry becomes the decimal when you leave the box."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "'…' is not a number where one is needed. Check the boxes on the Input and Photometry pages (…)."
+   ],
+   "todo": "Fix the box named; RA and Dec may be typed either way."
+  },
+  {
+   "section": "Input",
+   "patterns": [
     "Could not read the first light: …. Check the file opens in another program, set it aside if it is damaged, then press Scan folders again.",
     "Could not read the first light (…): press Scan folders."
    ],
@@ -878,6 +902,35 @@
     "… cannot tell whether it summed … or averaged …"
    ],
    "todo": "Nothing. When SHOBS-P cannot tell and the Transit fit's χ²ν is well under 1, the camera averaged. See 7. Calibrate."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Suggested comps marked: Comp 1 = …; Comp 2 = …; Check = …. Run photometry when ready."
+   ],
+   "todo": "Run photometry."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "No check star suggested: no other star tonight is steady, near the target in brightness and colour, isolated, inside the frame edge all night and below the linear limit with room to spare. …"
+   ],
+   "todo": "Pick a check star by hand, or leave Check empty."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Watch stars put back on their sky positions (their spots had strayed from the star): … (75 px)."
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Gaia DR3 (ESA archive): the Gaia ESA archive answered with a web page, not data (closed for maintenance, or busy)",
+    "… is busy (too many requests); try again in a few minutes"
+   ],
+   "todo": "Nothing; Solve again later for the archive's GSPC magnitudes."
   },
   {
    "section": "Photometry",
@@ -2314,6 +2367,20 @@
     "… higher: check that the profile is for this camera's gain and offset setting"
    ],
    "todo": "Nothing when they agree. When they differ, check the camera's gain and offset settings that night, and the profile in SHOBS-FLUX."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Flip/re-center step"
+   ],
+   "todo": "Nothing; add a check star to measure steps on a variable. See 12. Flags and bad data."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "The times of … already saved in … are against other elements than the ones in the boxes … Restate all / Save on the file's elements / Cancel"
+   ],
+   "todo": "Restate all to move every saved time to the boxes' elements (a backup is kept), or Save on the file's elements. See 14."
   },
   {
    "section": "Output, Variables mode",

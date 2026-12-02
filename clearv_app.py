@@ -80,6 +80,29 @@ except ImportError:
     FigureCanvasTkAgg = None
     Figure = None
 
+# 2.4.0 step 9a (the ~1.2 s "UI thread slow" pause in the first minute after start, 29 Nov): the pages are stacked
+# (place + lift), so every page's plots counted as on screen, and each one redrew on every resize while the window
+# was being laid out: ~16 redraws of plots nobody could see in one idle pass (~0.9 s here, more on Windows). A plot on
+# a page that is not the one shown now waits: its redraw is kept and done when its page is shown.
+_HIDDEN_CANVAS = None          # set by the App: widget -> True when it sits on a page that is not shown
+_STALE_CANVASES: list = []     # canvases whose redraw waits for their page
+if FigureCanvasTkAgg is not None and not getattr(FigureCanvasTkAgg, "_shobs_lazy", False):
+    _tk_draw_idle = FigureCanvasTkAgg.draw_idle
+
+    def _draw_idle_when_shown(self):
+        gate = _HIDDEN_CANVAS
+        try:
+            if gate is not None and gate(self.get_tk_widget()):
+                if self not in _STALE_CANVASES:
+                    _STALE_CANVASES.append(self)
+                return
+        except Exception:
+            pass
+        _tk_draw_idle(self)
+
+    FigureCanvasTkAgg.draw_idle = _draw_idle_when_shown
+    FigureCanvasTkAgg._shobs_lazy = True
+
 
 APP_TITLE = "Shiloh Hill Observatory – Photometry (SHOBS-P)"
 APP_VERSION = "2.4.0"
@@ -222,6 +245,23 @@ def name_core(text) -> str:
     return key
 
 
+def plain_error(exc) -> str:
+    """2.4.0 step 9a (John 1 Dec: a raw "could not convert string to float: '02 48 12.2'" box): Python's own words
+    never reach a message box. SHOBS-P's own ValueErrors are plain sentences already and pass unchanged; Python's
+    are turned into one that names the value and says to check the boxes."""
+    import re
+    text = str(exc).strip()
+    m = re.match(r"could not convert string to float: '(.*)'$", text) or re.match(
+        r"invalid literal for int\(\) with base 10: '(.*)'$", text)
+    if m:
+        return (f"'{m.group(1)}' is not a number where one is needed. Check the boxes on the Input and Photometry "
+                "pages (RA and Dec may be typed as hours/degrees or as 02 48 12.2 / +50 52 55).")
+    if not text or isinstance(exc, (KeyError, IndexError, AttributeError, TypeError, ZeroDivisionError)):
+        return ("Something went wrong inside SHOBS-P (" + type(exc).__name__ + "). The details are in the Log "
+                "(Help, Open the log file); please send them to SHOBS.")
+    return text
+
+
 def designation_coords(text):
     """2.2.14 (item 14): RA/Dec (degrees) from a J-designation such as "APASS J231144.7+570632" or "2MASS
     J23114470+5706321"; None when the name carries no coordinates. Accurate to about a second of arc."""
@@ -240,6 +280,13 @@ def designation_coords(text):
         return None
     return ra, dec
 
+
+# 2.4.0 step 9a: a watch star's night this much fainter (mag) than the median of its other nights is a wrong spot
+# (sky or a faint neighbour), not the star: left out of its light curve (needs 3 nights or more to judge).
+WATCH_FAINT_NIGHT_MAG = 2.5
+# 2.4.0 step 9a: a watch star whose spot on the image is this many apertures from where its sky position falls (on
+# a solved frame) is put back on its sky position before the run.
+WATCH_STRAY_APERTURES = 2.0
 
 # Labels the field scan gives the marked stars (and the 2.2.4 and older names).
 MARKED_LABELS = ("Target", "Check", "Comp", "Comp 2") + tuple(f"Comp {i}" for i in range(1, MAX_COMPS + 1))
@@ -2455,6 +2502,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.field_check_text.set("Variable-star check: Solve to check the field against VSX and SIMBAD.")
         self.scan_marks = []
         self.suggested_comps = []
+        self.suggested_check = None   # 2.4.0 step 9a (#120): the survey's best check star (CK)
         self.masters = None
         self.masters_binning = None
         self.calibrated = None
@@ -2480,6 +2528,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.spare_marks = []
         self.scan_excluded = []
         self.suggested_comps = []
+        self.suggested_check = None   # 2.4.0 step 9a (#120): the survey's best check star (CK)
         self._photo_view = None
         self._photo_drawn_shape = None
         self.watch_xy = {}
@@ -3019,7 +3068,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if not getattr(self, "_on_credits", False):
             self._before_credits = getattr(self, "current_step", 0)
         self._on_credits = True
-        self.credits_page.lift()
+        self._raise_page(self.credits_page)
         for i, btn in enumerate(self.step_buttons):
             btn.configure(text=f"    {i + 1}   {STEPS[i]}")
 
@@ -3059,6 +3108,45 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                          + core.credits_text())   # 2.2.18 (item 15)
             self.status.set(f"Wrote {path}")
 
+    def _raise_page(self, frame):
+        """2.4.0 step 9a: bring a page to the top of the stack, remember it as the page shown, and redraw the plots on
+        it that waited while it was hidden (_draw_idle_when_shown)."""
+        global _HIDDEN_CANVAS
+        frame.lift()
+        self._shown_page = frame
+        _HIDDEN_CANVAS = self._canvas_hidden   # the newest window's pages (tests make many)
+        for canvas in list(_STALE_CANVASES):
+            try:
+                widget = canvas.get_tk_widget()
+                if not widget.winfo_exists():
+                    _STALE_CANVASES.remove(canvas)
+                    continue
+                if not self._canvas_hidden(widget):
+                    _STALE_CANVASES.remove(canvas)
+                    canvas.draw_idle()
+            except Exception:
+                try:
+                    _STALE_CANVASES.remove(canvas)
+                except ValueError:
+                    pass
+
+    def _canvas_hidden(self, widget) -> bool:
+        """2.4.0 step 9a: True when the widget is on one of the stacked pages and that page is not the one shown (a
+        plot in its own window, or before any page was shown, is never hidden)."""
+        shown = getattr(self, "_shown_page", None)
+        pages = getattr(self, "pages", None)
+        if shown is None or pages is None:
+            return False
+        w = widget
+        for _ in range(60):
+            parent = getattr(w, "master", None)
+            if parent is None:
+                return False
+            if parent is pages:
+                return w is not shown
+            w = parent
+        return False
+
     def show_step(self, index: int):
         if index != STEP_BLINK:
             self._leave_blink_page()   # 2.4.0 (#112): playback never runs on behind another page
@@ -3070,12 +3158,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if hasattr(self, "back_to_transit"):
             self.back_to_transit.pack_forget()
         if index == STEP_OUTPUT and self.mode_key == "discovery":
-            self.discovery_page.lift()
+            self._raise_page(self.discovery_page)
         elif index == STEP_OUTPUT and self.mode_key == "transits":
-            self.transit_page.frame.lift()
+            self._raise_page(self.transit_page.frame)
             self.transit_page.refresh(shown=True)
         else:
-            self.page_frames[index].lift()
+            self._raise_page(self.page_frames[index])
         if index == STEP_PHOTO:
             self._update_aperture_state()   # 2.2.19 (#41): a loaded or closed series changes what was measured
             try:   # 2.3.0 (#54): the Stack row follows the series and the Input page (a planet or period typed since)
@@ -5767,10 +5855,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.name_row.grid_remove()
         self.ra_sexa = StringVar(value="")
         self.dec_sexa = StringVar(value="")
-        self._field(target, 2, "RA (hours)", self.ra_hours)
+        ra_box = self._field(target, 2, "RA (hours)", self.ra_hours)
         ttk.Label(target, textvariable=self.ra_sexa, style="Card.TLabel", width=17).grid(row=2, column=2, sticky=W,
                                                                                           padx=(8, 0))
-        self._field(target, 3, "Dec (degrees)", self.dec_deg)
+        dec_box = self._field(target, 3, "Dec (degrees)", self.dec_deg)
         ttk.Label(target, textvariable=self.dec_sexa, style="Card.TLabel", width=17).grid(row=3, column=2, sticky=W,
                                                                                            padx=(8, 0))
         ttk.Label(target, text="J2000 frame, proper motion to today", style="Hint.TLabel").grid(
@@ -5791,12 +5879,17 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         ttk.Label(fg, text="These lights have no plate solution or pointing in their FITS headers. Type roughly where "
                            "the frame points (a few arcminutes off is fine) so the field can be solved.",
                   style="Hint.TLabel", wraplength=560, justify=LEFT).grid(row=0, column=0, columnspan=3, sticky=W)
-        self._field(fg, 1, "RA (hours)", self.ra_hours)
+        fra_box = self._field(fg, 1, "RA (hours)", self.ra_hours)
         ttk.Label(fg, textvariable=self.ra_sexa, style="Card.TLabel", width=17).grid(row=1, column=2, sticky=W, padx=(8, 0))
-        self._field(fg, 2, "Dec (degrees)", self.dec_deg)
+        fdec_box = self._field(fg, 2, "Dec (degrees)", self.dec_deg)
         ttk.Label(fg, textvariable=self.dec_sexa, style="Card.TLabel", width=17).grid(row=2, column=2, sticky=W, padx=(8, 0))
         fg.columnconfigure(1, weight=1)
         self.ra_hours.trace_add("write", lambda *_: self._update_sexagesimal())
+        # 2.4.0 step 9a: sexagesimal is fine in these boxes; it becomes the decimal on leaving the box or Enter
+        for box_, var_, which_ in ((ra_box, self.ra_hours, "ra"), (fra_box, self.ra_hours, "ra"),
+                                   (dec_box, self.dec_deg, "dec"), (fdec_box, self.dec_deg, "dec")):
+            for ev_ in ("<FocusOut>", "<Return>", "<KP_Enter>"):
+                box_.bind(ev_, lambda e, v=var_, w=which_: self._radec_box_tidy(v, w), add="+")
         self.dec_deg.trace_add("write", lambda *_: self._update_sexagesimal())
         self.star_id.trace_add("write", lambda *_: self._update_name_hint())
 
@@ -6127,7 +6220,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         different = False
         if p.get("ra") is not None and self.ra_hours.get().strip() and self.dec_deg.get().strip():
             try:
-                sep = core.sky_separation_arcsec(float(self.ra_hours.get()) * 15.0, float(self.dec_deg.get()),
+                sep = core.sky_separation_arcsec(self._ra_h() * 15.0, self._dec_d(),
                                                  p["ra"], p["dec"])
                 different = sep > 60.0
             except (TypeError, ValueError):
@@ -6450,10 +6543,38 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         except Exception:
             return p
 
+    def _ra_h(self) -> float:
+        """2.4.0 step 9a: the RA box in decimal hours, typed as hours or sexagesimal ('02 48 12.2'). ValueError (a
+        plain sentence) when it is neither, as float() raised before."""
+        return core.parse_ra_hours(self.ra_hours.get())
+
+    def _dec_d(self) -> float:
+        """2.4.0 step 9a: the Dec box in degrees, typed as degrees or sexagesimal ('+50 52 55')."""
+        return core.parse_dec_deg(self.dec_deg.get())
+
+    def _radec_box_tidy(self, var, which: str):
+        """2.4.0 step 9a: a sexagesimal RA/Dec typed in the Input page box is rewritten as the decimal the box shows
+        (when the box is left or Enter is pressed), so every later reader and the series file see the same number.
+        A box that is neither is left as typed; the plain sentence goes to the status line."""
+        text = str(var.get()).strip()
+        if not text:
+            return
+        try:
+            value = core.parse_ra_hours(text) if which == "ra" else core.parse_dec_deg(text)
+        except ValueError as exc:
+            self.status.set(f"\u26a0 {exc}.")
+            return
+        try:
+            float(text)
+            return   # already decimal: left exactly as typed
+        except ValueError:
+            pass
+        var.set(f"{value:.6f}" if which == "ra" else f"{value:+.5f}")
+
     def target_radec_deg(self, planet: dict | None = None) -> tuple[float, float]:
         """Target RA/Dec in degrees: the Input page's, else the planet lookup's."""
         try:
-            return float(self.ra_hours.get()) * 15.0, float(self.dec_deg.get())
+            return self._ra_h() * 15.0, self._dec_d()
         except (TypeError, ValueError):
             pass
         p = planet or self.planet_info or {}
@@ -6477,11 +6598,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def _update_sexagesimal(self):
         try:
-            self.ra_sexa.set(core.sexagesimal_ra(float(self.ra_hours.get())))
+            self.ra_sexa.set(core.sexagesimal_ra(self._ra_h()))
         except (TypeError, ValueError):
             self.ra_sexa.set("")
         try:
-            dec = float(self.dec_deg.get())
+            dec = self._dec_d()
             self.dec_sexa.set(core.sexagesimal_dec(dec) if -90 <= dec <= 90 else "")
         except (TypeError, ValueError):
             self.dec_sexa.set("")
@@ -6528,6 +6649,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.clear_mark(role, redraw=False)
         self.star_bands = {}
         self.suggested_comps = []
+        self.suggested_check = None   # 2.4.0 step 9a (#120): the survey's best check star (CK)
         self._tonight_aliases = {}   # step 4 review (S5): the old field's catalog names are not aliases of the next
         # 2.2.16 (item 11): the rest of the old field (15 Oct: a stale "✓ Comp 5 … Marker at (747, 169)" showed with
         # no marker, and TOI-2046's comp names went into HD 219134's series).
@@ -7454,7 +7576,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         f"{'s' if n != 1 else ''} marked or named"), True
             return "", False
         try:
-            a = (float(self.ra_hours.get()) * 15.0, float(self.dec_deg.get()))
+            a = (self._ra_h() * 15.0, self._dec_d())
             b = (float(ra_hours) * 15.0, float(dec_deg))
         except (TypeError, ValueError):
             a = b = None
@@ -7469,7 +7591,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if self.mode_key == "discovery" or not header:
             return
         try:
-            t_ra, t_dec = float(self.ra_hours.get()) * 15.0, float(self.dec_deg.get())
+            t_ra, t_dec = self._ra_h() * 15.0, self._dec_d()
         except (TypeError, ValueError):
             return
         wcs = core.header_wcs(header)
@@ -7548,7 +7670,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if self.mode_key == "discovery" or not lights:
             return None
         try:
-            target = (float(self.ra_hours.get()) * 15.0, float(self.dec_deg.get()))
+            target = (self._ra_h() * 15.0, self._dec_d())
         except (TypeError, ValueError):
             target = None
         name = self.star_id.get().strip()
@@ -7777,6 +7899,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return   # 2.4.0 fit-in F2 (m096): Look up again is greyed with no Star ID; a silent backstop
         self._last_lookup_name = name
         self._drop_target_findings()   # 2.4.0 cleanup (K+): the last target's "not in these frames" findings go
+        typed = core.parse_coordinates(name)
+        if typed is not None:
+            # 2.4.0 step 9a (John 1 Dec): an RA/Dec typed as the Star ID is the target's position as it stands (no
+            # SIMBAD/VSX question about a position)
+            self._lookup_done(self._found_from_position(name, typed[0], typed[1], "the position typed"), None, name,
+                              quiet)
+            return
         self._lookup_busy_start("star", name, "SIMBAD and VSX")   # 2.2.19 (nit); 2.2.20 (item 3): the busy bar
 
         def work():
@@ -7798,6 +7927,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self._auto_lookup()
             return
         self._lookup_busy_stop("star", name=name, soon=True)   # 2.2.20 (item 3): the planets step keeps the bar
+        if error is not None:
+            # 2.4.0 step 9a (John 1 Dec: 'APASS J024812.2+505255' -> "Could not find", yet the solved frame's own
+            # catalog labels that star by that name): SIMBAD/VSX do not know it (or did not answer), so the solved
+            # image's catalogs by name, then the position a J-designation carries
+            alt = self._position_for_name(name)
+            if alt is not None:
+                if self._lookup_no_answer(error):
+                    alt["note"] = "SIMBAD and VSX did not answer"
+                found, error = alt, None
         if error is not None:
             if self._lookup_no_answer(error):
                 # 2.2.19 (nit): SIMBAD/VSX did not answer: on the busy line and the status bar, no error box.
@@ -7852,6 +7990,28 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.log(f"{found['name']}: {cache_note}", keep_status=True)   # 2.3.6 (x089): the Log, not the status line
         # 2.2.15 (GitHub #3): the image was solved before the lookup answered: put the Target marker on it now.
         self._try_auto_target("lookup")
+
+    def _found_from_position(self, name: str, ra: float, dec: float, how: str) -> dict:
+        """2.4.0 step 9a: a lookup answer made from a position (typed, a catalog star of the solved image, or the
+        position a J-designation carries): no period, no AUID, not in VSX."""
+        return {"name": name, "ra_hours": float(ra) / 15.0, "dec_deg": float(dec), "source": how,
+                "note": "SIMBAD and VSX were not asked" if how == "the position typed" else
+                "not known to SIMBAD or VSX", "in_vsx": False}
+
+    def _position_for_name(self, name: str):
+        """2.4.0 step 9a: a name SIMBAD/VSX do not know, placed from what this session knows: a star of the solved
+        image's merged catalogs by that name, else the position written in a J-designation. None when neither."""
+        try:
+            star = self._chart_star_named(name) if self.chart_placed else None
+        except Exception:
+            star = None
+        if star is not None and star.get("ra") is not None and star.get("dec") is not None:
+            return self._found_from_position(name, star["ra"], star["dec"], "the solved image's catalogs")
+        pos = core.parse_position(name)
+        if pos is not None:
+            return self._found_from_position(name, pos[0], pos[1], "the position in its name" if pos[2] == "name"
+                                             else "the position typed")
+        return None
 
     def _scan_folders_pressed(self):
         """The Scan folders button: the frames' headers are read on a worker first (busy bar), then the checks."""
@@ -11413,7 +11573,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             # Always debayer the calibrated mosaic, so changing the channel and applying again is safe.
             mono = core.debayer(self.calibrated, self.pattern.get(), self.debayer_mode.get())
         except Exception as exc:
-            messagebox.showerror(APP_TITLE, str(exc))
+            messagebox.showerror(APP_TITLE, plain_error(exc))
             return
         # The shape of the image the markers were placed on (not self.preview, which already holds the new
         # calibrated mosaic here).
@@ -11432,6 +11592,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.chart_placed = []
         self.chart_solution = None
         self.suggested_comps = []
+        self.suggested_check = None   # 2.4.0 step 9a (#120): the survey's best check star (CK)
         self._seq_names = set()
         self._photo_view = None
         self._photo_drawn_shape = None
@@ -12052,7 +12213,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         try:
             if self.mode_key == "discovery" or self.preview is None or self._radec_is_fill():
                 return
-            ra, dec = float(self.ra_hours.get()) * 15.0, float(self.dec_deg.get())
+            ra, dec = self._ra_h() * 15.0, self._dec_d()
             header = self.preview_header or {}
             point = core.header_pointing_j2000(header)
             if point is None or not (math.isfinite(ra) and math.isfinite(dec)):
@@ -12090,7 +12251,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 or self.preview is None or not self.preview_is_debayered or self._radec_is_fill()):
             return False
         try:
-            ra, dec = float(self.ra_hours.get()) * 15.0, float(self.dec_deg.get())
+            ra, dec = self._ra_h() * 15.0, self._dec_d()
         except (TypeError, ValueError):
             return False
         if not (math.isfinite(ra) and math.isfinite(dec)):
@@ -12184,7 +12345,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         """2.2.19 (r2: M1): the target a frame search belongs to: (reference frame, RA deg, Dec deg) from the RA/Dec
         boxes, rounded; None when the boxes hold no target position."""
         try:
-            ra, dec = float(self.ra_hours.get()) * 15.0, float(self.dec_deg.get())
+            ra, dec = self._ra_h() * 15.0, self._dec_d()
         except (TypeError, ValueError, AttributeError):
             return None
         if not (math.isfinite(ra) and math.isfinite(dec)) or self._radec_is_fill():
@@ -13236,7 +13397,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         """2.2.14 (item 19): the planet in the Planet box orbits the Input page's target (by position, else by name)."""
         try:
             if planet.get("ra") is not None and self.ra_hours.get().strip() and self.dec_deg.get().strip():
-                return core.sky_separation_arcsec(float(self.ra_hours.get()) * 15.0, float(self.dec_deg.get()),
+                return core.sky_separation_arcsec(self._ra_h() * 15.0, self._dec_d(),
                                                   float(planet["ra"]), float(planet["dec"])) < 60.0
         except (TypeError, ValueError, KeyError):
             pass
@@ -14162,6 +14323,17 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     self.photo_ax.annotate(f"S{k + 1}", (x, y), xytext=(SUGGEST_RING_MS * 0.55, -SUGGEST_RING_MS * 0.55),
                                            textcoords="offset points", color=SUGGEST_COLOR, fontsize=9,
                                            fontweight="bold", ha="left", va="top", zorder=4)
+            ck = getattr(self, "suggested_check", None)
+            if ck is not None and self.check_xy is None and not any(
+                    math.hypot(ck[2] - t[0], ck[3] - t[1]) < 2.0 for t in taken):
+                # 2.4.0 step 9a (#120): the survey's best check star: a thick ring in the Check colour, labeled CK
+                self.photo_ax.plot(ck[2], ck[3], marker="o", mfc="none", mec=PICK_COLORS["check"],
+                                   ms=SUGGEST_RING_MS, mew=SUGGEST_RING_MEW, ls="none", alpha=0.95, zorder=4)
+                if self.show_labels.get():
+                    self.photo_ax.annotate("CK", (ck[2], ck[3]), xytext=(SUGGEST_RING_MS * 0.55,
+                                                                          -SUGGEST_RING_MS * 0.55),
+                                           textcoords="offset points", color=PICK_COLORS["check"], fontsize=9,
+                                           fontweight="bold", ha="left", va="top", zorder=4)
         self._photo_hover_sets = self._photo_hover_data(img.shape)
         self._photo_hover_annots = {}
         self._photo_hover_key = None
@@ -14348,6 +14520,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             items.append(("◎", "Aperture and sky ring", "#7a7a7a"))
         if self.suggested_comps and self.mode_key != "discovery" and self._overlay("suggested"):
             items.append(("◯", "Suggested comp S1… (thick ring)", "#2ca02c"))   # 2.2.19 (#15)
+        if getattr(self, "suggested_check", None) is not None and self.mode_key != "discovery" \
+                and self._overlay("suggested") and self.check_xy is None:
+            items.append(("◯", "Suggested check star CK (thick ring)", PICK_COLORS["check"]))   # 2.4.0 step 9a (#120)
         if self.spare_marks and self._overlay("spares"):
             items.append(("◇", "Spare comp", "#4fb3e0"))
         if self.watch_xy:
@@ -14752,10 +14927,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                           f"\npixel ({x:.1f}, {y:.1f})" for x, y, name in self.spare_marks], 1.0))
         if self.suggested_comps and self.mode_key != "discovery" and self._overlay("suggested"):
             # 2.2.19 (#15): hovering a thick ring says it is suggested comp S1 …
-            lines = self._suggested_lines()[1:]
+            lines = self._suggested_lines()[1:1 + len(self.suggested_comps)]   # (9a: a CK line may follow)
             sets.append((self.photo_ax, np.array([m[2] for m in self.suggested_comps]),
                          np.array([m[3] for m in self.suggested_comps]),
                          [f"Suggested comp {line}\npick Comps and click it to use it" for line in lines], 1.5))
+        ck = getattr(self, "suggested_check", None)
+        if ck is not None and self.mode_key != "discovery" and self._overlay("suggested") and self.check_xy is None:
+            # 2.4.0 step 9a (#120)
+            sets.append((self.photo_ax, np.array([ck[2]]), np.array([ck[3]]),
+                         [f"Suggested check star CK = {ck[0]}\n{getattr(self, 'suggested_check_note', '')}\n"
+                          "Use suggested comps loads it into Check (or pick Check and click it)"], 1.5))
         stars = [(x, y, st) for x, y, st in self.chart_placed if 0 <= x < w and 0 <= y < h
                  and self._overlay("variables" if st.get("variable") else "catalog")]
         if stars:
@@ -15426,6 +15607,37 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
         threading.Thread(target=work, daemon=True).start()
 
+    def _target_box_enter(self):
+        """2.4.0 step 9a (John 1 Dec: typed RA/Dec + Enter in the Photometry Target box placed no marker): a name or
+        RA/Dec in the Target box + Enter puts the Target marker on it. A position (typed, a star of the solved
+        image's catalogs by name, a J-designation's own) fills the Input page RA/Dec in decimal and places the
+        marker; any other name is looked up at SIMBAD/VSX as Look up does (the marker follows when it answers)."""
+        text = self.star_id.get().strip()
+        if not text or self.mode_key == "discovery" or self.busy:
+            return
+        if self.target_xy is not None:
+            self.status.set(f"The Target is already marked ({self.star_id.get().strip() or 'here'}): \u2715 clears "
+                            "the marker, then Enter places it from the name or RA/Dec.")
+            return
+        if self.preview is None or not self.preview_is_debayered:
+            self.status.set(f"Calibrate first, so {text} can be found on the image.")
+            return
+        found = self._position_for_name(text)
+        if found is None:
+            if not self.chart_solution:
+                self._slot_not_solved(text)
+                return
+            self._last_lookup_name = None
+            self.lookup_star()   # SIMBAD/VSX; _lookup_done places the marker (_try_auto_target)
+            return
+        self._last_lookup_name = text
+        self._lookup_done(found, None, text, False)   # fills RA/Dec (decimal) and places the marker
+        if self.target_xy is None and self.chart_solution:
+            self.status.set(f"{text} ({core.radec_colons(found['ra_hours'] * 15.0, found['dec_deg'])}) could not be "
+                            "placed on this image: see the Log. Click the star to mark it by hand.")
+        elif not self.chart_solution:
+            self._slot_not_solved(text)
+
     def _slot_retyped(self, role: str, text: str) -> bool:
         """2.4.0 fit-in F4 (#64 item 3, m336; nit of 5 Nov; RESULTS-CHANGING for that comp's V): a name typed over
         a slot that already has a marker. Before, Enter only changed the label: the marker and the magnitude stayed
@@ -16085,7 +16297,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 return None
             return bool(np.isfinite(px) and np.isfinite(py) and -0.5 <= px < w - 0.5 and -0.5 <= py < h - 0.5)
         try:
-            target_on = lands(float(self.ra_hours.get()) * 15.0, float(self.dec_deg.get()))
+            target_on = lands(self._ra_h() * 15.0, self._dec_d())
         except (TypeError, ValueError):
             target_on = None
         if target_on:
@@ -16150,6 +16362,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.variable_marks = []
         self.spare_marks = []
         self.suggested_comps = []
+        self.suggested_check = None   # 2.4.0 step 9a (#120): the survey's best check star (CK)
         self._comps_under_token = None   # review (S5): moved-out comps get their spare marks again after the solve
         self._auto_solved_for = None
         self.log("Series loaded on an image already solved: solving it again to place the target and the series' "
@@ -16696,6 +16909,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             widgets.append(w)
             w = ttk.Entry(stars, textvariable=name_var, width=30)
             w.grid(row=r, column=1, sticky="ew", pady=(4, 0))
+            if role == "target":
+                # 2.4.0 step 9a (John 1 Dec): the Target box takes a name or RA/Dec + Enter too, as the Comp boxes say
+                w.bind("<Return>", lambda e: self._target_box_enter())
+                w.bind("<KP_Enter>", lambda e: self._target_box_enter())
             if role != "target":
                 # 2.4.0 step 4 (#72): hover: the star's other names and every catalog magnitude with its source
                 self._add_tooltip(w, lambda k=role: self._slot_hover(k))
@@ -16739,10 +16956,19 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         ttk.Label(stars, textvariable=self.suggest_text, style="Good.TLabel", wraplength=text_wrap_px(stars, 62),
                   justify=LEFT).grid(
             row=3 + 2 * len(rows), column=0, columnspan=4, sticky=W, pady=(6, 0))
+        # 2.4.0 step 9a (#120, Tessa's request; John 1 Dec: a button, not auto-fill): one press marks S1-S4 as the
+        # comps and CK as the check, in empty boxes only
+        use_row = ttk.Frame(stars, style="Card.TFrame")
+        use_row.grid(row=4 + 2 * len(rows), column=0, columnspan=4, sticky=W, pady=(6, 0))
+        self.use_suggested_button = ttk.Button(use_row, text="Use suggested comps", command=self.use_suggested_comps)
+        self.use_suggested_button.pack(side=LEFT)
+        self.gate(self.use_suggested_button, self._use_suggested_why,
+                  tip="Marks the comp survey's S1-S4 as the comps and its CK star as the check, in empty boxes only "
+                      "(a star you marked yourself is never replaced).")
 
         # 2.4.0 step 4 (#56): shown only while a slot's new magnitude disagrees with the series'
         self.series_v_row = ttk.Frame(stars, style="Card.TFrame")
-        self.series_v_row.grid(row=4 + 2 * len(rows), column=0, columnspan=4, sticky=W, pady=(6, 0))
+        self.series_v_row.grid(row=5 + 2 * len(rows), column=0, columnspan=4, sticky=W, pady=(6, 0))
         ttk.Button(self.series_v_row, text="Series magnitudes…", command=self.series_v_dialog).pack(side=LEFT)
         ttk.Label(self.series_v_row, text="a catalog disagrees with the series: keep the series' value or use "
                                           "the new one", style="Hint.TLabel").pack(side=LEFT, padx=(8, 0))
@@ -16763,6 +16989,71 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             "Calibrate first (Calibrate page), so the star can be found on the image."), busy=False)
         ttk.Button(row, text="Remove selected", command=self._remove_selected_watch).pack(side=LEFT, padx=6)
         ttk.Button(row, text="Watch light curves…", command=self.show_watch).pack(side=RIGHT)
+
+    def _use_suggested_plan(self):
+        """2.4.0 step 9a (#120): what Use suggested comps would do now: [(role, name, x, y)] for the S stars and the
+        CK star not marked yet, each into the next empty box (Comp 1, 2 … in S order; Check for CK)."""
+        marked = [getattr(self, f"{r}_xy") for r in ("target",) + tuple(COMP_ROLES) + ("check",)]
+        marked = [m for m in marked if m is not None]
+
+        def is_marked(x, y):
+            return any(math.hypot(x - m[0], y - m[1]) <= 3.0 for m in marked)
+        empty = [r for r in COMP_ROLES if getattr(self, f"{r}_xy") is None and not getattr(self, f"{r}_name").get().strip()]
+        plan = []
+        for name, _dm, x, y in self.suggested_comps:
+            if is_marked(x, y) or not empty:
+                continue
+            plan.append((empty.pop(0), name, x, y))
+        ck = getattr(self, "suggested_check", None)
+        if ck is not None and self.check_xy is None and not self.check_name.get().strip() and not is_marked(ck[2], ck[3]):
+            plan.append(("check", ck[0], ck[2], ck[3]))
+        return plan
+
+    def _use_suggested_why(self) -> str:
+        """2.4.0 step 9a (#120): "" when Use suggested comps can load something, else why it is greyed."""
+        if self.mode_key == "discovery":
+            return "Discovery has no comps: the scan uses every star in the field."
+        if self.preview is None or self.target_xy is None:
+            return "Solve and mark the Target first: the comp survey then suggests comps (green rings S1-S4)."
+        try:
+            if self._series_no_survey():
+                return ("This series already has its comps (they are its record), so the comp survey does not run "
+                        "on it: the button is for starting a new reduction.")
+        except Exception:
+            pass
+        sc = getattr(self, "_survey_cache", None)
+        if getattr(self, "_suggest_waiting_survey", False) or (sc is not None and sc.get("state") == "loading"):
+            return "The comp survey is still reading the night's frames (busy bar): the button wakes up when it is done."
+        if not self.suggested_comps:
+            return "The comp survey has no comps to suggest here: pick comps by hand (see the Log for why)."
+        if not getattr(self, "_suggest_from_survey", False):
+            return ("These rings come from the catalogs only (the comp survey could not read the night), so they are "
+                    "not loaded by the button: pick the ones you want by hand.")
+        if not self._use_suggested_plan():
+            return "The suggested comps and check star are already marked, or every box is filled."
+        return ""
+
+    def use_suggested_comps(self):
+        """2.4.0 step 9a (#120, John 1 Dec 22:06): mark the comp survey's S1-S4 as Comp 1-4 and its CK star as the
+        Check, in one press. Empty boxes only: a box the user filled is never replaced; the catalog fallback is never
+        loaded (the button is greyed then)."""
+        if self._use_suggested_why():
+            return
+        plan = self._use_suggested_plan()
+        done = []
+        for role, name, x, y in plan:
+            try:
+                self._set_slot(role, (x, y), name)
+            except Exception:
+                traceback.print_exc()
+                continue
+            if getattr(self, f"{role}_xy") is not None:
+                done.append(f"{role_label(role)} = {name}")
+        self.update_star_panel()
+        self.refresh_preview()
+        if done:
+            self.log("Use suggested comps: " + "; ".join(done) + ".", keep_status=True)
+            self.status.set(f"\u2714 Suggested comps marked: " + "; ".join(done) + ". Run photometry when ready.")
 
     def _slot_key(self, role: str):
         """2.2.16 (item 8): a key was pressed in a comp/check name box; the change it makes is the user's typing."""
@@ -17215,6 +17506,40 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         " (click the missing ones with Watch)") + ".")
         self._refresh_watch_box()
 
+    def _watch_check_spots(self, radius: float):
+        """2.4.0 step 9a (HD 219134 12Nov26: after the reference moved to another frame, a watch aperture sat ~75 px
+        off its star all night): on a solved frame, each watch star with a sky position is checked against where that
+        position falls; one more than WATCH_STRAY_APERTURES apertures away is put back there (centered on its star)
+        and the Log says so. Nothing changes on an unsolved frame or for a star with no sky position."""
+        if not self.chart_solution or self.preview is None or not self.chart_placed:
+            return
+        if getattr(self, "_preview_foreign", "") or getattr(self, "_auto_solved_for", None) != getattr(
+                self, "_preview_token", 0):
+            return   # the solution is not this frame's (a new reference since): trust the carried spots
+        moved = []
+        for w in self.watch_list:
+            name = w.get("name")
+            xy = self.watch_xy.get(name)
+            if xy is None or w.get("ra") is None or w.get("dec") is None:
+                continue
+            try:
+                px, py = core.sky_to_pixel(float(w["ra"]), float(w["dec"]), self.chart_solution)
+            except Exception:
+                continue
+            if not (math.isfinite(px) and math.isfinite(py)):
+                continue
+            off = math.hypot(px - xy[0], py - xy[1])
+            if off <= WATCH_STRAY_APERTURES * max(float(radius), 1.0):
+                continue
+            hit = self._project_to_frame(float(w["ra"]), float(w["dec"]))
+            if hit is None:
+                continue
+            self.watch_xy[name] = hit
+            moved.append(f"{name} ({off:.0f} px)")
+        if moved:
+            self.log("Watch stars put back on their sky positions (their spots had strayed from the star): "
+                     + ", ".join(moved) + ".", keep_status=True)
+
     def _project_to_frame(self, ra: float, dec: float):
         """Pixel position of a sky position on the current frame (centered on the star), or None if off the frame."""
         try:
@@ -17265,6 +17590,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         coords = core.parse_coordinates(text)
         if coords is not None:
             self._add_watch_sky(f"watch {coords[0]:.4f} {coords[1]:+.4f}", coords[0], coords[1], "", announce=True)
+            return
+        pos = core.parse_position(text)
+        if pos is not None:
+            # 2.4.0 step 9a: a J-designation carries its own position (SIMBAD does not know "APASS J…" names)
+            self._add_watch_sky(text, pos[0], pos[1], "position from its name", announce=True)
             return
         tok = self.busy_begin(f"Looking up {text} at SIMBAD and VSX…")   # 2.2.20 (item 3)
 
@@ -17670,7 +18000,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             query = (pointing[0] / 15.0, pointing[1])
         if query is None:
             try:
-                query = (float(self.ra_hours.get()), float(self.dec_deg.get()))
+                query = (self._ra_h(), self._dec_d())
             except (TypeError, ValueError):
                 query = None
         if query is None:
@@ -17710,7 +18040,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             # 2.2.15 (review): remember what was filled, so a later solve does not take it for the target's RA/Dec.
             self._radec_filled = (self.ra_hours.get().strip(), self.dec_deg.get().strip()) if fill is query else None
         try:
-            target_radec = (float(self.ra_hours.get()) * 15.0, float(self.dec_deg.get()))
+            target_radec = (self._ra_h() * 15.0, self._dec_d())
         except (TypeError, ValueError):
             target_radec = None
         cone = query          # where the catalog is asked for stars
@@ -18179,10 +18509,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 return "not a number"
         try:
             ra_txt, dec_txt = self.ra_hours.get().strip(), self.dec_deg.get().strip()
-            if ra_txt and bad(self.ra_hours):
-                return f"RA '{ra_txt}' is not a number. Type it in hours (Input page), or press Look up again."
-            if dec_txt and bad(self.dec_deg):
-                return f"Dec '{dec_txt}' is not a number. Type it in degrees (Input page), or press Look up again."
+            # 2.4.0 step 9a: sexagesimal is accepted ('02 48 12.2'); only text that is neither stops the solve
+            for txt_, parse_, unit_ in ((ra_txt, core.parse_ra_hours, "hours"), (dec_txt, core.parse_dec_deg,
+                                                                                 "degrees")):
+                if txt_:
+                    try:
+                        parse_(txt_)
+                    except ValueError as why_:
+                        return f"{why_}. Type it in {unit_} (Input page), or press Look up again."
             if not has_wcs:
                 for key, label in (("focal_mm", "Focal length"), ("pixel_um", "Pixel size")):
                     why = box(key)
@@ -18756,7 +19090,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def _suggest_comps(self):
         """Labeled stars within about 1 mag of the target, not variable, not saturated, not crowded at the edge."""
         before = (self.suggested_comps, self._closest_dm, self._target_bv)   # Fable N2: kept while the drift is read
+        before_check = (getattr(self, "suggested_check", None), getattr(self, "suggested_check_note", ""),
+                        getattr(self, "_suggest_from_survey", False))
         self.suggested_comps = []
+        self.suggested_check = None   # 2.4.0 step 9a (#120): the survey's best check star (CK)
+        self.suggested_check_note = ""
+        self._suggest_from_survey = False   # 2.4.0 step 9a (#120): S1-S4 are the comp survey's (the button loads them)
         self._closest_dm = None
         self._target_bv = None
         if self.mode_key == "discovery" or self.target_xy is None or not self.chart_placed:
@@ -18782,6 +19121,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             # Re-review nit: only when they were made for this target on this frame (another frame or target: none).
             if getattr(self, "_suggest_for", None) == (self.target_xy, self.preview_path):
                 self.suggested_comps, self._closest_dm, self._target_bv = before
+                self.suggested_check, self.suggested_check_note, self._suggest_from_survey = before_check
             return
         lin = self._linear_limit()
         h, w = self.preview.shape
@@ -18856,6 +19196,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 core.catalog_bv(target_star) if target_star else None)
             self._closest_dm = min((abs(c[1] - t_inst) for c in cands), default=None)
             self.suggested_comps = []
+            self.suggested_check = None   # 2.4.0 step 9a (#120): the survey's best check star (CK)
             self.suggested_info = {}
             self._suggest_for = (self.target_xy, self.preview_path)
             self._suggest_waiting_survey = False
@@ -18867,6 +19208,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             # no "Suggested comps" line): only the busy bar. _survey_done suggests with the survey's set; the catalog
             # picks come only when the survey fails or reads fewer than 3 frames.
             self.suggested_comps = []
+            self.suggested_check = None   # 2.4.0 step 9a (#120): the survey's best check star (CK)
             self.suggested_info = {}
             self._suggest_for = (self.target_xy, self.preview_path)
             self._suggest_waiting_survey = True
@@ -19061,6 +19403,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                          "series": name in series_kept,
                                          "catalog": (st.get("mag_source") or {}).get(st.get("band", "V"))
                                          or st.get("catalog", "")}
+        # 2.4.0 step 9a (#120, John 1 Dec): the button loads S1-S4 only when they are the survey's (never the
+        # catalog fallback), and with them the survey's best check star
+        self._suggest_from_survey = survey is not None and bool(picks)
+        if survey is not None:
+            self.suggested_check, self.suggested_check_note = self._best_check_star(
+                survey, cands, have, inside, star_of, where, t_inst, t_bv, lin, r, so)
         if getattr(self, "_suggest_quiet", False):
             if self.suggested_comps:
                 self.log("Suggested comps, checked against the linear limit now that the raw frame is read: "
@@ -19101,6 +19449,71 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         elif self._closest_dm is not None:
             self.log(f"No labeled star within 1 mag of the target here (closest: {self._closest_dm:.1f} mag away); "
                      "pick the closest in brightness and color you can.")
+
+    CHECK_HEADROOM = 0.75     # 2.4.0 step 9a (#120): the check's raw peak stays under this share of the linear limit
+    CHECK_MAX_DMAG = 1.0      # ... and within this of the target's brightness (a faint target: its comps' window)
+    CHECK_MAX_DBV = 0.3       # ... and colour, when both colours are known
+
+    def _best_check_star(self, survey, cands, comps, inside, star_of, where, t_inst, t_bv, lin, r, sky_out):
+        """2.4.0 step 9a (#120, John 1 Dec 22:06): the comp survey's best check star (CK ring): the steadiest
+        star of the night that is not a comp, close to the target in brightness (and colour when both are known),
+        isolated (no catalog star within the sky ring that could add light), unsaturated with headroom (raw peak
+        under CHECK_HEADROOM of the linear limit on every frame read), and inside the safe edge all night. The
+        Gaia DR4 constancy gate joins in step 9c. Returns ((name, dm, x, y), why) or (None, plain note)."""
+        if not survey or not cands:
+            return None, ""
+        h, w = self.preview.shape[:2]
+        win = survey.get("window") or set()
+        out = survey.get("out") or {}
+        best = []
+        crowd = [(x, y, st.get("mag")) for x, y, st in self.chart_placed
+                 if st.get("mag") is not None and 0 <= x < w and 0 <= y < h]
+        cx = np.array([c[0] for c in crowd], dtype=float) if crowd else np.zeros(0)
+        cy = np.array([c[1] for c in crowd], dtype=float) if crowd else np.zeros(0)
+        cm = np.array([c[2] for c in crowd], dtype=float) if crowd else np.zeros(0)
+        reach = float(sky_out) if sky_out and math.isfinite(float(sky_out)) else 3.0 * float(r)
+        for name, inst, x, y, *rest in cands:
+            if name in comps or name not in inside or name not in win or name in out:
+                continue
+            j = survey["index"].get(name)
+            if j is None:
+                continue
+            sc = float(survey["scatter"][j])
+            if not math.isfinite(sc):
+                continue
+            dm = inst - t_inst
+            if abs(dm) > self.CHECK_MAX_DMAG:
+                continue
+            if self.target_xy is not None and math.hypot(x - self.target_xy[0], y - self.target_xy[1]) < 2 * reach:
+                continue   # its sky ring would hold the target
+            pk = float(survey["peak_max"][j])
+            if lin is not None and not getattr(self, "precalibrated", False) and (
+                    not math.isfinite(pk) or pk >= self.CHECK_HEADROOM * lin):
+                continue
+            bv = rest[0] if rest else None
+            if t_bv is not None and bv is not None and abs(bv - t_bv) > self.CHECK_MAX_DBV:
+                continue
+            st = star_of.get(name) or {}
+            if cx.size:
+                d = np.hypot(cx - x, cy - y)
+                mine = st.get("mag")
+                near = (d > 1.0) & (d < reach)
+                if mine is not None:
+                    near &= cm < float(mine) + 3.0   # a star 3 mag fainter adds under 7 % light: ignored
+                if near.any():
+                    continue
+            best.append((sc, abs(dm), abs(bv - t_bv) if (bv is not None and t_bv is not None) else 1.0,
+                         name, dm, x, y))
+        if not best:
+            return None, ("No check star suggested: no other star tonight is steady, near the target in brightness"
+                          + (" and colour" if t_bv is not None else "") + ", isolated, inside the frame edge all "
+                          "night and below the linear limit with room to spare. Pick one by hand, or leave Check "
+                          "empty.")
+        best.sort()
+        sc, _a, _b, name, dm, x, y = best[0]
+        return (name, dm, x, y), (f"steady {cs.mmag(sc)} on {survey['frames']} frames, {abs(dm):.1f} mag "
+                                  f"{'brighter' if dm < 0 else 'fainter'} than the target, isolated, inside the frame "
+                                  "edge all night, below the linear limit with room to spare")
 
     # ---- 2.4.0 step 5 (#76, #61): the pre-run comp survey ----------------------------------------------------------
 
@@ -19954,7 +20367,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 why += f", raw peak {pk:,.0f} ADU ({pk / lin:.0%} of the linear limit)"
             role = role_at(name, _x, _y)
             lines.append(f"{head}: {why}" + (f" — now {role_label(role)}" if role else ""))
-        return ["Suggested comps (thick green rings on the image):"] + lines
+        ck = getattr(self, "suggested_check", None)
+        if ck is not None:
+            # 2.4.0 step 9a (#120): the survey's best check star
+            lines.append(f"CK = {ck[0]}: {getattr(self, 'suggested_check_note', '')}"
+                         + (" — now Check" if self.check_xy is not None and math.hypot(
+                             self.check_xy[0] - ck[2], self.check_xy[1] - ck[3]) <= 3.0 else ""))
+        elif getattr(self, "suggested_check_note", "") and getattr(self, "_suggest_from_survey", False):
+            lines.append(self.suggested_check_note)
+        return ["Suggested comps (thick green rings on the image; CK = suggested check star):"
+                if ck is not None else "Suggested comps (thick green rings on the image):"] + lines
 
     def _comp_brightness_note(self, role: str, xy):
         """How a comp compares with the target in brightness and color (2.2: brightness; 2.2.1: color, and no
@@ -20332,7 +20754,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self._disc_range_used = rng
                 self._remember_disc_range(rng)
         except Exception as exc:
-            messagebox.showerror(APP_TITLE, str(exc))
+            messagebox.showerror(APP_TITLE, plain_error(exc))
             return
         if self.masters_binning is not None and binning != self.masters_binning:
             # 2.4.0 fit-in F2 (m349; review S5): Scan field greys while Binning differs from the masters' bin; a
@@ -21442,10 +21864,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             lat = self._num_box(self.lat, "Latitude") if self.lat.get().strip() else None
             lon = self._num_box(self.lon, "Longitude") if self.lon.get().strip() else None
             no_site = lat is None or lon is None   # 2.3.6 (review S1): said once the job has started (a finding)
-            ra_hours = float(self.ra_hours.get()) if self.ra_hours.get().strip() else None
-            dec_deg = float(self.dec_deg.get()) if self.dec_deg.get().strip() else None
+            ra_hours = self._ra_h() if self.ra_hours.get().strip() else None
+            dec_deg = self._dec_d() if self.dec_deg.get().strip() else None
         except Exception as exc:
-            messagebox.showerror(APP_TITLE, str(exc))
+            log_to_file("Run photometry stopped before starting: " + repr(exc))
+            messagebox.showerror(APP_TITLE, plain_error(exc))
             return
         # 2.4.0 (#95): Transits mode with no site is asked about before the run, not refused after it. Review: asked
         # after the checks above, so "Run photometry only" is never followed by one of their errors.
@@ -21612,6 +22035,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self.log("  Stars in the spare window turned away: "
                          + ", ".join(f"{n} {why}" for why, n in sorted(reasons.items(), key=lambda kv: -kv[1])) + ".", keep_status=True)
         # Watch stars on this frame: measured every frame, like spares, but never used as comps.
+        self._watch_check_spots(radius)   # 2.4.0 step 9a: a spot far from its star's sky position is put back
         watch = []
         for name, (wx, wy) in self.watch_xy.items():
             cx, cy, moved = core.recenter(self.preview, wx, wy, radius)
@@ -22695,11 +23119,20 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         which ("kind": "flip" or "re-center")."""
         try:
             use = [not o.flag for o in night_points]
-            steps = core.night_steps(night_points, [o.mag for o in night_points], use=use).get(night) or []
+            how = core.variable_night_steps if getattr(self, "mode_key", "") == "variables" else core.night_steps
+            steps = how(night_points, [o.mag for o in night_points], use=use).get(night) or []
         except Exception:
             return None
+        # 2.4.0 step 9a: an unconstrained step (a variable target with no check star across it) holds nothing
         big = [st for st in steps if st.get("offset") is not None and math.isfinite(st["offset"])
-               and abs(st["offset"]) > core.FLIP_STEP_MARK]
+               and abs(st["offset"]) > core.FLIP_STEP_MARK and st.get("constrained", True)]
+        if any(st.get("from") == "check" for st in big):
+            # 2.4.0 step 9a: a Variables step measured on the check star IS an instrument step (the check does not
+            # vary with the target): held with that reason
+            st = sorted(big, key=lambda x: (x["kind"] != core.STEP_FLIP, -abs(x["offset"])))[0]
+            return {"step": st["offset"], "kind": st["kind"],
+                    "text": f"the check star steps {st['offset']:+.3f} mag there (the target's own light is not used "
+                            "to measure a step on a variable)"}
         if not big:
             return None
         # review S1: every step over the mark is judged (the flip first, then the re-centers from the largest), and
@@ -22877,8 +23310,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         """2.2.15 (item 1, review): BJD_TDB minus JD (days) per frame when the target's RA/Dec are known (the site
         if known, else the geocenter: a few milliseconds), else None (the windows are then padded 15 minutes)."""
         try:
-            ra = float(self.ra_hours.get()) * 15.0
-            dec = float(self.dec_deg.get())
+            ra = self._ra_h() * 15.0
+            dec = self._dec_d()
         except (TypeError, ValueError):
             return None
         try:
@@ -24329,8 +24762,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         for o in points:
             by_night.setdefault(o.night, []).append(o)
         try:
-            ra = float(self.ra_hours.get()) if self.ra_hours.get().strip() else None
-            dec = float(self.dec_deg.get()) if self.dec_deg.get().strip() else None
+            ra = self._ra_h() if self.ra_hours.get().strip() else None
+            dec = self._dec_d() if self.dec_deg.get().strip() else None
             lat = float(self.lat.get()) if self.lat.get().strip() else None
             lon = float(self.lon.get()) if self.lon.get().strip() else None
         except (TypeError, ValueError):
@@ -26032,7 +26465,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def show_variables_view(self):
         """Transits mode: the light-curve details page (the Variables Output page) for the open series."""
         self._variable_view = True   # 2.2.17 (item 4)
-        self.page_frames[STEP_OUTPUT].lift()
+        self._raise_page(self.page_frames[STEP_OUTPUT])
         self.back_to_transit.pack(side=RIGHT, anchor="n", padx=(8, 0), before=self.output_back)
         self.draw_output()
         self.status.set("Variable View: light-curve details, comps, and check star. ◀ Transit View (bottom right) "
@@ -26406,7 +26839,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         excluded = (flagged | not_finite) if self.skip_flagged.get() else (not_finite | trimmed)
         # Each night's meridian-flip step, measured on the plotted magnitudes (always reported).
         # 2.4.0 step 8 (#66): and each re-center's step (every step inside a night).
-        flip_steps = core.night_steps(obs_list, list(mag), use=list(~excluded))
+        flip_steps = self._night_steps_for(obs_list, list(mag), use=list(~excluded))   # 9a: Variables from the check
         # 2.2.14 (item 20): pier side of every point, and how the sides compare across the campaign.
         pier_by_night = self._pier_by_night()
         sides = core.point_sides(obs_list, pier_by_night)
@@ -26416,7 +26849,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         elif self.pier_segments.get():
             mag = np.array(core.apply_side_offsets(sides, list(mag), side_offs["offsets"]))
         elif self.align_flip.get():
-            mag = np.array(core.align_steps(obs_list, list(mag), flip_steps))
+            mag = np.array(core.align_steps(obs_list, list(mag), core.constrained_steps(flip_steps)))
         nights = []
         for obs in obs_list:
             if obs.night not in nights:
@@ -27339,7 +27772,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if self.pier_segments.get():   # 2.2.14 (item 20)
             return self._pier_values(points, list(vals))[0]
         if self.align_flip.get():
-            return core.align_steps(points, vals, core.night_steps(points, vals))   # 2.4.0 step 8 (#66)
+            # 2.4.0 step 8 (#66); step 9a: a variable target's steps from the check star, unconstrained ones not moved
+            return core.align_steps(points, vals, core.constrained_steps(self._night_steps_for(points, vals)))
         return list(vals)
 
     def _time_text(self, jd: float) -> str:
@@ -27410,6 +27844,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             annot.set_visible(True)
         if canvas is not None:
             canvas.draw_idle()
+
+    def _night_steps_for(self, points, vals, use=None) -> dict:
+        """2.4.0 step 9a: every step inside a night, the way the mode measures it: a Variables target's from the
+        check star (core.variable_night_steps: never the target's own variation), any other target's on its own
+        values as before."""
+        if getattr(self, "mode_key", "") == "variables":
+            return core.variable_night_steps(points, list(vals), use=use)
+        return core.night_steps(points, list(vals), use=use)
 
     def _zero_pointed(self, points):
         return core.apply_night_zero_point(points) if self.use_check_zp.get() else [o.mag for o in points]
@@ -28857,6 +29299,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 continue
             out_obs.append(o)
             out_mag.append(o.comp_cat + inst - o.cmag)
+        # 2.4.0 step 9a (HD 219134 12Nov26: TYC 4006-1310-1's watch aperture sat ~75 px off the star and measured
+        # sky, 5 mag too faint): a night whose median is far fainter than the star's other nights is left out, and
+        # said in the Watch light curves window (the "frames without the star" guard looks at single frames)
+        out_obs, out_mag, left = core.drop_far_faint_nights(out_obs, out_mag, WATCH_FAINT_NIGHT_MAG)
+        self.__dict__.setdefault("_watch_left_out", {})[name] = left
         return out_obs, out_mag
 
     def show_watch(self):
@@ -30001,7 +30448,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             # 000-BCR-325, and its high proper motion puts the chart's spot off the marker) or a marked comp/check (by
             # AUID) is not drawn again as a small cyan ring beside its own marker.
             try:
-                t_radec = (float(self.ra_hours.get()) * 15.0, float(self.dec_deg.get()))
+                t_radec = (self._ra_h() * 15.0, self._dec_d())
             except (TypeError, ValueError):
                 t_radec = None
             marked_auids = {str(v) for v in (self.seq_auids or {}).values() if v}
@@ -30031,7 +30478,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 center = None
         if center is None:
             try:
-                center = (float(self.ra_hours.get()) * 15.0, float(self.dec_deg.get()))
+                center = (self._ra_h() * 15.0, self._dec_d())
             except (TypeError, ValueError):
                 center = None
         hdr = self.preview_header or {}
@@ -30275,7 +30722,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if getattr(self, "_preview_foreign", ""):
             return msg
         try:
-            t = (float(self.ra_hours.get()) * 15.0, float(self.dec_deg.get()))
+            t = (self._ra_h() * 15.0, self._dec_d())
         except (TypeError, ValueError):
             return ""
         pointing = core.frame_pointing(self.preview_header or {})
@@ -32131,17 +32578,52 @@ class ExtremumWindow:
                 return
         period, epoch = self._elements()
         kind = "max" if self.kind.get() == "maximum" else "min"
+        # 2.4.0 step 9a (John 1 Dec): one element set per star in the file. With elements in the boxes that differ
+        # from the file's, ask: restate every saved time against these, or save this one on the file's (one set);
+        # with no elements in the boxes, a file with one set gives this time's O−C on that set.
+        sets = core.extremum_element_sets(self._csv_rows())
+        system = self.system.get()
+        source = self._elements_source(period, epoch) if period and epoch else ""
+        restate = False
+        differs = bool(period and epoch) and any(not (abs(period - q) < 1e-9 and abs(epoch - f) < 1e-5)
+                                                 for q, f, _s in sets)
+        if differs:
+            choices = [("restate", "Restate all against these elements")]
+            if len(sets) == 1:
+                choices.append(("file", f"Save on the file's elements (P {sets[0][0]:.8f}, E {sets[0][1]:.5f})"))
+            choices.append(("cancel", "Cancel"))
+            ans = ask_choice(self.win, APP_TITLE,
+                             f"The times of {self._star()} already saved in {os.path.basename(path)} are against "
+                             + ("other elements" if len(sets) == 1 else f"{len(sets)} different sets of elements")
+                             + f" than the ones in the boxes (P {period:.8f}, E {epoch:.5f}). A file keeps one "
+                             "element set per star, so its O−C values agree.\n\nRestate all: every saved time's O−C "
+                             "is worked out again against the elements in the boxes (the file as it was is kept as a "
+                             "backup beside it).", choices, safe="cancel")
+            if ans == "cancel":
+                return
+            if ans == "file":
+                period, epoch, system = sets[0]
+                source = "saved"
+            else:
+                restate = True
+        elif not (period and epoch) and len(sets) == 1:
+            period, epoch, system = sets[0]
+            source = "saved"
         done = []
         for r in self.results:
             tm, oc = r["times"], r.get("oc") or {}
+            if period and epoch and (differs or source == "saved"):
+                t_ = tm["bjd_tdb" if system == "BJD" else "hjd"]
+                if not (isinstance(t_, float) and math.isfinite(t_)):
+                    t_ = tm["jd_utc"]
+                oc = core.o_minus_c(t_, period, epoch, half_cycles=kind == "min")
             kvw, poly, fo = r.get("kvw") or {}, r["poly"], r.get("fourier") or {}
             row = {"star": self._star(), "type": kind, "hjd": tm["hjd"], "bjd_tdb": tm["bjd_tdb"],
                    "jd_utc": tm["jd_utc"], "error_d": r["err"], "error_min": r["err"] * 1440.0,
                    "method": r["method"], "cycle": oc.get("cycle", float("nan")),
                    "o_c_d": oc.get("oc_d", float("nan")), "o_c_min": oc.get("oc_min", float("nan")),
                    "period_d": period if period else float("nan"), "epoch": epoch if epoch else float("nan"),
-                   "elements": f"{self._elements_source(period, epoch)} {self.system.get()}" if period and epoch
-                   else "",
+                   "elements": f"{source} {system}" if period and epoch else "",
                    "night": self.night_key, "n_points": poly["n"], "window_min": r["half_width"] * 1440.0,
                    "kvw_jd": kvw.get("t", float("nan")), "kvw_err": kvw.get("err", float("nan")),
                    "poly_jd": poly["t"], "poly_err": poly["err"], "fourier_jd": fo.get("t", float("nan")),
@@ -32163,6 +32645,14 @@ class ExtremumWindow:
                 return
         self.csv_path = path
         self.app.extremum_csv, self.app.extremum_csv_star = path, self._star()
+        if restate:
+            try:
+                got = core.rewrite_extremum_oc(path, self._star(), period, epoch, system, source)
+                self.app.log(f"O−C of all {got['rows']} saved times of {self._star()} restated against P "
+                             f"{period:.8f}, E {epoch:.5f} ({system}); the file as it was is kept as "
+                             f"{os.path.basename(got['backup'])}.", keep_status=True)
+            except (OSError, ValueError) as exc:
+                self.app.log(f"\u26a0 O−C not restated: {exc}.", keep_status=True)
         self.app.log(f"Time of {self.kind.get()} saved to {os.path.basename(path)} ({', '.join(done)}).")
         self.app.status.set(f"Saved to {path}")
         self._show_csv()
@@ -32341,7 +32831,11 @@ class WatchWindow:
                                 color="#111111", capsize=3, label="night mean")
                 ax.invert_yaxis()
                 ax.legend(fontsize=8, frameon=False)
-                ax.set_title(f"{name}   ({len(obs)} points, {len(bins)} nights)")
+                left = (getattr(self.app, "_watch_left_out", {}) or {}).get(name) or []
+                ax.set_title(f"{name}   ({len(obs)} points, {len(bins)} nights)"
+                             + (f"\nLeft out (far fainter than its other nights: the aperture was not on the star): "
+                                + ", ".join(f"{self.app.night_label(n, short=True)} ({d:+.1f} mag)" for n, d in left)
+                                if left else ""), fontsize=10)
             else:
                 ax.set_title(f"{name}: no measurements yet (it is measured from the next run on)")
             self.app._format_time_axis(ax)
@@ -32551,8 +33045,8 @@ class ExportWindow:
         points = app._usable()
         values = app._analysis_values(points)
         try:
-            ra = float(app.ra_hours.get()) * 15.0 if app.ra_hours.get().strip() else None
-            dec = float(app.dec_deg.get()) if app.dec_deg.get().strip() else None
+            ra = app._ra_h() * 15.0 if app.ra_hours.get().strip() else None
+            dec = app._dec_d() if app.dec_deg.get().strip() else None
             lat = float(app.lat.get()) if app.lat.get().strip() else None
             lon = float(app.lon.get()) if app.lon.get().strip() else None
             times = core.convert_times(np.array([o.jd for o in points]), setup["time"], ra, dec, lat, lon)

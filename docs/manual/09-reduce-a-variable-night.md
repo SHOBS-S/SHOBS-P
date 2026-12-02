@@ -38,7 +38,7 @@ If the Star ID lookup found RA/Dec, SHOBS-P usually places the Target marker (or
 For AAVSO work, the best comps are the stars of the AAVSO comparison sequence. They are drawn as **thin dashed cyan rings**, labeled with their V magnitude without the decimal point (for example `112` means V 11.2). When you use them, the report names them by their AUID and other observers' data can be compared with yours.
 
 1. Pick **●  Comps (C1–C10)**.
-2. Click a comp star. Thick green rings labeled **S1**, **S2** … mark **suggested comps**: stars near the target's brightness and color, with AAVSO sequence stars preferred. A line per suggestion under the **Stars** panel says why it was picked.
+2. Click a comp star. Thick green rings labeled **S1**, **S2** … mark **suggested comps**: stars near the target's brightness and color, with AAVSO sequence stars preferred. A line per suggestion under the **Stars** panel says why it was picked. From 2.4.0, **Use suggested comps** marks them all (and the suggested check star **CK**) in one press, in empty boxes only (chapter 8).
 3. Look at the comp's row in the **Stars** panel at the right. Its name (AUID or catalog name) and magnitude fill in from the catalogs. The line under it says where the magnitude came from, whether the star is a known variable, and how far it is from the target in brightness and color.
 4. Repeat for more comps. Two to five good comps is typical.
 
