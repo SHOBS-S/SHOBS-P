@@ -3008,6 +3008,20 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
+    "… Depth within the published values: the Archive's listed depths (…) and its (Rp/R\\"
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "The Archive's listed depth, …%, disagrees with its Rp/R\\"
+   ],
+   "todo": "Nothing; see chapter 17."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
     "Auto chose … time curve: depth … % with the time curve; the best choice without it, … (ΔBIC …), gives … % (least squares) …"
    ],
    "todo": "Compare the two depths; with little baseline on one side, prefer the one without the curve (choose it in Detrend)."

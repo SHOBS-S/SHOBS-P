@@ -557,6 +557,40 @@ class TestVariableSteps(unittest.TestCase):
         self.assertIn("the check star steps +0.050", why["text"])
 
 
+class TestDepthJudgedAgainstBoth(unittest.TestCase):   # John 2 Dec, TOI-4427 b
+    def _r(self, depth, err=0.0009, listed=((0.0186, "Archive"),), k=0.1073, k_err=0.002):
+        import transit_core as tc
+        planet = {"k_published": [[k, k_err, "Guenther et al. 2026"]], "depths_listed": [list(x) for x in listed],
+                  "k": k}
+        return tc, {"planet": planet, "summary": {"depth": (depth, err)}}
+
+    def test_toi_4427_no_caution(self):
+        tc, r = self._r(0.0202)
+        sc = tc.size_check(r)
+        self.assertTrue(sc["both"])
+        self.assertIn(sc["state"], ("inside", "near"))
+        r["verdict"] = {"state": "detected"}
+        tc._size_verdict(r)
+        self.assertEqual(r["verdict"]["size_caution"], "")
+        self.assertIn("judged against both", r["verdict"]["size_note"])
+
+    def test_between_the_two_is_inside(self):
+        tc, r = self._r(0.016)
+        self.assertEqual(tc.size_check(r)["state"], "inside")
+
+    def test_far_outside_both_still_cautions_and_names_both(self):
+        tc, r = self._r(0.035)
+        sc = tc.size_check(r)
+        self.assertEqual(sc["state"], "outside")
+        self.assertIn("listed depths", sc["text"])
+
+    def test_agreeing_values_work_as_before(self):
+        tc, r = self._r(0.0202, listed=((0.0118, "Archive"),))
+        sc = tc.size_check(r)
+        self.assertFalse(sc.get("both"))
+        self.assertEqual(sc["state"], "outside")
+
+
 # ---- archive answers ---------------------------------------------------------------------------------------
 
 class TestArchiveAnswers(unittest.TestCase):
