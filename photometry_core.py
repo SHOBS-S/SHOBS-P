@@ -7483,7 +7483,8 @@ def variable_night_steps(observations: list[Obs], values: list[float], use: list
         sa, sb = rs([x[1] for x in a]), rs([x[1] for x in b])
         if not (math.isfinite(sa) and math.isfinite(sb)) or not a or not b:
             return float("nan")
-        return math.sqrt(sa ** 2 / len(a) + sb ** 2 / len(b))
+        # re-review S3: a median's error is about 1.25 x sigma / sqrt(n)
+        return 1.25 * math.sqrt(sa ** 2 / len(a) + sb ** 2 / len(b))
     out = {}
     nights = list(dict.fromkeys(list(by_target) + list(by_check)))
     for night in nights:
@@ -7493,23 +7494,42 @@ def variable_night_steps(observations: list[Obs], values: list[float], use: list
         for st in steps:
             k = next((x for x in ksteps if x["part"] == st["part"] and x.get("prev") == st.get("prev")), None)
             if k is not None:
-                err = spread_err(kpts.get((night, k["prev"])) or [], kpts.get((night, k["part"])) or [])
-                sure = math.isfinite(err) and abs(k["offset"]) > CHECK_STEP_SIGMA * max(err, 1e-6)
-                got.append(dict(k, **{"from": "check", "constrained": bool(sure), "error": err}))
+                kb, ka = kpts.get((night, k["prev"])) or [], kpts.get((night, k["part"])) or []
+                # re-review S1: the check read at the boundary too (a slow drift of the check is not a step); its
+                # medians only when the line fits cannot be made
+                local = local_step(kb, ka)
+                if local is not None:
+                    off, err = local
+                else:
+                    off, err = k["offset"], spread_err(kb, ka)
+                sure = math.isfinite(err) and abs(off) > _step_sigma(len(kb), len(ka)) * max(err, 1e-6)
+                got.append(dict({kk: vv for kk, vv in k.items() if kk != "shift"},
+                                **{"offset": off, "from": "check", "constrained": bool(sure), "error": err,
+                                   "median_offset": k["offset"]}))
                 continue
-            local = local_step(pts.get((night, st["prev"])) or [], pts.get((night, st["part"])) or [])
+            plain = {kk: vv for kk, vv in st.items() if kk != "shift"}   # re-review N5: applied_steps sets it
+            tb, ta = pts.get((night, st["prev"])) or [], pts.get((night, st["part"])) or []
+            local = local_step(tb, ta)
             if local is None:
-                got.append(dict(st, **{"from": "target", "constrained": False, "error": float("nan")}))
+                got.append(dict(plain, **{"from": "target", "constrained": False, "error": float("nan")}))
                 continue
-            sure = abs(local[0]) > CHECK_STEP_SIGMA * max(local[1], 1e-6)
-            got.append(dict(st, **{"offset": local[0], "from": "boundary", "constrained": bool(sure),
-                                   "error": local[1], "median_offset": st["offset"]}))
+            sure = abs(local[0]) > _step_sigma(min(len(tb), LOCAL_STEP_POINTS),
+                                               min(len(ta), LOCAL_STEP_POINTS)) * max(local[1], 1e-6)
+            got.append(dict(plain, **{"offset": local[0], "from": "boundary", "constrained": bool(sure),
+                                      "error": local[1], "median_offset": st["offset"]}))
         if got:
             out[night] = got
     return out
 
 
 CHECK_STEP_SIGMA = 3.0   # 2.4.0 step 9a: a check-star or boundary step counts when over this many sigma
+
+
+def _step_sigma(n_before: int, n_after: int) -> float:
+    """2.4.0 step 9a (re-review S3): CHECK_STEP_SIGMA, widened when a side has few points (its scatter is then
+    itself uncertain): x (1 + 2 / (n - 1)) for the smaller side, so 3 sigma at many points, about 4 at 7."""
+    n = max(min(int(n_before), int(n_after)), 2)
+    return CHECK_STEP_SIGMA * (1.0 + 2.0 / (n - 1))
 
 
 def applied_steps(steps: dict[str, list[dict]]) -> dict[str, list[dict]]:
@@ -7538,7 +7558,8 @@ def local_step(before: list, after: list, n: int = LOCAL_STEP_POINTS):
     """2.4.0 step 9a: the step right at a boundary: a straight line through the last n points before it and one
     through the first n after it, both read at the boundary (half-way between the two parts' nearest points). A star
     that only brightens or fades smoothly across the boundary gives ~0 here, where the parts' medians (night_steps)
-    read its own change as a step. Returns (step, its 1-sigma error) or None with under 3 points a side."""
+    read its own change as a step. Returns (step, its 1-sigma error), or None with under 3 points a side or when a
+    side bends (a parabola fits it clearly better than a line: a fast pulsation, re-review S2)."""
     a = sorted(before)[-n:]
     b = sorted(after)[:n]
     if len(a) < 3 or len(b) < 3:
@@ -7555,10 +7576,20 @@ def local_step(before: list, after: list, n: int = LOCAL_STEP_POINTS):
         res = y - np.polyval(coef, t)
         dof = max(len(p) - 2, 1)
         s2 = float(np.sum(res ** 2)) / dof
+        if len(p) >= 5:
+            # re-review S2: a fast, large pulsation bends inside the fit window, and a straight line then reads a
+            # step that is not there: when a parabola fits clearly better (residuals under half), no step is read
+            try:
+                q = np.polyfit(t, y, 2)
+                s2q = float(np.sum((y - np.polyval(q, t)) ** 2)) / max(len(p) - 3, 1)
+                if s2q < 0.5 * s2 and s2 > 0:
+                    return "curved"
+            except (np.linalg.LinAlgError, ValueError, TypeError):
+                pass
         var = max(float(cov[1][1]) * s2, 1e-12)
         return float(coef[1]), var
     fa, fb = at(a), at(b)
-    if fa is None or fb is None:
+    if fa is None or fb is None or fa == "curved" or fb == "curved":
         return None
     return fb[0] - fa[0], math.sqrt(fa[1] + fb[1])
 
@@ -9876,6 +9907,8 @@ def parse_coordinates(text: str):
     t = str(text or "").strip()
     for m_ in _MINUS:   # 2.4.0 step 9a: a pasted minus sign
         t = t.replace(m_, "-")
+    if re.fullmatch(r"[+-]?\d+,\d+\s+[+-]?\d+,\d+", t):
+        t = t.replace(",", ".")   # 2.4.0 step 9a (re-review N2): two numbers with decimal commas
     t = t.replace(",", " ")
     if not t or re.search(r"[A-Za-z]", t.replace("h", "").replace("m", "").replace("s", "").replace("d", "")):
         return None
@@ -9928,6 +9961,20 @@ def drop_far_faint_nights(obs, mags, limit: float = 2.5):
 
 
 _MINUS = ("\u2212", "\u2013", "\u2012")   # a minus sign pasted from a web page or a PDF
+
+
+def coordinates_in_degrees(text) -> bool:
+    """2.4.0 step 9a (re-review M1): True when parse_coordinates reads this text as two plain numbers, i.e. RA and Dec
+    in degrees (not hours-minutes-seconds written with colons or h/m/s marks)."""
+    import re
+    if parse_coordinates(text) is None:
+        return False
+    t = str(text or "").strip()
+    for m_ in _MINUS:
+        t = t.replace(m_, "-")
+    if re.fullmatch(r"[+-]?\d+,\d+\s+[+-]?\d+,\d+", t):
+        t = t.replace(",", ".")
+    return len(re.sub(r"[hmsd:°'\"]", " ", t.replace(",", " ")).split()) == 2 and not re.search(r"[hmsd:°'\"]", t)
 
 
 def _sexa_parts(text: str, hours: bool = False):

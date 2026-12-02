@@ -167,10 +167,11 @@ SHOBS-P finds the flip in each night (from the frames' ROTATOR or PIERSIDE heade
 and after (a pulsation at its minimum right after a re-center read as a step of +0.045 ⚠ on GSC 03308-00462 30 Nov).
 Where the check star has points on both sides, the step is the **check star's**: it is reduced against the same comps,
 so it carries the same instrument step but none of the target's own changes; the cell then says *(check)*, for example
-*re-center +0.031 (check)*. Elsewhere the step is read on the target **right at the boundary**: a straight line through
-the last 8 points before it and one through the first 8 after it, both read at the boundary, so a star that only
-brightens or fades smoothly across it shows no step. Either way the step counts only when it stands out of its own
-noise (3 sigma); otherwise the cell says *(check, within its noise)* or *(within the noise)*, with no ⚠, the night is
+*re-center +0.031 (check)*. Elsewhere the step is read on the target. Both are read **right at the boundary**: a
+straight line through the last 8 points before it and one through the first 8 after it, both read at the boundary,
+so a star (or a check) that only brightens or fades smoothly across it shows no step. When a side bends within those
+8 points (a fast, large pulsation), no step is read there at all. The step counts only when it stands out of its own
+noise (3 sigma, more when a side has few points); otherwise the cell says *(check, within its noise)* or *(within the noise)*, with no ⚠, the night is
 not held back from the auto-save for it, and **Line up flip/re-center only** does not move that part against the one
 before it.
 

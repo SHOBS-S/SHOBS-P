@@ -423,7 +423,7 @@ class TestExtremumFile(unittest.TestCase):
     def test_window_starts_on_the_files_one_set(self):
         src = _src()
         i = src.index("    def _prefill_from_csv(self, auto: bool = False) -> bool:")
-        self.assertIn("if len(sets) == 1:", src[i:i + 1600])
+        self.assertIn("if len(sets) == 1 and not (auto and typed_now):", src[i:i + 2200])
 
 
 # ---- a variable target's steps --------------------------------------------------------------------------------
@@ -448,6 +448,41 @@ class TestVariableSteps(unittest.TestCase):
         self.assertTrue(st["constrained"])
         self.assertAlmostEqual(st["offset"], 0.03, delta=0.004)
         self.assertRegex(core.night_steps_text([st]), r"^re-center \+0\.0\d\d \(check\) ⚠$")
+
+    def test_a_drifting_check_is_not_a_step(self):   # re-review S1
+        rng = np.random.default_rng(11)
+        pts = [_obs("n", 1.0 + k / 100, 12.0, jump=int(k >= 20), check=10.0 + 0.03 * k / 40 + rng.normal(0, 0.004))
+               for k in range(40)]
+        st = core.variable_night_steps(pts, [o.mag for o in pts])["n"][0]
+        self.assertEqual(st["from"], "check")
+        self.assertFalse(st["constrained"])
+
+    def test_a_fast_big_pulsator_makes_no_step(self):   # re-review S2
+        P, amp = 0.05, 0.4
+        bad = 0
+        for ph in np.linspace(0, 1, 20, endpoint=False):
+            t = np.arange(0.0, 0.2, 2.0 / 1440)
+            mag = 12.0 + amp * np.sin(2 * np.pi * (t / P + ph))
+            pts = [_obs("n", 2461000.0 + tt, float(mm), jump=int(tt > 0.1)) for tt, mm in zip(t, mag)]
+            st = core.variable_night_steps(pts, [o.mag for o in pts])["n"][0]
+            bad += st["constrained"] and abs(st["offset"]) > core.FLIP_STEP_MARK
+        self.assertEqual(bad, 0)
+
+    def test_degrees_note_only_for_two_plain_numbers(self):   # re-review M1
+        self.assertTrue(core.coordinates_in_degrees("42.0508 50.8819"))
+        self.assertTrue(core.coordinates_in_degrees("42,0508 50,8819"))
+        for t in ("02:48:12.2 +50:52:55", "02h48m12.2s +50d52m55s", "02 48 12.2 +50 52 55", "SZ Lyn"):
+            self.assertFalse(core.coordinates_in_degrees(t), t)
+        ra, dec = core.parse_coordinates("2,5 50,5")
+        self.assertAlmostEqual(ra, 2.5)
+        self.assertAlmostEqual(dec, 50.5)
+
+    def test_no_stale_shift(self):   # re-review N5
+        rng = np.random.default_rng(5)
+        pts = [_obs("n", 1.0 + k / 100, 10.0 + 0.05 * (k >= 20) + rng.normal(0, 0.002), jump=int(k >= 20))
+               for k in range(40)]
+        st = core.variable_night_steps(pts, [o.mag for o in pts])["n"][0]
+        self.assertNotIn("shift", st)
 
     def test_a_noisy_check_does_not_make_a_step(self):   # Fable S1
         rng = np.random.default_rng(7)
@@ -476,6 +511,8 @@ class TestVariableSteps(unittest.TestCase):
         self.assertTrue(st["constrained"])
         self.assertAlmostEqual(st["offset"], 0.03, delta=0.01)
         self.assertTrue(core.night_steps_text([st]).endswith("⚠"))
+        why = App._flip_step_suspect(types.SimpleNamespace(_last_flip_signature=False, mode_key="variables"), pts, "n")
+        self.assertIn("the target steps", why["text"])   # re-review S4: the reason follows the step's own source
 
     def test_line_up_never_makes_a_new_step(self):   # Fable M1
         # a real 0.05 re-center step, then a second re-center at a smooth fade: lined up, the data stay continuous

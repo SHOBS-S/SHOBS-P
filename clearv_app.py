@@ -7988,7 +7988,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if how == "the position typed":
             # Fable 9a S8: two plain numbers are RA and Dec in DEGREES (the RA box is in hours): said
             note = "SIMBAD and VSX were not asked" + (", two numbers read as RA and Dec in degrees"
-                                                      if len(str(name).replace(",", " ").split()) == 2 else "")
+                                                      if core.coordinates_in_degrees(name) else "")
         return {"name": name, "ra_hours": float(ra) / 15.0, "dec_deg": float(dec), "source": how,
                 "note": note, "in_vsx": False}
 
@@ -15626,9 +15626,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self._slot_not_solved(text)
             return
         typed = core.parse_coordinates(text)
+        fill = getattr(self, "_radec_is_fill", None)
         if typed is None and text == getattr(self, "_last_lookup_name", None) and self.ra_hours.get().strip() \
-                and self.dec_deg.get().strip():
+                and self.dec_deg.get().strip() and not (callable(fill) and fill()):
             self._try_auto_target("lookup")   # looked up already: its own position (the Log says if it is not here)
+            if self.target_xy is None:
+                self.status.set(f"{text} was not placed on this image (the Log says why when it knows): click the "
+                                "star to mark it by hand.")
             return
         self._last_lookup_name = None
         self.lookup_star()   # a typed position is used at once; a name: SIMBAD/VSX, then the catalogs and J-name
@@ -20491,9 +20495,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 return None
         d_mm, h = num(self.aperture_mm), num(self.elevation)
         return {"aperture_m": d_mm / 1000.0 if d_mm and d_mm > 0 else None, "altitude_m": h or 0.0,
-                "lat": num(self.lat), "lon": num(self.lon), "ra_hours": self._box_or_none(core.parse_ra_hours,
-                                                                                        self.ra_hours),
-                "dec_deg": self._box_or_none(core.parse_dec_deg, self.dec_deg)}   # 9a (Fable S9): sexagesimal too
+                "lat": num(self.lat), "lon": num(self.lon), "ra_hours": App._box_or_none(core.parse_ra_hours,
+                                                                                       self.ra_hours),
+                "dec_deg": App._box_or_none(core.parse_dec_deg, self.dec_deg)}   # 9a (Fable S9): sexagesimal too
 
     @staticmethod
     def _box_or_none(parse, var):
@@ -23153,13 +23157,19 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # 2.4.0 step 9a: an unconstrained step (a variable target with no check star across it) holds nothing
         big = [st for st in steps if st.get("offset") is not None and math.isfinite(st["offset"])
                and abs(st["offset"]) > core.FLIP_STEP_MARK and st.get("constrained", True)]
-        if any(st.get("from") == "check" for st in big):
-            # 2.4.0 step 9a: a Variables step measured on the check star IS an instrument step (the check does not
-            # vary with the target): held with that reason
-            st = sorted(big, key=lambda x: (x["kind"] != core.STEP_FLIP, -abs(x["offset"])))[0]
-            return {"step": st["offset"], "kind": st["kind"],
-                    "text": f"the check star steps {st['offset']:+.3f} mag there (the target's own light is not used "
-                            "to measure a step on a variable)"}
+        big.sort(key=lambda x: (x["kind"] != core.STEP_FLIP, -abs(x["offset"])))
+        for st in big:
+            if st.get("from") == "check":
+                # 2.4.0 step 9a: a Variables step measured on the check star IS an instrument step (the check does
+                # not vary with the target): held with that reason (Fable re-review S4: the reason follows the step)
+                return {"step": st["offset"], "kind": st["kind"],
+                        "text": f"the check star steps {st['offset']:+.3f} mag there (the target's own light is not "
+                                "used to measure a step on a variable)"}
+            if st.get("from") == "boundary":
+                # read on the target at the boundary (no check star across it), and it stands out of its noise
+                return {"step": st["offset"], "kind": st["kind"],
+                        "text": f"the target steps {st['offset']:+.3f} mag right at the boundary (no check star "
+                                "there to tell an instrument step from the star)"}
         if not big:
             return None
         # review S1: every step over the mark is judged (the flip first, then the re-centers from the largest), and
@@ -32525,7 +32535,10 @@ class ExtremumWindow:
         this type the boxes are left as they are (VSX's, when VSX gave them). True when the boxes were filled."""
         kind = "max" if self.kind.get() == "maximum" else "min"
         sets = core.extremum_element_sets(self._csv_rows())
-        if len(sets) == 1:
+        p_now, e_now = self._elements()
+        typed_now = bool(p_now and e_now) and self._elements_source(p_now, e_now) == "typed" and not any(
+            core.same_elements(p_now, e_now, q, f) for q, f, _s in sets)
+        if len(sets) == 1 and not (auto and typed_now):   # re-review N4: elements just typed are kept
             # 2.4.0 step 9a (Fable S6): a file on one set of elements starts the boxes on that set (the first saved
             # time as the epoch would differ from it, and Save would ask about "other elements" for nothing)
             p_, e_, sys_ = sets[0]
