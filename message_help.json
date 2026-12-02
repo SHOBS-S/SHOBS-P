@@ -71,6 +71,13 @@
   {
    "section": "Anywhere",
    "patterns": [
+    "Something went wrong inside SHOBS-P (…). The details went to the log file (.shobs_p.log in your home folder): please send it with a bug report."
+   ],
+   "todo": "Send .shobs_p.log with a bug report (chapter 24)."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
     "Text size N % applies the next time SHOBS-P starts. Restart SHOBS-P now? …"
    ],
    "todo": "Yes restarts now (an unsaved series is offered a save first); No (the default) keeps working, and the size applies next time."
@@ -920,17 +927,17 @@
   {
    "section": "Photometry",
    "patterns": [
-    "Watch stars put back on their sky positions (their spots had strayed from the star): … (75 px)."
+    "Watch stars put back on their stars (their spots had strayed onto empty sky): … (75 px)."
    ],
    "todo": "Nothing."
   },
   {
    "section": "Photometry",
    "patterns": [
-    "Gaia DR3 (ESA archive): the Gaia ESA archive answered with a web page, not data (closed for maintenance, or busy)",
-    "… is busy (too many requests); try again in a few minutes"
+    "Gaia: the ESA archive's GSPC part did not answer (the Gaia ESA archive answered with a web page, not data (closed for maintenance, or busy)); no Gaia colors for now (V from G and BP-RP only). …",
+    "… (the Gaia ESA archive is busy (too many requests); try again in a few minutes) …"
    ],
-   "todo": "Nothing; Solve again later for the archive's GSPC magnitudes."
+   "todo": "Nothing; it is asked again by itself (the line says when), or Solve again later."
   },
   {
    "section": "Photometry",
@@ -2373,7 +2380,7 @@
    "patterns": [
     "Flip/re-center step"
    ],
-   "todo": "Nothing; add a check star to measure steps on a variable. See 12. Flags and bad data."
+   "todo": "Nothing. See 12. Flags and bad data."
   },
   {
    "section": "Output, Variables mode",

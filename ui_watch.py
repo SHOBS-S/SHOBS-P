@@ -70,6 +70,7 @@ class UIWatch:
         self._slow: list = []            # (gap) of each 1-3 s pause since the last summary
         self._slow_who = ""              # the other threads' innermost frames, seen during one of them
         self._slow_tk = ""               # 2.4.0 step 9a: where the Tk thread itself was during the longest one
+        self._slow_tk_gap = 0.0          # (how long that pause had lasted when its stack was taken)
         self._slow_since = clock()
         self._slow_seen = None            # the beat time of the pause already looked at
         self._q_seen = None               # review S5: the beat time of a pause that was a question or file dialog
@@ -129,10 +130,11 @@ class UIWatch:
             if self._in_question():
                 self._q_seen = self.last         # review S5: the user is answering a box: the next beat skips it
             else:
-                self._slow_who = self.others_text()
                 # 2.4.0 step 9a (the ~1.2 s pause in the first minute after start, 29 Nov): the report named only the
-                # other threads; now also where the Tk thread is while the window is held up
-                self._slow_tk = self.stack_text()
+                # other threads; now also where the Tk thread is while the window is held up (the longest pause's)
+                if gap >= self._slow_tk_gap:
+                    self._slow_who = self.others_text()
+                    self._slow_tk, self._slow_tk_gap = self.stack_text(), gap
         if self._slow and now - self._slow_since >= SLOW_EVERY_S:
             self.log(self.slow_summary())
         if gap >= self.stall_s and self._in_question():
@@ -155,6 +157,7 @@ class UIWatch:
         n, longest, total = len(self._slow), max(self._slow), sum(self._slow)
         who, tk = self._slow_who, self._slow_tk
         self._slow, self._slow_who, self._slow_tk, self._slow_since = [], "", "", self.clock()
+        self._slow_tk_gap = 0.0
         return (f"UI thread slow: {n} pause{'s' if n != 1 else ''} of {SLOW_S:.0f}-{self.stall_s:.0f} s in the "
                 f"last minute or so (longest {longest:.1f} s, {total:.1f} s in all)"
                 + (f"; the UI thread during one:\n{tk}" if tk else "")

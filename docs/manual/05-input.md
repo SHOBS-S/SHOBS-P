@@ -113,11 +113,14 @@ In Variables and Transits mode, the **Target** box names the star you observed.
 solved image's own catalogs (the labels you see on the Photometry page), and then reads the position written in a
 **J-name** itself (`J024812.2+505255` is RA 02 48 12.2, Dec +50 52 55). The status bar says which: *from the solved
 image's catalogs* or *from the position in its name*. You can also type the position itself as the Star ID, for
-example `02 48 12.2 +50 52 55`: RA and Dec fill in from it straight away, without asking SIMBAD or VSX.
+example `02 48 12.2 +50 52 55`: RA and Dec fill in from it straight away, without asking SIMBAD or VSX. Two plain
+numbers typed as the Star ID (`42.0508 50.8819`) are read as RA and Dec in **degrees** (the RA box itself is in
+hours); the status bar says so. Typing the position in the **Target** box on the Photometry page and pressing Enter
+does the same and places the Target marker; a name typed there is looked up as here (SIMBAD and VSX first).
 
 **Typing RA and Dec yourself.** The **RA (hours)** and **Dec (degrees)** boxes take decimal hours and degrees
 (`2.803389`, `+50.88194`) or hours-minutes-seconds and degrees-minutes-seconds (`02 48 12.2` or `02:48:12.2`,
-`+50 52 55` or `50:52:55`). A sexagesimal entry becomes the decimal when you leave the box or press Enter, with the
+`+50 52 55` or `50:52:55`; a decimal comma, `2,803389`, is read as a decimal point). A sexagesimal entry becomes the decimal when you leave the box or press Enter, with the
 hours-minutes-seconds shown beside it as usual. Text that is neither is left as typed and the status bar says so
 (*⚠ RA '…' is not a time in hours (type 2.80339 or 02 48 12.2).*); Solve and Run photometry name the box the same
 way, never with a Python error.

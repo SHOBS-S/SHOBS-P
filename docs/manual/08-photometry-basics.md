@@ -300,9 +300,12 @@ if you want them), on a loaded series that already has its comps, and once every
 the Check colour (blue) labeled **CK**, with its own line under the S lines (*CK = …: steady 2.1 mmag on 37 frames,
 0.4 mag fainter than the target, isolated, inside the frame edge all night, below the linear limit with room to
 spare*). It is the steadiest star of the night that is not one of S1–S4, within 1 mag of the target (and within 0.3
-in B−V when both colours are known), with no catalog star inside its sky ring, its brightest raw pixel under 75 % of
-the linear limit on every frame read, and inside the frame edge all night. When no star passes, the line says so
-plainly (*No check star suggested: …*) and Check stays empty: pick one by hand, or leave it empty.
+in B−V when both colours are known), with no catalog star inside its sky ring (stars more than 3 mag fainter than it
+are ignored: they add under 7 % of its light), at least two sky-ring radii from the target, its brightest raw pixel
+under 75 % of the linear limit on every frame read (when a linear limit is set), inside the frame edge all night, and
+not already a comp or a Watch star. When no star passes, the line says so plainly (*No check star suggested: …*) and
+Check stays empty: pick one by hand, or leave it empty. **Use suggested comps** also skips any S star that is on the
+Watch list.
 
 #### How S1–S4 are chosen
 
@@ -554,12 +557,14 @@ star…** in the **Watch stars** box to add one by name, and **Remove selected**
 also takes an RA/Dec, or a J-name such as `APASS J024812.2+505255`, whose position it reads from the name (2.4.0).
 
 **Watch stars that went astray (2.4.0).** Before each run on a solved frame, each watch star's spot is checked against
-where its sky position falls on that frame; one more than 2 apertures away (the field was lined up to a new reference
-frame, say) is put back on its star, and the Log names it (*Watch stars put back on their sky positions (their spots
-had strayed from the star): …*). In the **Watch stars** window, a night whose measurements are more than 2.5 mag
-fainter than the star's other nights (with 3 nights or more) is left out of its light curve and named in the plot's
-title: the aperture was on sky or a faint neighbour that night, not on the star (HD 219134 12 Nov: TYC 4006-1310-1
-read 5 mag faint). A night much brighter is kept: a variable can brighten.
+its own star in the solved image's catalogs (by name, or within 5″ of its position). A spot more than 2 apertures from
+that star, with no star on it, while the star is there (the field was lined up to a new reference frame, say), is put
+back on the star, and the Log names it (*Watch stars put back on their stars (their spots had strayed onto empty
+sky): …*). A spot that sits on a star is never moved. In the **Watch stars** window, a night whose measurements are
+more than 2.5 mag fainter than the star's other nights (with 3 nights or more) is not plotted and is named in the
+plot's title as possibly a wrong spot (HD 219134 12 Nov: TYC 4006-1310-1 read 5 mag faint, its aperture on sky). A
+star that really fades that far (a Mira near minimum) would be named the same way, so **Export watch light curves
+CSV…** and the Transit page keep every night. A night much brighter is kept: a variable can brighten.
 
 ## Apertures
 

@@ -155,8 +155,9 @@ from the elements the star's saved times already use, SHOBS-P asks first: **Rest
 (the new time is saved, and every saved time of the star is worked out again against the boxes, as **Store O−C** below
 does, with the file as it was kept as a backup), or **Save on the file's elements** (when the file holds one set: the
 new time's O − C is worked out against that set instead), or **Cancel**. With the boxes empty and one set in the file,
-the new time's O − C is worked out against the file's set. So a new row can no longer land on VSX's elements beside
-rows on your own.
+the new time's O − C is worked out against the file's set. When the file's times all use one set, the window starts
+with that set in the boxes. Elements are compared at the precision the file keeps (period to 8 decimals, epoch to 5).
+So a new row can no longer land on VSX's elements beside rows on your own.
 
 **Store O−C of all saved times with these elements** (from 2.4.0; the button under the elements, greyed until the
 Period and Epoch boxes are filled and the star has saved times) puts the file on one set of elements when you want

@@ -53,6 +53,17 @@ class TestPositions(unittest.TestCase):
         self.assertAlmostEqual(core.parse_dec_deg("-0 30 00"), -0.5)   # the sign of a zero-degree Dec is kept
         self.assertAlmostEqual(core.parse_dec_deg("50.881944"), 50.881944)
 
+    def test_fable_parser_cases(self):   # S8 and nits
+        self.assertAlmostEqual(core.parse_ra_hours("2,5"), 2.5)          # a decimal comma
+        self.assertAlmostEqual(core.parse_dec_deg("50,5"), 50.5)
+        self.assertAlmostEqual(core.parse_dec_deg("\u221205 03 12"), -(5 + 3 / 60 + 12 / 3600))   # a pasted minus
+        for bad in ("12d30m", "12.5 30", "12 30.5 10"):
+            with self.assertRaises(ValueError, msg=bad):
+                core.parse_ra_hours(bad)
+        self.assertIsNone(core.parse_position("APASS J029912.2+505255"))   # 99 minutes: not a position
+        self.assertEqual(clearv_app.designation_coords("APASS J024812.2+505255"),
+                         core.j_name_coords("APASS J024812.2+505255"))
+
     def test_plain_sentences_not_python(self):
         for bad, fn in (("abc", core.parse_ra_hours), ("25 00 00", core.parse_ra_hours), ("-2 00", core.parse_ra_hours),
                         ("02 61 00", core.parse_ra_hours), ("91 00 00", core.parse_dec_deg), ("", core.parse_dec_deg)):
@@ -76,7 +87,7 @@ class TestPositions(unittest.TestCase):
         self.assertIn("02 48 12.2 / +50 52 55", txt)
         self.assertEqual(clearv_app.plain_error(ValueError("Aperture r is not a number. Type a number in that box.")),
                          "Aperture r is not a number. Type a number in that box.")
-        self.assertIn("details are in the Log", clearv_app.plain_error(KeyError("x")))
+        self.assertIn("details went to the log file (.shobs_p.log", clearv_app.plain_error(KeyError("x")))
 
     def test_every_ra_dec_read_accepts_sexagesimal(self):
         src = _src()
@@ -84,6 +95,8 @@ class TestPositions(unittest.TestCase):
         self.assertNotIn("float(self.dec_deg.get())", src)
         self.assertNotIn("float(app.ra_hours.get())", src)
         self.assertNotIn("float(app.dec_deg.get())", src)
+        self.assertNotIn('"ra_hours": num(self.ra_hours)', src)
+        self.assertNotIn("ra = num(app.ra_hours)", src)
 
     def test_app_reads_and_tidies_the_boxes(self):
         fake = types.SimpleNamespace(ra_hours=_Var("02 48 12.2"), dec_deg=_Var("+50 52 55"),
@@ -145,6 +158,41 @@ class TestStarIdFallbacks(unittest.TestCase):
         self.assertIn("alt = self._position_for_name(name)", src[j:j + 2500])
 
 
+class TestTargetBoxEnter(unittest.TestCase):   # Fable M4: SIMBAD/VSX first, never wiped by the catalogs
+    def _app(self, star, looked=None, ra="", dec=""):
+        a = types.SimpleNamespace(star_id=_Var(star), mode_key="variables", busy=False, target_xy=None,
+                                  preview=np.zeros((5, 5)), preview_is_debayered=True, chart_solution={"x": 1},
+                                  _last_lookup_name=looked, ra_hours=_Var(ra), dec_deg=_Var(dec), status=_Var(""))
+        a.calls = []
+        a.lookup_star = lambda quiet=False: a.calls.append("lookup")
+        a._try_auto_target = lambda why="lookup": a.calls.append("place")
+        a._position_for_name = lambda name: self.fail("the catalogs are not asked before SIMBAD/VSX")
+        a._slot_not_solved = lambda text, role=None: a.calls.append("unsolved")
+        return a
+
+    def test_a_new_name_is_looked_up(self):
+        a = self._app("TYC 3308-50-1")
+        App._target_box_enter(a)
+        self.assertEqual(a.calls, ["lookup"])
+
+    def test_a_name_already_looked_up_is_placed(self):
+        a = self._app("SZ Lyn", looked="SZ Lyn", ra="8.16", dec="44.47")
+        App._target_box_enter(a)
+        self.assertEqual(a.calls, ["place"])
+
+    def test_a_typed_position_goes_through_lookup_star(self):
+        a = self._app("02 48 12.2 +50 52 55")
+        App._target_box_enter(a)
+        self.assertEqual(a.calls, ["lookup"])   # lookup_star uses a typed position at once
+
+    def test_busy(self):
+        a = self._app("SZ Lyn")
+        a.busy = True
+        App._target_box_enter(a)
+        self.assertEqual(a.calls, [])
+        self.assertIn("Another step is running", a.status.get())
+
+
 # ---- #120 Use suggested comps + CK -------------------------------------------------------------------------
 
 class _App(types.SimpleNamespace):
@@ -181,6 +229,11 @@ class TestUseSuggestedComps(unittest.TestCase):
         a.check_name.set("MY CHECK")
         plan = App._use_suggested_plan(a)
         self.assertEqual([(r, n) for r, n, _x, _y in plan], [("comp3", "A"), ("comp4", "C")])
+
+    def test_skips_watch_stars(self):   # Fable S5
+        a = _slots_app(watch_xy={"B": (30.0, 12.0)})
+        plan = App._use_suggested_plan(a)
+        self.assertEqual([(r, n) for r, n, _x, _y in plan], [("comp", "A"), ("comp2", "C")])
 
     def test_greyed_with_reasons(self):
         self.assertIn("still reading", App._use_suggested_why(_slots_app(_suggest_waiting_survey=True)))
@@ -235,6 +288,10 @@ class TestBestCheckStar(unittest.TestCase):
         # colour by 0.9 -> K3
         self.assertEqual(got[0], "K3")
         self.assertIn("isolated", why)
+        a.comp2_xy = (300.0, 300.0)   # K3 already marked as a comp by the user: the next best (none left here)
+        got2, _why = App._best_check_star(a, sv, cands, {"C1"}, set(names), star_of, {}, -10.0, 0.6, 60000.0, 4.0,
+                                          15.0)
+        self.assertIsNone(got2)
 
     def test_none_qualifies(self):
         cands = [("C1", -10.0, 100, 100, 0.6)]
@@ -276,28 +333,50 @@ class TestWatchStars(unittest.TestCase):
         _o, _m, gone = core.drop_far_faint_nights(obs, [12.0, 12.1, 9.0], 2.5)
         self.assertEqual(gone, [])
 
-    def test_stray_spot_put_back_before_the_run(self):
-        a = types.SimpleNamespace(chart_solution={"x": 1}, preview=np.zeros((500, 500)), chart_placed=[1],
-                                  _preview_foreign="", _auto_solved_for=3, _preview_token=3,
+    def _spot_app(self, snr_at):
+        a = types.SimpleNamespace(chart_solution={"x": 1}, preview=np.zeros((500, 500)), _preview_foreign="",
+                                  WATCH_STAR_SNR=App.WATCH_STAR_SNR,
+                                  chart_placed=[(175.0, 101.0, {"ra": 1.0, "dec": 2.0, "name": "TYC W"}),
+                                                (301.0, 300.0, {"ra": 3.0, "dec": 4.0, "name": "TYC V"})],
                                   watch_list=[{"name": "W", "ra": 1.0, "dec": 2.0}, {"name": "V", "ra": 3.0, "dec": 4.0}],
                                   watch_xy={"W": (100.0, 100.0), "V": (300.0, 300.0)})
-        said = []
-        a.log = lambda text, **k: said.append(text)
-        a._project_to_frame = lambda ra, dec: (175.0, 101.0) if ra == 1.0 else (301.0, 300.0)
-        with mock.patch.object(core, "sky_to_pixel", side_effect=lambda ra, dec, sol: (175.0, 101.0) if ra == 1.0
-                               else (301.0, 300.5)):
-            App._watch_check_spots(a, 5.0)
-        self.assertEqual(a.watch_xy["W"], (175.0, 101.0))   # 75 px off: put back
-        self.assertEqual(a.watch_xy["V"], (300.0, 300.0))   # within 2 apertures: left alone
-        self.assertIn("W (75 px)", said[0])
+        a.said = []
+        a.log = lambda text, **k: a.said.append(text)
+        a._chart_star_named = lambda name: None
+        a._chart_xy_of = lambda st: None
+        a._star_snr = lambda img, xy: snr_at.get((round(xy[0]), round(xy[1])), 0.0)
+        return a
 
-    def test_not_on_a_frame_solved_before_the_reference_moved(self):
-        a = types.SimpleNamespace(chart_solution={"x": 1}, preview=np.zeros((500, 500)), chart_placed=[1],
-                                  _preview_foreign="", _auto_solved_for=2, _preview_token=3,
-                                  watch_list=[{"name": "W", "ra": 1.0, "dec": 2.0}], watch_xy={"W": (100.0, 100.0)})
-        a.log = lambda *x, **k: self.fail("nothing to say")
-        App._watch_check_spots(a, 5.0)
+    def test_stray_spot_put_back_onto_its_catalog_star(self):
+        a = self._spot_app({(175, 101): 40.0, (301, 300): 40.0})
+        with mock.patch.object(core, "sky_separation_arcsec", side_effect=lambda r1, d1, r2, d2:
+                               0.0 if (r1, d1) == (r2, d2) else 999.0):
+            App._watch_check_spots(a, 5.0)
+        self.assertEqual(a.watch_xy["W"], (175.0, 101.0))   # 75 px off, on empty sky: put back on its star
+        self.assertEqual(a.watch_xy["V"], (300.0, 300.0))   # within 2 apertures: left alone
+        self.assertIn("W (75 px)", a.said[0])
+
+    def test_a_spot_on_a_star_is_never_moved(self):   # Fable M3: a wide field's catalog spot can be off
+        a = self._spot_app({(100, 100): 25.0, (175, 101): 40.0})
+        with mock.patch.object(core, "sky_separation_arcsec", side_effect=lambda r1, d1, r2, d2:
+                               0.0 if (r1, d1) == (r2, d2) else 999.0):
+            App._watch_check_spots(a, 5.0)
         self.assertEqual(a.watch_xy["W"], (100.0, 100.0))
+        self.assertEqual(a.said, [])
+
+    def test_no_catalog_star_no_move(self):
+        a = self._spot_app({})
+        a.chart_placed = [(5.0, 5.0, {"ra": 50.0, "dec": 50.0})]
+        with mock.patch.object(core, "sky_separation_arcsec", return_value=999.0):
+            App._watch_check_spots(a, 5.0)
+        self.assertEqual(a.watch_xy["W"], (100.0, 100.0))
+
+    def test_the_window_alone_drops_a_faint_night(self):   # Fable S3
+        src = _src()
+        self.assertIn("obs, mags = app.watch_series(w[\"name\"], drop_faint=True)", src)
+        self.assertIn("obs, mags = self.app.watch_series(name, drop_faint=True)", src)
+        i = src.index("    def watch_series(self, name: str, drop_faint: bool = False):")
+        self.assertIn("if drop_faint:", src[i:i + 2500])
 
 
 # ---- times of extremum -------------------------------------------------------------------------------------
@@ -315,69 +394,127 @@ class TestExtremumFile(unittest.TestCase):
 
     def test_save_asks_when_the_elements_differ(self):
         src = _src()
-        i = src.index("        sets = core.extremum_element_sets(self._csv_rows())")
-        part = src[i:i + 2600]
+        i = src.index("        # 2.4.0 step 9a (John 1 Dec): one element set per star in the file.")
+        part = src[i:i + 3000]
         self.assertIn('("restate", "Restate all against these elements")', part)
         self.assertIn('"Save on the file\'s elements', part)
         self.assertIn("core.rewrite_extremum_oc(path, self._star(), period, epoch, system, source)", src)
 
     def test_error_floor_is_half_the_method_spread(self):
-        # an asymmetric maximum (fast rise, slow fall): KvW reads late; the error now covers the methods' spread
-        rng = np.random.default_rng(3)
+        # an asymmetric maximum (fast rise, slow fall): KvW reads away from the others. The old floor (half the
+        # Fourier difference) was 1.10 min here; the error now covers the three methods' spread (2.06 min).
+        rng = np.random.default_rng(2)
         P = 0.149
         t = np.arange(0.0, 0.3, 1.5 / 1440)
         ph = (t / P) % 1.0
         m = 12.0 - 0.08 * np.where(ph < 0.15, ph / 0.15, (1 - ph) / 0.85) ** 2 + rng.normal(0, 0.002, t.size)
-        got = core.measure_extremum(t + 2461000.0, m, "max", period=P, t_guess=2461000.0 + P * 1.15, n_boot=60)
+        got = core.measure_extremum(t + 2461000.0, m, "max", period=P, t_guess=2461000.0 + P + 0.001, n_boot=60)
         times = [got["poly"]["t"]] + [x["t"] for x in (got["kvw"], got["fourier"]) if x]
-        self.assertGreaterEqual(got["err"] + 1e-12, 0.5 * (max(times) - min(times)))
+        old_floor = 0.5 * abs(got["fourier"]["t"] - got["poly"]["t"])
+        new_floor = 0.5 * (max(times) - min(times))
+        self.assertGreater(new_floor, old_floor + 0.5 / 1440)       # the case really separates old from new
+        self.assertGreaterEqual(got["err"] + 1e-12, new_floor)
+        self.assertTrue(any("spread of the methods" in n for n in got["notes"]))
+
+    def test_same_elements_at_file_precision(self):
+        self.assertTrue(core.same_elements(0.1490401234, 2461353.812551, 0.14904012, 2461353.81255))
+        self.assertFalse(core.same_elements(0.14904, 2461353.81255, 0.149035, 2452195.501))
+
+    def test_window_starts_on_the_files_one_set(self):
+        src = _src()
+        i = src.index("    def _prefill_from_csv(self, auto: bool = False) -> bool:")
+        self.assertIn("if len(sets) == 1:", src[i:i + 1600])
 
 
 # ---- a variable target's steps --------------------------------------------------------------------------------
 
+def _pulsating_night(noise=0.002, seed=4):
+    # GSC 03308-00462 30Nov26: a delta Sct (P 0.149 d), the re-center at its minimum, ~6 points after, no check
+    rng = np.random.default_rng(seed)
+    P, amp = 0.149, 0.03
+    t = np.arange(0.0, 0.0975, 2.0 / 1440)
+    mag = 12.14 + amp * np.cos(2 * np.pi * (t - 0.0975) / P - np.pi) + rng.normal(0, noise, t.size)
+    return [_obs("n", 2461000.0 + tt, float(mm), jump=1 if tt > 0.087 else 0) for tt, mm in zip(t, mag)]
+
+
 class TestVariableSteps(unittest.TestCase):
     def test_from_the_check_star(self):
-        pts = ([_obs("n", 1.0 + k / 100, 12.0 + 0.02 * k, check=10.0) for k in range(10)]
-               + [_obs("n", 1.2 + k / 100, 12.4 - 0.02 * k, jump=1, check=10.006) for k in range(10)])
+        rng = np.random.default_rng(1)
+        pts = ([_obs("n", 1.0 + k / 100, 12.0 + 0.02 * k, check=10.0 + rng.normal(0, 0.002)) for k in range(10)]
+               + [_obs("n", 1.2 + k / 100, 12.4 - 0.02 * k, jump=1, check=10.03 + rng.normal(0, 0.002))
+                  for k in range(10)])
         st = core.variable_night_steps(pts, [o.mag for o in pts])["n"][0]
         self.assertEqual(st["from"], "check")
-        self.assertAlmostEqual(st["offset"], 0.006, places=4)
-        self.assertEqual(core.night_steps_text([st]), "re-center +0.006 (check)")
+        self.assertTrue(st["constrained"])
+        self.assertAlmostEqual(st["offset"], 0.03, delta=0.004)
+        self.assertRegex(core.night_steps_text([st]), r"^re-center \+0\.0\d\d \(check\) ⚠$")
+
+    def test_a_noisy_check_does_not_make_a_step(self):   # Fable S1
+        rng = np.random.default_rng(7)
+        pts = ([_obs("n", 1.0 + k / 100, 12.0, check=10.0 + rng.normal(0, 0.03)) for k in range(20)]
+               + [_obs("n", 1.3 + k / 100, 12.0, jump=1, check=10.0 + rng.normal(0, 0.03)) for k in range(7)])
+        st = core.variable_night_steps(pts, [o.mag for o in pts])["n"][0]
+        self.assertFalse(st["constrained"])
+        self.assertNotIn("⚠", core.night_steps_text([st]))
 
     def test_gsc_pulsation_at_a_recenter_is_not_a_step(self):
-        # GSC 03308-00462 30Nov26: a delta Sct (P 0.149 d), the re-center at its minimum, ~6 points after, no check
-        P, amp = 0.149, 0.03
-        t = np.arange(0.0, 0.0975, 2.0 / 1440)
-        mag = 12.14 + amp * np.cos(2 * np.pi * (t - 0.0975) / P - np.pi)    # faintest at the end
-        pts = [_obs("n", 2461000.0 + tt, float(mm), jump=1 if tt > 0.087 else 0) for tt, mm in zip(t, mag)]
+        pts = _pulsating_night()
         raw = core.night_steps(pts, [o.mag for o in pts])["n"][0]
         self.assertGreater(abs(raw["offset"]), core.FLIP_STEP_MARK)       # the old reading: a "step" ⚠
         st = core.variable_night_steps(pts, [o.mag for o in pts])["n"][0]
-        self.assertFalse(st["constrained"])
-        text = core.night_steps_text([st])
-        self.assertIn("(not constrained)", text)
-        self.assertNotIn("⚠", text)
-        self.assertEqual(core.constrained_steps({"n": [st]}), {"n": []})   # never lined up
-
-    def test_a_real_step_on_a_quiet_target_still_counts(self):
-        rng = np.random.default_rng(5)
-        pts = [_obs("n", 1.0 + k / 100, 10.0 + 0.05 * (k >= 20) + rng.normal(0, 0.002), jump=int(k >= 20))
-               for k in range(40)]
-        st = core.variable_night_steps(pts, [o.mag for o in pts])["n"][0]
-        self.assertTrue(st["constrained"])
-        self.assertTrue(core.night_steps_text([st]).endswith("⚠"))
-
-    def test_no_hold_from_an_unconstrained_step(self):
-        P, amp = 0.149, 0.03
-        t = np.arange(0.0, 0.0975, 2.0 / 1440)
-        mag = 12.14 + amp * np.cos(2 * np.pi * (t - 0.0975) / P - np.pi)
-        pts = [_obs("n", 2461000.0 + tt, float(mm), jump=1 if tt > 0.087 else 0) for tt, mm in zip(t, mag)]
+        self.assertEqual(st["from"], "boundary")
+        self.assertLess(abs(st["offset"]), core.FLIP_STEP_MARK)
+        self.assertNotIn("⚠", core.night_steps_text([st]))
         app = types.SimpleNamespace(_last_flip_signature=False, mode_key="variables")
         self.assertIsNone(App._flip_step_suspect(app, pts, "n"))
 
+    def test_a_real_step_on_a_quiet_target_still_counts(self):   # Fable M2
+        rng = np.random.default_rng(5)
+        pts = [_obs("n", 1.0 + k / 100, 10.0 + 0.03 * (k >= 20) + 0.025 * k / 40 + rng.normal(0, 0.003),
+                    jump=int(k >= 20)) for k in range(40)]
+        st = core.variable_night_steps(pts, [o.mag for o in pts])["n"][0]
+        self.assertTrue(st["constrained"])
+        self.assertAlmostEqual(st["offset"], 0.03, delta=0.01)
+        self.assertTrue(core.night_steps_text([st]).endswith("⚠"))
+
+    def test_line_up_never_makes_a_new_step(self):   # Fable M1
+        # a real 0.05 re-center step, then a second re-center at a smooth fade: lined up, the data stay continuous
+        rng = np.random.default_rng(3)
+        pts = []
+        for k in range(60):
+            part = 0 if k < 20 else (1 if k < 40 else 2)
+            fade = 0.002 * max(k - 30, 0)
+            pts.append(_obs("n", 1.0 + k / 100, 12.0 + (0.05 if part >= 1 else 0.0) + fade + rng.normal(0, 0.001),
+                            jump=part))
+        vals = [o.mag for o in pts]
+        steps = core.variable_night_steps(pts, vals)
+        lined = core.align_steps(pts, vals, core.applied_steps(steps))
+        self.assertLess(abs(np.median(lined[15:20]) - np.median(lined[20:25])), 0.01)   # the real step is gone
+        self.assertLess(abs(lined[40] - lined[39]), 0.01)                             # no new one at the fade
+
+    def test_mixed_check_and_boundary_steps_chain(self):   # Fable S2
+        rng = np.random.default_rng(9)
+        pts = []
+        for k in range(45):
+            part = k // 15
+            chk = None if part == 0 else 10.0 + 0.05 * (part == 2) + rng.normal(0, 0.001)
+            pts.append(_obs("n", 1.0 + k / 100, 12.0 + 0.05 * (part == 2) + rng.normal(0, 0.001), jump=part, check=chk))
+        vals = [o.mag for o in pts]
+        lined = core.align_steps(pts, vals, core.applied_steps(core.variable_night_steps(pts, vals)))
+        self.assertLess(float(np.ptp([np.median(lined[:15]), np.median(lined[15:30]), np.median(lined[30:])])), 0.01)
+
+    def test_constant_targets_line_up_as_before(self):
+        rng = np.random.default_rng(5)
+        pts = [_obs("n", 1.0 + k / 100, 10.0 + 0.05 * (k >= 20) + rng.normal(0, 0.002), jump=int(k >= 20))
+               for k in range(40)]
+        vals = [o.mag for o in pts]
+        a = core.align_steps(pts, vals, core.night_steps(pts, vals))
+        b = core.align_steps(pts, vals, core.applied_steps(core.night_steps(pts, vals)))
+        self.assertTrue(np.allclose(a, b))
+
     def test_a_check_step_holds_the_save(self):
-        pts = ([_obs("n", 1.0 + k / 100, 12.0, check=10.0) for k in range(10)]
-               + [_obs("n", 1.2 + k / 100, 12.06, jump=1, check=10.05) for k in range(10)])
+        pts = ([_obs("n", 1.0 + k / 100, 12.0, check=10.0 + 0.001 * (k % 3)) for k in range(10)]
+               + [_obs("n", 1.2 + k / 100, 12.06, jump=1, check=10.05 + 0.001 * (k % 3)) for k in range(10)])
         app = types.SimpleNamespace(_last_flip_signature=False, mode_key="variables")
         why = App._flip_step_suspect(app, pts, "n")
         self.assertIn("the check star steps +0.050", why["text"])
@@ -448,10 +585,6 @@ class TestStartupPause(unittest.TestCase):
         self.assertTrue(getattr(clearv_app.FigureCanvasTkAgg, "_shobs_lazy", False))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestRealWindow(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -509,3 +642,7 @@ class TestRealWindow(unittest.TestCase):
         self.assertNotIn(app.out_canvas, clearv_app._STALE_CANVASES)
         self.assertLessEqual(len(clearv_app._STALE_CANVASES), before)
         app.show_step(clearv_app.STEP_INPUT)
+
+
+if __name__ == "__main__":
+    unittest.main()
