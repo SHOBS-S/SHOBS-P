@@ -3015,9 +3015,18 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "The Archive's listed depth, …%, disagrees with its Rp/R\\"
+    "The Archive's listed depth, …%, disagrees with its Rp/R\\",
+    "(or, for a depth you typed:",
+    "(…); SHOBS-P compares with (Rp/R\\"
    ],
    "todo": "Nothing; see chapter 17."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "… Depth within or close to the published values: … disagree, so the depth is judged against both."
+   ],
+   "todo": "Nothing."
   },
   {
    "section": "Output, Transits mode",

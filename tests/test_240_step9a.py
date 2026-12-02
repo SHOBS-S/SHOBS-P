@@ -584,6 +584,30 @@ class TestDepthJudgedAgainstBoth(unittest.TestCase):   # John 2 Dec, TOI-4427 b
         self.assertEqual(sc["state"], "outside")
         self.assertIn("listed depths", sc["text"])
 
+    def test_one_agreeing_listed_depth_does_not_cancel(self):   # Fable S2
+        tc, r = self._r(0.0202, listed=((0.0120, "a"), (0.0186, "b"), (0.0203, "c")))
+        self.assertTrue(tc.size_check(r)["both"])
+        self.assertEqual(tc.size_check(r)["state"], "inside")
+
+    def test_no_published_errors_still_judged_against_both(self):   # Fable S1
+        tc, r = self._r(0.0202, k_err=None)
+        sc = tc.size_check(r)
+        self.assertTrue(sc and sc["both"])
+        self.assertEqual(sc["state"], "near")   # 2.02 ± 0.09 just above the listed 1.86: no caution
+        r["verdict"] = {"state": "detected"}
+        tc._size_verdict(r)
+        self.assertEqual(r["verdict"]["size_caution"], "")
+        self.assertIn("within or close to", r["verdict"]["size_note"])
+
+    def test_typed_depth_note_keeps_rp(self):   # Fable M1
+        import transit_core as tc
+        p = tc.complete_planet({"period": 4.6, "t0": 2459598.7, "k": 0.1073, "depth": 0.0186, "depth_typed": True})
+        self.assertIn("compares with (Rp/R*)²", p["depth_note"])
+        p = tc.complete_planet({"period": 4.6, "t0": 2459598.7, "k": 0.1073, "depth": 0.0186,
+                                "source": "NASA Exoplanet Archive"})
+        self.assertIn("judges the fit's depth against both", p["depth_note"])
+        self.assertTrue(tc.size_check({"planet": p, "summary": {"depth": (0.0202, 0.0009)}})["both"])
+
     def test_agreeing_values_work_as_before(self):
         tc, r = self._r(0.0202, listed=((0.0118, "Archive"),))
         sc = tc.size_check(r)

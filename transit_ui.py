@@ -2961,9 +2961,10 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             rows.append(("Time slope (/day)", val("c_t", "{:.4f}"), "", "", ""))
         if "c_t2" in s:
             rows.append(("Time curve (/day²)", val("c_t2", "{:.4f}"), "", "", ""))
-        if p.get("depths_listed"):
-            # 2.4.0 (#70): the Archive's listed depths, for information only (not (Rp/R*)², not used to judge)
-            dl = sorted(float(d[0]) for d in p["depths_listed"])
+        if tc.listed_depths(p):
+            # 2.4.0 (#70): the Archive's listed depths (not (Rp/R*)²); step 9a: used to judge only when they and
+            # (Rp/R*)² disagree (size_check); the same values the verdict uses (Fable nit)
+            dl = tc.listed_depths(p)
             rows.insert(next(i for i, r_ in enumerate(rows) if r_[0] == "Depth (%)") + 1,
                         ("Listed depths (%)", "", "", (f"{dl[0] * 100:.2f}" if len(dl) == 1 else
                                                        f"{dl[0] * 100:.2f}–{dl[-1] * 100:.2f} ({len(dl)})"), ""))

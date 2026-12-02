@@ -213,8 +213,9 @@ figures. Its columns are:
   example *2.71–2.91 (8 values)*), because one paper's number is not a fair yardstick when the papers disagree. A
   **Listed depths** row under it shows the Archive's listed transit depths (including ExoFOP's TESS-band dip) for
   information: they are a different quantity (the limb-darkened dip, other bands, other analyses). Normally they are
-  not used to judge your fit. **The exception (2.4.0, John 2 Dec):** when the Archive's listed depths and its (Rp/R\*)²
-  are more than 20 % apart, the Archive disagrees with itself, so your depth is judged against **both**: inside or near
+  not used to judge your fit. **The exception (2.4.0, John 2 Dec):** when any of the Archive's listed depths is more
+  than 20 % away from its (Rp/R\*)² (over 1.2 × the top of the range or under 0.8 × its bottom), the Archive disagrees
+  with itself (this works whether or not the published values carry errors; a depth you typed yourself never counts), so your depth is judged against **both**: inside or near
   either one, or between them, gets no size caution, and the verdict says *Depth within the published values: the
   Archive's listed depths (…) and its (Rp/R\*)² (…) disagree, so the depth is judged against both.* (TOI-4427 b: Rp/R\*
   0.1073 gives 1.15 %, the listed depth 1.86 %, the TESS TOI depth 2.03 %; a fit of 2.02 % is fine.) For an opened report, or a planet typed by hand, SHOBS-P fetches the list when you
