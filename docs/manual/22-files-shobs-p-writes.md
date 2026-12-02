@@ -127,6 +127,10 @@ the first position of the field, 1 the segment after the first re-center, and so
 earlier position carry that segment's number again. Series saved by earlier versions have no such field and load
 as before (every point reads 0, no re-center).
 
+From 2.4.0 a series also carries `gaia_release` (`DR4` or `DR3`): the Gaia release its catalog magnitudes come
+from, and each night's settings carry the release that night used. A series saved by an earlier version has none
+and is read as DR3, the release it was made with (chapter 8, *Which Gaia release*).
+
 - **Save series** always asks where to save it, suggesting `<star>.cvseries`.
 - After that, many actions save it again by themselves: adding or removing a night, night notes, **Use comps…**,
   **Trim** and **Clear trim**, planet-transit flags, catalog magnitudes typed in **Use comps…**, and report bookkeeping (saved reports and the

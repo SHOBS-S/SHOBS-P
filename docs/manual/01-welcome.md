@@ -36,7 +36,7 @@ work.
 
 - **Calibrates** your lights with master bias, dark and flat frames, and saves the masters so the next night is
   quicker.
-- **Finds the field** by itself (a plate solve) and asks the AAVSO comparison-star sequence, Gaia DR3, APASS and
+- **Finds the field** by itself (a plate solve) and asks the AAVSO comparison-star sequence, Gaia (DR4 from 2.4.0), APASS and
   Tycho-2 for the stars in it. Click a star and its name and magnitude fill in.
 - **Suggests comparison stars** close to your target in brightness and color, with AAVSO sequence stars first.
 - **Checks your choices**: it warns you when a comparison star is a known variable, much brighter or fainter than the

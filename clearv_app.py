@@ -227,6 +227,8 @@ def placeholder_star_name(name) -> bool:
 
 
 # 2.2.14 (item 14): catalog prefixes a typed name may carry or leave out ("APASS J2311…" = "J2311…").
+# 2.4.0 step 9b (review): no DR4 prefix: DR4 numbers its stars afresh, so "Gaia DR4 123" keeps "dr4" in its core
+# and never matches "Gaia DR3 123" by number
 _NAME_PREFIXES = ("gaiadr3", "gaiadr2", "gaia", "dr3", "apass", "tycho-2", "tycho2", "tycho", "tyc", "2mass", "ucac4",
                   "auid")
 
@@ -1609,7 +1611,7 @@ def scope_words(scope: dict | None) -> str:
     return ", ".join(parts) or "unknown telescope"
 
 
-CATALOG_OUTAGE_MAIN = ("Gaia DR3", "APASS DR9", "Tycho-2")   # 2.3.1: the catalogs a solve leans on
+CATALOG_OUTAGE_MAIN = ("Gaia DR4", "Gaia DR3", "APASS DR9", "Tycho-2")   # 2.3.1; 9b: either Gaia release
 
 
 def scan_limits_text(result) -> str:
@@ -1679,14 +1681,16 @@ def catalog_outage_text(errors: dict | None, counts: dict | None, n_matched: int
     counts = {str(k): v for k, v in (counts or {}).items()}
     failed = [c for c in CATALOG_OUTAGE_MAIN if c in errors]
     empty = [c for c in CATALOG_OUTAGE_MAIN if c not in errors and c in counts and not counts.get(c)]
-    if not failed and "Gaia DR3" not in empty:
+    if not failed and not any(core.is_gaia(c) for c in empty):
         return ""
     # review S5: with enough catalog stars to match (20 or more) a failed lock is RA/Dec or optics, not the outage,
     # unless every main catalog failed or came back empty
-    if n_matched is not None and n_matched >= 20 and len(set(failed) | set(empty)) < len(CATALOG_OUTAGE_MAIN):
+    asked_main = [c for c in CATALOG_OUTAGE_MAIN if c in errors or c in counts]   # 9b: only one Gaia is asked
+    if n_matched is not None and n_matched >= 20 and len(set(failed) | set(empty)) < len(asked_main or
+                                                                                         CATALOG_OUTAGE_MAIN):
         return ""
     parts = [f"{c} ({str(errors[c]).strip() or 'no answer'})" for c in failed]
-    parts += [f"{c} (no stars came back)" for c in empty if c == "Gaia DR3" or failed]
+    parts += [f"{c} (no stars came back)" for c in empty if core.is_gaia(c) or failed]
     if not parts:
         return ""
     names = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
@@ -6740,6 +6744,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.close_series(asked=True)
             if self.observations:
                 return False
+        if not self.observations and core.GAIA_RELEASE != "DR4":
+            # 2.4.0 step 9b (review): a new star is new work (Close series may have found nothing open to close)
+            self._set_gaia_release("DR4", why="new work")
         tp = getattr(self, "transit_page", None)
         if tp is not None and tp.report is not None:
             # 2.4.0 (#105): a report left open on the Transit fit page belongs to the old work: closed, so its planet
@@ -11657,7 +11664,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.gate(self.run_button, self._run_why, busy=True)
         self.gate(self.scan_button, self._scan_why, busy=True)
         self.gate(self.label_button, self._solve_why, busy=True)
-        ttk.Combobox(tools, textvariable=self.catalog, values=core.CATALOGS, width=15, state="readonly").pack(side=RIGHT)
+        self.catalog_box = ttk.Combobox(tools, textvariable=self.catalog, values=core.CATALOGS, width=15,
+                                        state="readonly")   # 2.4.0 step 9b: its Gaia entry follows the release
+        self.catalog_box.pack(side=RIGHT)
         # 2.2.13: the box only chooses which catalog's circles are drawn (every catalog is fetched and merged).
         ttk.Label(tools, text="Circles", style="Card.TLabel").pack(side=RIGHT, padx=(12, 4))
         self.catalog.trace_add("write", lambda *_: self.refresh_preview() if self.chart_placed else None)
@@ -14381,17 +14390,29 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def _circles_catalog_uncached(self, choice: str) -> str:
         if choice == "AAVSO sequence" and not any(st.get("seq") for _x, _y, st in self.chart_placed):
             have = {c for _x, _y, st in self.chart_placed for c in (st.get("sources") or {})}
-            return next((c for c in ("APASS DR9", "Gaia DR3", "Tycho-2") if c in have), choice)
+            return next((c for c in ("APASS DR9", "Gaia DR4", "Gaia DR3", "Tycho-2") if c in have), choice)
         return choice
+
+    @staticmethod
+    def _source_for(src: dict, shown: str):
+        """2.4.0 step 9b: the entry of `shown` in a merged star's sources; "Gaia" (either release) is any Gaia entry,
+        since one image carries DR4 stars and VizieR's DR3 deep ones (or all DR3 on a fallback night)."""
+        if not src:
+            return None
+        if shown in src:
+            return src[shown]
+        if core.is_gaia(shown):
+            return next((src[c] for c in core.GAIA_CATALOGS if c in src), None)
+        return None
 
     def _circle_shown(self, star) -> bool:
         """2.2.13: the Circles box chooses which catalog's circles are drawn; clicks find any catalog's star."""
         src = star.get("sources")
-        return not src or self._circles_catalog() in src
+        return not src or self._source_for(src, self._circles_catalog()) is not None
 
     def _circle_label(self, star) -> str:
         """The label the chosen catalog gives this star (its magnitude to 0.1, or the AAVSO chart label)."""
-        own = (star.get("sources") or {}).get(self._circles_catalog())
+        own = self._source_for(star.get("sources") or {}, self._circles_catalog())
         return str((own or star).get("label", ""))
 
     def compass_vectors(self, shape):
@@ -14531,7 +14552,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                             and not (seq_drawn and st.get("seq"))
                                             for _x, _y, st in self.chart_placed):
             shown = self._circles_catalog()
-            items.append(("○", f"{shown} star" + ("" if shown == self.catalog.get() else " (no AAVSO sequence here)")
+            same = shown == self.catalog.get() or (core.is_gaia(shown) and core.is_gaia(self.catalog.get()))
+            if core.is_gaia(shown):   # 2.4.0 step 9b: the releases actually drawn (DR4 with VizieR's DR3 deep stars)
+                rels = [r for r in core.GAIA_RELEASES if any(f"Gaia {r}" in (st.get("sources") or {})
+                                                            for _x, _y, st in self.chart_placed)]
+                shown = "Gaia " + " + ".join(rels) if rels else shown
+            items.append(("○", f"{shown} star" + ("" if same else " (no AAVSO sequence here)")
                           + ("" if self.show_labels.get() else " (labels hidden)"), "#e0b000"))
         if self._overlay("variables") and any(st.get("variable") for _x, _y, st in self.chart_placed):
             items.append(("○", "Known variable", "#d32f2f"))
@@ -18144,6 +18170,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         cancel = self._cancel
         # 2.2.16 (review): progress from this solve's catalog threads only; the lights it was for.
         self._solve_token = solve_token = (getattr(self, "_solve_token", (0, None))[0] + 1, preview_path)
+        # 2.4.0 step 9b (review S5): the catalogs (so the Gaia release) this solve asks, fixed at its start
+        solve_catalogs = list(core.CATALOGS)
+        solve_release = core.GAIA_RELEASE
 
         def work():
             try:
@@ -18182,15 +18211,22 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 depth = core.field_depth(n_peaks, preview_ref.shape, scale, cat_fov, polygon)
                 depth["status"] = {}   # review S3: filled by fetch_gaia_dr3 (which half answered)
                 cat_info = {}
-                self.call_ui(self._catalog_progress, None, "start", None, solve_token)   # 2.2.16 (item 2)
+                self.call_ui(self._catalog_progress, None, "start", solve_catalogs, solve_token)   # 2.2.16 (item 2)
                 try:
                     found, failed = core.fetch_field_catalogs(
-                        cone[0], cone[1], cat_fov, band, cancel=cancel, depth=depth,   # 2.2.14 (item 5)
+                        cone[0], cone[1], cat_fov, band, catalogs=solve_catalogs, cancel=cancel, depth=depth,
                         progress=lambda c, st, d: self.call_ui(self._catalog_progress, c, st, d, solve_token),
                         info=cat_info)   # 2.2.16 (item 2; review: tagged with this solve)
-                    self.call_ui(self.log, self._catalog_times_text(cat_info, found, failed))   # 2.2.16 (item 2)
+                    self.call_ui(self.log, self._catalog_times_text(cat_info, found, failed,
+                                                                    solve_catalogs))   # 2.2.16 (item 2)
                     self._chart_diag["cache_on"] = bool(cat_info.get("cache"))
-                    self._chart_diag["gaia_depth"] = dict(core.catalog_depth(found.get("Gaia DR3") or [],
+                    gaia_found = next((found[c] for c in core.GAIA_CATALOGS if c in found), None)   # 9b
+                    # 2.4.0 step 9b: the release tonight's Gaia stars came from (DR3 when DR4 did not answer)
+                    self._gaia_used = (cat_info.get("gaia") or {}).get("release") or (
+                        "DR3" if any(st.get("catalog") == "Gaia DR3" and "ESA" in str(st.get("service") or "")
+                                     for st in (gaia_found or [])[:50]) else solve_release)
+                    self._gaia_used_for = solve_token
+                    self._chart_diag["gaia_depth"] = dict(core.catalog_depth(gaia_found or [],
                                                                              cat_info.get("max_rows",
                                                                                           depth["max_rows"])),
                                                           max_rows=depth["max_rows"], footprint=bool(polygon),
@@ -18306,7 +18342,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._blink_worker.start()
 
     # ---- 2.2.16 (item 2): catalog progress and timings ------------------------------------------------------
-    _CAT_ORDER = ("AAVSO sequence", "APASS DR9", "Tycho-2", "Gaia DR3")   # the status line's order (Gaia is slowest)
+    _CAT_ORDER = ("AAVSO sequence", "APASS DR9", "Tycho-2", "Gaia DR4", "Gaia DR3")   # (Gaia is slowest)
 
     def _catalog_progress(self, cat, state, detail, token=None):
         """Main thread (via call_ui): one catalog's progress. The status line reads "Catalogs: AAVSO ✓ APASS ✓
@@ -18320,14 +18356,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if token is not None and token != current:
             return
         if state == "start":
-            self._cat_progress = {c: "…" for c in self._CAT_ORDER}
+            # 2.4.0 step 9b: only the Gaia release this solve asks (detail: the solve's catalogs)
+            asked = detail if isinstance(detail, (list, tuple)) else core.CATALOGS
+            self._cat_progress = {c: "…" for c in self._CAT_ORDER if c in asked}
             self._cat_seconds = 0
         elif state == "tick":
             self._cat_seconds = int(detail or 0)
         elif cat is not None:
             prog = getattr(self, "_cat_progress", None)
             if prog is None:
-                prog = self._cat_progress = {c: "…" for c in self._CAT_ORDER}
+                prog = self._cat_progress = {c: "…" for c in self._CAT_ORDER if c in core.CATALOGS}
             prog[cat] = {"ok": "✓", "cached": "✓", "error": "✗"}.get(state, "…")
         if not getattr(self, "_solving", False):
             return
@@ -18397,9 +18435,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 if polls < self.LATE_POLL_MAX:
                     self.after(self.LATE_POLL_MS, lambda: self._late_resolve(key, kind, polls + 1))
                 return
+            if kind == "release" and getattr(self, "_gaia_used", None) and getattr(
+                    self, "_gaia_used_for", None) == getattr(self, "_solve_token", None):
+                return   # 2.4.0 step 9b (review): a solve with the new release has already run
             self._late_solve = kind
             self.log("Catalog answers arrived after the solve: solving again by itself to use them (nothing is "
                      "asked twice)." if kind == "apply" else
+                     f"Solving again by itself: the stars on the image came from the other Gaia release (Gaia "
+                     f"{core.GAIA_RELEASE} now)." if kind == "release" else
                      "Asking the catalogs that did not answer again (solving by itself, in the background).",
                      keep_status=True)
             self.label_aavso(auto=True)
@@ -18429,7 +18472,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return
         secs = f"{d.get('seconds', 0):.0f} s after it was asked"
         if d.get("arrived"):
-            text = (f"Gaia DR3: the deep part (VizieR, to G {core.GAIA_DEEP_G:g}) arrived after the solve, {secs}: "
+            text = (f"Gaia: the deep part (VizieR's Gaia DR3, to G {core.GAIA_DEEP_G:g}) arrived after the solve, {secs}: "
                     f"{d.get('n', 0):,} Gaia stars")
             if d.get("archive_missing"):
                 text += f" (the ESA archive part did not answer: {d['archive_missing']}; no Gaia colors from it)"
@@ -18449,7 +18492,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 text += ("; they are used when that field is solved again." if cached is True else
                          " (that solve was for other lights).")
         else:
-            text = (f"Gaia DR3: the deep part (VizieR) did not finish ({d.get('error') or 'no answer'}, {secs}); "
+            text = (f"Gaia: the deep part (VizieR's Gaia DR3) did not finish ({d.get('error') or 'no answer'}, {secs}); "
                     "stars fainter than the archive's G 17 have no Gaia magnitude for now."
                     + (" " + self._catalog_retry_later() if same_lights else ""))
         self.log(text)
@@ -18467,12 +18510,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 pass
 
     @staticmethod
-    def _catalog_times_text(info, found, failed) -> str:
+    def _catalog_times_text(info, found, failed, catalogs=None) -> str:
         """2.2.16 (item 2): one log line: each catalog's time (or "saved copy") and star count; Gaia's two halves."""
         times = (info or {}).get("times") or {}
         cached = (info or {}).get("cached") or {}
         parts = []
-        for cat in list(core.CATALOGS) + [c for c in times if c not in core.CATALOGS]:
+        asked = list(catalogs or core.CATALOGS)   # 9b: the solve's own catalogs
+        for cat in asked + [c for c in times if c not in asked]:
             if cat not in times and cat not in (failed or {}) and cat not in (found or {}):
                 continue
             if cached.get(cat):
@@ -18481,8 +18525,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 text = f"{cat} {times.get(cat, 0.0):.1f} s ({len(found[cat]):,} stars)"
             else:
                 text = f"{cat} failed after {times.get(cat, 0.0):.1f} s" if cat in times else f"{cat} no answer"
-            if cat == "Gaia DR3" and not cached.get(cat) and (info or {}).get("gaia"):
+            if core.is_gaia(cat) and not cached.get(cat) and (info or {}).get("gaia"):
                 g = info["gaia"]
+                if g.get("fallback"):
+                    # 2.4.0 step 9b: DR4 was asked and DR3 answered instead (said, plainly)
+                    text += f" ({g['fallback']}: Gaia DR3 used tonight)"
 
                 def half(name, ok, secs, n):
                     if ok == "ok":
@@ -18497,7 +18544,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         inc = dict((info or {}).get("incomplete") or {})
         g_inc = ((info or {}).get("gaia") or {}).get("incomplete") or {}
         for half, why in g_inc.items():
-            inc[f"Gaia DR3 ({'ESA archive' if half == 'esa' else 'VizieR deep'})"] = why
+            inc[f"Gaia ({'ESA archive' if half == 'esa' else 'VizieR deep'})"] = why
         for cat, why in inc.items():
             text += f"\n  {cat}: the server says the answer was cut short ({why}); used, not kept."
         for err in (info or {}).get("cache_errors") or []:
@@ -18763,12 +18810,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         sloan = core.is_sloan(band)   # 2.2.17 (item 1)
         band_kind = band   # the catalog key (SI); band below is the label people read (i′)
         band = core.band_label(band)
-        per_cat = {c: sum(1 for _, _, st in self.chart_placed if c in (st.get("sources") or {})) for c in core.CATALOGS}
+        per_cat = {c: sum(1 for _, _, st in self.chart_placed if c in (st.get("sources") or {})) for c in list(core.CATALOGS)
+                   + [g for g in core.GAIA_CATALOGS if g not in core.CATALOGS]}   # 9b: DR3 deep stars too
         n_seq = per_cat.get("AAVSO sequence", 0)
         self.log("Solve: " + ", ".join(f"{c} {k}" for c, k in per_cat.items() if k) + f" stars on the frame, merged "
                  f"into {len(self.chart_placed)}; with B {counts['B']}, V {counts['V']}, R {counts['R']}"
                  + (f", {band} {with_mag} (" + ", ".join(
-                     f"{core.CATALOG_SHORT.get(c, c)} {k}" for c, k in sorted(self._band_source_counts(band_kind).items(),
+                     f"{c if core.is_gaia(c) else core.CATALOG_SHORT.get(c, c)} {k}" for c, k in sorted(self._band_source_counts(band_kind).items(),
                                                                 key=lambda ck: -ck[1]))
                     + ")" if sloan else "") + "."
                  + (f" AAVSO chart {chart_id}: {n_seq} sequence stars." if n_seq else
@@ -18783,7 +18831,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 why = "the least SHOBS-P asks for"
             else:
                 why = "about twice the stars seen on the frame"
-            self.log(f"  Gaia DR3: {gd['n']} stars to G {gd['faintest']:.1f}"
+            self.log(f"  Gaia: {gd['n']} stars to G {gd['faintest']:.1f}"
                      + (f" (the brightest {gd.get('asked_rows', gd['max_rows'])}, {why})" if gd.get("capped")
                         else f" (every star to G {core.GAIA_DEEP_G:g})")
                      + ("; the frame's footprint from its plate solution" if gd.get("footprint") else "")
@@ -20982,7 +21030,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     best_d[k], best_m[k] = d[k], m
                     cat_name[k] = str(star.get("auid") or star.get("label") or "")
                     cat_mag[k] = m if not star.get("variable") else np.nan
-                    gaia_name[k] = next((n for n in core.star_names(star) if n.startswith("Gaia DR3 ")), "")
+                    gaia_name[k] = next((n for c_ in core.GAIA_CATALOGS for n in core.star_names(star)
+                                         if n.startswith(c_ + " ")), "")   # 9b: DR4's ID first
         catalog_used = f"catalog {core.band_label(self._band())} (best of AAVSO, APASS, Gaia, Tycho per star)"
         scan_electrons = self._scan_electrons(lights, binning, pattern, mode, masters, precal)   # 2.4.0 step 7a (#91)
         scan_floor_setup = self._scan_floor_setup()   # 2.4.0 fit-in F4 (#115): scintillation + flat-field floor
@@ -23013,6 +23062,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.observations = night_points
             # 2.2.15 review: one clean-up for every way a series is set aside (tonight's color calibration stays).
             self._clear_series_state(keep_night=night)
+            if core.GAIA_RELEASE != "DR4":
+                # 2.4.0 step 9b (review): tonight was measured with DR3 magnitudes, so the new series is DR3; said
+                self.log(f"This new series uses Gaia {core.GAIA_RELEASE}, as tonight's solve did (the series set aside "
+                         "was made with it). For Gaia DR4: Close series (or New reduction), solve again and run.",
+                         keep_status=True)
             if replaced and old_path:
                 # Never overwrite the file of the series that was just set aside.
                 self.log(f"New series started; {os.path.basename(old_path)} was left unchanged on disk.")
@@ -24192,6 +24246,55 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             pass
         self._update_skip_line()   # 2.3.0 (#50)
 
+    def _set_gaia_release(self, release: str, why: str = "", resolve: bool = True):
+        """2.4.0 step 9b (#69): the Gaia release the catalogs ask from now on (DR4 for new work; a series' own release
+        when it is loaded). The catalog box's choices follow; a change is said in the Log, and an image on the page
+        that was solved (of this work's field) has its stars taken off and is solved again by itself with the new
+        release. resolve=False: a series load, whose own step (_resolve_for_loaded_series) solves the image again,
+        or leaves another field's image alone."""
+        before = core.GAIA_RELEASE
+        rel = core.set_gaia_release(release)
+        changed = rel != before
+        resolve_now = (changed and resolve and getattr(self, "chart_placed", None)
+                       and getattr(self, "preview", None) is not None and not getattr(self, "_preview_foreign", ""))
+        if resolve_now:
+            # review S2: the stars on the page came from the other release: off at once (a click never fills one
+            # release's star into a series of the other, also when the solve below fails), with the marks made from
+            # them; cleared before the Circles box changes, so they are not drawn once more (review N1, N2)
+            self.chart_placed = []
+            self.variable_marks = []
+            self.spare_marks = []
+            self.suggested_comps = []
+            self.suggested_check = None
+            self._comps_under_token = None
+            self._auto_solved_for = None
+        box = getattr(self, "catalog_box", None)
+        if box is not None:
+            try:
+                box.configure(values=core.CATALOGS)
+            except Exception:
+                pass
+        try:
+            if core.is_gaia(self.catalog.get()):
+                self.catalog.set(core.gaia_catalog(rel))
+        except Exception:
+            pass
+        if changed:
+            self._gaia_used = None   # review S3: an earlier solve's release is not this one's
+            # review S4: every change is said
+            self.log(f"Gaia {rel} is used for catalog magnitudes from now on" + (f" ({why})" if why else "")
+                     + ("" if rel == "DR4" else "; new work uses Gaia DR4") + ".", keep_status=True)
+        if resolve_now:
+            try:
+                self.refresh_preview()
+            except Exception:
+                pass
+            try:
+                self.after(200, lambda k=self._late_key(): self._late_resolve(k, "release"))
+            except Exception:
+                pass
+        return rel
+
     def _night_setup(self) -> dict:
         """2.2.3: what a night's reduction used, stored per night in the series so later nights can be compared."""
         def num(var):
@@ -24201,7 +24304,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 return None
         out = {"binning": int(self.binning.get() or 1), "method": "bayer", "app_version": APP_VERSION,
                "radius": num(self.radius), "sky_in": num(self.sky_in), "sky_out": num(self.sky_out),
-               "comps": list(self.comps_used), "check": self.check_used or ""}
+               "comps": list(self.comps_used), "check": self.check_used or "",
+               # 2.4.0 step 9b (#69): the Gaia release tonight's catalog magnitudes came from
+               # review S3: only the release of the solve of the lights on the page (none: the series' release)
+               "gaia_release": (getattr(self, "_gaia_used", None)
+                                if getattr(self, "_gaia_used_for", None) == getattr(self, "_solve_token", None)
+                                and getattr(self, "_gaia_used_for", (0, None))[1] == getattr(self, "preview_path", None)
+                                else None) or core.GAIA_RELEASE}
         try:   # 2.4.0 (re-review nit): the Bayer pattern and debayer, so a night's star positions know their grid
             out["pattern"], out["debayer"] = self.pattern.get(), self.debayer_mode.get()
         except Exception:
@@ -24870,6 +24979,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         except Exception:
             pass
         meta["rejected"] = sorted(os.path.basename(path) for path in self.rejected)
+        meta["gaia_release"] = core.GAIA_RELEASE   # 2.4.0 step 9b (#69): the series keeps its Gaia release
         meta["comps_used"] = list(self.comps_used)
         meta["star_bands"] = self.star_bands
         meta["seq_auids"] = dict(self.seq_auids)   # 2.2.13
@@ -25098,6 +25208,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.color_cal = dict(meta.get("color_cal") or {})
         self.series_mode = meta.get("mode") if meta.get("mode") in MODES else "variables"
         self.series_mode_unknown = meta.get("mode") not in MODES   # 2.2.14 (item 19): an old file: no mode check
+        # 2.4.0 step 9b (#69, John 1 Dec): a series keeps the Gaia release it was made with; a file from before 9b
+        # was made with DR3
+        self._set_gaia_release(meta.get("gaia_release") if meta.get("gaia_release") in core.GAIA_RELEASES else "DR3",
+                               why=f"{getattr(self, '_meta_file_name', '') or os.path.basename(self.series_path or '') or 'this series'} was made with it",
+                               # (review: a load solves the image itself, except in Discovery)
+                               resolve=not getattr(self, "_meta_from_load", False) or self.mode_key == "discovery")
         # 2.4.0 step 7d: a series saved by step 7b/7c may carry meta["candidates"] / meta["gate_nights"] (the removed
         # promotion gates); they are not read, and the next save leaves them out
         if isinstance(meta.get("watch_list"), list):
@@ -25545,7 +25661,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 return False   # the save dialog was canceled or failed: keep it open
         return True
 
-    def _clear_series_state(self, keep_night: str = ""):
+    def _clear_series_state(self, keep_night: str = "", reset_release: bool = True):
         """2.2.15 review: forget everything that belongs to the open series (not its points: the caller sets those),
         so none of it is written into the next series. Used by Close series, a new series started from a run
         (keep_night: tonight's night keeps its color calibration), a mode switch that closes the series, and Load
@@ -25561,6 +25677,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.series_path = ""
         self.series_mode = ""
         self.series_mode_unknown = False
+        if not keep_night and reset_release:   # (a series load sets its own release right after)
+            self._set_gaia_release("DR4", why="new work")   # 2.4.0 step 9b: new work uses Gaia DR4
         self.period = None
         self.night_bin = {}            # with it the nights' setup, pier sides and planet-transit info (item 1)
         self.legacy_mixed = set()
@@ -25941,7 +26059,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         step(f"{len(observations)} points, the stars and settings")
         self._convert_series_backup(path, meta)   # 2.4.0 step 4 (#72): an older file's original is kept first
         if self.observations or self.series_path:
-            self._clear_series_state()   # 2.2.15 review: nothing of the series set aside goes into this one
+            self._clear_series_state(reset_release=False)   # 2.2.15 review: nothing of the series set aside goes
+            # into this one (2.4.0 step 9b: the release is set from this file's meta just below, in _apply_meta)
         self._slot_typed = {}   # 2.2.16 (item 8, review): the series' names are not typed here
         self._series_gen = getattr(self, "_series_gen", 0) + 1   # 2.2.16 (item 9)
         # 2.2.16 (item 11): a series of another star never inherits this field's target, comps, check or watch stars.
@@ -26000,10 +26119,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # 2.4.0 fit-in F4 (nit, 13 Nov): the Input page's own site and observer code, as they were before the first
         # series file changed them, so Close series can put them back (see _site_back_after_series)
         site_before = {k: str(getattr(self, k).get() or "") for k in self._SERIES_SITE_KEYS}
+        self._meta_file_name = os.path.basename(path)   # 2.4.0 step 9b: named in the Gaia release line
+        self._meta_from_load = True
         try:
             self._apply_meta(meta)
         finally:
             self._loading_points = None
+            self._meta_file_name = ""
+            self._meta_from_load = False
         site_now = {k: str(getattr(self, k).get() or "") for k in self._SERIES_SITE_KEYS}
         held = getattr(self, "_site_before_series", None)
         if held is not None:
@@ -27943,6 +28066,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if self.observations and theirs[0] and ours[0] and theirs != ours:
             warn = (f"\n\nCareful: that file used comps {', '.join(theirs[0])} and check {theirs[1] or 'none'}; "
                     f"this series uses comps {', '.join(ours[0])} and check {ours[1] or 'none'}.")
+        # 2.4.0 step 9b: a file made with the other Gaia release (its catalog magnitudes are that release's)
+        their_rel = meta.get("gaia_release") if meta.get("gaia_release") in core.GAIA_RELEASES else "DR3"
+        if self.observations and their_rel != core.GAIA_RELEASE:
+            warn += (f"\n\nCareful: that file was made with Gaia {their_rel}; this series uses Gaia "
+                     f"{core.GAIA_RELEASE}. Its points keep their comps' {their_rel} magnitudes.")
         # 2.2.3: per-night reduction settings (binning, aperture, comps) compared with the open series.
         if self.observations:
             seen = set()
@@ -27967,7 +28095,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         ):
             return
         if not self.observations and not self.comps_used:
-            self._apply_meta(meta)
+            self._meta_file_name = os.path.basename(path)   # 2.4.0 step 9b
+            try:
+                self._apply_meta(meta)
+            finally:
+                self._meta_file_name = ""
+        elif not self.observations:
+            # 2.4.0 step 9b (review N3): comps marked but no series yet: the file's points start the series, so its
+            # Gaia release is the series' release
+            self._set_gaia_release(their_rel, why=f"{os.path.basename(path)} was made with it")
         legacy = self._legacy_nights(meta, obs)
         self.legacy_mixed |= legacy
         self.highlight_night = None   # 2.2.15 review: nights added from a file show the whole series
@@ -30084,9 +30220,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 if not text:
                     key = "typed"
                 elif "from Gaia G and BP-RP" in text:
-                    key = "Gaia DR3 G/BP-RP (" + text.rsplit(",", 1)[-1].strip().replace("\u00b1", "+/-") + ")"
+                    rel = text.split(",")[0].strip() if core.is_gaia(text.split(",")[0].strip()) else "Gaia"   # 9b
+                    key = rel + " G/BP-RP (" + text.rsplit(",", 1)[-1].strip().replace("\u00b1", "+/-") + ")"
                 elif "GSPC" in text:
-                    key = "Gaia DR3 GSPC"
+                    rel = text.split(",")[0].strip() if core.is_gaia(text.split(",")[0].strip()) else "Gaia"
+                    key = rel + " GSPC"
                 else:
                     key = text.split(",")[0]
                 counts[key] = counts.get(key, 0) + 1
@@ -30244,7 +30382,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         lines = [f"Star: {star or 'not named'}" + (f" (AUID {auid})" if auid else ""),
                  f"Mode: {self.mode_key}",
                  f"Points reported: {len(points)} on {len(nights)} night{'s' if len(nights) != 1 else ''}",
-                 f"Filter: {'/'.join(sorted({o.filt for o in points})) or 'CV'}"]
+                 f"Filter: {'/'.join(sorted({o.filt for o in points})) or 'CV'}",
+                 f"Gaia release ({'this series' if self.series_path else 'new work'}): {core.GAIA_RELEASE}"]   # 9b
         comps = list(self.active_comps or self.comps_used or [])
         mags = []
         for role in COMP_ROLES:
@@ -30288,6 +30427,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 measured = ", ".join(setup.get("comps") or [])
             lines.append("Comps measured: " + (measured or ", ".join(setup.get("comps") or []) or "none recorded"))
             lines.append(f"Check measured: {setup.get('check') or 'none'}")
+            # 2.4.0 step 9b (#69): a night measured before 9b is DR3
+            lines.append(f"Gaia release: {setup.get('gaia_release') or 'DR3 (measured before 2.4.0)'}")
             skips = setup.get("skipped") or []
             if skips:
                 by_why = {}

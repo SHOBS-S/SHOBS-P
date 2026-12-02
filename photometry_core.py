@@ -4830,7 +4830,45 @@ def match_chart(
 
 # ---- Comparison-star catalogs ---------------------------------------------------------
 
-CATALOGS = ("AAVSO sequence", "Gaia DR3", "APASS DR9", "Tycho-2")
+# 2.4.0 step 9b (#69, Gaia DR4 out 2 Dec 2026; John 1 Dec: DR4 for all NEW processing, DR3 kept for series made with
+# it). The Gaia slot of the catalog list names its release, and each Gaia star its own: "Gaia DR4 …" from DR4,
+# "Gaia DR3 …" from DR3 (a series pinned to DR3, the automatic fallback when DR4 does not answer, and the deep part
+# from VizieR, which has no DR4 copy yet). The same star in two releases is matched by POSITION, never by source_id
+# (DR4's identifiers are its own; gaiadr4.dr3_neighbourhood is ESA's own position match).
+GAIA_RELEASES = ("DR4", "DR3")
+GAIA_RELEASE = "DR4"                       # the release new processing asks first (set_gaia_release)
+GAIA_CATALOGS = ("Gaia DR4", "Gaia DR3")   # every Gaia catalog name, newest first
+GAIA_REF_EPOCH = {"DR3": 2016.0, "DR4": 2017.5}   # each row's own ref_epoch is used when the answer has one
+GAIA_SAME_STAR_ARCSEC = 1.0                # a DR4 and a DR3 entry this close (at the same epoch) are one star
+
+
+def gaia_catalog(release: str | None = None) -> str:
+    """'Gaia DR4' (or the release given)."""
+    return f"Gaia {release or GAIA_RELEASE}"
+
+
+def is_gaia(catalog) -> bool:
+    """2.4.0 step 9b: any Gaia release's catalog name."""
+    return str(catalog or "") in GAIA_CATALOGS
+
+
+def gaia_release_of(catalog) -> str:
+    """'DR4' / 'DR3' for a Gaia catalog name ('' for any other catalog)."""
+    c = str(catalog or "")
+    return c.split()[-1] if is_gaia(c) else ""
+
+
+CATALOGS = ("AAVSO sequence", "Gaia DR4", "APASS DR9", "Tycho-2")
+
+
+def set_gaia_release(release: str) -> str:
+    """2.4.0 step 9b: the Gaia release the catalog list asks (DR4 for new work; DR3 for a series made with DR3).
+    Returns the release set. Module-wide: the window sets it when a series is loaded or closed."""
+    global GAIA_RELEASE, CATALOGS
+    rel = release if release in GAIA_RELEASES else "DR4"
+    GAIA_RELEASE = rel
+    CATALOGS = tuple(gaia_catalog(rel) if is_gaia(c) else c for c in CATALOGS)
+    return rel
 
 
 def _band_for(band: str) -> str:
@@ -5228,16 +5266,20 @@ def footprint_box(corners, ra0: float, dec0: float) -> tuple[float, float]:
 
 
 def gaia_adql(ra_deg: float, dec_deg: float, radius_deg: float, glimit: float = 17.0, max_rows: int = 3000,
-              sloan: bool = False) -> str:
+              sloan: bool = False, release: str = "DR3") -> str:
     """The ESA archive query (2.2.13's, built here for testing): a circle, G < glimit, the brightest `max_rows` stars
     with their GSPC Johnson B, V, R; 2.2.14 also asks BP-RP, for V from G where there is no GSPC.
-    2.2.17 (item 1): sloan=True also asks GSPC's standardised SDSS u g r i z."""
+    2.2.17 (item 1): sloan=True also asks GSPC's standardised SDSS u g r i z.
+    2.4.0 step 9b: release 'DR4' or 'DR3' (the schema gaiadr4 / gaiadr3: the same column names, checked 2 Dec), and
+    each row's ref_epoch (DR4 2017.5, DR3 2016.0) and variability flag (for the comp constancy gate, step 9c)."""
+    schema = "gaiadr4" if release == "DR4" else "gaiadr3"
+    var_cols = ", g.phot_variable_flag, g.phot_variable_score" if release == "DR4" else ", g.phot_variable_flag"
     return (
-        f"SELECT TOP {int(max_rows)} g.source_id, g.ra, g.dec, g.pmra, g.pmdec, g.phot_g_mean_mag, g.bp_rp, "
-        "s.v_jkc_mag, s.b_jkc_mag, s.r_jkc_mag "
+        f"SELECT TOP {int(max_rows)} g.source_id, g.ra, g.dec, g.pmra, g.pmdec, g.ref_epoch, g.phot_g_mean_mag, "
+        f"g.bp_rp{var_cols}, s.v_jkc_mag, s.b_jkc_mag, s.r_jkc_mag "
         + (", s.u_sdss_mag, s.g_sdss_mag, s.r_sdss_mag, s.i_sdss_mag, s.z_sdss_mag " if sloan else "") +
-        "FROM gaiadr3.gaia_source AS g "
-        "LEFT OUTER JOIN gaiadr3.synthetic_photometry_gspc AS s ON s.source_id = g.source_id "
+        f"FROM {schema}.gaia_source AS g "
+        f"LEFT OUTER JOIN {schema}.synthetic_photometry_gspc AS s ON s.source_id = g.source_id "
         f"WHERE 1 = CONTAINS(POINT('ICRS', g.ra, g.dec), CIRCLE('ICRS', {ra_deg:.6f}, {dec_deg:.6f}, {radius_deg:.4f})) "
         f"AND g.phot_g_mean_mag < {glimit:.2f} "
         "ORDER BY g.phot_g_mean_mag"
@@ -5338,17 +5380,71 @@ def catalog_depth(stars: list[dict], max_rows: int | None = None) -> dict:
 
 def combine_gaia(esa: list[dict], deep: list[dict], max_rows: int) -> list[dict]:
     """2.2.14 (item 5): one Gaia list from the archive's GSPC answer and VizieR's deep one: a star in both keeps the
-    archive's entry (GSPC B, V, R); the brightest `max_rows` are kept."""
+    archive's entry (GSPC B, V, R); the brightest `max_rows` are kept.
+    2.4.0 step 9b: the two may be different releases (DR4 from the archive, DR3 from VizieR), whose identifiers
+    differ: a deep star within GAIA_SAME_STAR_ARCSEC of an archive star (both moved to now) is that star."""
     have = {s.get("auid") for s in esa}
-    out = list(esa) + [s for s in deep if s.get("auid") not in have]
+    grid: dict = {}
+    cell = 1.5 * GAIA_SAME_STAR_ARCSEC / 3600.0   # review: wider than the match, so a pair never lies two cells apart
+    placed = [s_ for s_ in esa if s_.get("ra") is not None and s_.get("dec") is not None]
+    # ONE reference RA and cos(Dec) for the whole field, RA unwrapped around it (as merge_catalogs, review 2.2.13:
+    # a per-star cos(Dec) far from RA 0 moves a star several cells for a sub-arcsecond change of Dec)
+    ra0 = float(placed[0]["ra"]) if placed else 0.0
+    cos0 = max(math.cos(math.radians(float(np.median([float(s_["dec"]) for s_ in placed])))), 0.05) if placed else 1.0
+
+    def key(ra, dec):
+        dra = ((ra - ra0 + 180.0) % 360.0) - 180.0
+        return int(math.floor(dec / cell)), int(math.floor(dra * cos0 / cell))
+
+    for s_ in placed:
+        grid.setdefault(key(s_["ra"], s_["dec"]), []).append(s_)
+
+    def near(st):
+        if st.get("ra") is None or st.get("dec") is None:
+            return False
+        cd, cr = key(st["ra"], st["dec"])
+        for dd in (-1, 0, 1):
+            for dr in (-1, 0, 1):
+                for o in grid.get((cd + dd, cr + dr), ()):
+                    if sky_separation_arcsec(st["ra"], st["dec"], o["ra"], o["dec"]) > GAIA_SAME_STAR_ARCSEC:
+                        continue
+                    g1, g2 = st.get("bright"), o.get("bright")
+                    if g1 is not None and g2 is not None and abs(float(g1) - float(g2)) >= 1.0:
+                        continue   # review: a faint companion under 1" of a bright star is another star
+                    return True
+        return False
+    cross = any(gaia_release_of(s_.get("catalog")) != gaia_release_of(d.get("catalog"))
+                for s_ in esa[:1] for d in deep[:1])
+    out = list(esa) + [s for s in deep if s.get("auid") not in have and not (cross and near(s))]
     return cap_brightest(out, max(int(max_rows), len(esa)))
 
 
+class GaiaQueryRefused(RuntimeError):
+    """2.4.0 step 9b: the archive answered, but refused the query (HTTP 4xx other than 429): another release on the
+    same server may still answer."""
+
+
+def _gaia_esa_answer(ra_deg, dec_deg, radius_deg, band, glimit, max_rows, timeout, release, status=None):
+    """2.4.0 step 9b (review S1): the archive's answer for `release`; when it refuses a DR4 query (not busy, not
+    down), its DR3 is asked at once, so the night still has GSPC B, V, R. Returns (stars, the release that answered);
+    status gets release/fallback when it was DR3."""
+    try:
+        return _gaia_esa(ra_deg, dec_deg, radius_deg, band, glimit, max_rows, timeout, release), release
+    except GaiaQueryRefused as exc:
+        if release == "DR3":
+            raise
+        stars = _gaia_esa(ra_deg, dec_deg, radius_deg, band, glimit, max_rows, timeout, "DR3")
+        if status is not None:
+            status.update(release="DR3", fallback=f"{str(exc)[:120]}; the archive's DR3 answered")
+        return stars, "DR3"
+
+
 def _gaia_esa(ra_deg: float, dec_deg: float, radius_deg: float, band: str, glimit: float, max_rows: int,
-              timeout: float) -> list[dict]:
+              timeout: float, release: str = "DR3") -> list[dict]:
     import urllib.parse
 
-    adql = gaia_adql(ra_deg, dec_deg, radius_deg, glimit, max_rows, sloan=is_sloan(band))   # 2.2.17 (item 1)
+    adql = gaia_adql(ra_deg, dec_deg, radius_deg, glimit, max_rows, sloan=is_sloan(band),
+                     release=release)   # 2.2.17 (item 1); 2.4.0 step 9b (release)
     import urllib.error
 
     query = urllib.parse.urlencode({"REQUEST": "doQuery", "LANG": "ADQL", "FORMAT": "csv", "QUERY": adql})
@@ -5357,6 +5453,9 @@ def _gaia_esa(ra_deg: float, dec_deg: float, radius_deg: float, band: str, glimi
     except urllib.error.HTTPError as exc:
         # 2.4.0 step 9a: "too many requests" (DR4 release day) or a server error, in plain words
         why = archive_answer_problem(b"", exc.code, "the Gaia ESA archive")
+        if not why and 400 <= exc.code < 500:
+            # 2.4.0 step 9b: the query itself was refused (a table or column this release does not have)
+            raise GaiaQueryRefused(f"the Gaia ESA archive refused the {release} query (HTTP {exc.code})") from None
         raise RuntimeError(why or f"the Gaia ESA archive answered HTTP {exc.code}") from None
     why = archive_answer_problem(body, None, "the Gaia ESA archive")
     if why:
@@ -5364,14 +5463,23 @@ def _gaia_esa(ra_deg: float, dec_deg: float, radius_deg: float, band: str, glimi
         # "field larger than field limit (131072)")
         raise RuntimeError(why)
     text = body.decode("utf-8", errors="replace")
-    return parse_gaia_csv(text, band)
+    return parse_gaia_csv(text, band, release=release)
 
 
 def fetch_gaia_dr3(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V", glimit: float = 17.0,
                    max_rows: int = 3000, polygon=None, status: dict | None = None, wait_s: float | None = None,
                    on_late=None, cache_key: dict | None = None) -> list[dict]:
-    """Gaia DR3 from the ESA archive, with Johnson-Kron-Cousins synthetic photometry (GSPC) where it exists.
-    Positions are epoch 2016.0 and are moved to now with Gaia proper motions.
+    """Gaia DR3 (fetch_gaia with release='DR3'); kept under its old name."""
+    return fetch_gaia(ra_deg, dec_deg, radius_deg, band, glimit, max_rows, polygon, status, wait_s, on_late,
+                      cache_key, release="DR3")
+
+
+def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V", glimit: float = 17.0,
+               max_rows: int = 3000, polygon=None, status: dict | None = None, wait_s: float | None = None,
+               on_late=None, cache_key: dict | None = None, release: str = "DR4") -> list[dict]:
+    """Gaia (DR4 by default from 2.4.0 step 9b; DR3 for a series made with it) from the ESA archive, with
+    Johnson-Kron-Cousins synthetic photometry (GSPC) where it exists. Positions are at each row's ref_epoch (DR4
+    2017.5, DR3 2016.0) and are moved to now with Gaia proper motions.
     2.2.14 (item 5): asked deeper than the archive's 3000 brightest (glimit > 17, more rows, or the frame's
     footprint `polygon`), the archive's GSPC part and VizieR's deep part are fetched at the same time and combined
     (see GAIA_DEEP_G); either one alone still answers. Stars without GSPC get V from G and BP-RP (no B, R: colors
@@ -5381,18 +5489,27 @@ def fetch_gaia_dr3(ra_deg: float, dec_deg: float, radius_deg: float, band: str =
     on_late(combined stars or None, error text or "") is called when it ends. The answer returned meanwhile is the
     archive half alone and status["deep"] says "still running". cache_key (the field cache's key for this request):
     each half is read from / saved to the cache on its own, so a half that answered is kept even when the other
-    did not (the ESA archive sometimes refuses a big field), and only the missing half is asked next time."""
+    did not (the ESA archive sometimes refuses a big field), and only the missing half is asked next time.
+    2.4.0 step 9b: release 'DR4' asks the archive's DR4 (the deep half stays VizieR's Gaia DR3, which has no DR4
+    copy yet: those stars stay "Gaia DR3", combined by position); when DR4's archive half does not answer, the
+    whole answer is Gaia DR3 (status["release"] says which release answered, status["fallback"] why)."""
     import threading
     import time as _time
 
     band = _band_for(band)
+    release = release if release in GAIA_RELEASES else "DR4"
+    if status is not None:
+        status["release"] = release
     deep = glimit > GAIA_ESA_G or max_rows > GAIA_ESA_ROWS or bool(polygon)
     if not deep:
         try:
-            return _gaia_esa(ra_deg, dec_deg, radius_deg, band, glimit, max_rows, GAIA_ESA_TIMEOUT_S)
+            return _gaia_esa_answer(ra_deg, dec_deg, radius_deg, band, glimit, max_rows, GAIA_ESA_TIMEOUT_S, release,
+                                    status)[0]
         except Exception as exc:
             # ESA archive slow or down (25 s, 2.2.13: so the fallback still fits in the solve's 45 s): same stars from
-            # the VizieR copy of Gaia DR3.
+            # the VizieR copy of Gaia DR3 (2.4.0 step 9b: also when DR4 was asked; said in status).
+            if status is not None and release != "DR3":
+                status.update(release="DR3", fallback=f"Gaia {release} did not answer ({str(exc).splitlines()[0][:120]})")
             try:
                 return fetch_gaia_dr3_vizier(ra_deg, dec_deg, radius_deg, band, glimit, max_rows)
             except Exception as exc2:
@@ -5420,8 +5537,12 @@ def fetch_gaia_dr3(ra_deg: float, dec_deg: float, radius_deg: float, band: str =
         times[key] = _time.monotonic() - t0
 
     # The archive half does not depend on the deep cut or the row cap.
+    # 2.4.0 step 9b: the archive half's cache is per release (the deep half is always VizieR's DR3)
     half_keys = ({"esa": dict({k: v for k, v in cache_key.items() if k not in ("max_rows", "glimit")}, half="esa"),
-                  "deep": dict(cache_key, half="deep")} if cache_key else {})
+                  # the deep half is VizieR's DR3 whichever release was asked: one cache entry for both
+                  "deep": dict({k: v for k, v in cache_key.items() if k != "release"}, half="deep",
+                               catalog="Gaia DR3")}
+                 if cache_key else {})
     from_cache = {}
     for h, hk in half_keys.items():
         hit = catalog_cache_load(hk)
@@ -5429,8 +5550,30 @@ def fetch_gaia_dr3(ra_deg: float, dec_deg: float, radius_deg: float, band: str =
             results[h] = ("ok", hit)
             times[h] = 0.0
             from_cache[h] = True
-    jobs = {"esa": threading.Thread(target=run_timed, daemon=True, args=("esa", lambda: _gaia_esa(
-                ra_deg, dec_deg, esa_radius, band, min(glimit, GAIA_ESA_G), GAIA_ESA_ROWS, GAIA_ESA_TIMEOUT_S))),
+    esa_release = {}   # 2.4.0 step 9b: the release the archive half answered with (DR3 when it refused DR4)
+    esa_status: dict = {}
+
+    def esa_job():
+        args = (ra_deg, dec_deg, esa_radius, band, min(glimit, GAIA_ESA_G), GAIA_ESA_ROWS, GAIA_ESA_TIMEOUT_S)
+        try:
+            esa_release["r"] = release
+            return _gaia_esa(*args, release)
+        except GaiaQueryRefused as exc:
+            if release == "DR3":
+                raise
+            # review: the archive refused DR4: its DR3 half (kept under the DR3 half's own key, so the night's later
+            # solves read it instead of fetching it again)
+            dr3_key = dict(half_keys["esa"], catalog="Gaia DR3") if half_keys else None
+            stars = catalog_cache_load(dr3_key) if dr3_key else None
+            if stars is None:
+                stars = _gaia_esa(*args, "DR3")
+                if dr3_key and stars and not getattr(stars, "incomplete", ""):
+                    catalog_cache_save(dr3_key, stars)
+            esa_release["r"] = "DR3"
+            esa_status.update(release="DR3", fallback=f"{str(exc)[:120]}; the archive's DR3 answered")
+            return stars
+
+    jobs = {"esa": threading.Thread(target=run_timed, daemon=True, args=("esa", esa_job)),
             "deep": threading.Thread(target=run_timed, daemon=True, args=("deep", lambda: fetch_gaia_dr3_vizier(
                 ra_deg, dec_deg, radius_deg, band, glimit, max_rows, box, deep=True, timeout=deep_timeout)))}
     jobs = {h: t for h, t in jobs.items() if h not in from_cache}
@@ -5442,12 +5585,20 @@ def fetch_gaia_dr3(ra_deg: float, dec_deg: float, radius_deg: float, band: str =
     saved_halves = {}
     for h in jobs:
         got = results.get(h)
+        if h == "esa" and esa_release.get("r", release) != release:
+            continue   # 2.4.0 step 9b: DR3 stars are never kept as this release's archive half
         if h in half_keys and got and got[0] == "ok" and got[1] and not getattr(got[1], "incomplete", ""):
             saved_halves[h] = catalog_cache_save(half_keys[h], got[1])   # 2.2.16 (item 2): each half on its own
     esa = results.get("esa", ("error", TimeoutError("no answer")))
     viz_now = results.get("deep")   # 2.2.16 (review): read once, then decide whether it is still running
     pending = viz_now is None and "deep" in jobs and jobs["deep"].is_alive() and on_late is not None
     viz = viz_now or ("error", TimeoutError("no answer"))
+    if status is not None and esa_status:
+        status.update(esa_status)   # the archive refused DR4 and answered DR3
+    if status is not None and esa[0] != "ok" and release != "DR3":
+        # 2.4.0 step 9b: DR4's archive half did not answer: tonight's Gaia stars are the deep half's Gaia DR3
+        status.update(release="DR3", fallback=f"Gaia {release} did not answer "
+                                              f"({str(esa[1]).splitlines()[0][:120]})")
     if status is not None:
         # 2.2.14 (review S3): which half answered, so the solve can say what is missing tonight.
         status.update({"esa": "ok" if esa[0] == "ok" else str(esa[1]).splitlines()[0][:120],
@@ -5490,13 +5641,15 @@ def fetch_gaia_dr3(ra_deg: float, dec_deg: float, radius_deg: float, band: str =
 
         threading.Thread(target=finish, daemon=True).start()
     if esa[0] != "ok" and viz[0] != "ok":
-        raise ConnectionError(f"Gaia archive: {esa[1]}\nVizieR Gaia DR3: {viz[1]}"
+        raise ConnectionError(f"Gaia archive ({release}): {esa[1]}\nVizieR Gaia DR3: {viz[1]}"
                               + (" (still running in the background)" if pending else ""))
     return combine_gaia(esa[1] if esa[0] == "ok" else [], viz[1] if viz[0] == "ok" else [], max_rows)
 
 
-def parse_gaia_csv(text: str, band: str = "V") -> list[dict]:
-    """The ESA archive's CSV answer as SHOBS-P star records (2.2.14: split out of fetch_gaia_dr3 for testing)."""
+def parse_gaia_csv(text: str, band: str = "V", release: str = "DR3") -> list[dict]:
+    """The ESA archive's CSV answer as SHOBS-P star records (2.2.14: split out of fetch_gaia_dr3 for testing).
+    2.4.0 step 9b: named and labelled by release ("Gaia DR4 <source_id>"); proper motion from each row's own
+    ref_epoch (DR4 2017.5), never an assumed 2016.0; the variability flag and score kept ("gaia_var")."""
     import csv
     import io
 
@@ -5510,8 +5663,9 @@ def parse_gaia_csv(text: str, band: str = "V") -> list[dict]:
         g = _num(row.get("phot_g_mean_mag"))
         if ra is None or dec is None or g is None:
             continue
-        pos0 = (ra, dec, 2016.0)   # 2.2.16 (item 2)
-        ra, dec = _pm_to_now(ra, dec, row.get("pmra"), row.get("pmdec"), 2016.0)
+        epoch = _num(row.get("ref_epoch")) or GAIA_REF_EPOCH.get(release, 2016.0)   # 2.4.0 step 9b
+        pos0 = (ra, dec, epoch)   # 2.2.16 (item 2)
+        ra, dec = _pm_to_now(ra, dec, row.get("pmra"), row.get("pmdec"), epoch)
         mags = {k: _num(row.get(c)) for k, c in (("V", "v_jkc_mag"), ("B", "b_jkc_mag"), ("R", "r_jkc_mag"))}
         mags = {k: v for k, v in mags.items() if v is not None}
         v_note = ""
@@ -5520,15 +5674,22 @@ def parse_gaia_csv(text: str, band: str = "V") -> list[dict]:
             v_g = v_from_gaia_g(g, _num(row.get("bp_rp")))
             if v_g is not None:
                 mags = {"V": v_g}
-                v_note = " (V from G)"
+                # 2.4.0 step 9b: with DR4 photometry the relation is still DR3's (Riello et al. 2021) until ESA
+                # publishes DR4's; said in the star's service line
+                v_note = " (V from G)" if release == "DR3" else " (V from G, DR3 relation)"
         notes: dict = {}
         if sloan:
             _add_gaia_sloan(mags, notes, row.get, g, _num(row.get("bp_rp")))   # 2.2.17 (item 1)
         mag = mags.get(band) if band == "V" or sloan else _num(row.get(column))
-        star = {"auid": f"Gaia DR3 {row.get('source_id', '')}", "label": f"{mag:.1f}" if mag is not None else "",
-                "ra": ra, "dec": dec, "mag": mag, "mags": mags, "band": band, "catalog": "Gaia DR3", "bright": g,
-                "service": "ESA Gaia archive" + v_note, "pm": (_num(row.get("pmra")), _num(row.get("pmdec"))),
-                "pos0": pos0}
+        cat = gaia_catalog(release)
+        star = {"auid": f"{cat} {row.get('source_id', '')}", "label": f"{mag:.1f}" if mag is not None else "",
+                "ra": ra, "dec": dec, "mag": mag, "mags": mags, "band": band, "catalog": cat, "bright": g,
+                "service": f"ESA Gaia archive ({release})" + v_note,
+                "pm": (_num(row.get("pmra")), _num(row.get("pmdec"))), "pos0": pos0}
+        flag = str(row.get("phot_variable_flag") or "").strip()
+        score = _num(row.get("phot_variable_score"))
+        if flag or score is not None:
+            star["gaia_var"] = {"flag": flag, "score": score, "release": release}   # step 9c's constancy gate
         if notes:
             star["mag_notes"] = notes
         stars.append(star)
@@ -5595,10 +5756,11 @@ def fetch_comparison_stars(catalog: str, ra_hours: float, dec_deg: float, fov_ar
     depth = depth or {}
     polygon = depth.get("polygon")
     box = footprint_box(polygon, ra_deg, dec_deg) if polygon else None
-    if catalog == "Gaia DR3":
-        return fetch_gaia_dr3(ra_deg, dec_deg, radius_deg, band, float(depth.get("glimit", 17.0)),
-                              int(depth.get("max_rows", 3000)), polygon, depth.get("status"),
-                              depth.get("wait_s"), depth.get("on_late"), depth.get("cache_key")), ""   # 2.2.16 (item 2)
+    if is_gaia(catalog):   # 2.4.0 step 9b: the release the catalog name says
+        return fetch_gaia(ra_deg, dec_deg, radius_deg, band, float(depth.get("glimit", 17.0)),
+                          int(depth.get("max_rows", 3000)), polygon, depth.get("status"),
+                          depth.get("wait_s"), depth.get("on_late"), depth.get("cache_key"),
+                          release=gaia_release_of(catalog)), ""   # 2.2.16 (item 2)
     if catalog == "APASS DR9":
         return fetch_apass9(ra_deg, dec_deg, radius_deg, band, int(depth.get("max_rows", 3000)), box), ""
     if catalog == "Tycho-2":
@@ -5621,8 +5783,8 @@ def fetch_comparison_stars(catalog: str, ra_hours: float, dec_deg: float, fov_ar
 # Gaia, so the names already in John's series stay the same; an AAVSO sequence star keeps its AUID and chart label
 # alongside. Magnitudes: the AAVSO sequence (vetted, what AAVSO reports expect), then APASS (Johnson B, V), then
 # Gaia's Johnson-Kron-Cousins synthetic photometry, then Tycho converted to Johnson.
-NAME_ORDER = ("Tycho-2", "APASS DR9", "Gaia DR3", "AAVSO sequence")
-MAG_ORDER = ("AAVSO sequence", "APASS DR9", "Gaia DR3", "Tycho-2")
+NAME_ORDER = ("Tycho-2", "APASS DR9", "Gaia DR4", "Gaia DR3", "AAVSO sequence")   # 9b: DR4 before DR3
+MAG_ORDER = ("AAVSO sequence", "APASS DR9", "Gaia DR4", "Gaia DR3", "Tycho-2")
 MERGE_ARCSEC = 3.0
 
 
@@ -5654,7 +5816,7 @@ def merge_catalogs(by_catalog: dict, band: str = "V", tol_arcsec: float = MERGE_
     catalog's own entry}, aka (every other name), seq (AAVSO sequence label, AUID, chart) and mag_source per band."""
     band = _band_for(band)
     merged: list[dict] = []
-    order = [c for c in ("Gaia DR3", "Tycho-2", "APASS DR9", "AAVSO sequence") if c in by_catalog]
+    order = [c for c in ("Gaia DR4", "Gaia DR3", "Tycho-2", "APASS DR9", "AAVSO sequence") if c in by_catalog]
     order += [c for c in by_catalog if c not in order]
     cells: dict = {}
     cell = 10.0 / 3600.0
@@ -5692,11 +5854,15 @@ def merge_catalogs(by_catalog: dict, band: str = "V", tol_arcsec: float = MERGE_
             if st.get("ra") is None or st.get("dec") is None:
                 continue
             st = dict(st)
-            st["catalog"] = cat
+            # 2.4.0 step 9b: a Gaia star keeps its own release (the DR4 list carries VizieR's DR3 deep stars, and is
+            # all DR3 on a fallback night), so its magnitudes are never credited to the other release
+            own = st.get("catalog") if is_gaia(cat) and is_gaia(st.get("catalog")) else cat
+            st["catalog"] = own
             v_new = (st.get("mags") or {}).get("V")
             best = None
             for entry in nearby(st["ra"], st["dec"]):
-                if cat in entry["sources"] or id(entry) in taken:
+                if (own in entry["sources"] or id(entry) in taken
+                        or (is_gaia(own) and any(is_gaia(c) for c in entry["sources"]))):
                     continue
                 d = sky_separation_arcsec(st["ra"], st["dec"], entry["ra"], entry["dec"])
                 if j2000 and entry.get("_pos2000"):
@@ -5721,7 +5887,7 @@ def merge_catalogs(by_catalog: dict, band: str = "V", tol_arcsec: float = MERGE_
             else:
                 entry = best[1]
             taken.add(id(entry))
-            entry["sources"][cat] = st
+            entry["sources"][own] = st
             if not entry.get("mags", {}).get("V") and v_new is not None:
                 entry.setdefault("mags", {})["V"] = v_new   # for the magnitude test of later catalogs
     out = []
@@ -5744,7 +5910,7 @@ def merge_catalogs(by_catalog: dict, band: str = "V", tol_arcsec: float = MERGE_
             a = src["AAVSO sequence"]
             seq = {"label": str(a.get("label") or ""), "auid": str(a.get("auid") or ""),
                    "chartid": str(a.get("chartid") or "")}
-        bright = next((src[c].get("bright") for c in ("Gaia DR3", "Tycho-2", "APASS DR9", "AAVSO sequence")
+        bright = next((src[c].get("bright") for c in ("Gaia DR4", "Gaia DR3", "Tycho-2", "APASS DR9", "AAVSO sequence")
                        if c in src and src[c].get("bright") is not None), None)
         mag = mags.get(band)
         catalog = mag_src.get(band) or next(iter(src))
@@ -5816,7 +5982,9 @@ CATALOG_CACHE_DAYS = 30.0
 CATALOG_CACHE_GRID_DEG = 0.05
 CATALOG_CACHE_VERSION = 1
 CACHE_ROWS = (3000, 4000, 5000, 6000, 8000, 10000, 12000, 16000, 20000, 24000, 30000)
-CATALOG_SHORT = {"AAVSO sequence": "AAVSO", "APASS DR9": "APASS", "Gaia DR3": "Gaia", "Tycho-2": "Tycho"}
+CATALOG_SHORT = {"AAVSO sequence": "AAVSO", "APASS DR9": "APASS", "Gaia DR3": "Gaia", "Gaia DR4": "Gaia",
+                 "Tycho-2": "Tycho"}
+_CACHE_SLUG = dict(CATALOG_SHORT, **{"Gaia DR4": "Gaia4"})   # 2.4.0 step 9b: cache file names keep the release
 CATALOG_CACHE_FORCE = None   # tests: True / False overrides the "real network fetch only" check
 
 
@@ -5876,11 +6044,11 @@ def catalog_cache_key(catalog: str, ra_hours: float, dec_deg: float, fov_arcmin:
     key = {"v": CATALOG_CACHE_VERSION, "catalog": catalog, "ra": round(float(ra_hours) * 15.0, 5),
            "dec": round(float(dec_deg), 5), "fov": round(float(fov_arcmin), 2), "band": _band_for(band)}
     depth = depth or {}
-    if catalog in ("Gaia DR3", "APASS DR9") and depth:
+    if (is_gaia(catalog) or catalog == "APASS DR9") and depth:
         key["max_rows"] = int(depth.get("max_rows", 3000))
         if depth.get("_box"):
             key["box"] = [round(float(x), 4) for x in depth["_box"]]
-    if catalog == "Gaia DR3" and depth:
+    if is_gaia(catalog) and depth:
         key["glimit"] = round(float(depth.get("glimit", 17.0)), 2)
     return key
 
@@ -5889,7 +6057,7 @@ def _cache_path(key: dict) -> str:
     import hashlib
 
     text = json.dumps(key, sort_keys=True)
-    slug = CATALOG_SHORT.get(key.get("catalog"), "cat")
+    slug = _CACHE_SLUG.get(key.get("catalog"), "cat")
     return os.path.join(CATALOG_CACHE_DIR, f"{slug}_{hashlib.sha1(text.encode()).hexdigest()[:20]}.json")
 
 
@@ -6024,10 +6192,13 @@ def _cacheable(catalog: str, stars: list[dict], status: dict | None) -> bool:
     """2.2.16 (item 2): only a complete answer is kept: never Gaia with a half missing or the VizieR fallback."""
     if not stars or getattr(stars, "incomplete", ""):
         return False   # 2.2.16 (review): VizieR said the answer was cut short
-    if catalog == "Gaia DR3":
+    if is_gaia(catalog):
         st = status or {}
-        if st and (st.get("esa") != "ok" or st.get("deep") != "ok"):
+        # (a deep answer's halves; 9b: status always carries "release", so a plain answer is told apart by "esa")
+        if "esa" in st and (st.get("esa") != "ok" or st.get("deep") != "ok"):
             return False
+        if st and st.get("fallback"):
+            return False   # 2.4.0 step 9b: DR4 was asked and DR3 came back: not kept as tonight's DR4 field
         if any("unavailable" in str(s.get("service") or "") for s in stars):
             return False
     return True
@@ -6075,7 +6246,7 @@ def fetch_field_catalogs(ra_hours: float, dec_deg: float, fov_arcmin: float, ban
     def one(cat):
         key = catalog_cache_key(cat, ra_hours, dec_deg, fov_arcmin, band, depth) if use_cache else None
         # Gaia asked deep with a depth: its two halves are cached one by one inside fetch_gaia_dr3 (cache_key).
-        gaia_halves = cat == "Gaia DR3" and takes_depth and depth is not None
+        gaia_halves = is_gaia(cat) and takes_depth and depth is not None
         if key is not None and not gaia_halves:
             hit = catalog_cache_load(key)
             if hit is not None:
@@ -6086,7 +6257,7 @@ def fetch_field_catalogs(ra_hours: float, dec_deg: float, fov_arcmin: float, ban
                 return
         cat_depth = depth
         status = None
-        if cat == "Gaia DR3" and takes_depth and depth is not None:
+        if is_gaia(cat) and takes_depth and depth is not None:
             cat_depth = dict(depth)
             status = depth.get("status")
             if status is None:
@@ -6100,7 +6271,8 @@ def fetch_field_catalogs(ra_hours: float, dec_deg: float, fov_arcmin: float, ban
                 extra = extra or {}
                 if stars is not None:
                     for st in stars:
-                        st["catalog"] = cat
+                        if not is_gaia(st.get("catalog")):   # 9b: a Gaia star keeps its own release
+                            st["catalog"] = cat
                 # 2.2.16 (review): "cached" is the real save result (None when the cache is not in use).
                 tell(cat, "late", {"n": len(stars) if stars is not None else 0, "error": error, "seconds": secs,
                                    "arrived": stars is not None, "cached": extra.get("cached"),
@@ -6113,7 +6285,8 @@ def fetch_field_catalogs(ra_hours: float, dec_deg: float, fov_arcmin: float, ban
             stars, chart_id = (fetch_comparison_stars(cat, ra_hours, dec_deg, fov_arcmin, band, depth=cat_depth)
                                if takes_depth else fetch_comparison_stars(cat, ra_hours, dec_deg, fov_arcmin, band))
             for st in stars:
-                st["catalog"] = cat
+                if not (is_gaia(cat) and is_gaia(st.get("catalog"))):   # 9b: a Gaia star keeps its own release
+                    st["catalog"] = cat
                 if cat == "AAVSO sequence":
                     st["chartid"] = chart_id
             with gave_up_lock:
@@ -8422,8 +8595,8 @@ VARIABLE_OTYPES = {
 # from BT, VT). V-R: the AAVSO sequence when it has V and Rc, else Gaia (APASS has no R). The magnitude itself (V)
 # keeps MAG_ORDER.
 COLOR_BANDS = {"bv": ("B", "V"), "vr": ("V", "R")}
-COLOR_ORDER = {"bv": ("AAVSO sequence", "APASS DR9", "Gaia DR3", "Tycho-2"),
-               "vr": ("AAVSO sequence", "Gaia DR3")}
+COLOR_ORDER = {"bv": ("AAVSO sequence", "APASS DR9", "Gaia DR4", "Gaia DR3", "Tycho-2"),
+               "vr": ("AAVSO sequence", "Gaia DR4", "Gaia DR3")}
 APASS_SATURATES_V = 10.0   # review: brighter than this, Gaia GSPC's B-V comes before APASS's
 
 
@@ -8454,7 +8627,8 @@ def catalog_color(star: dict, key: str = "bv") -> tuple[float | None, str]:
         order = COLOR_ORDER[key]
         apass_v = ((src.get("APASS DR9") or {}).get("mags") or {}).get("V")
         if apass_v is not None and float(apass_v) < APASS_SATURATES_V and "Gaia DR3" in order:
-            # review: APASS saturates brighter than about V 10; Gaia's GSPC is the better B-V there.
+            # review: APASS saturates brighter than about V 10; Gaia's GSPC is the better B-V there (9b: after both
+            # Gaia releases)
             order = tuple(c for c in order if c != "APASS DR9")
             order = order[:order.index("Gaia DR3") + 1] + ("APASS DR9",) + order[order.index("Gaia DR3") + 1:]
         for cat in order:
@@ -11229,11 +11403,12 @@ def same_suspect(a: dict, b: dict, tol_arcsec: float = SUSPECT_MATCH_ARCSEC) -> 
     """Whether two suspect records are the same star: the same Gaia DR3 ID when both have one, else within
     tol_arcsec on the sky. Records with neither are never matched (pixel positions move between nights)."""
     ga, gb = str(a.get("gaia_dr3") or "").strip(), str(b.get("gaia_dr3") or "").strip()
-    if ga == "Gaia DR3":   # Fable N8: a name with no source ID is no ID
+    if ga in GAIA_CATALOGS:   # Fable N8: a name with no source ID is no ID
         ga = ""
-    if gb == "Gaia DR3":
+    if gb in GAIA_CATALOGS:
         gb = ""
-    if ga and gb:
+    # 2.4.0 step 9b: IDs decide only within one release (a DR4 source_id is not a DR3 one); else the position
+    if ga and gb and ga.rsplit(" ", 1)[0] == gb.rsplit(" ", 1)[0]:
         return ga == gb
     try:
         ra1, de1, ra2, de2 = (float(a["ra_deg"]), float(a["dec_deg"]), float(b["ra_deg"]), float(b["dec_deg"]))
@@ -11322,12 +11497,16 @@ CREDITS = [
          "https://github.com/ringsaturn/tzfpy"),
     ]),
     ("Catalogs and services", [
-        ("Gaia DR3 (ESA)", "Comparison stars, positions, proper motions, Johnson V/B/R synthetic photometry, field stars for color calibration.",
+        ("Gaia DR4 and DR3 (ESA)", "Comparison stars, positions, proper motions, Johnson V/B/R synthetic photometry, "
+         "field stars for color calibration (DR4 for new work from 2.4.0; DR3 for series made with it, and the deep "
+         "part from VizieR).",
          "\"This work has made use of data from the European Space Agency (ESA) mission Gaia, processed by the Gaia "
          "Data Processing and Analysis Consortium (DPAC). Funding for the DPAC has been provided by national "
          "institutions, in particular the institutions participating in the Gaia Multilateral Agreement.\" "
          "Gaia Collaboration, Prusti et al. 2016, A&A 595, A1; Gaia Collaboration, Vallenari et al. 2023, A&A 674, A1; "
-         "Gaia Collaboration, Montegriffo et al. 2023, A&A 674, A33 (synthetic photometry).",
+         "Gaia Collaboration, Montegriffo et al. 2023, A&A 674, A33 (synthetic photometry). Gaia Data Release 4 "
+         "(2 December 2026): cite the Gaia DR4 papers as listed on ESA's Gaia DR4 page "
+         "(https://www.cosmos.esa.int/web/gaia/data-release-4).",
          "https://www.cosmos.esa.int/gaia"),
         ("APASS (AAVSO)", "Comparison stars, Johnson B and V and Sloan g', r', i' (2.2.17), field stars for B-V calibration.",
          "\"This research was made possible through the use of the AAVSO Photometric All-Sky Survey (APASS), funded "
@@ -13743,7 +13922,7 @@ def dark_scale_problem(dark_exp: float | None, light_exp: float | None, limit: f
 
 
 _NAME_PREFIXES = ("HD", "HIP", "SAO", "TYC", "GSC", "TIC", "NSV", "HR", "GJ", "BD", "CD", "UCAC4", "2MASS", "ASAS",
-                  "ASASSN-V", "ZTF", "WISE", "GAIA DR3", "KIC", "EPIC", "LHS", "LP", "ROSS", "WOLF")
+                  "ASASSN-V", "ZTF", "WISE", "GAIA DR4", "GAIA DR3", "KIC", "EPIC", "LHS", "LP", "ROSS", "WOLF")
 _CONSTELLATIONS = (
     "And Ant Aps Aqr Aql Ara Ari Aur Boo Cae Cam Cnc CVn CMa CMi Cap Car Cas Cen Cep Cet Cha Cir Col Com CrA CrB Crv "
     "Crt Cru Cyg Del Dor Dra Equ Eri For Gem Gru Her Hor Hya Hyi Ind Lac Leo LMi Lep Lib Lup Lyn Lyr Men Mic Mon Mus "
@@ -13776,7 +13955,7 @@ def suggest_star_name(name: str) -> str | None:
                 continue
             if prefix in ("BD", "CD") and rest[0] not in "+-":
                 continue
-            shown = {"GAIA DR3": "Gaia DR3", "ROSS": "Ross", "WOLF": "Wolf"}.get(prefix, prefix)
+            shown = {"GAIA DR3": "Gaia DR3", "GAIA DR4": "Gaia DR4", "ROSS": "Ross", "WOLF": "Wolf"}.get(prefix, prefix)
             good = f"{shown}{rest}" if prefix in ("BD", "CD") else f"{shown} {rest}"
             return good if good != text else None
     return None

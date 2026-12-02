@@ -447,7 +447,8 @@ def from_meta(meta: dict, used_names=()) -> tuple:
         for n in names:                                # another name's different value is kept, with its name
             other = cat.get(n)
             if other is not None and used is not None and abs(other - used) > 0.0005 and not source_of(rec, other):
-                kind = {"gaia": "Gaia DR3", "tyc": "Tycho-2", "apass": "APASS DR9"}.get(name_kind(n))
+                kind = {"gaia": "Gaia " + (str(n).split()[1:2] or ["DR3"])[0].upper(),   # 9b: its own release
+                        "tyc": "Tycho-2", "apass": "APASS DR9"}.get(name_kind(n))
                 add_v(rec, kind or f"as {n}", other)
     return records, True
 

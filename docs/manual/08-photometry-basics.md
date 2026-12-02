@@ -44,10 +44,47 @@ SHOBS-P:
 
 1. works out where the frame points: from the plate solution in the FITS header if there is one, otherwise from the
    target's RA and Dec on the Input page (or the header's pointing), and matches the star pattern;
-2. asks every catalog at once (the AAVSO comparison-star sequence, Gaia DR3, APASS and Tycho-2) and merges them into
+2. asks every catalog at once (the AAVSO comparison-star sequence, Gaia, APASS and Tycho-2) and merges them into
    one list of stars;
 3. checks the field against VSX and SIMBAD for known and suspected variables;
 4. places the **Target** marker on your target, if the Input page gives its position.
+
+### Which Gaia release (from 2.4.0)
+
+Gaia Data Release 4 (DR4) came out on 2 December 2026. From 2.4.0 SHOBS-P asks **Gaia DR4** for new work, and
+keeps **Gaia DR3** where your earlier work used it:
+
+- **New work** (no series open, after **Close series** or **New reduction**) uses Gaia DR4. Its stars are named *Gaia DR4 …*, and their positions are moved
+  for proper motion from DR4's own epoch (2017.5; DR3's is 2016.0).
+- **A series keeps its release.** A series made before 2.4.0 was made with DR3, so opening it switches the catalogs
+  to DR3, and the Log says so (*Gaia DR3 is used for catalog magnitudes from now on (HD219134.cvseries was made
+  with it); new work uses Gaia DR4.*). Its comparison magnitudes stay as they were. **Close series** or **New reduction**
+  goes back to DR4. A night run for another star while a DR3 series is open starts a new series that is DR3 too
+  (tonight was solved with DR3), and the Log says so; to have it DR4, Close series first, then solve and run.
+- **Faint stars still come from DR3.** Below about G 17 SHOBS-P asks the VizieR copy of Gaia, which has no DR4 yet;
+  those stars stay *Gaia DR3 …*, and their magnitudes are credited to DR3 (in the star's source line, the settings
+  file and a report's notes), never to DR4. A DR3 star at the place of a DR4 star (within 1″) is the same star, and
+  the DR4 entry is kept. (DR4 numbers its stars afresh, so the two releases are matched by position, never by
+  number.) The circles of both are drawn when the **Circles** box says Gaia, and the legend names both
+  (*Gaia DR4 + DR3 star*).
+- **When the Gaia archive refuses the DR4 query** (it answers, but not for DR4), its DR3 is asked at once, so the
+  night still has Gaia's B, V and R.
+- **When DR4 does not answer,** the night uses DR3 instead, and the catalog timing line in the Log says so
+  (*… (Gaia DR4 did not answer (…): Gaia DR3 used tonight)*). Such an answer is not kept as the field's DR4 stars.
+- DR4's V comes from its synthetic Johnson-Cousins photometry where DR4 has it; for fainter stars it is worked out
+  from G and BP−RP with the DR3 relation, and the star's source line says *(V from G, DR3 relation)*.
+
+- **When the release changes with a solved image on the page,** its stars come off at once, so a click never puts
+  one release's star into a series made with the other. Opening a series solves that image again anyway (*Series
+  loaded on an image already solved: solving it again …*), or leaves it alone when it is another field. Close series
+  and New reduction solve it again by themselves; the Log says *Solving again by itself: the stars on the image came
+  from the other Gaia release (Gaia DR4 now).* **Add series file…** warns when the file was made with the other
+  release; with no series open yet, the file's release becomes the series'.
+
+Which release a night used is kept with the night in the series, and both settings files say it (*Gaia release
+(this series): DR4*, or *(new work)* with no series open, and per night *Gaia release: DR4*). A DR4 night's
+release is DR4 even when some of its comps are faint DR3 stars; their magnitudes say *Gaia DR3* where they are
+listed.
 
 While it works, the busy bar at the bottom of the window (chapter 3) says what the solve is doing. It starts with,
 for example, **Solving: fetching AAVSO, Gaia, APASS and Tycho stars (…′ field, V band)…**, then ticks off each catalog
@@ -101,7 +138,7 @@ The automatic solve stays quiet when it fails: the step strip shows **1 Not solv
 | What you see | What to do |
 |---|---|
 | **Solve needs to know roughly where the frame is: …** | Your headers give no position and the Input page has no RA/Dec. Type the target's name on the Input page and press Enter (or, in Discovery, the field center), then **Solve again**. |
-| **Star catalogs did not answer, so the frame could not be solved …** with *"Gaia DR3 (HTTP 503) and APASS DR9 (no stars came back) did not answer: a catalog service outage …"* | A catalog server is down (not your settings). **Solve again** in a few minutes. Meanwhile you can mark stars and type comp and check magnitudes by hand. |
+| **Star catalogs did not answer, so the frame could not be solved …** with *"Gaia DR4 (HTTP 503) and APASS DR9 (no stars came back) did not answer: a catalog service outage …"* | A catalog server is down (not your settings). **Solve again** in a few minutes. Meanwhile you can mark stars and type comp and check magnitudes by hand. |
 | **Not solved: the catalog stars did not lock onto this frame.** (an error box; the numbers are at its end) | Usually wrong optics. Check **Focal length (mm)**, **Pixel size (µm)** and **Binning** on the Input page; the window shows the plate scale it used. Also check that the **Target** marker is on your star. |
 | "Only N stars were found on this frame" (in the same window) | Very short exposures or a small telescope. Mark the stars by hand and type their names and magnitudes. |
 | **Not solved: the catalog request failed.** | The internet or a catalog server was down. **Solve again** later. |
@@ -112,7 +149,7 @@ succeeds. Or type the magnitudes yourself.
 ### The Circles box
 
 Every catalog is always used. The **Circles** box only chooses whose circles are drawn on the image: **AAVSO
-sequence**, **Gaia DR3**, **APASS DR9** or **Tycho-2**. Where a field has no AAVSO sequence (most exoplanet hosts), SHOBS-P draws another
+sequence**, **Gaia DR4** (or **Gaia DR3** for a series made with it), **APASS DR9** or **Tycho-2**. Where a field has no AAVSO sequence (most exoplanet hosts), SHOBS-P draws another
 catalog's circles instead, and the legend says so.
 
 ## The image view
@@ -235,7 +272,7 @@ APASS, Gaia and Tycho-2.
 
 **Which name a star gets (from 2.4.0).** A star usually has several names, one per catalog. SHOBS-P shows one, always
 in the same order of preference: its AAVSO identifier (AUID) or chart label when it is an AAVSO sequence star, then its
-Tycho name (TYC), then its Gaia DR3 name, then its APASS name. So the name no longer depends on which catalog answered
+Tycho name (TYC), then its Gaia name (DR4 or DR3), then its APASS name. So the name no longer depends on which catalog answered
 first that night. A star an open series already knows keeps the series' name: the series knows its stars by sky
 position, and tonight's catalog name for the same star (within about 1″) is only another name for it.
 

@@ -12,7 +12,7 @@ It does **not** keep star positions on the image, but it does keep each comp's a
 
 From 2.4.0 the series keeps a small record for every comp and for the check star. The star's **position on the sky** is what identifies it. Two names within about 1″ of each other are the same star, whatever the catalogs call it.
 
-- **Every name is kept.** The Gaia DR3 number, the Tycho (TYC) name, the APASS name, the AAVSO label and AUID, or a position you typed are all names of the one star. Rest the pointer on a comp's or the check's name box on the Photometry page to see its other names and each catalog's magnitude.
+- **Every name is kept.** The Gaia number (DR3 or DR4), the Tycho (TYC) name, the APASS name, the AAVSO label and AUID, or a position you typed are all names of the one star. Rest the pointer on a comp's or the check's name box on the Photometry page to see its other names and each catalog's magnitude.
 - **Every magnitude is kept with its source**, for example APASS DR9 8.728 and Gaia DR3 8.704, plus which one the series uses.
 - **The name in the series does not change.** A star already in a series keeps the name the series has always used for it, so every night matches. A star you add for the first time gets its AAVSO AUID if it has one, else its TYC name, else its Gaia name, else its APASS name. It gets the same name whichever catalog happens to answer first that night.
 

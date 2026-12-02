@@ -54,7 +54,7 @@ box, then press **Solve again** (top right). You can scan an unsolved field, but
 
 - magnitudes are instrumental, not on a catalog scale,
 - there is no check against VSX and SIMBAD, so every suspect is "unchecked",
-- a suspect has no Gaia DR3 ID, so **Suspect again** cannot match it on another night,
+- a suspect has no Gaia ID, so **Suspect again** cannot match it on another night,
 - a typed **Faintest magnitude** is ignored.
 
 ### Apertures
@@ -335,7 +335,7 @@ Tick **Suspects only** in the **View** box to hide everything else on the image.
 ## The night's suspects file and Suspect again
 
 When the scan ends, SHOBS-P keeps the night's suspects beside its results, in the Input page's **Output** folder:
-`<field>_<filter>_<date>_SHOBS-P_suspects.json`. It holds each suspect's label, its **Gaia DR3 ID** (its lasting
+`<field>_<filter>_<date>_SHOBS-P_suspects.json`. It holds each suspect's label, its **Gaia ID** (DR3 or DR4, in the field `gaia_dr3` whichever the release; its lasting
 name, when the field was solved with Gaia), position, magnitude, scatter, both test values, why it is a suspect and its
 best period, and whether the scan was on the frames or on stacks. **Add as suspect** writes the file again, and so
 does a new period search (Enter in the period boxes). A new scan of the same night replaces it, but the stars you
@@ -347,7 +347,7 @@ nights of this field too."*
 
 For **Suspect again**, SHOBS-P reads the suspects files of the field's other nights: the night's Output folder sits in
 its night folder, which sits in the field's folder (for example `W:\Variables\GSC 03308-00462\13Nov26\Output`), so the
-other night folders of `GSC 03308-00462` are searched. The same star is matched by its Gaia DR3 ID, or within 3″ when
+other night folders of `GSC 03308-00462` are searched. The same star is matched by its Gaia ID (only between two IDs of the same release: DR4 numbers its stars afresh), or within 3″ when
 one of the nights has no Gaia ID. A file of the same night (another filter's Output folder, or a copy) is never
 counted as another night. Discovery still judges each night on its own: a repeat is a flag, never a test.
 
@@ -365,7 +365,7 @@ The **Results** row holds the buttons below. Before the first scan the page show
   another mode no longer names Discovery's files).
 - **Save CSV…**: one row per measured star (position, magnitude, scatter, expected scatter, excess, excess χ²ν,
   suspect rank and kind, period, VSX name).
-- **Export suspects CSV…**: one row per suspect, with both test values, why it is a suspect, its Gaia DR3 ID, how many
+- **Export suspects CSV…**: one row per suspect, with both test values, why it is a suspect, its Gaia ID, how many
   nights it was a suspect, color and VSX period, `field_scan_suspects.csv`.
 - **Export all light curves CSV…**: every star's light curve, one row per star per frame,
   `field_scan_lightcurves.csv`.

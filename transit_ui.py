@@ -1606,6 +1606,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         if dexp and any("dark" in str(m) for m in masters):
             cal += f"; dark EXPTIME {dexp:g} s"
         rep["calibration"] = cal
+        rep["gaia"] = setup.get("gaia_release") or "DR3 (measured before 2.4.0)"   # 2.4.0 step 9b (#69)
         rep["gain"] = meta["gain"]
         if sky_check_line(pn):
             rep["gain_check"] = sky_check_line(pn)   # 2.4.0 (#104)
@@ -1634,6 +1635,8 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                  "Detrend: " + tc.detrend_text(r.get("detrend"))
                  + (" (Auto, the lowest BIC)" if r.get("detrend_choice") else ""),
                  f"Calibration: {rep.get('calibration', '')}", rep.get("gain") or "Gain: not recorded"]
+        if rep.get("gaia"):
+            lines.append(f"Gaia release: {rep['gaia']}")   # 2.4.0 step 9b (#69)
         if rep.get("gain_check"):
             lines.append(rep["gain_check"])   # 2.4.0 (#104): EGAIN nights, the sky's own measurement
         if rep.get("flux_check"):
@@ -5336,7 +5339,7 @@ class NebWindow:
         app = self.app
         tmag = self._target_mag()
         if tmag is None:
-            self.summary.set("The target's magnitude is unknown (label the chart with Gaia DR3, or Lookup the planet).")
+            self.summary.set("The target's magnitude is unknown (solve the image so Gaia gives it, or Lookup the planet).")
             return
         limit = float(self.radius.get()) * 60
         res = self.page.result

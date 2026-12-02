@@ -15,7 +15,7 @@ To see every source SHOBS-P uses:
    - **SOFTWARE**: Astropy, photutils, ccdproc, NumPy, SciPy, Matplotlib and tzfpy (2.4.0: the site's time zone
      from its latitude and longitude; MIT License. Its time zone boundaries come from timezone-boundary-builder,
      built from OpenStreetMap data, © OpenStreetMap contributors, under the Open Database License (ODbL)).
-   - **CATALOGS AND SERVICES**: Gaia DR3, APASS, Tycho-2, AAVSO VSX, the AAVSO Variable Star Plotter, SIMBAD,
+   - **CATALOGS AND SERVICES**: Gaia DR4 and DR3 (with a link to ESA's DR4 page, whose papers to cite), APASS, Tycho-2, AAVSO VSX, the AAVSO Variable Star Plotter, SIMBAD,
      the NASA Exoplanet Archive (planet values and TESS TOI status), ExoFOP, ExoClock (planet priorities) and
      VizieR.
    - **METHODS**: the published methods behind the period search, the color transformations, the transit model,

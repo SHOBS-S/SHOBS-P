@@ -1654,7 +1654,7 @@
    "section": "Photometry",
    "patterns": [
     "AAVSO sequence answered on retry 2, 31 s after it was first asked: 12 sequence stars (chart …); they are put to use now, by themselves.",
-    "Gaia DR3: the deep part (VizieR, to G 19) arrived after the solve … Kept for this field; they are put to use now, by themselves.",
+    "Gaia: the deep part (VizieR's Gaia DR3, to G 19) arrived after the solve … Kept for this field; they are put to use now, by themselves.",
     "Catalog answers arrived after the solve: solving again by itself to use them (nothing is asked twice)."
    ],
    "todo": "Nothing. Before 2.4.0 you had to press Solve again."
@@ -1946,9 +1946,59 @@
   {
    "section": "Photometry",
    "patterns": [
-    "Star catalogs did not answer, so the frame could not be solved …: Gaia DR3 (…) … did not answer: a catalog service outage …"
+    "Star catalogs did not answer, so the frame could not be solved …: Gaia DR4 (…) … did not answer: a catalog service outage …"
    ],
    "todo": "Solve again in a few minutes."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Gaia DR3 is used for catalog magnitudes from now on (….cvseries was made with it); new work uses Gaia DR4."
+   ],
+   "todo": "Nothing. Close series or New reduction goes back to DR4 for new work."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Gaia DR4 … (Gaia DR4 did not answer (…): Gaia DR3 used tonight) […]"
+   ],
+   "todo": "Usually nothing. For a series made with DR4, Solve again later to get DR4 magnitudes for tonight's new stars."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Gaia DR4 … (the Gaia ESA archive refused the DR4 query (HTTP 400); the archive's DR3 answered: Gaia DR3 used tonight) […]"
+   ],
+   "todo": "Nothing tonight. If it happens every night, tell us: the DR4 query needs a change."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Gaia DR4 is used for catalog magnitudes from now on (new work)."
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "This new series uses Gaia DR3, as tonight's solve did (the series set aside was made with it). For Gaia DR4: Close series (or New reduction), solve again and run."
+   ],
+   "todo": "To have the new series on DR4: Close series, Solve again and run the night again."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Solving again by itself: the stars on the image came from the other Gaia release (Gaia DR4 now)."
+   ],
+   "todo": "Nothing. If the solve fails, Solve again."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Careful: that file was made with Gaia DR3; this series uses Gaia DR4. Its points keep their comps' DR3 magnitudes.",
+    "Add series file…"
+   ],
+   "todo": "Usually No: reduce those nights again in this series. Yes adds them as they are."
   },
   {
    "section": "Photometry",
