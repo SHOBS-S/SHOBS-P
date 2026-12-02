@@ -5349,9 +5349,21 @@ def _gaia_esa(ra_deg: float, dec_deg: float, radius_deg: float, band: str, glimi
     import urllib.parse
 
     adql = gaia_adql(ra_deg, dec_deg, radius_deg, glimit, max_rows, sloan=is_sloan(band))   # 2.2.17 (item 1)
+    import urllib.error
+
     query = urllib.parse.urlencode({"REQUEST": "doQuery", "LANG": "ADQL", "FORMAT": "csv", "QUERY": adql})
-    text = _http_get("https://gea.esac.esa.int/tap-server/tap/sync?" + query, timeout=timeout).decode("utf-8",
-                                                                                                     errors="replace")
+    try:
+        body = _http_get("https://gea.esac.esa.int/tap-server/tap/sync?" + query, timeout=timeout)
+    except urllib.error.HTTPError as exc:
+        # 2.4.0 step 9a: "too many requests" (DR4 release day) or a server error, in plain words
+        why = archive_answer_problem(b"", exc.code, "the Gaia ESA archive")
+        raise RuntimeError(why or f"the Gaia ESA archive answered HTTP {exc.code}") from None
+    why = archive_answer_problem(body, None, "the Gaia ESA archive")
+    if why:
+        # 2.4.0 step 9a (John 28 Nov: the archive closed for DR4 answered 200 with its notice page, and the log said
+        # "field larger than field limit (131072)")
+        raise RuntimeError(why)
+    text = body.decode("utf-8", errors="replace")
     return parse_gaia_csv(text, band)
 
 
@@ -7435,15 +7447,175 @@ def align_steps(observations: list[Obs], values: list[float], steps: dict[str, l
     return [v - shift.get((obs.night, _night_part(obs)), 0.0) for obs, v in zip(observations, values)]
 
 
+def variable_night_steps(observations: list[Obs], values: list[float], use: list[bool] | None = None,
+                         min_points: int = 5) -> dict[str, list[dict]]:
+    """2.4.0 step 9a (John 1 Dec, GSC 03308-00462 30Nov26: 're-center +0.045 ⚠' with no jump in the light curve; the
+    re-center fell at the star's own minimum with ~6 points after it, so the target's own pulsation was read as a
+    step): the steps inside a night for a VARIABLE target never come from the raw target's part medians.
+    - Across a boundary where the check star (reduced against the same comps: the same instrument step, none of the
+      target's variation) has points on both sides, the step is the check's ("from": "check"), and it counts only
+      when it stands out of the check's own scatter (over CHECK_STEP_SIGMA x its error, Fable 9a S1).
+    - Elsewhere the step is read on the target right at the boundary (local_step: a line through the points each
+      side, "from": "boundary"), which a smooth change of the star does not move, and it counts only when it stands
+      out of the fit's error (Fable 9a M2: a real step on a quiet target still counts).
+    A step that does not count is "constrained": False: shown with its value, never ⚠, never held, never lined up.
+    "error" is the step's 1-sigma error. The shifts for lining up are rebuilt from the steps that count
+    (applied_steps)."""
+    kvals = [o.check_std if (o.check_std is not None and math.isfinite(o.check_std)) else float("nan")
+             for o in observations]
+    by_check = night_steps(observations, kvals, use=use, min_points=min_points)
+    by_target = night_steps(observations, values, use=use, min_points=min_points)
+    pts, kpts = {}, {}
+    for i, (obs, v) in enumerate(zip(observations, values)):
+        if use is not None and not use[i]:
+            continue
+        jd = obs.jd if obs.jd is not None and math.isfinite(obs.jd) else float(i)
+        key = (obs.night, _night_part(obs))
+        if math.isfinite(v):
+            pts.setdefault(key, []).append((float(jd), float(v)))
+        if math.isfinite(kvals[i]):
+            kpts.setdefault(key, []).append((float(jd), float(kvals[i])))
+
+    def spread_err(a, b):
+        def rs(vals):
+            v = np.asarray(vals, dtype=float)
+            return 1.4826 * float(np.median(np.abs(v - np.median(v)))) if v.size >= 2 else float("nan")
+        sa, sb = rs([x[1] for x in a]), rs([x[1] for x in b])
+        if not (math.isfinite(sa) and math.isfinite(sb)) or not a or not b:
+            return float("nan")
+        # re-review S3: a median's error is about 1.25 x sigma / sqrt(n)
+        return 1.25 * math.sqrt(sa ** 2 / len(a) + sb ** 2 / len(b))
+    out = {}
+    nights = list(dict.fromkeys(list(by_target) + list(by_check)))
+    for night in nights:
+        steps = by_target.get(night) or by_check.get(night) or []
+        ksteps = by_check.get(night) or []
+        got = []
+        for st in steps:
+            k = next((x for x in ksteps if x["part"] == st["part"] and x.get("prev") == st.get("prev")), None)
+            if k is not None:
+                kb, ka = kpts.get((night, k["prev"])) or [], kpts.get((night, k["part"])) or []
+                # re-review S1: the check read at the boundary too (a slow drift of the check is not a step); its
+                # medians only when the line fits cannot be made
+                local = local_step(kb, ka)
+                if local is not None:
+                    off, err = local
+                else:
+                    off, err = k["offset"], spread_err(kb, ka)
+                sure = math.isfinite(err) and abs(off) > _step_sigma(len(kb), len(ka)) * max(err, 1e-6)
+                got.append(dict({kk: vv for kk, vv in k.items() if kk != "shift"},
+                                **{"offset": off, "from": "check", "constrained": bool(sure), "error": err,
+                                   "median_offset": k["offset"]}))
+                continue
+            plain = {kk: vv for kk, vv in st.items() if kk != "shift"}   # re-review N5: applied_steps sets it
+            tb, ta = pts.get((night, st["prev"])) or [], pts.get((night, st["part"])) or []
+            local = local_step(tb, ta)
+            if local is None:
+                got.append(dict(plain, **{"from": "target", "constrained": False, "error": float("nan")}))
+                continue
+            sure = abs(local[0]) > _step_sigma(min(len(tb), LOCAL_STEP_POINTS),
+                                               min(len(ta), LOCAL_STEP_POINTS)) * max(local[1], 1e-6)
+            got.append(dict(plain, **{"offset": local[0], "from": "boundary", "constrained": bool(sure),
+                                      "error": local[1], "median_offset": st["offset"]}))
+        if got:
+            out[night] = got
+    return out
+
+
+CHECK_STEP_SIGMA = 3.0   # 2.4.0 step 9a: a check-star or boundary step counts when over this many sigma
+
+
+def _step_sigma(n_before: int, n_after: int) -> float:
+    """2.4.0 step 9a (re-review S3): CHECK_STEP_SIGMA, widened when a side has few points (its scatter is then
+    itself uncertain): x (1 + 2 / (n - 1)) for the smaller side, so 3 sigma at many points, about 4 at 7."""
+    n = max(min(int(n_before), int(n_after)), 2)
+    return CHECK_STEP_SIGMA * (1.0 + 2.0 / (n - 1))
+
+
+def applied_steps(steps: dict[str, list[dict]]) -> dict[str, list[dict]]:
+    """2.4.0 step 9a (Fable M1, S2): the steps as Line up flip/re-center applies them. Each part's shift is built
+    along its chain of earlier parts ("prev") from the steps that count: a step that does not count ("constrained":
+    False) moves its part by exactly as much as the part before it (no new step is made at an uncounted boundary), and
+    a counted step moves its part by the part before it's shift plus its own offset (the check's or the boundary fit's
+    value, not the raw target's medians). Steps of a constant target (night_steps, all counted) come out as before."""
+    out = {}
+    for night, sts in (steps or {}).items():
+        shift = {}
+        got = []
+        for st in sts:
+            base = shift.get(st.get("prev"), 0.0)
+            here = base + (st["offset"] if st.get("constrained", True) and math.isfinite(st["offset"]) else 0.0)
+            shift[st["part"]] = here
+            got.append(dict(st, shift=here))
+        out[night] = got
+    return out
+
+
+LOCAL_STEP_POINTS = 8   # 2.4.0 step 9a: points each side of a step for the local before/after line fits
+
+
+def local_step(before: list, after: list, n: int = LOCAL_STEP_POINTS):
+    """2.4.0 step 9a: the step right at a boundary: a straight line through the last n points before it and one
+    through the first n after it, both read at the boundary (half-way between the two parts' nearest points). A star
+    that only brightens or fades smoothly across the boundary gives ~0 here, where the parts' medians (night_steps)
+    read its own change as a step. Returns (step, its 1-sigma error), or None with under 3 points a side or when a
+    side bends (a parabola fits it clearly better than a line: a fast pulsation, re-review S2)."""
+    a = sorted(before)[-n:]
+    b = sorted(after)[:n]
+    if len(a) < 3 or len(b) < 3:
+        return None
+    tb = 0.5 * (a[-1][0] + b[0][0])
+
+    def at(p):
+        t = np.array([x[0] for x in p]) - tb
+        y = np.array([x[1] for x in p])
+        try:
+            coef, cov = np.polyfit(t, y, 1, cov="unscaled")
+        except (np.linalg.LinAlgError, ValueError, TypeError):
+            return None
+        res = y - np.polyval(coef, t)
+        dof = max(len(p) - 2, 1)
+        s2 = float(np.sum(res ** 2)) / dof
+        if len(p) >= 5:
+            # re-review S2: a fast, large pulsation bends inside the fit window, and a straight line then reads a
+            # step that is not there: when a parabola fits clearly better (residuals under half), no step is read
+            try:
+                q = np.polyfit(t, y, 2)
+                s2q = float(np.sum((y - np.polyval(q, t)) ** 2)) / max(len(p) - 3, 1)
+                if s2q < 0.5 * s2 and s2 > 0:
+                    return "curved"
+            except (np.linalg.LinAlgError, ValueError, TypeError):
+                pass
+        var = max(float(cov[1][1]) * s2, 1e-12)
+        return float(coef[1]), var
+    fa, fb = at(a), at(b)
+    if fa is None or fb is None or fa == "curved" or fb == "curved":
+        return None
+    return fb[0] - fa[0], math.sqrt(fa[1] + fb[1])
+
+
 def night_steps_text(steps: list[dict] | None, mark: float | None = None) -> str:
     """A night's steps for the night table: '+0.012' for a flip alone (as before 2.4.0); with a re-center each step
-    says what it is ('flip +0.012, re-center +0.050'). A step over `mark` (FLIP_STEP_MARK) gets ' ⚠'. '—' = none."""
+    says what it is ('flip +0.012, re-center +0.050'). A step over `mark` (FLIP_STEP_MARK) gets ' ⚠'. '—' = none.
+    2.4.0 step 9a: a variable target's step measured on the check star says '(check)'; a step that does not stand out
+    of its noise says so ('(check, within its noise)', '(within the noise)', '(not constrained)') and never gets ⚠."""
     if not steps:
         return "—"
     mark = FLIP_STEP_MARK if mark is None else mark
     plain = len(steps) == 1 and steps[0]["kind"] == STEP_FLIP
-    return ", ".join(("" if plain else st["kind"] + " ") + f"{st['offset']:+.3f}"
-                     + (" ⚠" if abs(st["offset"]) > mark else "") for st in steps)
+    words = []
+    for st in steps:
+        sure = st.get("constrained", True)
+        frm = st.get("from")
+        if frm == "check":
+            tag = " (check)" if sure else " (check, within its noise)"
+        elif frm == "boundary":
+            tag = "" if sure else " (within the noise)"
+        else:
+            tag = "" if sure else " (not constrained)"
+        words.append(("" if plain else st["kind"] + " ") + f"{st['offset']:+.3f}" + tag
+                     + (" ⚠" if sure and abs(st["offset"]) > mark else ""))
+    return ", ".join(words)
 
 
 # ---- Choosing comparison stars after the fact (1.8) -------------------------------------
@@ -9732,7 +9904,12 @@ def parse_coordinates(text: str):
     Returns None when the text is not a coordinate pair."""
     import re
 
-    t = text.strip().replace(",", " ")
+    t = str(text or "").strip()
+    for m_ in _MINUS:   # 2.4.0 step 9a: a pasted minus sign
+        t = t.replace(m_, "-")
+    if re.fullmatch(r"[+-]?\d+,\d+\s+[+-]?\d+,\d+", t):
+        t = t.replace(",", ".")   # 2.4.0 step 9a (re-review N2): two numbers with decimal commas
+    t = t.replace(",", " ")
     if not t or re.search(r"[A-Za-z]", t.replace("h", "").replace("m", "").replace("s", "").replace("d", "")):
         return None
     t = re.sub(r"[hmsd:°'\"]", " ", t)
@@ -9755,6 +9932,157 @@ def parse_coordinates(text: str):
     if not (0.0 <= ra < 360.0 and -90.0 <= dec <= 90.0):
         return None
     return ra, dec
+
+
+def drop_far_faint_nights(obs, mags, limit: float = 2.5):
+    """2.4.0 step 9a: a watch star's points night by night (obs carry .night); a night whose median magnitude is more
+    than `limit` fainter than the median of the star's OTHER nights' medians is left out (a wrong spot measured sky
+    or a faint neighbour). Needs 3 nights or more. Returns (obs, mags, [(night, mag difference)])."""
+    if not obs or limit is None or not limit > 0:
+        return list(obs), list(mags), []
+    by = {}
+    for o, m in zip(obs, mags):
+        if m is not None and math.isfinite(m):
+            by.setdefault(getattr(o, "night", None), []).append(m)
+    if len(by) < 3:
+        return list(obs), list(mags), []
+    med = {n: float(np.median(v)) for n, v in by.items()}
+    gone = []
+    for n, v in med.items():
+        others = [m for k, m in med.items() if k != n]
+        d = v - float(np.median(others))
+        if d > limit:
+            gone.append((n, d))
+    if not gone:
+        return list(obs), list(mags), []
+    drop = {n for n, _d in gone}
+    keep = [(o, m) for o, m in zip(obs, mags) if getattr(o, "night", None) not in drop]
+    return [o for o, _m in keep], [m for _o, m in keep], gone
+
+
+_MINUS = ("\u2212", "\u2013", "\u2012")   # a minus sign pasted from a web page or a PDF
+
+
+def coordinates_in_degrees(text) -> bool:
+    """2.4.0 step 9a (re-review M1): True when parse_coordinates reads this text as two plain numbers, i.e. RA and Dec
+    in degrees (not hours-minutes-seconds written with colons or h/m/s marks)."""
+    import re
+    if parse_coordinates(text) is None:
+        return False
+    t = str(text or "").strip()
+    for m_ in _MINUS:
+        t = t.replace(m_, "-")
+    if re.fullmatch(r"[+-]?\d+,\d+\s+[+-]?\d+,\d+", t):
+        t = t.replace(",", ".")
+    return len(re.sub(r"[hmsd:°'\"]", " ", t.replace(",", " ")).split()) == 2 and not re.search(r"[hmsd:°'\"]", t)
+
+
+def _sexa_parts(text: str, hours: bool = False):
+    """2.4.0 step 9a: '02 48 12.2', '02:48:12.2', '02h48m12.2s', '+50°52'55"', '50d52m55s' -> (sign, [numbers]),
+    or None when the text is not 1-3 numbers. A decimal comma in a single number ('2,5') is a decimal point (Fable
+    S8: it was read as 2 h 5 m). Only the last number may have decimals ('12.5 30' is refused), minutes and seconds
+    are under 60, and an RA (hours=True) never carries degree marks ('12d30m' is refused)."""
+    import re
+
+    t = str(text or "").strip()
+    for m in _MINUS:
+        t = t.replace(m, "-")
+    if not t:
+        return None
+    if re.fullmatch(r"[+-]?\d+,\d+", t):
+        t = t.replace(",", ".")
+    t = t.replace(",", " ")
+    if hours and re.search(r"[d°]", t, flags=re.IGNORECASE):
+        return None
+    t = re.sub(r"[hmsd:°'\"′″]", " ", t, flags=re.IGNORECASE)
+    parts = t.split()
+    if not 1 <= len(parts) <= 3:
+        return None
+    sign = -1.0 if parts[0].startswith("-") else 1.0
+    try:
+        nums = [abs(float(parts[0]))] + [float(p) for p in parts[1:]]
+    except ValueError:
+        return None
+    if any(not math.isfinite(n) or n < 0 for n in nums) or any(n >= 60 for n in nums[1:]):
+        return None
+    if any(n != int(n) for n in nums[:-1]) or any(p.startswith(("+", "-")) for p in parts[1:]):
+        return None
+    return sign, nums
+
+
+def parse_ra_hours(text) -> float:
+    """2.4.0 step 9a (John 1 Dec: '02 48 12.2' typed into RA gave a raw 'could not convert string to float'): the RA
+    box in hours, as decimal hours (2.80339) or sexagesimal ('02 48 12.2', '02:48:12.2', '2h48m12.2s'). Raises
+    ValueError with a plain sentence when it is neither, or outside 0-24 h."""
+    got = _sexa_parts(text, hours=True)
+    if got is None or got[0] < 0:
+        raise ValueError(f"RA '{str(text).strip()}' is not a time in hours (type 2.80339 or 02 48 12.2)")
+    nums = got[1]
+    hours = nums[0] + (nums[1] / 60.0 if len(nums) > 1 else 0.0) + (nums[2] / 3600.0 if len(nums) > 2 else 0.0)
+    if not 0.0 <= hours < 24.0:
+        raise ValueError(f"RA '{str(text).strip()}' is outside 0-24 hours")
+    return hours
+
+
+def parse_dec_deg(text) -> float:
+    """2.4.0 step 9a: the Dec box in degrees, decimal (+50.88194) or sexagesimal ('+50 52 55', '50:52:55',
+    '-05d03m12s'). Raises ValueError with a plain sentence when it is neither, or outside -90..+90."""
+    got = _sexa_parts(text)
+    if got is None:
+        raise ValueError(f"Dec '{str(text).strip()}' is not an angle in degrees (type 50.88194 or +50 52 55)")
+    sign, nums = got
+    deg = nums[0] + (nums[1] / 60.0 if len(nums) > 1 else 0.0) + (nums[2] / 3600.0 if len(nums) > 2 else 0.0)
+    if deg > 90.0:
+        raise ValueError(f"Dec '{str(text).strip()}' is outside -90..+90 degrees")
+    return sign * deg
+
+
+def j_name_coords(text):
+    """2.2.14 (item 14), moved here in 2.4.0 step 9a: RA/Dec (degrees) from a J-designation such as "APASS
+    J231144.7+570632" or "2MASS J23114470+5706321"; None when the name carries no coordinates (or minutes/seconds of
+    60 or more, Fable 9a nit). Accurate to about a second of arc."""
+    import re
+    m = re.search(r"J(\d{2})(\d{2})(\d{2}\.?\d*)([+-])(\d{2})(\d{2})(\d{2}\.?\d*)(?![\d.])", str(text or ""))
+    if not m:
+        return None
+    h, mi, s_, sign, d, dm, ds = m.groups()
+
+    def secs(t):   # "44.7", or 2MASS's "4470" (= 44.70)
+        t = t.replace(".", "")
+        return float(t[:2] + "." + t[2:]) if len(t) > 2 else float(t)
+    if int(mi) >= 60 or int(dm) >= 60 or secs(s_) >= 60.0 or secs(ds) >= 60.0:
+        return None
+    ra = 15.0 * (int(h) + int(mi) / 60.0 + secs(s_) / 3600.0)
+    dec = (int(d) + int(dm) / 60.0 + secs(ds) / 3600.0) * (-1.0 if sign == "-" else 1.0)
+    if not (0.0 <= ra < 360.0 and -90.0 <= dec <= 90.0):
+        return None
+    return ra, dec
+
+
+def parse_position(text: str):
+    """2.4.0 step 9a: a position typed where a star name could go: an RA/Dec pair (parse_coordinates: sexagesimal,
+    or two plain numbers read as RA and Dec in DEGREES), else the position a J-designation carries. (RA deg, Dec deg,
+    how) with how 'typed' or 'name'; None when the text is neither."""
+    got = parse_coordinates(text)
+    if got is not None:
+        return got[0], got[1], "typed"
+    got = j_name_coords(text)
+    return (got[0], got[1], "name") if got is not None else None
+
+
+# 2.4.0 step 9a (#69 day one, John 28 Nov): an archive that answers with something other than data (a web page while
+# it is closed, "too many requests" on a busy release day) is said in plain words, not as a parse error.
+def archive_answer_problem(body, status: int | None = None, service: str = "Gaia archive") -> str:
+    """'' when body looks like data; else the plain sentence for what came back instead."""
+    if status == 429:
+        return f"{service} is busy (too many requests); try again in a few minutes"
+    if status is not None and status >= 500:
+        return f"{service} is not answering properly (HTTP {status}); try again later"
+    head = body[:600] if isinstance(body, (bytes, bytearray)) else str(body or "")[:600].encode("utf-8", "ignore")
+    low = bytes(head).lstrip().lower()
+    if low.startswith(b"<!doctype html") or low.startswith(b"<html") or b"<html" in low[:200]:
+        return f"{service} answered with a web page, not data (closed for maintenance, or busy)"
+    return ""
 
 
 # 2.4.0 step 7a (#91, John 21 Nov): a Discovery star is a Suspect at SUSPECT_FACTOR x the scatter of stars as bright
@@ -11680,15 +12008,16 @@ def measure_extremum(t, m, kind: str = "max", period: float | None = None, t_gue
     notes = []
     # 2.2.14 review: the adopted error is never below half the disagreement with the Fourier series (and, for a
     # minimum, which is usually symmetric, with Kwee-van Woerden; on an asymmetric maximum KvW's bias is known).
+    # 2.4.0 step 9a (John 1 Dec, GSC 03308-00462: 0.85 min quoted while KvW, the polynomial and the Fourier series
+    # spread over ~3.7 min): the floor is half the FULL spread of every method measured, KvW included on a maximum
+    # too (its asymmetry bias is part of how well the time is known, not a reason to leave it out).
     err = poly["err"]
-    floor = 0.0
-    if fourier:
-        floor = 0.5 * abs(fourier["t"] - poly["t"])
-    if kind == "min" and kvw:
-        floor = max(floor, 0.5 * abs(kvw["t"] - poly["t"]))
+    times_ = [poly["t"]] + [x["t"] for x in (kvw, fourier) if x and math.isfinite(x.get("t", float("nan")))]
+    floor = 0.5 * (max(times_) - min(times_)) if len(times_) > 1 else 0.0
     if floor > err:
-        notes.append(f"error raised from {err * 1440:.2f} to {floor * 1440:.2f} min: half the difference between "
-                     "the methods")
+        notes.append(f"error raised from {err * 1440:.2f} to {floor * 1440:.2f} min: half the spread of the methods "
+                     f"({', '.join(n for n, x in (('Kwee-van Woerden', kvw), ('Fourier', fourier)) if x)} and the "
+                     "polynomial)")
         err = floor
     if poly.get("beta", 1.0) > 1.2:
         notes.append(f"red noise: the bootstrap error was multiplied by beta {poly['beta']:.1f}")
@@ -11905,6 +12234,30 @@ def extremum_csv_elements(rows: list[dict], kind: str = "max") -> dict | None:
     with_p = [r for r in timed if num(r, "period_d") and num(r, "period_d") > 0]
     period = num(with_p[-1], "period_d") if with_p else None
     return {"period": period, "epoch": epoch, "system": system, "n": len(same)}
+
+
+def extremum_element_sets(rows: list[dict]) -> list[tuple]:
+    """2.4.0 step 9a (John 1 Dec: a GSC row saved on VSX elements, epoch 2452195.501, beside rows on typed elements,
+    epoch 2461353.81255): the distinct element sets the star's saved rows hold, [(period, epoch, system)], in order of
+    first use. Two sets are the same at the file's precision (same_elements)."""
+    out = []
+    for r in rows or []:
+        p, e = r.get("period_d"), r.get("epoch")
+        if not (isinstance(p, float) and isinstance(e, float) and math.isfinite(p) and math.isfinite(e) and p > 0):
+            continue
+        system = "BJD" if str(r.get("elements") or "").strip().upper().endswith("BJD") else "HJD"
+        if not any(same_elements(p, e, q, f) for q, f, _s in out):
+            out.append((p, e, system))
+    return out
+
+
+def same_elements(p1: float, e1: float, p2: float, e2: float) -> bool:
+    """2.4.0 step 9a (Fable S6): two element sets are the same at the precision the times CSV keeps them (period to
+    8 decimals, epoch to 5), so a period typed with more digits is not "other elements"."""
+    try:
+        return round(float(p1), 8) == round(float(p2), 8) and round(float(e1), 5) == round(float(e2), 5)
+    except (TypeError, ValueError):
+        return False
 
 
 def extremum_row_oc(row: dict, period: float, epoch: float, system: str = "HJD") -> float | None:

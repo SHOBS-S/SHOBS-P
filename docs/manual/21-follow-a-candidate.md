@@ -199,7 +199,8 @@ check, Time of max/min and an AAVSO report. See [9. Reduce a variable-star night
 4. On later nights, **Load series…** before reducing; the watch stars are found again after the solve and measured
    on every run.
 5. On the Output page, click **Watch stars…** to see each watch star's light curve across all nights, measured
-   against the comparison stars in use.
+   against the comparison stars in use. A night far fainter than the star's others is left out and named in the
+   plot's title (chapter 8, "Watch stars").
 
 ![The Watch stars window](img/21-watch-stars-window.png)
 

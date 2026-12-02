@@ -174,6 +174,7 @@ The legend at the left of the image (one entry per line) lists only the marks dr
 | Thin dashed cyan ring with a number | an AAVSO sequence star; the number is its V magnitude without the decimal point (91 = V 9.1) |
 | Yellow circle | a star of the catalog chosen in **Circles** |
 | Thick green ring with **S1**, **S2** … | a suggested comparison star |
+| Thick blue ring with **CK** (2.4.0) | the suggested check star |
 | Small light-blue diamond | a spare comparison star SHOBS-P picked |
 | Cyan diamond with **W** | a watch star |
 
@@ -286,6 +287,25 @@ AAVSO sequence stars first. They are good first choices. Under the **Stars** pan
 it is and why, for example "S1 = … V 11.20 (AAVSO sequence 112): 0.3 mag fainter than the target, B−V 0.62 (target
 0.60, measured), raw peak 18,400 ADU (51% of the linear limit)", and "— now C2" once you use it. Chapter 9 says more
 about choosing comps.
+
+**Use suggested comps (2.4.0).** Under the suggestion lines, the **Use suggested comps** button marks S1–S4 as Comp 1,
+Comp 2 … and the suggested check star (**CK**, below) as the Check, in one press. It only fills **empty** boxes: a
+star you typed or clicked yourself is never replaced, and an S star that is already marked is skipped. The Log and
+the status bar list what it marked (*✔ Suggested comps marked: Comp 1 = …; Check = …*). The button is greyed, with the
+reason when you hover over it, while the comp survey is still reading the night (busy bar), when the survey has no
+comps to suggest, when the rings come from the catalogs only (the survey could not read the night: pick those by hand
+if you want them), on a loaded series that already has its comps, and once everything it would load is marked.
+
+**The suggested check star, CK (2.4.0).** The comp survey also picks the night's best **check star**: a thick ring in
+the Check colour (blue) labeled **CK**, with its own line under the S lines (*CK = …: steady 2.1 mmag on 37 frames,
+0.4 mag fainter than the target, isolated, inside the frame edge all night, below the linear limit with room to
+spare*). It is the steadiest star of the night that is not one of S1–S4, within 1 mag of the target (and within 0.3
+in B−V when both colours are known), with no catalog star inside its sky ring (stars more than 3 mag fainter than it
+are ignored: they add under 7 % of its light), at least two sky-ring radii from the target, its brightest raw pixel
+under 75 % of the linear limit on every frame read (when a linear limit is set), inside the frame edge all night, and
+not already a comp or a Watch star. When no star passes, the line says so plainly (*No check star suggested: …*) and
+Check stays empty: pick one by hand, or leave it empty. **Use suggested comps** also skips any S star that is on the
+Watch list.
 
 #### How S1–S4 are chosen
 
@@ -533,7 +553,18 @@ example, "Photometry comps now match Use comps: C1 …, C2 …; … still measur
 
 **● Watch** adds a star you want to follow without using it as a comparison star, for example a suspected variable in
 the field. Watch stars are measured on every run and get their own light curves on the Output page. Use **Add a
-star…** in the **Watch stars** box to add one by name, and **Remove selected** to stop watching it.
+star…** in the **Watch stars** box to add one by name, and **Remove selected** to stop watching it. **Add a star…**
+also takes an RA/Dec, or a J-name such as `APASS J024812.2+505255`, whose position it reads from the name (2.4.0).
+
+**Watch stars that went astray (2.4.0).** Before each run on a solved frame, each watch star's spot is checked against
+its own star in the solved image's catalogs (by name, or within 5″ of its position). A spot more than 2 apertures from
+that star, with no star on it, while the star is there (the field was lined up to a new reference frame, say), is put
+back on the star, and the Log names it (*Watch stars put back on their stars (their spots had strayed onto empty
+sky): …*). A spot that sits on a star is never moved. In the **Watch stars** window, a night whose measurements are
+more than 2.5 mag fainter than the star's other nights (with 3 nights or more) is not plotted and is named in the
+plot's title as possibly a wrong spot (HD 219134 12 Nov: TYC 4006-1310-1 read 5 mag faint, its aperture on sky). A
+star that really fades that far (a Mira near minimum) would be named the same way, so **Export watch light curves
+CSV…** and the Transit page keep every night. A night much brighter is kept: a variable can brighten.
 
 ## Apertures
 

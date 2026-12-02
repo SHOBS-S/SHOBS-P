@@ -133,7 +133,7 @@ class TestWithAWindow(unittest.TestCase):
             self.assertTrue(text.startswith("Focal length is empty"), text)
             self.assertNotIn("Pixel size", text)
             app.dec_deg.set("thirty")
-            self.assertTrue(app._solve_input_problem(ValueError("x")).startswith("Dec 'thirty' is not a number"))
+            self.assertTrue(app._solve_input_problem(ValueError("x")).startswith("Dec 'thirty' is not an angle in degrees"))   # 9a: sexagesimal accepted
         app.dec_deg.set("")
         app.ra_hours.set("")
         with mock.patch.object(App, "_setup_value", lambda self, k: "1000"):

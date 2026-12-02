@@ -1649,6 +1649,11 @@ def _size_verdict(result: dict) -> None:
         return
     if sc["state"] == "outside" and not v.get("depth_unreliable"):
         v["size_caution"] = sc["text"]
+    elif sc["state"] in ("inside", "near") and sc.get("both"):
+        # 2.4.0 step 9a (TOI-4427 b): the two kinds of published depth disagree; the fit sits with one of them
+        v["size_note"] = (("Depth within the published values: " if sc["state"] == "inside" else
+                           "Depth within or close to the published values: ")
+                          + f"{sc['both_text']}, so the depth is judged against both.")
     elif sc["state"] == "inside" and len(sc["range"]["values"]) > 1:
         v["size_note"] = f"Depth within the published range {sc['range_text']}."
 
@@ -3222,7 +3227,8 @@ def published_rp_values(pl_name: str, timeout: float = 15) -> tuple:
     """2.4.0 (#70): every published solution's Rp/R* in the NASA Exoplanet Archive's 'ps' table, and every listed
     depth. Returns ([[k, k_err or None, reference], ...], [[depth (fraction), reference], ...]), each sorted. The
     listed depths (pl_trandep, ExoFOP's TESS-band dips among them) are a different quantity from (Rp/R*)² (limb-
-    darkened, other bands, other analyses), so they are shown, never used to judge a fit."""
+    darkened, other bands, other analyses), so they are shown and normally not used to judge a fit (2.4.0 step 9a: when
+    they and (Rp/R*)² disagree, size_check judges against both)."""
     # Fable N8: the spellings lookup_nea tries ('WASP-12b', 'wasp-12 b'), any capitalization, no quotes
     variants = _name_variants(str(pl_name or "").strip().replace("'", ""))
     where = " or ".join(f"lower(pl_name) = '{v.lower()}'" for v in variants)
@@ -3301,6 +3307,33 @@ def range_text(rng: dict | None, pct: bool = True) -> str:
     return f"{f(rng['lo'])}–{f(rng['hi'])}{unit} ({len(rng['values'])} values)"
 
 
+LISTED_APART = 0.20   # 2.4.0 step 9a: listed depths and (Rp/R*)² more than 20 % apart (as complete_planet's note)
+
+
+def listed_depths(planet: dict | None) -> list:
+    """2.4.0 step 9a: the Archive's listed transit depths (fractions, sorted): every solution's (depths_listed) and
+    the composite one complete_planet set aside (depth_listed) when it disagreed with (Rp/R*)²."""
+    p = planet or {}
+    out = []
+    for item in p.get("depths_listed") or []:
+        try:
+            d = float(item[0])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if math.isfinite(d) and 0 < d < 1:
+            out.append(d)
+    d = p.get("depth_listed")
+    if isinstance(d, (int, float)) and math.isfinite(d) and 0 < d < 1 and not p.get("depth_typed"):
+        out.append(float(d))
+    return sorted(set(round(x, 7) for x in out))
+
+
+def listed_apart(d: float, rng: dict) -> bool:
+    """2.4.0 step 9a: a listed depth more than LISTED_APART from the (Rp/R*)² range (as complete_planet's note: over
+    1.2 x its top, or under 0.8 x its bottom)."""
+    return d > rng["hi"] * (1 + LISTED_APART) or d < rng["lo"] * (1 - LISTED_APART)
+
+
 def size_check(r: dict) -> dict | None:
     """2.4.0 (#70): the fit's depth against the published (Rp/R*)² range. Inside the range, or within SIZE_SIGMA of
     its nearest value (the fit's error and that value's in quadrature): {"state": "inside" / "near"}. Further out:
@@ -3308,10 +3341,29 @@ def size_check(r: dict) -> dict | None:
     factor-of-3 bound in depth_plausibility is the only check then) or there is no depth."""
     rng = published_range(r.get("planet"))
     s = r.get("summary") or {}
-    if not rng or "depth" not in s or not rng["has_errors"]:
+    if not rng or "depth" not in s:
         return None
     depth, err = s["depth"]
     out = {"range": rng, "range_text": range_text(rng)}
+    apart = [d for d in listed_depths(r.get("planet")) if listed_apart(d, rng)]
+    if not rng["has_errors"] and not apart:
+        return None
+    # 2.4.0 step 9a (John 2 Dec, TOI-4427 b: the Archive's Rp/R* 0.1073 gives 1.15 % while its listed depths say
+    # 1.86 % and the TESS TOI 2.03 %; the fit's 2.02 % got "+0.87 %"): when the Archive's listed depths and its
+    # (Rp/R*)² disagree (by more than LISTED_APART), the depth is judged against both, with no size caution inside
+    # or near either; the line names both.
+    listed = listed_depths(r.get("planet"))
+    if apart:   # Fable S2: any listed depth that far off makes the Archive disagree with itself
+        both_lo, both_hi = min(rng["lo"], min(listed)), max(rng["hi"], max(listed))
+        lt = (f"{listed[0] * 100:.2f} %" if len(listed) == 1 else
+              f"{listed[0] * 100:.2f}–{listed[-1] * 100:.2f} % ({len(listed)} values)")
+        out.update(both=True, listed=listed, listed_text=lt,
+                   both_text=f"the Archive's listed depths ({lt}) and its (Rp/R*)² ({range_text(rng)}) disagree")
+        if both_lo <= depth <= both_hi:
+            return dict(out, state="inside", sigma=0.0)
+        vals = sorted(list(rng["values"]) + [(d, None, "listed depth") for d in listed], key=lambda v: v[0])
+        rng = dict(rng, values=vals, lo=vals[0][0], hi=vals[-1][0])   # Fable nit: lo/hi follow the values
+        out["range"] = rng
     if rng["lo"] <= depth <= rng["hi"]:
         return dict(out, state="inside", sigma=0.0)
     best = None
@@ -3324,6 +3376,11 @@ def size_check(r: dict) -> dict | None:
     if sig <= SIZE_SIGMA:
         return dict(out, state="near")
     which = "deeper" if depth > v else "shallower"
+    if out.get("both"):
+        out.update(state="outside", text=(f"depth {depth * 100:.2f} ± {err * 100:.2f} % is {sig:.1f}σ {which} than "
+                                          f"the nearest published value {v * 100:.2f} % ({out['both_text']}): check "
+                                          "the comps, dilution by a neighbour, and the detrend"))
+        return out
     where = (f"the published (Rp/R*)² {v * 100:.2f} %" + (f" ({ref})" if ref else "")
              if len(rng["values"]) == 1 else f"the nearest published (Rp/R*)² {v * 100:.2f} %" + (f" ({ref})" if ref else "")
              + f"; range {range_text(rng)}")
@@ -3552,8 +3609,11 @@ def complete_planet(p: dict) -> dict:
             who = ("The depth typed on the Input page" if p.get("depth_typed")
                    else "The Archive's listed depth" if "Archive" in src else "The listed depth")
             p["depth_listed"] = listed
+            # 2.4.0 step 9a (Fable M1): a typed depth is not a published one (size_check leaves it out)
             p["depth_note"] = (f"{who}, {listed * 100:.2f}%, disagrees with its Rp/R* ({p['k']:.4f} → "
-                               f"{k2 * 100:.2f}%); SHOBS-P compares with (Rp/R*)².")
+                               f"{k2 * 100:.2f}%); SHOBS-P "
+                               + ("compares with (Rp/R*)²." if p.get("depth_typed") else
+                                  "judges the fit's depth against both."))
         p["depth"] = k2
     if p.get("b") is None and p.get("inc") is not None and p.get("a_rs"):
         p["b"] = p["a_rs"] * math.cos(math.radians(p["inc"]))

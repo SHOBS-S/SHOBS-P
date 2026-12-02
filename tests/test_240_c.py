@@ -163,7 +163,7 @@ class TestSource(unittest.TestCase):
         self.assertEqual(body.count("self._transit_site_guard()"), 1)
         for earlier in ("self._aperture_sane()", "self._markers_in_order()", "self._mode_guard(lights)",
                         'sky_out = self._num_box(self.sky_out, "Sky out")', "Mark at least one comparison star",
-                        "messagebox.showerror(APP_TITLE, str(exc))"):
+                        "messagebox.showerror(APP_TITLE, plain_error(exc))"):   # 9a: plain words
             self.assertLess(body.index(earlier), guard, earlier)
         self.assertLess(guard, body.index("mode = self.debayer_mode.get()"))      # still before the run starts
 

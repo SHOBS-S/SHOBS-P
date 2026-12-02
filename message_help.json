@@ -71,6 +71,13 @@
   {
    "section": "Anywhere",
    "patterns": [
+    "Something went wrong inside SHOBS-P (…). The details went to the log file (.shobs_p.log in your home folder): please send it with a bug report."
+   ],
+   "todo": "Send .shobs_p.log with a bug report (chapter 24)."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
     "Text size N % applies the next time SHOBS-P starts. Restart SHOBS-P now? …"
    ],
    "todo": "Yes restarts now (an unsaved series is offered a save first); No (the default) keeps working, and the size applies next time."
@@ -253,6 +260,30 @@
     "The report … was saved, but its settings file (…_settings.txt) could not be written: …"
    ],
    "todo": "Check the folder has room and can be written to."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "APASS J024812.2+505255 from the position in its name (not known to SIMBAD or VSX): RA … h, Dec …°",
+    "from the solved image's catalogs",
+    "from the position typed (SIMBAD and VSX were not asked)"
+   ],
+   "todo": "Nothing. For an AAVSO report the star needs an AUID (VSX)."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "RA '…' is not a time in hours (type 2.80339 or 02 48 12.2).",
+    "Dec '…' is not an angle in degrees (type 50.88194 or +50 52 55)."
+   ],
+   "todo": "Type it in either form; a sexagesimal entry becomes the decimal when you leave the box."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "'…' is not a number where one is needed. Check the boxes on the Input and Photometry pages (…)."
+   ],
+   "todo": "Fix the box named; RA and Dec may be typed either way."
   },
   {
    "section": "Input",
@@ -878,6 +909,35 @@
     "… cannot tell whether it summed … or averaged …"
    ],
    "todo": "Nothing. When SHOBS-P cannot tell and the Transit fit's χ²ν is well under 1, the camera averaged. See 7. Calibrate."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Suggested comps marked: Comp 1 = …; Comp 2 = …; Check = …. Run photometry when ready."
+   ],
+   "todo": "Run photometry."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "No check star suggested: no other star tonight is steady, near the target in brightness and colour, isolated, inside the frame edge all night and below the linear limit with room to spare. …"
+   ],
+   "todo": "Pick a check star by hand, or leave Check empty."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Watch stars put back on their stars (their spots had strayed onto empty sky): … (75 px)."
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Gaia: the ESA archive's GSPC part did not answer (the Gaia ESA archive answered with a web page, not data (closed for maintenance, or busy)); no Gaia colors for now (V from G and BP-RP only). …",
+    "… (the Gaia ESA archive is busy (too many requests); try again in a few minutes) …"
+   ],
+   "todo": "Nothing; it is asked again by itself (the line says when), or Solve again later."
   },
   {
    "section": "Photometry",
@@ -2318,6 +2378,20 @@
   {
    "section": "Output, Variables mode",
    "patterns": [
+    "Flip/re-center step"
+   ],
+   "todo": "Nothing. See 12. Flags and bad data."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "The times of … already saved in … are against other elements than the ones in the boxes … Restate all / Save on the file's elements / Cancel"
+   ],
+   "todo": "Restate all to move every saved time to the boxes' elements (a backup is kept), or Save on the file's elements. See 14."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
     "Add these N points as the night of … to the M points already in the series?"
    ],
    "todo": "Yes adds the night. Read any Careful: lines first (other comps, filter or equipment)."
@@ -2928,6 +3002,29 @@
    "section": "Output, Transits mode",
    "patterns": [
     "… Depth within the published range … (… values)."
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "… Depth within the published values: the Archive's listed depths (…) and its (Rp/R\\"
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "The Archive's listed depth, …%, disagrees with its Rp/R\\",
+    "(or, for a depth you typed:",
+    "(…); SHOBS-P compares with (Rp/R\\"
+   ],
+   "todo": "Nothing; see chapter 17."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "… Depth within or close to the published values: … disagree, so the depth is judged against both."
    ],
    "todo": "Nothing."
   },

@@ -163,6 +163,18 @@ After a meridian flip, the camera sees the field rotated by 180°. Each star now
 
 SHOBS-P finds the flip in each night (from the frames' ROTATOR or PIERSIDE header, or from the image itself) and rings points after the flip with **○** in the light curve. With ROTATOR readings, camera angles within 10° of each other count as one pier side (30° and 37° are one side, 210° and 217° the other), since the angle a solve or the camera software reports can wander a few degrees from night to night without the camera being turned. The **Flip/re-center step** column shows each night's step, with ⚠ when it is large.
 
+**On a variable star (Variables mode, 2.4.0)** the step is never the difference of the target's own medians before
+and after (a pulsation at its minimum right after a re-center read as a step of +0.045 ⚠ on GSC 03308-00462 30 Nov).
+Where the check star has points on both sides, the step is the **check star's**: it is reduced against the same comps,
+so it carries the same instrument step but none of the target's own changes; the cell then says *(check)*, for example
+*re-center +0.031 (check)*. Elsewhere the step is read on the target. Both are read **right at the boundary**: a
+straight line through the last 8 points before it and one through the first 8 after it, both read at the boundary,
+so a star (or a check) that only brightens or fades smoothly across it shows no step. When a side bends within those
+8 points (a fast, large pulsation), no step is read there at all. The step counts only when it stands out of its own
+noise (3 sigma, more when a side has few points); otherwise the cell says *(check, within its noise)* or *(within the noise)*, with no ⚠, the night is
+not held back from the auto-save for it, and **Line up flip/re-center only** does not move that part against the one
+before it.
+
 You have three ways to take steps out. Each is a checkbox on the Output page. They affect the plots, the period search and **Export…** files. They do not change the stored points or the AAVSO report.
 
 - **Line up flip/re-center only (keep nights)** shifts the after-flip part of each night to match its before-flip part, and the part after each re-center to match the part before it (see "A re-center without a flip" below). Night-to-night changes are kept. Use it for one night, or when flips happen at different times each night.
