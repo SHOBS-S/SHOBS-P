@@ -8,6 +8,8 @@ import os
 import sys
 import types
 import unittest
+
+import numpy as np
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -370,6 +372,117 @@ class _Var:
     def set(self, v):
         self.v = v
 
+
+
+class TestRegressionFixes(unittest.TestCase):
+    """9b regression (John 2 Dec 2026)."""
+
+    def setUp(self):
+        core._GAIA_BUSY_UNTIL[0] = 0.0
+        core._GAIA_BUSY_LAST[0] = -1e9
+
+    def test_a_busy_archive_is_left_alone_for_a_while(self):
+        import urllib.error
+        calls = []
+
+        def http(url, timeout=None):
+            calls.append(url)
+            raise urllib.error.HTTPError(url, 429, "Too Many Requests", {}, None)
+        dr3 = [{"auid": "Gaia DR3 5", "catalog": "Gaia DR3", "ra": 1.0, "dec": 2.0, "bright": 12.0}]
+        with mock.patch.object(core, "_http_get", side_effect=http), \
+                mock.patch.object(core, "fetch_gaia_dr3_vizier", return_value=dr3):
+            st1, st2 = {}, {}
+            self.assertEqual(core.fetch_gaia(1.0, 2.0, 0.2, status=st1, release="DR4"), dr3)
+            self.assertEqual(core.fetch_gaia(1.0, 2.0, 0.2, status=st2, release="DR4"), dr3)
+        self.assertEqual(len(calls), 1)   # the second solve did not wait on the archive again
+        self.assertIn("busy (too many requests); Gaia DR3 from VizieR for the next 5 min", st1["fallback"])
+        self.assertIn("asked again in about 5 min", st2["fallback"])
+        self.assertEqual(st2["release"], "DR3")
+        core._GAIA_BUSY_UNTIL[0] = 0.0
+        with mock.patch.object(core, "_http_get", side_effect=http):
+            with self.assertRaises(core.GaiaArchiveBusy) as cm:
+                core._gaia_esa(1.0, 2.0, 0.2, "V", 17.0, 100, 5, "DR4")
+        self.assertEqual(len(calls), 2)   # asked again once the hold is over
+        self.assertIn("for the next 30 min", str(cm.exception))   # busy again within 2 h: the long hold
+
+    def test_busy_hold_takes_the_archives_retry_after(self):
+        self.assertEqual(core._gaia_busy_hold("120"), 120)
+        self.assertEqual(core._gaia_busy_hold("5"), 60)
+        self.assertEqual(core._gaia_busy_hold("99999"), core.GAIA_BUSY_HOLD_S)
+        self.assertGreater(core.gaia_archive_held(), 0)
+
+    def test_deep_solve_during_the_hold(self):
+        import time as _t
+        core._GAIA_BUSY_UNTIL[0] = _t.monotonic() + 600
+        dr3 = [{"auid": "Gaia DR3 5", "catalog": "Gaia DR3", "ra": 1.0, "dec": 2.0, "bright": 18.0}]
+        saved = []
+        key = core.catalog_cache_key("Gaia DR4", 0.0667, 2.0, 30.0, "V", {"max_rows": 5000, "glimit": 19.0})
+        st = {}
+        with mock.patch.object(core, "_http_get", side_effect=AssertionError("the archive was asked")), \
+                mock.patch.object(core, "fetch_gaia_dr3_vizier", return_value=dr3), \
+                mock.patch.object(core, "catalog_cache_load", return_value=None), \
+                mock.patch.object(core, "catalog_cache_save", side_effect=lambda k, v: saved.append(k) or True):
+            got = core.fetch_gaia(1.0, 2.0, 0.2, glimit=19.0, max_rows=5000, status=st, cache_key=key,
+                                  release="DR4")
+        self.assertEqual(got, dr3)
+        self.assertIn("busy", st["esa"])
+        self.assertEqual(st["release"], "DR3")
+        self.assertTrue(st.get("fallback"))
+        self.assertEqual([k.get("half") for k in saved], ["deep"])
+        # an archive half already kept for this field is still used during the hold
+        esa = core.parse_gaia_csv(DR4_CSV, "V", release="DR4")
+        st = {}
+        with mock.patch.object(core, "_http_get", side_effect=AssertionError("the archive was asked")), \
+                mock.patch.object(core, "fetch_gaia_dr3_vizier", return_value=dr3), \
+                mock.patch.object(core, "catalog_cache_load", side_effect=lambda k: esa if k.get("half") == "esa"
+                                  else None), \
+                mock.patch.object(core, "catalog_cache_save", return_value=True):
+            got = core.fetch_gaia(1.0, 2.0, 0.2, glimit=19.0, max_rows=5000, status=st, cache_key=key,
+                                  release="DR4")
+        self.assertEqual(st["release"], "DR4")
+        self.assertIn("Gaia DR4 440531741836581248", [s_["auid"] for s_ in got])
+
+    def test_esa_missing_during_hold_schedules_one_solve(self):
+        src = _src()
+        self.assertTrue("The image is solved again by itself in about" in src)
+
+    def test_bjd_offsets_from_a_coarse_grid(self):
+        pts = [types.SimpleNamespace(jd=2461353.6 + k * 0.002) for k in range(200)] + \
+              [types.SimpleNamespace(jd=2461375.6 + k * 0.002) for k in range(200)]
+        fake = types.SimpleNamespace(ra_hours=_Var("23.25"), dec_deg=_Var("57.17"), lat=_Var("35.3"),
+                                     lon=_Var("-81.9"))
+        asked = []
+        real = core.convert_times
+
+        def conv(jd, *a):
+            asked.append(len(np.atleast_1d(jd)))
+            return real(jd, *a)
+        with mock.patch.object(core, "convert_times", side_effect=conv):
+            off = App._frame_bjd_offsets(fake, pts)
+        jd = np.array([p.jd for p in pts])
+        exact = real(jd, "BJD_TDB", 23.25 * 15, 57.17, 35.3, -81.9) - jd
+        self.assertLess(asked[0], 30)
+        self.assertLess(np.abs(off - exact).max() * 86400, 0.5)   # under half a second
+
+    def test_series_written_in_one_go_and_reads_back(self):
+        import tempfile
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "s.cvseries")
+        obs = [core.Obs(jd=2461353.6 + i * 0.001, mag=12.1, merr=0.003, cmag=11.0, kmag=None, airmass=1.2,
+                        path=f"f{i}.fits", exptime=60.0, flux_var=1.0, flux_comp=1.0, night="JD2461353")
+               for i in range(50)]
+        core.save_series(p, {"gaia_release": "DR3"}, obs)
+        meta, back = core.load_series(p)
+        self.assertEqual(meta["gaia_release"], "DR3")
+        self.assertEqual(len(back), 50)
+
+    def test_wording_fixes(self):
+        self.assertEqual(core.ascii_safe("HD 219134 · night of 25-26 Sep"), "HD 219134 - night of 25-26 Sep")
+        src = _src()
+        self.assertTrue('("one of them" if any(core.same_elements(period, epoch, q, f)' in src)
+        i = src.index("def _use_suggested_why")
+        body = src[i:src.index("def ", i + 10)]
+        self.assertLess(body.index("_series_no_survey()"), body.index("Solve and mark the Target first"))
 
 if __name__ == "__main__":
     unittest.main()

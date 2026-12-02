@@ -1974,6 +1974,15 @@
   {
    "section": "Photometry",
    "patterns": [
+    "Gaia DR4 … (Gaia DR4 did not answer (the Gaia ESA archive is busy (too many requests); Gaia DR3 from VizieR for the next 5 min): Gaia DR3 used tonight)",
+    "… it is asked again in about N min …",
+    "Gaia: the ESA archive's GSPC part did not answer (…); no Gaia colors for now … The image is solved again by itself in about N min, when the archive is asked again."
+   ],
+   "todo": "Nothing: the image is solved again by itself when the archive may be asked."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
     "Gaia DR4 is used for catalog magnitudes from now on (new work)."
    ],
    "todo": "Nothing."
@@ -2435,7 +2444,9 @@
   {
    "section": "Output, Variables mode",
    "patterns": [
-    "The times of … already saved in … are against other elements than the ones in the boxes … Restate all / Save on the file's elements / Cancel"
+    "The times of … already saved in … are against other elements than the ones in the boxes …",
+    "… against 2 different sets of elements, none of them the one in the boxes …",
+    "Restate all / Save on the file's elements / Cancel"
    ],
    "todo": "Restate all to move every saved time to the boxes' elements (a backup is kept), or Save on the file's elements. See 14."
   },

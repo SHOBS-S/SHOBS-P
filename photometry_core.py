@@ -5419,6 +5419,43 @@ def combine_gaia(esa: list[dict], deep: list[dict], max_rows: int) -> list[dict]
     return cap_brightest(out, max(int(max_rows), len(esa)))
 
 
+# 9b regression (John 2 Dec): when the Gaia ESA archive answers "too many requests" (HTTP 429; on DR4's release day
+# its anonymous queue stayed full for hours), it is left alone for a while (_gaia_busy_hold: 5 min, 30 min when busy
+# again within 2 h, or its own Retry-After): every Gaia request in that time goes straight to VizieR's Gaia DR3 (said,
+# as DR4 not answering is), instead of waiting on the archive again.
+GAIA_BUSY_HOLD_S = 30 * 60
+GAIA_BUSY_FIRST_S = 5 * 60   # the first "busy" of a while holds 5 min; another within 2 h holds GAIA_BUSY_HOLD_S
+_GAIA_BUSY_UNTIL = [0.0]     # time.monotonic() until which the archive is not asked
+_GAIA_BUSY_LAST = [-1e9]     # time.monotonic() of the last "busy" answer
+
+
+def _gaia_busy_hold(retry_after=None) -> int:
+    """Seconds to leave the archive alone after a "busy" answer: its own Retry-After when it gives one (1-30 min),
+    else 5 min, or GAIA_BUSY_HOLD_S when it was busy within the last 2 h too."""
+    import time as _t
+    now = _t.monotonic()
+    try:
+        hold = int(float(retry_after)) if retry_after not in (None, "") else None
+    except (TypeError, ValueError):
+        hold = None
+    if hold is None:
+        hold = GAIA_BUSY_HOLD_S if now - _GAIA_BUSY_LAST[0] < 2 * 3600 else GAIA_BUSY_FIRST_S
+    hold = min(max(hold, 60), GAIA_BUSY_HOLD_S)
+    _GAIA_BUSY_LAST[0] = now
+    _GAIA_BUSY_UNTIL[0] = now + hold
+    return hold
+
+
+class GaiaArchiveBusy(RuntimeError):
+    """The archive said "too many requests" (now, or within its hold)."""
+
+
+def gaia_archive_held() -> float:
+    """Seconds left before the busy archive is asked again (0 when it may be asked)."""
+    import time as _t
+    return max(0.0, _GAIA_BUSY_UNTIL[0] - _t.monotonic())
+
+
 class GaiaQueryRefused(RuntimeError):
     """2.4.0 step 9b: the archive answered, but refused the query (HTTP 4xx other than 429): another release on the
     same server may still answer."""
@@ -5443,6 +5480,10 @@ def _gaia_esa(ra_deg: float, dec_deg: float, radius_deg: float, band: str, glimi
               timeout: float, release: str = "DR3") -> list[dict]:
     import urllib.parse
 
+    held = gaia_archive_held()
+    if held > 0:
+        raise GaiaArchiveBusy(f"the Gaia ESA archive was busy (too many requests); it is asked again in about "
+                              f"{max(1, round(held / 60))} min")
     adql = gaia_adql(ra_deg, dec_deg, radius_deg, glimit, max_rows, sloan=is_sloan(band),
                      release=release)   # 2.2.17 (item 1); 2.4.0 step 9b (release)
     import urllib.error
@@ -5453,6 +5494,10 @@ def _gaia_esa(ra_deg: float, dec_deg: float, radius_deg: float, band: str, glimi
     except urllib.error.HTTPError as exc:
         # 2.4.0 step 9a: "too many requests" (DR4 release day) or a server error, in plain words
         why = archive_answer_problem(b"", exc.code, "the Gaia ESA archive")
+        if exc.code == 429:
+            hold = _gaia_busy_hold((exc.headers or {}).get("Retry-After") if exc.headers is not None else None)
+            raise GaiaArchiveBusy("the Gaia ESA archive is busy (too many requests); Gaia DR3 from VizieR for the "
+                                  f"next {max(1, round(hold / 60))} min") from None
         if not why and 400 <= exc.code < 500:
             # 2.4.0 step 9b: the query itself was refused (a table or column this release does not have)
             raise GaiaQueryRefused(f"the Gaia ESA archive refused the {release} query (HTTP {exc.code})") from None
@@ -9428,8 +9473,11 @@ def save_series(path: str, meta: dict, observations: list[Obs]) -> None:
         "observations": [obs_to_dict(obs) for obs in observations],
     }
     tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(payload, fh, indent=2)
+    # 9b regression (John 2 Dec, a 1.4 s pause saving a 7,000-point series to W:): the text is made in memory and
+    # written in one go (json.dump wrote it in thousands of small pieces, each a trip to the drive)
+    text = json.dumps(payload, indent=2)
+    with open(tmp, "w", encoding="utf-8", buffering=1 << 22) as fh:
+        fh.write(text)
     os.replace(tmp, path)
 
 
@@ -14216,7 +14264,8 @@ _ASCII_MAP = {
     "°": " deg", "′": "'", "″": '"', "‘": "'", "’": "'", "“": '"', "”": '"',
     "…": "...", "²": "2", "³": "3", "χ": "chi", "σ": "sigma", "Δ": "d", "δ": "d",
     "µ": "u", "μ": "u", "≈": "~", "≤": "<=", "≥": ">=", "→": "->", "⚠": "!", "✖": "X",
-    "•": "*", " ": " ", " ": " ", " ": " ", "▶": ">", "◀": "<",
+    "•": "*", "·": "-",   # 9b regression (John 2 Dec): "HD 219134 · night of" in settings files, not "?"
+    " ": " ", " ": " ", " ": " ", "▶": ">", "◀": "<",
     # 2.4.0 (step 3 regression, 18 Nov): letters with no accent to drop (NFKD leaves them as they are), so author
     # names keep their letters: Yalçınkaya -> Yalcinkaya, not "Yalc?nkaya"
     "ı": "i", "İ": "I", "ł": "l", "Ł": "L", "ø": "o", "Ø": "O", "đ": "d", "Đ": "D", "ð": "d", "Ð": "D",

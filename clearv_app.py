@@ -17039,14 +17039,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         """2.4.0 step 9a (#120): "" when Use suggested comps can load something, else why it is greyed."""
         if self.mode_key == "discovery":
             return "Discovery has no comps: the scan uses every star in the field."
-        if self.preview is None or self.target_xy is None:
-            return "Solve and mark the Target first: the comp survey then suggests comps (green rings S1-S4)."
         try:
+            # 9b regression (John 2 Dec): a loaded series is said first: marking the Target would not wake the button
             if self._series_no_survey():
                 return ("This series already has its comps (they are its record), so the comp survey does not run "
                         "on it: the button is for starting a new reduction.")
         except Exception:
             pass
+        if self.preview is None or self.target_xy is None:
+            return "Solve and mark the Target first: the comp survey then suggests comps (green rings S1-S4)."
         sc = getattr(self, "_survey_cache", None)
         if getattr(self, "_suggest_waiting_survey", False) or (sc is not None and sc.get("state") == "loading"):
             return "The comp survey is still reading the night's frames (busy bar): the button wakes up when it is done."
@@ -18852,8 +18853,21 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                      + (f"{faint:.1f}" if faint else "about 15") + " have no Gaia magnitude for now. "
                      + self._catalog_retry_later())
         if gst.get("esa") not in (None, "ok") and gst.get("deep") == "ok":
-            self.log("  Gaia: the ESA archive's GSPC part did not answer (" + str(gst["esa"]) + "); no Gaia colors "
-                     "for now (V from G and BP-RP only). " + self._catalog_retry_later())
+            held = core.gaia_archive_held()
+            if held > 0:
+                # 9b regression (Fable S1): the archive is left alone while it is busy: no 45 s / 2 min / 5 min
+                # retries that could not ask it; one solve by itself once the hold is over
+                mins = max(1, round(held / 60))
+                self.log("  Gaia: the ESA archive's GSPC part did not answer (" + str(gst["esa"]) + "); no Gaia "
+                         f"colors for now (V from G and BP-RP only). The image is solved again by itself in about "
+                         f"{mins} min, when the archive is asked again.")
+                try:
+                    self.after(int(held * 1000) + 5000, lambda k=self._late_key(): self._late_resolve(k, "retry"))
+                except Exception:
+                    pass
+            else:
+                self.log("  Gaia: the ESA archive's GSPC part did not answer (" + str(gst["esa"]) + "); no Gaia "
+                         "colors for now (V from G and BP-RP only). " + self._catalog_retry_later())
         for cat, err in (diag.get("catalog_errors") or {}).items():
             if cat == "AAVSO sequence":
                 # 2.2.19 (#11): the HTTP status, "blocked" for a Cloudflare page, and the background retries.
@@ -23411,7 +23425,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             lat, lon = 0.0, 0.0
         try:
             jd = np.array([o.jd for o in pts], dtype=float)
-            off = np.asarray(core.convert_times(jd, "BJD_TDB", ra, dec, lat, lon), dtype=float) - jd
+            # 9b regression (John 2 Dec, a 1.2 s pause loading HD 219134's 7,000 points): the offset changes by
+            # under 0.4 s an hour, so it is worked out on a 0.05 d (72 min) grid bracketing every point and
+            # interpolated (under a millisecond off), not for every frame
+            grid = np.unique(np.concatenate([np.floor(jd * 20.0), np.ceil(jd * 20.0)]) / 20.0) if jd.size else jd
+            if grid.size >= 2 and grid.size < jd.size:
+                g_off = np.asarray(core.convert_times(grid, "BJD_TDB", ra, dec, lat, lon), dtype=float) - grid
+                off = np.interp(jd, grid, g_off)
+            else:
+                off = np.asarray(core.convert_times(jd, "BJD_TDB", ra, dec, lat, lon), dtype=float) - jd
         except Exception:
             return None
         if off.shape != jd.shape or not np.isfinite(off).all() or np.abs(off).max() > 0.01:
@@ -32790,8 +32812,13 @@ class ExtremumWindow:
             choices.append(("cancel", "Cancel"))
             ans = ask_choice(self.win, APP_TITLE,
                              f"The times of {self._star()} already saved in {os.path.basename(path)} are against "
-                             + ("other elements" if len(sets) == 1 else f"{len(sets)} different sets of elements")
-                             + f" than the ones in the boxes (P {period:.8f}, E {epoch:.5f}). A file keeps one "
+                             # 9b regression (John 2 Dec): plain wording for two or more sets
+                             + ("other elements than the ones in the boxes" if len(sets) == 1
+                                else f"{len(sets)} different sets of elements, "
+                                + ("one of them" if any(core.same_elements(period, epoch, q, f)
+                                                        for q, f, _s in sets) else "none of them")
+                                + " the one in the boxes")
+                             + f" (P {period:.8f}, E {epoch:.5f}). A file keeps one "
                              "element set per star, so its O−C values agree.\n\nRestate all: every saved time's O−C "
                              "is worked out again against the elements in the boxes (the file as it was is kept as a "
                              "backup beside it).", choices, safe="cancel")

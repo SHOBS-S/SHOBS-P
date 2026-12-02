@@ -110,9 +110,14 @@ def _ask_night_without_a_window():
 def _gaia_release_back_to_dr4():
     """2.4.0 step 9b (review S6): the Gaia release is module state (a loaded pre-9b series sets DR3); every test
     starts, and leaves the next one, at DR4, also when its own asserts fail."""
+    def reset():
+        try:
+            import photometry_core as core
+            core.set_gaia_release("DR4")
+            core._GAIA_BUSY_UNTIL[0] = 0.0   # 9b regression (Fable S2): a 429 in one test never holds the next
+            core._GAIA_BUSY_LAST[0] = -1e9
+        except Exception:
+            pass
+    reset()
     yield
-    try:
-        import photometry_core as core
-        core.set_gaia_release("DR4")
-    except Exception:
-        pass
+    reset()

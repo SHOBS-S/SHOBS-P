@@ -71,6 +71,9 @@ keeps **Gaia DR3** where your earlier work used it:
   night still has Gaia's B, V and R.
 - **When DR4 does not answer,** the night uses DR3 instead, and the catalog timing line in the Log says so
   (*… (Gaia DR4 did not answer (…): Gaia DR3 used tonight)*). Such an answer is not kept as the field's DR4 stars.
+  When the archive says it is **busy** (too many requests, as on DR4's release day), it is left alone for 5
+  minutes (30 when it is busy again within 2 hours): every solve in that time takes DR3 from VizieR at once instead
+  of waiting on the archive again, and the image is solved again by itself when the archive may be asked.
 - DR4's V comes from its synthetic Johnson-Cousins photometry where DR4 has it; for fainter stars it is worked out
   from G and BP−RP with the DR3 relation, and the star's source line says *(V from G, DR3 relation)*.
 
