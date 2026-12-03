@@ -107,12 +107,17 @@ When the check marks frames cloud-hit, a button under the line offers **Leave ou
   The button then reads **Put the 108 cloud-hit frames back**, which returns only the frames it left out; a frame
   you reject or keep in Blink yourself is yours from then on and stays as you set it.
 - Saving the series keeps the frames left out (as it keeps every rejected frame), so after **Load series** the
-  button still offers to put them back.
+  button still offers to put them back. As with rejected frames, this works when the **Lights** row already points at
+  that night when you load the series.
+- If SHOBS-DATA checks the night again while SHOBS-P is open, the line is read again before the button acts: a press
+  never leaves out more (or other) frames than the button said.
 - SHOBS-P's own checks are unchanged: a frame the photometry finds clouded is still flagged on the Output page,
   whether or not SHOBS-DATA was used.
-- Frames added to the folder after the check are not judged; the line says how many.
-- A results file SHOBS-P can't use (damaged, or written by a newer SHOBS-DATA) is named on the line and never
-  acted on.
+- A frame counts as one the check looked at only when its folder, name and size match. Frames added to the folder
+  after the check are not judged; the line says how many.
+- A results file SHOBS-P can't use is named on the line and never acted on: a damaged file, one written by a newer
+  SHOBS-DATA, or one where none of the folder's frames is one the check looked at (a capture folder used again for
+  another night: **not used (none of these frames is one it looked at)**).
 - The series records which check the last photometry run used, its verdict and how many frames were left out
   (chapter 22).
 

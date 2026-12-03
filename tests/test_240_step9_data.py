@@ -40,7 +40,7 @@ def _night(root, n=10, cloud=(3, 4, 5), checked=None, verdict="marginal"):
 
 # The link file's bytes (M6 review S11): a copy edited here without SHOBS-DATA fails this; a new master from SHOBS-DATA
 # means a new hash here (and in SHOBS-FLUX's test).
-LINK_SHA256 = "54e2bfac86a6ec737ce2aaa244470e4f12bf5b66b175a317e0825f48f598ea8b"
+LINK_SHA256 = "4f8b6a7a28ac3575e994918a0f0254512b57e81f9572c8d80da0fb3f5add0c2a"
 
 
 class TestLinkCopy(unittest.TestCase):
@@ -188,27 +188,75 @@ class TestInputPage(unittest.TestCase):
         self.assertEqual(self.app.rejected, {paths[3]})
         self.app.blink_paths = []
 
+    def _reload(self, lights):
+        """Save the series meta and load it back, as Load series does (same Lights folder in the box)."""
+        meta = json.loads(json.dumps(self.app._meta()))
+        self.app.rejected = set()
+        self.app._dq_aside = set()
+        self.app.light_dir.set(lights)
+        self.app._apply_meta_values(meta)
+        self.app._update_data_quality()
+        return meta
+
     def test_put_back_survives_a_series_reload(self):
         """M6 review S3: the frames the button left out come back as its own after Load series."""
         lights, paths = _night(self.tmp.name)
         self._show(lights)
         self.app._data_quality_pressed()
-        rec = self.app._dq_record()
-        meta = {"rejected": sorted(os.path.basename(p) for p in self.app.rejected), "data_quality": rec}
-        self.app.rejected = set()
-        self.app._dq_aside = set()
-        names = set(meta["rejected"])
-        restored = [p for p in paths if os.path.basename(p) in names]
-        self.app.rejected.update(restored)
-        dq = meta["data_quality"]
-        self.app._dq_ours().update(p for p in restored if os.path.basename(p) in set(dq["left_out_files"]))
+        meta = self._reload(lights)
+        self.assertEqual(meta["data_quality_aside"], sorted(os.path.basename(p) for p in paths[2:5]))
+        self.assertEqual(self.app.data_quality_button.cget("text"), "Put the 3 cloud-hit frames back")
+        self.app._data_quality_pressed()
+        self.assertEqual(self.app.rejected, set())
+
+    def test_reload_never_returns_a_later_hand_reject(self):
+        """Check 2 S-A scenario 1: Put back, then reject one by hand, save, load: Put back must not return it."""
+        lights, paths = _night(self.tmp.name)
+        self._show(lights)
+        self.app._data_quality_pressed()                             # leave out 3
+        self.app._dq_run = self.app._dq_record()                     # a run starts
         self.app._update_data_quality()
+        self.app._data_quality_pressed()                             # put them back
+        self.app.rejected.add(paths[3])                              # reject one by hand in Blink
+        self.app._rejected_changed(paths[3], by_hand=True)
+        self._reload(lights)
+        self.assertEqual(self.app.rejected, {paths[3]})
+        self.assertEqual(self.app.data_quality_button.cget("text"), "Leave out the 2 cloud-hit frames")
+
+    def test_left_out_after_the_run_still_put_back_after_reload(self):
+        """Check 2 S-A scenario 2: run first, then Leave out, save, load: Put back is offered."""
+        lights, paths = _night(self.tmp.name)
+        self._show(lights)
+        self.app._dq_run = self.app._dq_record()
+        self.app._data_quality_pressed()
+        self._reload(lights)
         self.assertEqual(self.app.data_quality_button.cget("text"), "Put the 3 cloud-hit frames back")
 
-    def test_series_load_code_restores_the_aside_frames(self):
-        src = open(os.path.join(HERE, "clearv_app.py"), encoding="utf-8").read()
-        self.assertIn('left = set(dq.get("left_out_files") or [])', src)
-        self.assertIn('meta["data_quality"] = dict(self._dq_run)', src)
+    def test_a_run_here_keeps_its_record_over_a_loaded_series(self):
+        """Check 2 S-C: Load series after a run in this session keeps the run's record."""
+        lights, paths = _night(self.tmp.name)
+        self._show(lights)
+        self.app._dq_run = None
+        self.app._dq_run_here = False
+        meta = self.app._meta()
+        meta["data_quality"] = {"file": "old.json", "verdict": "ok"}
+        self.app._dq_run = {"file": "tonight.json", "verdict": "marginal"}
+        self.app._dq_run_here = True
+        self.app._apply_meta_values(meta)
+        self.assertEqual(self.app._dq_run["file"], "tonight.json")
+        self.app._dq_run_here = False
+        self.app._apply_meta_values(meta)
+        self.assertEqual(self.app._dq_run["file"], "old.json")
+
+    def test_button_acts_only_on_what_it_said(self):
+        """Check 2 S-B: SHOBS-DATA re-checked the night (8 cloud-hit now); the button still said 3: no action."""
+        lights, paths = _night(self.tmp.name)
+        self._show(lights)
+        self.assertEqual(self.app.data_quality_button.cget("text"), "Leave out the 3 cloud-hit frames")
+        _night(self.tmp.name, cloud=(1, 2, 3, 4, 5, 6, 7, 8))
+        self.app._data_quality_pressed()
+        self.assertEqual(self.app.rejected, set())
+        self.assertEqual(self.app.data_quality_button.cget("text"), "Leave out the 8 cloud-hit frames")
 
     def test_verdict_not_said_twice(self):
         lights, paths = _night(self.tmp.name, cloud=(), verdict="ok")
@@ -236,13 +284,16 @@ class TestInputPage(unittest.TestCase):
             f["file"] = "Old_" + f["file"]
         json.dump(got, open(res, "w", encoding="utf-8"))
         self._show(lights)
-        self.assertIn("not used (it was made for other frames than these)", self.app.data_quality_note.get())
+        self.assertIn("not used (none of these frames is one it looked at)", self.app.data_quality_note.get())
         self.assertFalse(self.app.data_quality_button.winfo_manager())
 
     def test_put_back_never_undoes_a_blink_reject(self):
         lights, paths = _night(self.tmp.name)
         self._show(lights)
         self.app.rejected.add(paths[2])                             # rejected by hand in Blink first
+        self.app._rejected_changed(paths[2], by_hand=True)
+        self.app._update_data_quality()
+        self.assertEqual(self.app.data_quality_button.cget("text"), "Leave out the 2 cloud-hit frames")
         self.app._data_quality_pressed()                            # leaves out the other two
         self.assertEqual(self.app.rejected, set(paths[2:5]))
         self.assertEqual(self.app.data_quality_button.cget("text"), "Put the 2 cloud-hit frames back")

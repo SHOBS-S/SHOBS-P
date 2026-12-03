@@ -6890,6 +6890,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if all_rejected:
             self.rejected = set()
             self._dq_run = None
+            self._dq_run_here = False
             self._rejected_changed()   # 2.4.0 step 9 (M6 review M1): the SHOBS-DATA button follows
         if n_rej:
             out.append(f"{n_rej} rejected frame{'s' if n_rej != 1 else ''}" + ("" if all_rejected else
@@ -7168,6 +7169,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return "put"
         return "leave" if len(aside) < len(cloud) else ""
 
+    def _dq_shown_key(self, q, mode, cloud, aside):
+        """What the button says, exactly (check 2 S-B): its action, how many frames, and which check (file and time).
+        A press acts only when this is still true, so it never does more than it said."""
+        if not mode:
+            return None
+        k = len([p for p in cloud if p in self._dq_ours()]) if mode == "put" else len(cloud) - len(aside)
+        return (mode, k, (q or {}).get("path"), (q or {}).get("checked_utc"))
+
     def _update_data_quality(self):
         self._dq_job = None
         label, button = getattr(self, "data_quality_label", None), getattr(self, "data_quality_button", None)
@@ -7194,7 +7203,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.data_quality_note.set(text)
         try:
             mode = self._dq_mode(cloud, aside) if q and not q.get("problem") else ""
-            self._dq_shown_mode = mode
+            self._dq_shown_mode = self._dq_shown_key(q, mode, cloud, aside)
             if text:
                 label.pack(anchor=W, fill=X)
             else:
@@ -7220,7 +7229,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return   # greyed during a job; a silent backstop
         q, cloud, aside, _unchecked = self._data_quality_state()
         mode = self._dq_mode(cloud, aside) if q and not q.get("problem") else ""
-        if not mode or mode != getattr(self, "_dq_shown_mode", None):
+        if not mode or self._dq_shown_key(q, mode, cloud, aside) != getattr(self, "_dq_shown_mode", None):
             # M6 review M1: the button's words were out of date: show what is true now, do nothing else
             self._update_data_quality()
             return
@@ -22448,6 +22457,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         here = os.path.normcase(os.path.abspath(self.light_dir.get().strip() or "."))
         n_rej = sum(1 for p in self.rejected if os.path.normcase(os.path.abspath(os.path.dirname(p))) == here)
         self._dq_run = self._dq_record()   # 2.4.0 step 9 (M6 review S10): the check this run used, if any
+        self._dq_run_here = True
         if stack_run:   # 2.3.0 (#54)
             self.log(f"Photometry on {len(lights)} stacks ({stack_core.stack_words(stack_run['summary'])}), aperture "
                      f"{radius:.1f} px, {mode} channel")
@@ -25063,6 +25073,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # started, not whatever the Lights box shows when the series is saved)
         if getattr(self, "_dq_run", None):
             meta["data_quality"] = dict(self._dq_run)
+        # check 2 S-A: the frames the SHOBS-DATA button has out NOW, saved with "rejected" (same moment), so Put back
+        # after Load series returns exactly these and never a frame rejected by hand since
+        meta["data_quality_aside"] = sorted(os.path.basename(p) for p in self._dq_ours())
         meta["comps_used"] = list(self.comps_used)
         meta["star_bands"] = self.star_bands
         meta["seq_auids"] = dict(self.seq_auids)   # 2.2.13
@@ -25347,7 +25360,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self._planet_to_fields(meta["planet"])
             self._last_planet_lookup = self.planet_name.get().strip()   # 2.2.14 (item 2): the series has its values
         # 2.4.0 step 9 (M6 review S10): the series' record of the check its last run used stays until a new run
-        self._dq_run = dict(meta["data_quality"]) if isinstance(meta.get("data_quality"), dict) else None
+        if not getattr(self, "_dq_run_here", False):   # check 2 S-C: a run made in this session keeps its record
+            self._dq_run = dict(meta["data_quality"]) if isinstance(meta.get("data_quality"), dict) else None
         names = set(meta.get("rejected") or [])
         if names:
             restored = []
@@ -25357,8 +25371,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         restored.append(path)
             self.rejected.update(restored)
             # 2.4.0 step 9 (M6 review S3): frames the SHOBS-DATA button left out can be put back after a reload too
-            dq = meta.get("data_quality") if isinstance(meta.get("data_quality"), dict) else {}
-            left = set(dq.get("left_out_files") or []) if isinstance(dq.get("left_out_files"), list) else set()
+            aside_names = meta.get("data_quality_aside")
+            left = set(aside_names) if isinstance(aside_names, list) else set()
             if left:
                 ours = self._dq_ours()
                 ours.update(p for p in restored if os.path.basename(p) in left)
