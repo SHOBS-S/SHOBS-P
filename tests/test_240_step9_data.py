@@ -73,7 +73,7 @@ class TestInputPage(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.app.rejected = set()
-        self.app._dq_left_out = set()
+        self.app._dq_aside = set()
         self.app.light_dir.set("")
         self.app._update_data_quality()
 

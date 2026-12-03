@@ -7151,9 +7151,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def _dq_ours(self) -> set:
         """The frames this button left out (Put back returns only these, never a frame the user rejected in Blink)."""
-        ours = getattr(self, "_dq_left_out", None)
+        ours = getattr(self, "_dq_aside", None)
         if ours is None:
-            ours = self._dq_left_out = set()
+            ours = self._dq_aside = set()
         ours.intersection_update(self.rejected)   # Blink may have brought some back already
         return ours
 
