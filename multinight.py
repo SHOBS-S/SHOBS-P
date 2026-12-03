@@ -2000,10 +2000,25 @@ class MultiNightWindow:
                 return None
         return None
 
+    def _start_dir(self):
+        """Where Add files opens (2.4.0 step 9, M6 review N5): the folder of the last night added, else the app's Output
+        folder, else SHOBS-DATA's library, else the picker's own default."""
+        for n in reversed(self.nights):
+            d = os.path.dirname(str(n.get("path") or ""))
+            if d and os.path.isdir(d):
+                return d
+        try:
+            out = self.app.output_dir.get().strip()
+        except Exception:
+            out = ""
+        if out and os.path.isdir(out):
+            return out
+        return data_link.library() or None
+
     def add_files(self, paths=None):
         if paths is None:
             paths = filedialog.askopenfilenames(parent=self.win, title="AAVSO exoplanet reports or transit-fit CSVs",
-                                                initialdir=data_link.library() or None,   # 2.4.0 step 9 (DATA M6)
+                                                initialdir=self._start_dir(),   # 2.4.0 step 9 (DATA M6)
                                                 filetypes=[("Reports and fit CSVs", "*.txt *.csv"),
                                                            ("All files", "*.*")])
         for path in list(paths or []):
