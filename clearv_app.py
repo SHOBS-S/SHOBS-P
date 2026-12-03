@@ -7193,7 +7193,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             text = f"SHOBS-DATA quality check: not used ({q['problem']})."
         else:
             when = f" ({q['checked']})" if q.get("checked") else ""
-            text = f"SHOBS-DATA quality check{when}: {q['verdict_words']}. {data_link.summary_words(q)}".strip()
+            # John 3 Dec 2026: a plain note (no ⚠/✖/✔), as FLUX shows it: DATA's verdict is advice, not a SHOBS-P warning
+            plain = {"ok": "worth reducing", "marginal": "marginal", "bad": "not worth reducing"}.get(q.get("verdict"),
+                                                                                                    "checked")
+            text = (f"SHOBS-DATA quality check{when}: {plain}. {data_link.summary_words(q)}").strip()
             if aside:
                 text += (f" {len(aside)} cloud-hit frame{'s' if len(aside) != 1 else ''} left out "
                          "(Blink can bring any of them back).")

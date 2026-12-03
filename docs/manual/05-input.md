@@ -95,8 +95,10 @@ from other programs are refused with a message explaining why.
 If you use SHOBS-DATA and ran its **Quality check** on the night (SHOBS-DATA's own manual, chapter 11), SHOBS-P shows
 the result under the Frames box as soon as the **Lights** row points at that night (from 2.4.0), for example:
 
-*SHOBS-DATA quality check (3 Dec 16:20): ⚠ Marginal. Cloud came and went: 108 of 210 frames lost 0.5 mag or more
+*SHOBS-DATA quality check (3 Dec 16:20): marginal. Cloud came and went: 108 of 210 frames lost 0.5 mag or more
 (mostly 19:23–19:48 and 20:07–20:50). Worth reducing; expect larger error bars than on a clear night.*
+
+The line is a plain note, with no ⚠ or ✖: SHOBS-DATA's verdict is advice about the night, not a SHOBS-P warning.
 
 When the check marks frames cloud-hit, a button under the line offers **Leave out the 108 cloud-hit frames**.
 

@@ -112,7 +112,10 @@ class TestInputPage(unittest.TestCase):
         self._show(lights)
         text = self.app.data_quality_note.get()
         self.assertIn("SHOBS-DATA quality check", text)
-        self.assertIn("⚠ Marginal", text)
+        self.assertIn("quality check (", text)
+        self.assertIn("): marginal. Cloud 19:23–19:48.", text)
+        for icon in ("⚠", "✖", "✔"):
+            self.assertNotIn(icon, text)                           # a plain note (John 3 Dec)
         self.assertIn("Cloud 19:23–19:48.", text)
         self.assertEqual(self.app.rejected, set())                 # nothing left out until asked
         self.assertEqual(self.app.data_quality_button.cget("text"), "Leave out the 3 cloud-hit frames")
@@ -265,7 +268,7 @@ class TestInputPage(unittest.TestCase):
         got["summary"] = "Clear all run. Worth reducing."
         json.dump(got, open(res, "w", encoding="utf-8"))
         self._show(lights)
-        self.assertIn("✔ Worth reducing. Clear all run.", self.app.data_quality_note.get())
+        self.assertIn(": worth reducing. Clear all run.", self.app.data_quality_note.get())
         self.assertNotIn("Clear all run. Worth reducing.", self.app.data_quality_note.get())
 
     def test_holder_takes_no_room_once_hidden(self):
@@ -317,7 +320,7 @@ class TestInputPage(unittest.TestCase):
     def test_clear_night_has_no_button(self):
         lights, paths = _night(self.tmp.name, cloud=(), verdict="ok")
         self._show(lights)
-        self.assertIn("✔ Worth reducing", self.app.data_quality_note.get())
+        self.assertIn(": worth reducing.", self.app.data_quality_note.get())
         self.assertFalse(self.app.data_quality_button.winfo_manager())
 
     def test_bad_file_is_named_and_never_acted_on(self):
