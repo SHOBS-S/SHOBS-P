@@ -12,6 +12,7 @@ and the fit shown on the Transit fit page. The fitting and timing functions use 
 """
 from __future__ import annotations
 
+import shobs_data_link as data_link   # 2.4.0 step 9 (SHOBS-DATA M6)
 import csv
 import math
 import os
@@ -2002,6 +2003,7 @@ class MultiNightWindow:
     def add_files(self, paths=None):
         if paths is None:
             paths = filedialog.askopenfilenames(parent=self.win, title="AAVSO exoplanet reports or transit-fit CSVs",
+                                                initialdir=data_link.library() or None,   # 2.4.0 step 9 (DATA M6)
                                                 filetypes=[("Reports and fit CSVs", "*.txt *.csv"),
                                                            ("All files", "*.*")])
         for path in list(paths or []):

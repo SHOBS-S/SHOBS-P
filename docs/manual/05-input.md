@@ -30,6 +30,10 @@ To choose your frames:
 3. Optionally, choose an **Output** folder (see below).
 4. Press **Scan folders**.
 
+**Where Browse opens** (from 2.4.0): at the folder already in the box. When the box is empty and SHOBS-DATA is
+installed and set up, Browse opens in SHOBS-DATA's library folder instead, so your nights are one click away. The
+**Master file…**, **Load series…** and report pickers do the same. Without SHOBS-DATA nothing changes.
+
 You can also type or paste a path into the box. The count updates by itself a moment after you stop typing (and at
 once when you press Enter or leave the box), just as after **Browse**. While the path does not name an existing
 folder yet, the count says **no such folder**.
@@ -82,6 +86,32 @@ from other programs are refused with a message explaining why.
 
 > **Tip:** Folders are not remembered between sessions. If you reduce the same target often, load its series
 > (chapter 10) instead: it brings back most of the setup.
+
+### SHOBS-DATA's quality check of the lights
+
+If you use SHOBS-DATA and ran its **Quality check** on the night (SHOBS-DATA's own manual, chapter 11), SHOBS-P shows
+the result under the Frames box as soon as the **Lights** row points at that night (from 2.4.0), for example:
+
+*SHOBS-DATA quality check (3 Dec 16:20): ⚠ Marginal. Cloud came and went: 108 of 210 frames lost 0.5 mag or more
+(mostly 19:23–19:48 and 20:07–20:50). Worth reducing; expect larger error bars than on a clear night.*
+
+When the check marks frames cloud-hit, a button under the line offers **Leave out the 108 cloud-hit frames**.
+
+- **Nothing is left out until you press it.** By default every frame is kept, so a reduction gives the same answer as
+  without SHOBS-DATA.
+- Pressing it sets those frames aside as rejected frames, exactly as rejecting them in **Blink** does (chapter 6):
+  the Lights count says **(108 left out: cloud-hit)**, the log lists them, and **Blink** can bring any of them back.
+  The button then reads **Put the 108 cloud-hit frames back**, which returns only the frames it left out; a frame
+  you rejected in Blink yourself stays rejected.
+- SHOBS-P's own checks are unchanged: a frame the photometry finds clouded is still flagged on the Output page,
+  whether or not SHOBS-DATA was used.
+- Frames added to the folder after the check are not judged; the line says how many.
+- A results file SHOBS-P can't use (damaged, or written by a newer SHOBS-DATA) is named on the line and never
+  acted on.
+- The settings file of the run records which check was seen, its verdict and how many frames were left out
+  (chapter 22).
+
+With no quality check for the night (or no SHOBS-DATA at all), nothing shows here.
 
 ### The Output folder
 

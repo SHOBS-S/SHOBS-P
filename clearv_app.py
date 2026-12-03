@@ -58,6 +58,7 @@ import findings   # 2.4.0 step 2 (#102): the Findings panel
 import gate   # 2.4.0 fit-in F2 (#79 item 6): grey out instead of scold
 import shobs_update   # 2.3.3 (#57): is a newer release out? (shared with SHOBS-SCHED and SHOBS-FLUX)
 import site_time   # 2.2.21 (#22): local times in the site's time zone
+import shobs_data_link as data_link   # 2.4.0 step 9 (SHOBS-DATA M6): the library folder, the night's quality check
 import star_record   # 2.4.0 step 4 (#72): the per-star record of a series' comps and check (same star within 1")
 from group_rows import LABEL_WIDTH as GROUP_LABEL_WIDTH, FlowBox, GroupRows, GroupView   # 2.4.0 (#98)
 import photometry_core as core
@@ -3438,7 +3439,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._counts[key] = count
 
     def _browse(self, variable, key):
-        path = filedialog.askdirectory(title=f"Select {key} folder")
+        # 2.4.0 step 9 (SHOBS-DATA M6): opens at the folder in the box, else SHOBS-DATA's library (when there is one)
+        kwargs = {"title": f"Select {key} folder"}
+        start = data_link.start_folder(variable.get())
+        if start:
+            kwargs["initialdir"] = start
+        path = filedialog.askdirectory(**kwargs)
         if not path:
             return
         self._folder_job_cancel(key)
@@ -3586,8 +3592,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def _browse_master(self, variable, key):
         kind = CAL_KIND.get(key, key.lower())   # 2.3.0 (item 11): "Dark flats" -> a master dark flat
-        path = filedialog.askopenfilename(title=f"Select a SHOBS-P {core.MASTER_WORDS.get(kind, 'master ' + kind)}",
-                                          filetypes=[("FITS", "*.fits *.fit *.fts"), ("All files", "*.*")])
+        kwargs = {"title": f"Select a SHOBS-P {core.MASTER_WORDS.get(kind, 'master ' + kind)}",
+                  "filetypes": [("FITS", "*.fits *.fit *.fts"), ("All files", "*.*")]}
+        start = data_link.start_folder(variable.get())   # 2.4.0 step 9 (SHOBS-DATA M6)
+        if start:
+            kwargs["initialdir"] = start
+        path = filedialog.askopenfilename(**kwargs)
         if not path:
             return
         problem = core.check_master_file(path, kind)
@@ -5525,6 +5535,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         kwargs = {"title": title}
         if parent is not None:
             kwargs["parent"] = parent
+        if data_link.library():   # 2.4.0 step 9 (SHOBS-DATA M6)
+            kwargs["initialdir"] = data_link.library()
         return filedialog.askdirectory(**kwargs) or ""
 
     def _group(self, parent, title):
@@ -5797,6 +5809,19 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                            wraplength=text_wrap_px(frames, 120), justify=LEFT)
         frames.bind("<Configure>", lambda e: self.camera_note_label.configure(
             wraplength=max(int(e.width) - int(10 * ui_scale(self)), int(300 * ui_scale(self)))), add="+")
+        # 2.4.0 step 9 (SHOBS-DATA M6, John 3 Dec 2026): SHOBS-DATA's quality check of these lights, when it has one:
+        # its verdict, and an offer to leave out the frames it marks cloud-hit. Default keep; never done silently.
+        # Takes no room when there is no check.
+        self._dq_holder = ttk.Frame(frames, style="Card.TFrame")
+        self._dq_holder.pack(fill=X)
+        self.data_quality_note = StringVar(value="")
+        self.data_quality_label = ttk.Label(self._dq_holder, textvariable=self.data_quality_note, style="Hint.TLabel",
+                                            wraplength=text_wrap_px(frames, 120), justify=LEFT)
+        self.data_quality_button = ttk.Button(self._dq_holder, text="", command=self._data_quality_pressed)
+        self.gate(self.data_quality_button, None, busy=True)
+        frames.bind("<Configure>", lambda e: self.data_quality_label.configure(
+            wraplength=max(int(e.width) - int(10 * ui_scale(self)), int(300 * ui_scale(self)))), add="+")
+        self.light_dir.trace_add("write", lambda *_a: self._data_quality_soon())
 
         grid = ttk.Frame(card, style="Card.TFrame")
         grid.pack(fill=X, pady=(10, 0))
@@ -7076,6 +7101,145 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if not isinstance(snap, dict):
             return fallback is None or now == fallback
         return now == snap.get(key)
+
+    # ---- 2.4.0 step 9 (SHOBS-DATA M6): SHOBS-DATA's quality check of the lights -----------------------------------
+    def _data_quality_soon(self):
+        """The Lights box changed (typed, Browse, a series or settings loaded): look again once it settles."""
+        job = getattr(self, "_dq_job", None)
+        if job:
+            try:
+                self.after_cancel(job)
+            except Exception:
+                pass
+        try:
+            self._dq_job = self.after(400, self._update_data_quality)
+        except Exception:
+            self._dq_job = None
+
+    def _data_quality(self):
+        """SHOBS-DATA's result for the lights in the box (read again only when its file changed), or None."""
+        folder = self.light_dir.get().strip()
+        if not folder or not os.path.isdir(folder):
+            return None
+        q = data_link.find_quality(folder)
+        if q is None:
+            self._dq_cache = None
+            return None
+        try:
+            key = (folder, q.get("path"), os.path.getmtime(q["path"]))
+        except (OSError, KeyError, TypeError):
+            key = None
+        cached = getattr(self, "_dq_cache", None)
+        if key is not None and cached and cached[0] == key:
+            return cached[1]
+        self._dq_cache = (key, q)
+        return q
+
+    def _data_quality_lights(self) -> list:
+        return [p for p in core.list_fits(self.light_dir.get().strip())
+                if not core.is_shobsp_master_name(p) and not os.path.basename(p).lower().startswith("master")]
+
+    def _data_quality_state(self):
+        """(result, cloud-hit frames in the folder, those set aside now, frames the check never saw)."""
+        q = self._data_quality()
+        if not q or q.get("problem"):
+            return q, [], [], []
+        lights = self._data_quality_lights()
+        cloud = data_link.cloud_frames(q, lights)
+        aside = [p for p in cloud if p in self.rejected]
+        return q, cloud, aside, data_link.unchecked_frames(q, lights)
+
+    def _dq_ours(self) -> set:
+        """The frames this button left out (Put back returns only these, never a frame the user rejected in Blink)."""
+        ours = getattr(self, "_dq_left_out", None)
+        if ours is None:
+            ours = self._dq_left_out = set()
+        ours.intersection_update(self.rejected)   # Blink may have brought some back already
+        return ours
+
+    def _update_data_quality(self):
+        self._dq_job = None
+        label, button = getattr(self, "data_quality_label", None), getattr(self, "data_quality_button", None)
+        if label is None:
+            return
+        try:
+            q, cloud, aside, unchecked = self._data_quality_state()
+        except Exception:
+            traceback.print_exc()
+            q, cloud, aside, unchecked = None, [], [], []
+        if not q:
+            text = ""
+        elif q.get("problem"):
+            text = f"SHOBS-DATA quality check: not used ({q['problem']})."
+        else:
+            when = f" ({q['checked']})" if q.get("checked") else ""
+            text = f"SHOBS-DATA quality check{when}: {q['verdict_words']}. {q.get('summary') or ''}".strip()
+            if aside:
+                text += (f" {len(aside)} cloud-hit frame{'s' if len(aside) != 1 else ''} left out "
+                         "(Blink can bring any of them back).")
+            if unchecked:
+                n = len(unchecked)
+                text += f" {n} frame{'s' if n != 1 else ''} came after the check and {'are' if n != 1 else 'is'} not judged."
+        self.data_quality_note.set(text)
+        try:
+            if text:
+                label.pack(anchor=W, fill=X)
+            else:
+                label.pack_forget()
+            n = len(cloud)
+            mine = len([p for p in cloud if p in self._dq_ours()]) if cloud else 0
+            if cloud and len(aside) < n:
+                k = n - len(aside)
+                button.configure(text=f"Leave out the {k} cloud-hit frame{'s' if k != 1 else ''}")
+                button.pack(anchor=W, pady=(4, 2))
+            elif cloud and mine:
+                button.configure(text=f"Put the {mine} cloud-hit frame{'s' if mine != 1 else ''} back")
+                button.pack(anchor=W, pady=(4, 2))
+            else:
+                button.pack_forget()   # none, or all rejected by hand in Blink (Blink brings those back)
+        except Exception:
+            traceback.print_exc()
+
+    def _data_quality_pressed(self):
+        """Leave out SHOBS-DATA's cloud-hit frames (set aside as rejected frames, as Blink does), or put them back."""
+        if self.busy:
+            return   # greyed during a job; a silent backstop
+        q, cloud, aside, _unchecked = self._data_quality_state()
+        if not cloud:
+            self._update_data_quality()
+            return
+        where = q.get("path") or ""
+        ours = self._dq_ours()
+        if len(aside) == len(cloud):
+            back = [p for p in cloud if p in ours]
+            if not back:   # every cloud-hit frame was rejected in Blink by hand: nothing of ours to put back
+                self.log("The cloud-hit frames were all rejected in Blink, not by SHOBS-DATA's check: "
+                         "Blink brings them back.")
+                self._update_data_quality()
+                return
+            for p in back:
+                self.rejected.discard(p)
+                ours.discard(p)
+            self.log(f"Put back the {len(back)} frames SHOBS-DATA's quality check marks cloud-hit ({where}).")
+        else:
+            todo = [p for p in cloud if p not in self.rejected]
+            self.rejected.update(todo)
+            ours.update(todo)
+            self.log(f"Left out {len(todo)} frames SHOBS-DATA's quality check marks cloud-hit"
+                     f"{' (checked ' + q['checked'] + ')' if q.get('checked') else ''}: "
+                     f"{core.frame_list_text([self.frame_label(p) for p in todo])}. Blink can bring any of them back "
+                     f"({where}).")
+        try:
+            self._update_rejected_list()
+        except Exception:
+            traceback.print_exc()
+        try:
+            n = len(self._data_quality_lights())
+            k = len([p for p in cloud if p in self.rejected])
+            self._counts["Lights"].set(f"{n} files ({k} left out: cloud-hit)" if k else f"{n} files")
+        except Exception:
+            pass
+        self._update_data_quality()
 
     def _set_camera_note(self, text: str):
         note, label = getattr(self, "camera_note", None), getattr(self, "camera_note_label", None)
@@ -10252,6 +10416,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if sig == getattr(self, "_rejected_list_sig", None):
             return   # nothing changed (Blink playing)
         self._rejected_list_sig = sig
+        if getattr(self, "_dq_holder", None) is not None:
+            self._data_quality_soon()   # 2.4.0 step 9 (SHOBS-DATA M6): Leave out / Put back follows Blink
         if paths:
             self.blink_rejected_text.set(f"Rejected {what} ({len(paths)}): {core.frame_list_text(labels)}")
         else:
@@ -24870,6 +25036,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         except Exception:
             pass
         meta["rejected"] = sorted(os.path.basename(path) for path in self.rejected)
+        try:   # 2.4.0 step 9 (SHOBS-DATA M6): which quality check was seen, and how many of its frames were left out
+            _q, _cloud, _aside, _new = self._data_quality_state()
+            if _q and not _q.get("problem"):
+                meta["data_quality"] = {"file": _q.get("path", ""), "verdict": _q.get("verdict", ""),
+                                        "checked": _q.get("checked", ""), "cloud_hit": len(_cloud),
+                                        "left_out": len(_aside), "not_judged": len(_new)}
+        except Exception:
+            traceback.print_exc()
         meta["comps_used"] = list(self.comps_used)
         meta["star_bands"] = self.star_bands
         meta["seq_auids"] = dict(self.seq_auids)   # 2.2.13
@@ -25798,6 +25972,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         start_dir = self.settings.get("series_dir", "")
         if start_dir and os.path.isdir(start_dir):
             kwargs["initialdir"] = start_dir
+        elif data_link.library():   # 2.4.0 step 9 (SHOBS-DATA M6): no series folder yet: SHOBS-DATA's library
+            kwargs["initialdir"] = data_link.library()
         path = filedialog.askopenfilename(**kwargs)
         if not path:
             return
@@ -27919,10 +28095,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def add_series_file(self):
         if self.busy:
             return   # 2.4.0 fit-in F2 review (S6): greyed during a job; a silent backstop
-        path = filedialog.askopenfilename(
-            title="Add a saved series to the one that is open",
-            filetypes=[("SHOBS-P series", "*.cvseries"), ("JSON", "*.json"), ("All", "*.*")],
-        )
+        kwargs = {"title": "Add a saved series to the one that is open",
+                  "filetypes": [("SHOBS-P series", "*.cvseries"), ("JSON", "*.json"), ("All", "*.*")]}
+        start_dir = self.settings.get("series_dir", "")   # 2.4.0 step 9 (SHOBS-DATA M6): as Load series
+        start_dir = start_dir if start_dir and os.path.isdir(start_dir) else data_link.library()
+        if start_dir:
+            kwargs["initialdir"] = start_dir
+        path = filedialog.askopenfilename(**kwargs)
         if not path:
             return
         try:
