@@ -1713,15 +1713,15 @@
   {
    "section": "Photometry",
    "patterns": [
-    "Left out by the comp survey: … (noisy: scatters … mmag tonight, over 1.8 × the other suggested comps' … mmag)",
-    "… × the steadier spare …'s … mmag"
+    "Left out by the comp survey: … (noisy: scatters … mmag tonight, over … × the other suggested comps' … mmag)",
+    "… the steadier spare stars' … mmag (lower quartile of …)"
    ],
    "todo": "Nothing. Steadier stars are suggested instead, even from the wider colour band."
   },
   {
    "section": "Photometry",
    "patterns": [
-    "…; … (… mmag, over 1.8 × …) is noisy, but kept: without it fewer than three would be left"
+    "…; … (… mmag, over … × …) is noisy, but kept: without it fewer than three would be left"
    ],
    "todo": "Check Comp health after the run; a hand-picked brighter star may do better."
   },

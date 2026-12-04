@@ -734,16 +734,31 @@ def noise_margin(n_frames) -> float:
     return 1.0 + 1.0 / math.sqrt(2.0 * (n - 1)) if n >= 3 else 1.0
 
 
-def noisiest_pick(scatter_of: dict, noisy, n_frames=None, spares: dict | None = None):
+SPARE_QUANTILE = 25    # #121 (Fable r3 S1): the spares' lower quartile, not the single steadiest (the luckiest)
+
+
+def spare_reference(spares: dict) -> tuple:
+    """(reference scatter, how many spares) for the spare rule: the lower quartile of the spares' scatters with 4 or
+    more of them, else their median. The single steadiest spare (r2) called a good pick noisy on 35-63 % of nights
+    with 12-36 equal spares on 16 frames: the steadiest of many is the luckiest."""
+    v = [float(x) for x in spares.values() if x is not None and math.isfinite(float(x))]
+    if not v:
+        return float("nan"), 0
+    return (float(np.percentile(v, SPARE_QUANTILE)) if len(v) >= 4 else float(np.median(v))), len(v)
+
+
+def noisiest_pick(scatter_of: dict, noisy, n_frames=None, spares: dict | None = None, skip=(), own_only=()):
     """2.4.0 (#121, John 4 Dec; Fable S2): the pick that is too noisy to suggest. Two ways (noisy(sc, ref) -> bool
     is photometry_core.comp_noisy, Comp health's "SUSPECT: noisier than the others tonight" rule):
       - beside the OTHER picks (the way Comp health judges it): ref = their median scatter; needs 3 picks measured
         (Comp health does not judge a pair);
-      - beside a steadier SPARE (Fable r2 S1, John 4 Dec): ref = the steadiest of `spares` ({name: scatter} of the
-        stars that pass every other test but were not picked), so a set filled mostly with faint stars of the right
-        colour (where each looks normal beside the others) is still caught when a steadier star is there.
+      - beside the SPARES (Fable r2 S1, John 4 Dec): ref = spare_reference(`spares`) ({name: scatter} of the stars
+        that pass every other test but were not picked), so a set filled mostly with faint stars of the right colour
+        (where each looks normal beside the others) is still caught when steadier stars are there.
+    skip: names never returned (already kept on purpose); own_only: names judged by the other-picks rule alone
+    (a loaded series' comps: the record, never pushed out by spares).
     n_frames: the frames the scatters were measured on (noise_margin); None = Comp health's rule exactly.
-    Returns (name, scatter, ref, spare name or "") for the worst such pick (highest scatter / ref), or None.
+    Returns (name, scatter, ref, n spares or 0) for the worst such pick (highest scatter / ref), or None.
     _suggest_comps leaves it out, refills the slots from the colour tiers and asks again, so noise is judged before
     colour: on WASP-43 b (MOBS, B-V 1.33) the tight-colour tier held two faint, well colour-matched stars at half
     the target's SNR that filled S3/S4 ahead of steadier, bluer stars, and Comp health then called both SUSPECT."""
@@ -753,14 +768,16 @@ def noisiest_pick(scatter_of: dict, noisy, n_frames=None, spares: dict | None = 
     for n in vals:
         sp.pop(n, None)
     margin = noise_margin(n_frames) if n_frames is not None else 1.0
-    best = min(sp.items(), key=lambda kv: kv[1]) if sp else None
+    sp_ref, sp_n = spare_reference(sp)
     worst = None
     for n, v in vals.items():
+        if n in skip:
+            continue
         cands = []
         if len(vals) >= 3:
-            cands.append((float(np.median([w for m, w in vals.items() if m != n])), ""))
-        if best is not None:
-            cands.append((best[1], best[0]))
+            cands.append((float(np.median([w for m, w in vals.items() if m != n])), 0))
+        if sp_n and n not in own_only and math.isfinite(sp_ref):
+            cands.append((sp_ref, sp_n))
         for ref, by in cands:
             if ref > 0 and noisy(v, ref * margin) and (worst is None or v / ref > worst[1] / worst[2]):
                 worst = (n, v, ref, by)

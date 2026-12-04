@@ -2855,7 +2855,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # note) ran off the window's right edge; it wraps onto a second line inside the strip instead
         self._status_row = status_row
         status_row.bind("<Configure>", lambda _e: self._wrap_status(), add="+")
-        self.status.trace_add("write", lambda *_a: self.after_idle(self._wrap_status))   # links come and go with it
+        self.status.trace_add("write", lambda *_a: self._wrap_status_soon())   # links come and go with it
         # the end-of-job line ("⚠ 3 things need a look (click to see them)") opens the list too
         self.status_label.bind("<Button-1>", lambda _e: self.open_findings() if self._status_opens_findings() else None)
         self.status_link = ttk.Button(status_row, text="", command=self._open_status_link)
@@ -19682,11 +19682,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self._survey_rejected = rej_
             return {n_: sc_of(n_) for n_ in names_ if n_ not in picked}
 
-        def worst_of(picks_):
+        def worst_of(picks_, series_=()):
             picked = {n_ for n_, _dm in picks_}
-            w_ = cs.noisiest_pick({n_: sc_of(n_) for n_ in picked}, core.comp_noisy, n_frames=n_read,
-                                  spares=spares_for(picked))
-            return None if (w_ is None or w_[0] in noise_kept) else w_
+            # Fable r3 N2 / S2: a pick already kept on purpose is skipped (others still judged); a loaded series'
+            # comps are judged only beside the other picks, never pushed out by the spares
+            return cs.noisiest_pick({n_: sc_of(n_) for n_ in picked}, core.comp_noisy, n_frames=n_read,
+                                    spares=spares_for(picked), skip=set(noise_kept), own_only=set(series_))
 
         def noise_pass(picks_, relaxed_):
             for _round in range(len(cands)):
@@ -19699,7 +19700,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 if len(new_picks) < min(cs.NOISY_MIN_COMPS, len(picks_)):
                     noise_kept[w_[0]] = noisy.pop(w_[0])   # too few left without it: it stays, said in the S line
                     self._survey_rejected = rej_
-                    break
+                    continue   # Fable r3 N2: the next noisy pick (if any) is still judged
                 picks_, relaxed_ = new_picks, new_relaxed
             self._survey_rejected = set(self._survey_rejected) | set(noisy)
             return picks_, relaxed_
@@ -19746,19 +19747,23 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             # #121 (Fable r2 M1): the set finally chosen (on a flip night from the 8 best-ranked, whose unpicked stars
             # were never judged) is judged again; a noisy member is left out and the choice made again
             for _round in range(len(cands)):
-                w_ = worst_of(picks)
+                w_ = worst_of(picks, series_kept)
                 if w_ is None:
                     break
+                # Fable r3 N1/N3: everything the try changes is put back when it is abandoned
+                before_try = (dict(noisy), set(self._survey_rejected), self._survey_set_err,
+                              list(getattr(self, "_survey_series_failed", [])))
                 noisy[w_[0]] = w_[1:] + (noise_factor,)
-                err_before = self._survey_set_err
                 p0, _r0 = noise_pass(*pick_all())
                 again = self._survey_final_picks(p0, survey, choose, cands, inside, seq_names, t_bv,
                                                  min_size=need if own_back else 2)
                 if len(again[0]) < min(cs.NOISY_MIN_COMPS, len(picks)):
-                    noise_kept[w_[0]] = noisy.pop(w_[0])
-                    self._survey_rejected = set(self._survey_rejected) - {w_[0]}
-                    self._survey_set_err = err_before   # the set kept is the one before this try
-                    break
+                    noisy.clear()
+                    noisy.update(before_try[0])
+                    noise_kept[w_[0]] = w_[1:] + (noise_factor,)
+                    (self._survey_rejected, self._survey_set_err,
+                     self._survey_series_failed) = before_try[1], before_try[2], before_try[3]
+                    continue   # the next noisy pick (if any) is still judged
                 picks, set_step, series_kept, relaxed_set, shortened = again
             self._survey_noisy = dict(noisy)
         # step 6d: the note names the let-back comps in the set actually chosen (the flip choice may swap them)
@@ -20625,10 +20630,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     @staticmethod
     def _noise_ref_words(why) -> str:
-        """#121: what a noisy comp was judged against: "the other suggested comps' 6.2 mmag" or "the steadier
-        spare TYC 5490-13-1's 6.0 mmag" (why = (scatter, ref, spare name or "", factor))."""
-        return (f"the steadier spare {why[2]}'s {cs.mmag(why[1])}" if why[2]
-                else f"the other suggested comps' {cs.mmag(why[1])}")
+        """#121: what a noisy comp was judged against: "the other suggested comps' 6.2 mmag" or "the steadier spare
+        stars' 6.4 mmag (lower quartile of 12)" (why = (scatter, ref, n spares or 0, factor))."""
+        if why[2]:
+            return (f"the steadier spare stars' {cs.mmag(why[1])} ("
+                    + (f"lower quartile of {why[2]}" if why[2] >= 4 else f"median of {why[2]}") + ")")
+        return f"the other suggested comps' {cs.mmag(why[1])}"
 
     @staticmethod
     def _survey_info(survey, name):
@@ -30480,9 +30487,20 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if row is None:
             return
         try:
+            if row.winfo_width() < 50:   # Fable r3 N5: not laid out yet; its first <Configure> does it
+                return
             others = sum(w.winfo_reqwidth() + 12 for w in row.pack_slaves() if w is not self.status_label)
             self.status_label.configure(wraplength=max(240, row.winfo_width() - others - 8))
         except TclError:
+            pass
+
+    def _wrap_status_soon(self):
+        """Fable r3 N4: after the status text changes (Tk's idle queue; never raises during teardown or from a
+        worker thread's write)."""
+        try:
+            if threading.current_thread() is threading.main_thread():
+                self.after_idle(self._wrap_status)
+        except (TclError, RuntimeError):
             pass
 
     @staticmethod

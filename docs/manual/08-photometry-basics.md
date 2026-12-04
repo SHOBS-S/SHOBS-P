@@ -424,9 +424,10 @@ otherwise):
 - not **noisy beside the other suggested comps** (from 2.4.0, GitHub #121): judged the way **Comp health** judges
   *SUSPECT: noisier than the others tonight*: each suggested comp's scatter against the median of the other suggested
   comps'. A comp over 10 mmag **and** over 1.5 × that is left out, whatever its colour, and its slot is filled again
-  (from any colour band), until none is noisy. It is also judged against the steadiest **spare** (a star that passes
-  every other test but was not picked), so a set filled mostly with faint stars, each looking normal beside the
-  others, still gives way to a steadier star. On a meridian-flip night the set finally chosen for its flip step is
+  (from any colour band), until none is noisy. It is also judged against the **spare** stars (those that pass every
+  other test but were not picked; the steadier quarter of them, with four or more), so a set filled mostly with faint
+  stars, each looking normal beside the others, still gives way to steadier stars. A loaded series' comps are judged
+  only beside the other comps (they are the record). On a meridian-flip night the set finally chosen for its flip step is
   judged again the same way. The 3 × test above compares a star with stars of its own brightness,
   so a faint star (photon noise twice the target's) passed it; this one compares it with the comps it would sit
   beside. When leaving one more out would leave fewer than three comps, it stays, and the suggestions line says so

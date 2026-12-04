@@ -44,7 +44,7 @@ class TestNoisyComp(unittest.TestCase):
         # the issue's night: S3/S4 at about half the target's SNR against S1/S2
         picks = {"S1": 0.0090, "S2": 0.0060, "S3": 0.0215, "S4": 0.0225}
         name, sc, ref, by = cs.noisiest_pick(picks, core.comp_noisy)
-        self.assertEqual((name, by), ("S4", ""))
+        self.assertEqual((name, by), ("S4", 0))
         self.assertAlmostEqual(ref, 0.0090)   # median of the other three
         picks.pop("S4")
         picks["BMP362"] = 0.0062
@@ -79,8 +79,31 @@ class TestNoisyComp(unittest.TestCase):
         # Fable r2 S1: three faint picks look normal beside each other; a steadier spare shows them up
         picks = {"a": 0.006, "b": 0.020, "c": 0.020, "d": 0.021}
         self.assertIsNone(cs.noisiest_pick(picks, core.comp_noisy, n_frames=16))
-        name, sc, ref, by = cs.noisiest_pick(picks, core.comp_noisy, n_frames=16, spares={"S": 0.007, "d": 0.001})
-        self.assertEqual((name, by, ref), ("d", "S", 0.007))   # a pick listed as a spare is not its own spare
+        name, sc, ref, n_sp = cs.noisiest_pick(picks, core.comp_noisy, n_frames=16, spares={"S": 0.007, "d": 0.001})
+        self.assertEqual((name, n_sp, ref), ("d", 1, 0.007))   # a pick listed as a spare is not its own spare
+        # a loaded series' comp is judged beside the other picks only (Fable r3 S2); kept ones are skipped (N2)
+        self.assertIsNone(cs.noisiest_pick(picks, core.comp_noisy, n_frames=16, spares={"S": 0.007},
+                                           own_only={"b", "c", "d"}))
+        self.assertIn(cs.noisiest_pick(picks, core.comp_noisy, n_frames=16, spares={"S": 0.007},
+                                       skip={"d"})[0], {"b", "c"})
+
+    def test_equal_stars_with_many_spares_rarely_noisy(self):
+        # Fable r3 S1: the steadiest spare (the luckiest of many) called good picks noisy on 35-63 % of nights
+        rng = np.random.default_rng(11)
+        for true in (0.012, 0.020):
+            hits = 0
+            for _ in range(1000):
+                draw = lambda: float(np.std(rng.normal(0, true, 16), ddof=1))  # noqa: E731
+                picks = {k: draw() for k in "abcd"}
+                spares = {f"s{i}": draw() for i in range(36)}
+                hits += cs.noisiest_pick(picks, core.comp_noisy, n_frames=16, spares=spares) is not None
+            self.assertLess(hits / 1000, 0.05, true)
+
+    def test_wasp43_with_the_issue_spares(self):
+        picks = {"S1": 0.0090, "S2": 0.0060, "S3": 0.0215, "S4": 0.0225}
+        spares = {"TYC13": 0.0079, "TYC153": 0.0077, "BMP362": 0.0062, "3768540": 0.0074, "BMP363": 0.0093,
+                  "3768595418": 0.0082, "3768595105": 0.0095}
+        self.assertIn(cs.noisiest_pick(picks, core.comp_noisy, n_frames=16, spares=spares)[0], {"S3", "S4"})
         self.assertEqual(cs.noise_margin(None), 1.0)
 
     def test_comp_health_uses_the_shared_rule(self):
@@ -164,7 +187,7 @@ class TestAppWiring(unittest.TestCase):
         src = inspect.getsource(ca.App._suggest_comps)
         self.assertIn("cs.noisiest_pick(", src)
         # Fable r2 M1: the set finally chosen (flip nights) is judged again
-        self.assertGreater(src.index("worst_of(picks)"), src.index("self._survey_final_picks("))
+        self.assertGreater(src.index("worst_of(picks, series_kept)"), src.index("self._survey_final_picks("))
         self.assertIn("if noise and name in noisy:", src)
         # Fable M1: a faint target's narrow window emptied by noise does not open the wider (fainter) one
         self.assertIn("survey_ok(g[0], noise=False)", src)
@@ -221,7 +244,7 @@ if HAVE_TK:
             self.assertIn("PEAKY", names)
             left = [t for t in self.lines if t.startswith("Left out by the comp survey")][-1]
             self.assertIn("STEADY D (noisy: scatters 30.0 mmag tonight, over 1.", left)
-            self.assertTrue("× the other suggested comps'" in left or "× the steadier spare PEAKY's" in left, left)
+            self.assertTrue("× the other suggested comps'" in left or "× the steadier spare stars'" in left, left)
             self.assertNotEqual((app.suggested_check or ("",))[0], "STEADY D")   # Fable S3
 
         def test_noisy_kept_when_three_would_not_be_left(self):
