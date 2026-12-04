@@ -719,32 +719,41 @@ def variable_flags_slow(scatter, inst, factor: float = VARIABLE_FACTOR, window: 
     return out
 
 
-NOISY_SET = 4          # #121: a candidate is judged noisy beside the median of the steadiest 4 it could join
-NOISY_MIN_COMPS = 3    # ... and the steadiest noisy ones are let back when fewer than 3 would be left
+NOISY_MIN_COMPS = 3    # #121: a noisy pick is kept when leaving it out would leave fewer than 3 comps
 
 
-def noisy_names(scatter_of: dict, noisy, set_size: int = NOISY_SET, min_left: int = NOISY_MIN_COMPS) -> dict:
-    """2.4.0 (#121, John 4 Dec): which of the eligible candidates ({name: survey scatter in mag}; NaN not judged)
-    are too noisy to suggest. noisy(sc, ref) -> bool is the shared test (photometry_core.comp_noisy, the one Comp
-    health uses for "SUSPECT: noisier than the others tonight"); ref = the median scatter of the steadiest
-    `set_size` candidates, i.e. the set a noisy star would sit in. So noise is judged BEFORE colour: on WASP-43 b
-    (MOBS, B-V 1.33) the tight-colour tier held two faint, well colour-matched stars at half the target's SNR that
-    filled S3/S4 ahead of steadier bluer stars, and Comp health then called both SUSPECT. When fewer than
-    `min_left` would be left, the least noisy are let back until there are (or none is left).
-    Returns {name: (scatter, ref)} for the stars left out."""
-    vals = sorted((float(v), n) for n, v in scatter_of.items() if v is not None and math.isfinite(float(v)))
-    if len(vals) < 2:
-        return {}
-    ref = float(np.median([v for v, _n in vals[:max(1, set_size)]]))
-    out = {n: (v, ref) for v, n in vals if noisy(v, ref)}
-    kept = len(scatter_of) - len(out)
-    for v, n in vals:   # steadiest noisy first
-        if kept >= min_left:
-            break
-        if n in out:
-            del out[n]
-            kept += 1
-    return out
+def noise_margin(n_frames) -> float:
+    """#121 (Fable S2): a scatter measured on n frames is uncertain by about 1/sqrt(2(n-1)) of itself; the survey
+    reads far fewer frames than the run, so its reference is raised by two of those before Comp health's rule is
+    applied (16 frames: x1.36), else about one equally good star in eight was called noisy."""
+    try:
+        n = int(n_frames)
+    except (TypeError, ValueError):
+        return 1.0
+    return 1.0 + 2.0 / math.sqrt(2.0 * (n - 1)) if n >= 3 else 1.0
+
+
+def noisiest_pick(scatter_of: dict, noisy, n_frames=None):
+    """2.4.0 (#121, John 4 Dec; Fable S2): the pick that Comp health would call "SUSPECT: noisier than the others
+    tonight", judged the way Comp health judges it: each pick's survey scatter (mag) against the median of the
+    OTHER picks' (noisy(sc, ref) -> bool is photometry_core.comp_noisy). Returns (name, scatter, ref) for the
+    noisiest such pick, or None (none noisy, or fewer than 3 picks measured: Comp health does not judge a pair).
+    n_frames: the frames the scatters were measured on (noise_margin); None = Comp health's rule exactly.
+    _suggest_comps leaves it out, refills the slots from the colour tiers, and asks again, so noise is judged
+    before colour: on WASP-43 b (MOBS, B-V 1.33) the tight-colour tier held two faint, well colour-matched stars at
+    half the target's SNR that filled S3/S4 ahead of steadier, bluer stars, and Comp health then called both
+    SUSPECT. (Judging against the steadiest few of every candidate instead called about a third of equally good
+    stars noisy on 16 frames: the steadiest few are the luckiest.)"""
+    vals = {n: float(v) for n, v in scatter_of.items() if v is not None and math.isfinite(float(v))}
+    if len(vals) < 3:
+        return None
+    margin = noise_margin(n_frames) if n_frames is not None else 1.0
+    worst = None
+    for n, v in vals.items():
+        ref = float(np.median([w for m, w in vals.items() if m != n]))
+        if noisy(v, ref * margin) and (worst is None or v / ref > worst[1] / worst[2]):
+            worst = (n, v, ref)
+    return worst
 
 
 def rank_key(base: float, scatter: float, ref_scatter: float, step: float = float("nan"), dist_frac: float = 0.0,

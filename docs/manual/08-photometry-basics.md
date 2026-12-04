@@ -421,19 +421,21 @@ otherwise):
 - not **over 90 % of the linear limit** on any of them (with a **linear ADU** set);
 - not **scattering like a variable** tonight: more than 3 × the scatter of the stars of about its brightness, and more
   than 5 mmag. (A star a little noisier than that is ranked lower instead.)
-- not **noisy beside the steadiest comps** (from 2.4.0, GitHub #121): a star scattering more than 10 mmag **and** more
-  than 1.5 × the median of the four steadiest candidates is left out, whatever its colour. This is the same test
-  **Comp health** uses for *SUSPECT: noisier than the others tonight*, so a suggested comp is never one that Comp
-  health would call SUSPECT for noise after the run. The 3 × test above compares a star with stars of its own
-  brightness, so a faint star (photon noise twice the target's) passed it; this one compares it with the comps it
-  would sit beside. When it would leave fewer than three, the least noisy of those stars are let back until there
-  are three. (WASP-43 b, MicroObservatory, 6–7 Feb 2020: two faint, well colour-matched stars filled S3 and S4 at
-  half the target's SNR, and Comp health then called both SUSPECT; with them left out, a brighter, steadier star
-  from the wider colour band takes their place.)
+- not **noisy beside the other suggested comps** (from 2.4.0, GitHub #121): judged the way **Comp health** judges
+  *SUSPECT: noisier than the others tonight*: each suggested comp's scatter against the median of the other suggested
+  comps'. A comp over 10 mmag **and** over 1.5 × that is left out, whatever its colour, and its slot is filled again
+  (from any colour band), until none is noisy. The 3 × test above compares a star with stars of its own brightness,
+  so a faint star (photon noise twice the target's) passed it; this one compares it with the comps it would sit
+  beside. When leaving one more out would leave fewer than three comps, it stays, and the suggestions line says so
+  (*… is noisier than the other comps, but kept: without it fewer than three would be left*). (WASP-43 b,
+  MicroObservatory, 6–7 Feb 2020: two faint, well colour-matched stars filled S3 and S4 at half the target's SNR,
+  and Comp health then called both SUSPECT; with them left out, a brighter, steadier star from the wider colour band
+  takes their place.) The survey reads fewer frames than the run, so its comparison allows for that (on 16 frames a comp must be about 2 × the others, not 1.5 ×, before it is left out), and Comp health can still, rarely, disagree.
 
 The edge, brightness and colour rules above still apply first, except that noise is judged **before** colour: the
-colour bands (within 0.3, then 0.6) only order the steady stars, so a well colour-matched but noisy star never takes
-a slot from a steadier one.
+colour bands (within 0.3, then 0.6) only order the steady stars, so a well colour-matched but noisy star does not take
+a slot from a steadier one. For a faint target, a narrow brightness window emptied by this test does not open the
+fainter stars; the next colour band fills in.
 
 **How the rest are ranked.** By the night's own scatter first (each star against the other candidates, with clouds
 and airmass cancelling as they do in the run), then by the brightness and colour rules above. On a night with a

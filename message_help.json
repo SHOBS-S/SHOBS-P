@@ -1713,9 +1713,16 @@
   {
    "section": "Photometry",
    "patterns": [
-    "Left out by the comp survey: … (noisy: scatters … mmag tonight, over 1.5 × the steadiest comps' … mmag, so Comp health would call it SUSPECT)"
+    "Left out by the comp survey: … (noisy: scatters … mmag tonight, over 1.5 × the other suggested comps' … mmag, so Comp health would call it SUSPECT)"
    ],
    "todo": "Nothing. Steadier stars are suggested instead, even from the wider colour band."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "…; … is noisier than the other comps, but kept: without it fewer than three would be left"
+   ],
+   "todo": "Check Comp health after the run; a hand-picked brighter star may do better."
   },
   {
    "section": "Photometry",
@@ -2296,12 +2303,17 @@
   {
    "section": "Photometry",
    "patterns": [
-    "Color: the saved color term is not used on this run: these frames are monochrome (one channel), so there is no color to calibrate.",
-    "… it was made with …, these frames are …",
-    "… Bayer pattern …",
+    "Color: the saved color term is not used on this run: …",
     "Color: the saved color term was made with …"
    ],
-   "todo": "Nothing. For real colors on these frames, get a field fit (more comps with catalog colors) on a color camera."
+   "todo": "Nothing. For calibrated colors on these frames, get a field fit (more comps with catalog colors)."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Color: not measured on monochrome frames (one channel: B-V and V-R need color channels)."
+   ],
+   "todo": "Nothing; untick it for these frames."
   },
   {
    "section": "Photometry",

@@ -45,7 +45,7 @@ Click a row in the table to highlight that star's curve.
 - **over the linear limit in 12 of 99 frames (left out of those nights)** — the star's brightest raw pixel reached the linear limit, where the camera's response bends, so it is not called steady whatever its scatter (from 2.4.0). A comp over the limit in any frame of a night is left out of that whole night (chapter 8). Without a linear limit set, the verdict reads **over the saturation level in …**. A SUSPECT verdict follows after a semicolon when the star also drifts or jumps.
 - **SUSPECT: drifts night to night** — its level moves between nights more than the others'. Replace it.
 - **SUSPECT: jumps … at the flip** — it changes at the meridian flip while the others do not. Often a flat-field problem at its position on one side of the pier.
-- **SUSPECT: noisier than the others tonight** — scatter over 10 mmag and over 1.5 × the other comps' typical scatter: perhaps a faint star, a close neighbor, or a bad pixel. From 2.4.0 the comp survey uses the same test before it suggests S1–S4 (chapter 8), so Use suggested comps no longer loads a star that gets this verdict for noise.
+- **SUSPECT: noisier than the others tonight** — scatter over 10 mmag and over 1.5 × the other comps' typical scatter: perhaps a faint star, a close neighbor, or a bad pixel. From 2.4.0 the comp survey uses the same test before it suggests S1–S4 (chapter 8), so Use suggested comps should not load a star that gets this verdict for noise, except when fewer than three steady comps exist (the suggestions line then says so) or, rarely, because the survey reads fewer frames than the run.
 - **pair drifts; add a 3rd star to tell which** — with only two stars, SHOBS-P can see that they disagree but not which one is at fault. Add a spare or a third comp. (On one night the same pair reads **one night; steady pair** or **one night; pair jumps at the flip, add a 3rd star to tell which**.)
 - **too few points** — not enough data to judge.
 
@@ -111,7 +111,7 @@ The Photometry page offers the same change when a catalog disagrees with the ser
 
 An ensemble of comps is only as good as its catalog magnitudes. If one comp's catalog magnitude is off, the whole ensemble shifts the target's level. SHOBS-P checks this: it compares the level your chosen comps give with the level from the comp(s) nearest the target's brightness, night by night.
 
-When they differ by more than 0.025 mag, you see a caution on the Output page (and in **Comp health…**):
+When they differ by more than 0.025 mag, you see a caution on the Output page (and in **Comp health…**; on a Transits night it is a plain note instead, see below):
 
 > ⚠ Ensemble zero point: the 4 comps in use put the target off the level the comp(s) nearest its brightness give (…) by more than 0.025 mag (…). Compare both sets in Use comps… before reporting.
 

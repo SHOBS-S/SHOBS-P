@@ -1,13 +1,14 @@
 """2.4.0 step 9b-data, GitHub #121 (John 4 Dec, WASP-43 b MOBS 6-7 Feb 2020):
 
 noise    one meaning of a noisy comp (photometry_core.comp_noisy), shared by Comp health's "SUSPECT: noisier than the
-         others tonight" and the comp survey; the survey judges noise BEFORE the colour tiers (comp_survey.noisy_names)
+         others tonight" and the comp survey; the survey judges noise BEFORE the colour tiers (comp_survey.noisiest_pick)
          and lets the least noisy back when fewer than 3 would be left.
 zp       the ensemble zero-point words name the comps far from the target's brightness and say brighter or fainter
          (they always said "much fainter"); on a Transits night the line is a plain note (depth and Tc are relative).
 color    a saved color term is used only on frames like the ones it was made on: never on mono frames, never from
-         another camera, Bayer pattern or binning."""
+         another camera or Bayer pattern."""
 import inspect
+from unittest import mock
 import os
 import sys
 import unittest
@@ -39,27 +40,37 @@ class TestNoisyComp(unittest.TestCase):
         self.assertFalse(core.comp_noisy(float("nan"), 0.008))
         self.assertFalse(core.comp_noisy(0.03, float("nan")))
 
-    def test_wasp43_faint_pair_left_out(self):
-        # the issue's night: S3/S4 at about half the target's SNR, the spares 6-10 mmag
-        sc = {"S1": 0.0090, "S2": 0.0060, "S3": 0.0215, "S4": 0.0225, "BMP362": 0.0062, "3768540": 0.0074,
-              "TYC13": 0.0079, "TYC153": 0.0077}
-        out = cs.noisy_names(sc, core.comp_noisy)
-        self.assertEqual(set(out), {"S3", "S4"})
-        sc_, ref = out["S3"]
-        self.assertAlmostEqual(sc_, 0.0215)
-        self.assertAlmostEqual(ref, float(np.median([0.0060, 0.0062, 0.0074, 0.0077])))
+    def test_wasp43_noisiest_pick(self):
+        # the issue's night: S3/S4 at about half the target's SNR against S1/S2
+        picks = {"S1": 0.0090, "S2": 0.0060, "S3": 0.0215, "S4": 0.0225}
+        name, sc, ref = cs.noisiest_pick(picks, core.comp_noisy)
+        self.assertEqual(name, "S4")
+        self.assertAlmostEqual(ref, 0.0090)   # median of the other three
+        picks.pop("S4")
+        picks["BMP362"] = 0.0062
+        self.assertEqual(cs.noisiest_pick(picks, core.comp_noisy)[0], "S3")
+        picks.pop("S3")
+        picks["3768540"] = 0.0074
+        self.assertIsNone(cs.noisiest_pick(picks, core.comp_noisy))
 
-    def test_let_back_to_three(self):
-        sc = {"a": 0.005, "b": 0.006, "c": 0.030, "d": 0.040}
-        out = cs.noisy_names(sc, core.comp_noisy)
-        self.assertEqual(set(out), {"d"})   # c, the least noisy, is let back so there are 3
+    def test_pair_not_judged(self):
+        self.assertIsNone(cs.noisiest_pick({"a": 0.005, "b": 0.05}, core.comp_noisy))
+        self.assertIsNone(cs.noisiest_pick({"a": 0.005, "b": 0.05, "c": float("nan")}, core.comp_noisy))
 
-    def test_unmeasured_not_judged_but_counted(self):
-        sc = {"a": 0.005, "b": 0.006, "x": float("nan"), "c": 0.030}
-        self.assertEqual(set(cs.noisy_names(sc, core.comp_noisy)), {"c"})
+    def test_equal_stars_rarely_called_noisy(self):
+        # Fable S2: 4 equally good 12 mmag stars, 16 frames each: the pick-against-the-others rule (Comp health's)
+        rng = np.random.default_rng(7)
+        hits = 0
+        for _ in range(2000):
+            sc = {k: float(np.std(rng.normal(0, 0.012, 16), ddof=1)) for k in "abcd"}
+            hits += cs.noisiest_pick(sc, core.comp_noisy, n_frames=16) is not None
+        self.assertLess(hits / 2000, 0.01)
 
-    def test_too_few_to_judge(self):
-        self.assertEqual(cs.noisy_names({"a": 0.05}, core.comp_noisy), {})
+    def test_wasp43_still_caught_with_the_margin(self):
+        picks = {"S1": 0.0090, "S2": 0.0060, "S3": 0.0215, "S4": 0.0225}
+        self.assertEqual(cs.noisiest_pick(picks, core.comp_noisy, n_frames=16)[0], "S4")
+        self.assertAlmostEqual(cs.noise_margin(16), 1.0 + 2.0 / (30 ** 0.5))
+        self.assertEqual(cs.noise_margin(None), 1.0)
 
     def test_comp_health_uses_the_shared_rule(self):
         src = inspect.getsource(core)
@@ -122,7 +133,8 @@ class TestSavedColorTerm(unittest.TestCase):
     def test_other_camera_pattern_binning(self):
         self.assertIn("made with ZWO", core.saved_color_for(self.SAVED, "QHY268C", "RGGB", 1)[1])
         self.assertIn("Bayer pattern", core.saved_color_for(self.SAVED, "ZWO ASI2600MC Duo", "GRBG", 1)[1])
-        self.assertIn("binning 1", core.saved_color_for(self.SAVED, "ZWO ASI2600MC Duo", "RGGB", 2)[1])
+        # N2: binning does not change a color term
+        self.assertIs(core.saved_color_for(self.SAVED, "ZWO ASI2600MC Duo", "RGGB", 2)[0], self.SAVED)
 
     def test_same_setup_used(self):
         got, why = core.saved_color_for(self.SAVED, "ZWO ASI2600MC Duo", "RGGB", "1")
@@ -139,21 +151,126 @@ class TestSavedColorTerm(unittest.TestCase):
 class TestAppWiring(unittest.TestCase):
     def test_suggest_judges_noise_before_colour(self):
         src = inspect.getsource(ca.App._suggest_comps)
-        self.assertIn("cs.noisy_names(", src)
-        self.assertIn("if name in noisy:", src)
-        self.assertLess(src.index("cs.noisy_names("), src.index("picks, relaxed = pick_all()"))
+        self.assertIn("cs.noisiest_pick(", src)
+        self.assertIn("if noise and name in noisy:", src)
+        # Fable M1: a faint target's narrow window emptied by noise does not open the wider (fainter) one
+        self.assertIn("survey_ok(g[0], noise=False)", src)
 
-    def test_report_says_noisy(self):
-        self.assertIn("so Comp health would call it SUSPECT", inspect.getsource(ca.App._survey_report))
-
-    def test_transits_zero_point_plain(self):
-        src = inspect.getsource(ca.App._log_zero_point_check)
-        self.assertIn('if transits:', src)
-        self.assertIn("A plain note: a transit's depth and Tc", src)
+    def test_check_star_never_noisy(self):
+        self.assertIn("or name in noisy_:", inspect.getsource(ca.App._best_check_star))
 
     def test_run_and_scan_filter_saved_term(self):
         self.assertIn("core.saved_color_for(", inspect.getsource(ca.App.run_photometry))
         self.assertIn("core.saved_color_for(", inspect.getsource(ca.App.scan_field))
+        self.assertIn("Color: not measured on monochrome frames", inspect.getsource(ca.App.run_photometry))
+        self.assertIn("saved = {}", inspect.getsource(ca.App._record_color_calibration))
+
+
+if HAVE_TK:
+    import test_240_s as S  # noqa: E402
+
+    @unittest.skipUnless(S.fits is not None, "needs astropy")
+    class TestNoiseInTheSurvey(unittest.TestCase):
+        """On test_240_s's made-up night (STEADY A-D, WOBBLY varies, PEAKY near the linear limit)."""
+        setUpClass = S.TestSurveyInTheApp.__dict__["setUpClass"]
+        tearDownClass = S.TestSurveyInTheApp.__dict__["tearDownClass"]
+        _setup = S.TestSurveyInTheApp._setup
+        _wait = S.TestSurveyInTheApp._wait
+
+        def _run(self, scatter, out=()):
+            app = self._setup(linear=1e9)   # PEAKY passes the linear test here: a fifth steady star ...
+            for _x, _y, st in app.chart_placed:   # ... but 0.55 redder than the target: the 0.6 colour tier only
+                if st["label"] == "PEAKY":
+                    st["mags"] = {"V": 12.0, "B": 13.15}
+            real = app._survey_view
+            seen = []
+
+            def view(*a, **k):
+                v = real(*a, **k)
+                sc = np.array(v["scatter"], dtype=float)
+                for n, val in scatter.items():
+                    if n in v["index"]:
+                        sc[v["index"][n]] = val
+                v = dict(v, scatter=sc, out=dict(v["out"]))
+                for n in out:
+                    v["out"][n] = "left out (test)"
+                seen.append(v)
+                return v
+            with mock.patch.object(app, "_survey_view", side_effect=view):
+                names = self._wait(app)
+            return app, names, seen[-1]
+
+        def test_noisy_star_left_out_and_slot_refilled(self):
+            # the WASP-43 b shape: the tight colour tier holds a noisy star; the wider tier's steady star replaces it
+            app, names, _v = self._run({"STEADY A": 0.004, "STEADY B": 0.004, "STEADY C": 0.0045,
+                                        "STEADY D": 0.030, "PEAKY": 0.005})
+            self.assertNotIn("STEADY D", names)
+            self.assertIn("PEAKY", names)
+            left = [t for t in self.lines if t.startswith("Left out by the comp survey")][-1]
+            self.assertIn("STEADY D (noisy: scatters 30.0 mmag tonight, over 1.5 × the other suggested comps'", left)
+            self.assertIn("so Comp health would call it SUSPECT", left)
+            self.assertNotEqual((app.suggested_check or ("",))[0], "STEADY D")   # Fable S3
+
+        def test_noisy_kept_when_three_would_not_be_left(self):
+            app, names, v = self._run({"STEADY A": 0.004, "STEADY B": 0.004, "STEADY C": 0.030},
+                                      out=("STEADY D", "PEAKY"))
+            self.assertEqual(set(names), {"STEADY A", "STEADY B", "STEADY C"})
+            self.assertIn("STEADY C (30.0 mmag, over 1.5 × the other comps' 4.0 mmag) is noisier than the other "
+                          "comps, but kept: without it fewer than three would be left", v["noise_note"])
+            said = [t for t in self.lines if t.startswith("Suggested comps")][-1]
+            self.assertIn("but kept: without it fewer than three would be left", said)
+
+        def test_steady_night_unchanged(self):
+            _app, names, v = self._run({"STEADY A": 0.004, "STEADY B": 0.0045, "STEADY C": 0.005,
+                                        "STEADY D": 0.0055, "PEAKY": 0.009})
+            self.assertEqual(set(names), {"STEADY A", "STEADY B", "STEADY C", "STEADY D"})
+            self.assertEqual(v["noise_note"], "")
+
+
+@unittest.skipUnless(HAVE_TK, "needs Tk")
+class TestZeroPointByMode(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import tempfile
+        ca.LOG_FILE = os.path.join(tempfile.gettempdir(), "shobs_p_test240_121.log")
+        cls.app = ca.App()
+        cls.app.update()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.app.destroy()
+
+    ZP = {"reference": ["A", "C"], "selection": ["A", "B", "C"], "warn": ["JD2458886"],
+          "nights": {"JD2458886": {"shift": 0.040}}, "text": ["JD2458886: … much …"]}
+
+    def _lines(self, mode):
+        app = self.app
+        app.set_mode(mode)
+        lines = []
+        with mock.patch.object(app, "_zero_point_check", return_value=self.ZP), \
+                mock.patch.object(app, "log", side_effect=lambda t, *a, **k: lines.append((t, k))):
+            app._log_zero_point_check()
+        return lines
+
+    def test_transits_plain(self):
+        (text, kw), = self._lines("transits")
+        self.assertFalse(text.lstrip().startswith("⚠"))
+        self.assertEqual(ca.App._msg_level(text), "note")
+        self.assertIn("put the target 0.040 mag fainter than the comp(s) nearest its brightness (A, C) do", text)
+        self.assertIn("so this changes neither", text)
+        self.assertTrue(kw.get("keep_status"))
+        with mock.patch.object(self.app, "_zero_point_check", return_value=self.ZP):
+            self.app.observations = [object()]
+            self.app.active_comps = ["A", "B", "C"]
+            try:
+                self.assertEqual(self.app._zero_point_cautions(), [])
+            finally:
+                self.app.observations = []
+                self.app.active_comps = []
+
+    def test_variables_still_a_finding(self):
+        (text, _kw), = self._lines("variables")
+        self.assertTrue(text.startswith("⚠ Ensemble zero point, "))
 
 
 if __name__ == "__main__":

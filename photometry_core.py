@@ -10328,6 +10328,7 @@ def archive_answer_problem(body, status: int | None = None, service: str = "Gaia
 # found by eye at 2.06x) has excess chi2nu 2.78; at 2.5 that night has 10 Suspects of 693 usable stars (2 by 3x).
 # 2.4.0 fit-in F4 (#115): checked again on both nights with the error floor in; 2.5 stands (see SCAN_FLAT_FLOOR_MAG).
 SUSPECT_FACTOR = 3.0
+SUSPECT_EXCESS_CHI2 = 2.5
 
 # 2.4.0 (#121, John 4 Dec): ONE meaning of a noisy comp, shared by Comp health ("SUSPECT: noisier than the others
 # tonight") and the comp survey (a star that would earn that verdict is not suggested while steadier stars are
@@ -10340,7 +10341,6 @@ def comp_noisy(scatter: float, others: float, factor: float = COMP_NOISY_FACTOR,
                floor: float = COMP_NOISY_FLOOR) -> bool:
     """True when a comp scattering `scatter` (mag) is noisy beside comps whose typical scatter is `others`."""
     return (math.isfinite(scatter) and math.isfinite(others) and scatter > floor and scatter > factor * others)
-SUSPECT_EXCESS_CHI2 = 2.5
 CHI2_TERM_CAP = 25.0   # one point adds at most 5 sigma squared to chi2 (a cosmic ray or hot pixel stays one point)
 
 
@@ -11145,9 +11145,9 @@ def saved_color_for(saved: dict | None, camera: str = "", pattern: str = "", bin
     """2.4.0 (#121, John 4 Dec): the saved color term only where it was made: (saved or None, why not). Never on
     frames that carry no color (a mono sensor: one channel, so every star has the same instrumental color and
     a slope times zero is just the comps' catalog color, not a measurement; WASP-43 b MOBS 6-7 Feb 2020 was
-    "calibrated" with a term saved from John's ASI2600MC). Never from another camera (INSTRUME), another Bayer
-    pattern, or another binning when the saved file names them; an older file that names none of them is used as
-    before on color frames."""
+    "calibrated" with a term saved from John's ASI2600MC). Never from another camera (INSTRUME) or another Bayer
+    pattern when the saved file names them; an older file that names neither is used as before on color frames.
+    (Binning does not change a color term: not judged. `binning` is kept for the callers.)"""
     if not saved:
         return None, ""
     pat = str(pattern or "")
@@ -11159,12 +11159,6 @@ def saved_color_for(saved: dict | None, camera: str = "", pattern: str = "", bin
     pat_s = str(saved.get("pattern") or "")
     if pat_s and pat and pat_s != pat:
         return None, f"it was made with Bayer pattern {pat_s}, these frames use {pat}"
-    try:
-        b_s, b = int(saved.get("binning") or 0), int(binning or 0)
-    except (TypeError, ValueError):
-        b_s = b = 0
-    if b_s and b and b_s != b:
-        return None, f"it was made at binning {b_s}, these frames are binned {b}"
     return saved, ""
 
 
