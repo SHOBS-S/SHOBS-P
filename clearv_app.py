@@ -19682,12 +19682,17 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self._survey_rejected = rej_
             return {n_: sc_of(n_) for n_ in names_ if n_ not in picked}
 
+        # Fable r4 S1: a loaded series' comps are judged beside the other picks only, in every pass
+        series_names = ({getattr(self, f"{r_}_name").get().strip() for r_ in COMP_ROLES} - {""}
+                        if self.observations else set())
+
         def worst_of(picks_, series_=()):
             picked = {n_ for n_, _dm in picks_}
             # Fable r3 N2 / S2: a pick already kept on purpose is skipped (others still judged); a loaded series'
             # comps are judged only beside the other picks, never pushed out by the spares
             return cs.noisiest_pick({n_: sc_of(n_) for n_ in picked}, core.comp_noisy, n_frames=n_read,
-                                    spares=spares_for(picked), skip=set(noise_kept), own_only=set(series_))
+                                    spares=spares_for(picked), skip=set(noise_kept),
+                                    own_only=set(series_) | series_names)
 
         def noise_pass(picks_, relaxed_):
             for _round in range(len(cands)):
@@ -19752,7 +19757,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     break
                 # Fable r3 N1/N3: everything the try changes is put back when it is abandoned
                 before_try = (dict(noisy), set(self._survey_rejected), self._survey_set_err,
-                              list(getattr(self, "_survey_series_failed", [])))
+                              list(getattr(self, "_survey_series_failed", [])), dict(noise_kept))
                 noisy[w_[0]] = w_[1:] + (noise_factor,)
                 p0, _r0 = noise_pass(*pick_all())
                 again = self._survey_final_picks(p0, survey, choose, cands, inside, seq_names, t_bv,
@@ -19760,6 +19765,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 if len(again[0]) < min(cs.NOISY_MIN_COMPS, len(picks)):
                     noisy.clear()
                     noisy.update(before_try[0])
+                    noise_kept.clear()
+                    noise_kept.update(before_try[4])
                     noise_kept[w_[0]] = w_[1:] + (noise_factor,)
                     (self._survey_rejected, self._survey_set_err,
                      self._survey_series_failed) = before_try[1], before_try[2], before_try[3]

@@ -263,6 +263,30 @@ if HAVE_TK:
             self.assertIn("PEAKY", names)
             self.assertNotIn("STEADY D", names)
 
+        def test_series_comp_not_pushed_out_by_spares(self):
+            # Fable r4 S1: a loaded series' comp is judged beside the other picks only (the series is the record)
+            app = self.app
+            role = ca.COMP_ROLES[0]
+            box = getattr(app, f"{role}_name")
+            old_obs = list(app.observations)
+            real_setup = self._setup
+
+            def setup(**kw):
+                a = real_setup(observations=[object()], **kw)
+                box.set("STEADY C")
+                return a
+            self._setup = setup
+            try:
+                # every pick looks normal beside the others, all noisy beside the spare; C is the worst of them
+                _app, names, _v = self._run({"STEADY A": 0.019, "STEADY B": 0.020, "STEADY C": 0.022,
+                                             "STEADY D": 0.020, "PEAKY": 0.005})
+            finally:
+                self._setup = real_setup
+                box.set("")
+                app.observations = old_obs
+            self.assertIn("STEADY C", names)   # without the protection C (the worst) would go first
+            self.assertIn("PEAKY", names)
+
         def test_steady_night_unchanged(self):
             _app, names, v = self._run({"STEADY A": 0.004, "STEADY B": 0.0045, "STEADY C": 0.005,
                                         "STEADY D": 0.0055, "PEAKY": 0.009})

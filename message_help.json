@@ -1714,7 +1714,7 @@
    "section": "Photometry",
    "patterns": [
     "Left out by the comp survey: … (noisy: scatters … mmag tonight, over … × the other suggested comps' … mmag)",
-    "… the steadier spare stars' … mmag (lower quartile of …)"
+    "Left out by the comp survey: … (noisy: scatters … mmag tonight, over … × the steadier spare stars' … mmag (…))"
    ],
    "todo": "Nothing. Steadier stars are suggested instead, even from the wider colour band."
   },
