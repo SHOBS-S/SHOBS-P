@@ -719,6 +719,34 @@ def variable_flags_slow(scatter, inst, factor: float = VARIABLE_FACTOR, window: 
     return out
 
 
+NOISY_SET = 4          # #121: a candidate is judged noisy beside the median of the steadiest 4 it could join
+NOISY_MIN_COMPS = 3    # ... and the steadiest noisy ones are let back when fewer than 3 would be left
+
+
+def noisy_names(scatter_of: dict, noisy, set_size: int = NOISY_SET, min_left: int = NOISY_MIN_COMPS) -> dict:
+    """2.4.0 (#121, John 4 Dec): which of the eligible candidates ({name: survey scatter in mag}; NaN not judged)
+    are too noisy to suggest. noisy(sc, ref) -> bool is the shared test (photometry_core.comp_noisy, the one Comp
+    health uses for "SUSPECT: noisier than the others tonight"); ref = the median scatter of the steadiest
+    `set_size` candidates, i.e. the set a noisy star would sit in. So noise is judged BEFORE colour: on WASP-43 b
+    (MOBS, B-V 1.33) the tight-colour tier held two faint, well colour-matched stars at half the target's SNR that
+    filled S3/S4 ahead of steadier bluer stars, and Comp health then called both SUSPECT. When fewer than
+    `min_left` would be left, the least noisy are let back until there are (or none is left).
+    Returns {name: (scatter, ref)} for the stars left out."""
+    vals = sorted((float(v), n) for n, v in scatter_of.items() if v is not None and math.isfinite(float(v)))
+    if len(vals) < 2:
+        return {}
+    ref = float(np.median([v for v, _n in vals[:max(1, set_size)]]))
+    out = {n: (v, ref) for v, n in vals if noisy(v, ref)}
+    kept = len(scatter_of) - len(out)
+    for v, n in vals:   # steadiest noisy first
+        if kept >= min_left:
+            break
+        if n in out:
+            del out[n]
+            kept += 1
+    return out
+
+
 def rank_key(base: float, scatter: float, ref_scatter: float, step: float = float("nan"), dist_frac: float = 0.0,
              flip: bool = False, use_step: bool = False) -> float:
     """Lower is better. The night's own scatter first (relative to the survivors' median), then the catalog score

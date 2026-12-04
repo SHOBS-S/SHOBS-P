@@ -7952,13 +7952,28 @@ def ensemble_zero_point_check(observations: list[Obs], selection: list[str], com
     if not out["nights"]:
         return None
     ref_text = ", ".join(f"{n} (V {cat(n):.2f}{'' if n in sel else ', not in use'})" for n in ref)
+    # #121 (John 4 Dec, WASP-43 b): name the comps that are NOT at the target's level, and say whether they are
+    # brighter or fainter (the old words always said "much fainter", also when the comp that moved it was brighter)
+    far = [n for n in sel if n not in ref]
+    far_b = [n for n in far if cat(n) < anchor]
+    far_f = [n for n in far if cat(n) > anchor]
+    parts = []
+    if far_b:
+        parts.append(", ".join(far_b) + (" is" if len(far_b) == 1 else " are") + f" more than {near:g} mag brighter")
+    if far_f:
+        parts.append(", ".join(far_f) + (" is" if len(far_f) == 1 else " are") + f" more than {near:g} mag fainter")
+    why = (" and ".join(parts) + " than the target" if anchor == target else
+           " and ".join(parts) + " than the comp nearest the target in brightness") if parts else ""
     for night in sorted(out["warn"]):
         r = out["nights"][night]
         out["text"].append(
             f"{night}: the {len(sel)} chosen comps put the target at {r['level_sel']:.3f} (σ {r['sigma_sel']:.3f}); "
             f"the comp(s) nearest its brightness, {ref_text}, at {r['level_ref']:.3f} (σ {r['sigma_ref']:.3f}): "
-            f"{r['shift']:+.3f} mag apart. Comps much fainter than the target can shift the zero point (color, "
-            "linearity, sky); compare both sets in Use comps… before reporting.")
+            f"{r['shift']:+.3f} mag apart. "
+            + (f"In the chosen set {why}; comps far from the target's brightness can shift the zero point "
+               if why else "Comps far from the target's brightness can shift the zero point ")
+            + "(color, linearity, sky); compare both sets in Use comps… before reporting.")
+    out["far_brighter"], out["far_fainter"] = far_b, far_f
     return out
 
 
@@ -10313,6 +10328,18 @@ def archive_answer_problem(body, status: int | None = None, service: str = "Gaia
 # found by eye at 2.06x) has excess chi2nu 2.78; at 2.5 that night has 10 Suspects of 693 usable stars (2 by 3x).
 # 2.4.0 fit-in F4 (#115): checked again on both nights with the error floor in; 2.5 stands (see SCAN_FLAT_FLOOR_MAG).
 SUSPECT_FACTOR = 3.0
+
+# 2.4.0 (#121, John 4 Dec): ONE meaning of a noisy comp, shared by Comp health ("SUSPECT: noisier than the others
+# tonight") and the comp survey (a star that would earn that verdict is not suggested while steadier stars are
+# there): its scatter is over COMP_NOISY_FLOOR and over COMP_NOISY_FACTOR x the other comps' typical scatter.
+COMP_NOISY_FACTOR = 1.5
+COMP_NOISY_FLOOR = 0.01
+
+
+def comp_noisy(scatter: float, others: float, factor: float = COMP_NOISY_FACTOR,
+               floor: float = COMP_NOISY_FLOOR) -> bool:
+    """True when a comp scattering `scatter` (mag) is noisy beside comps whose typical scatter is `others`."""
+    return (math.isfinite(scatter) and math.isfinite(others) and scatter > floor and scatter > factor * others)
 SUSPECT_EXCESS_CHI2 = 2.5
 CHI2_TERM_CAP = 25.0   # one point adds at most 5 sigma squared to chi2 (a cosmic ray or hot pixel stays one point)
 
@@ -11112,6 +11139,33 @@ def load_color_calibration(path: str = COLOR_CAL_FILE) -> dict | None:
         return data if isinstance(data, dict) and (data.get("bv") or data.get("vr")) else None
     except (OSError, ValueError):
         return None
+
+
+def saved_color_for(saved: dict | None, camera: str = "", pattern: str = "", binning=None) -> tuple:
+    """2.4.0 (#121, John 4 Dec): the saved color term only where it was made: (saved or None, why not). Never on
+    frames that carry no color (a mono sensor: one channel, so every star has the same instrumental color and
+    a slope times zero is just the comps' catalog color, not a measurement; WASP-43 b MOBS 6-7 Feb 2020 was
+    "calibrated" with a term saved from John's ASI2600MC). Never from another camera (INSTRUME), another Bayer
+    pattern, or another binning when the saved file names them; an older file that names none of them is used as
+    before on color frames."""
+    if not saved:
+        return None, ""
+    pat = str(pattern or "")
+    if pat == MONO or _SENSOR.get("mono"):
+        return None, "these frames are monochrome (one channel), so there is no color to calibrate"
+    cam_s, cam = str(saved.get("camera") or ""), str(camera or "")
+    if cam_s and cam and cam_s != cam:
+        return None, f"it was made with {cam_s}, these frames are {cam}"
+    pat_s = str(saved.get("pattern") or "")
+    if pat_s and pat and pat_s != pat:
+        return None, f"it was made with Bayer pattern {pat_s}, these frames use {pat}"
+    try:
+        b_s, b = int(saved.get("binning") or 0), int(binning or 0)
+    except (TypeError, ValueError):
+        b_s = b = 0
+    if b_s and b and b_s != b:
+        return None, f"it was made at binning {b_s}, these frames are binned {b}"
+    return saved, ""
 
 
 def save_color_calibration(cal: dict, path: str = COLOR_CAL_FILE) -> None:
@@ -12824,7 +12878,7 @@ def comp_health(observations: list[Obs], names: list[str], check_name: str = "",
                 elif (math.isfinite(st) and abs(st) > 0.015 and abs(st) > 3.0 * sc_seg
                       and abs(st) > 2.0 * typical_step):
                     s["verdict"] = f"SUSPECT: jumps {st:+.3f} at the flip"
-                elif others and sc > 0.01 and sc > 1.5 * float(np.median(others)):
+                elif others and comp_noisy(sc, float(np.median(others))):
                     s["verdict"] = "SUSPECT: noisier than the others tonight"
                 else:
                     s["verdict"] = "steady tonight (one night)"

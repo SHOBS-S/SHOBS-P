@@ -19597,6 +19597,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if survey["out"].get(name) and name not in own_back:
                 self._survey_rejected.add(name)
                 return False
+            if name in noisy:   # #121: noise is judged before colour
+                self._survey_rejected.add(name)
+                return False
             return True
 
         def ranked(got):
@@ -19649,6 +19652,17 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 picks_ += got
             return picks_, relaxed_
 
+        # 2.4.0 (#121, John 4 Dec): a star that Comp health would call "noisier than the others tonight" is not
+        # suggested while steadier stars of the right brightness are there, whatever its colour tier (the colour
+        # tiers only order the steady ones). Judged among every star a tier could use (inside, 0.6 colour gate).
+        noisy = {}
+        if survey is not None:
+            rej0 = set(self._survey_rejected)
+            elig = [n for n, _dm in choose([c for c in cands if c[0] in inside], 0.6)]
+            self._survey_rejected = rej0
+            noisy = cs.noisy_names({n: (survey["scatter"][survey["index"][n]] if n in survey["index"]
+                                        else float("nan")) for n in elig}, core.comp_noisy)
+        self._survey_noisy = dict(noisy)
         picks, relaxed = pick_all()
         # step 6c-2 (Fable M1/S1), step 6d (John 20 Nov, S2 option A): fewer than 3 comps after every gate because
         # stars jump at the flip on their own: let the steadiest of those back (smallest |own step|, then the
@@ -20591,6 +20605,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     out[name] = (f"raw peak up to {pk:,.0f} ADU on the sharpest frames "
                                  + (f"(over the linear limit {lin:,.0f} on {over} of {survey['frames']})" if over
                                     else f"(within 10 % of the linear limit {lin:,.0f})"))
+        picked = {n for n, _d in picks}
+        for name, (sc_, ref_) in (getattr(self, "_survey_noisy", None) or {}).items():
+            # #121: left out for noise before colour (the words say what Comp health would have said)
+            if name not in out and name not in picked and (inside is None or name in inside):
+                out[name] = (f"noisy: scatters {cs.mmag(sc_)} tonight, over {core.COMP_NOISY_FACTOR:g} × the "
+                             f"steadiest comps' {cs.mmag(ref_)}, so Comp health would call it SUSPECT")
         rejected = getattr(self, "_survey_rejected", set())
         said_key = (id(survey), lin, tuple(n for n, _d in picks))
         if getattr(self, "_survey_said", None) == said_key:
@@ -21275,6 +21295,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         if value is not None:
                             cat_color[key][k] = value
         saved_cal = core.load_color_calibration() if color else None
+        # #121: the saved term only where it was made (not mono, same camera/pattern/binning)
+        saved_cal = core.saved_color_for(saved_cal, (self.preview_header or {}).get("INSTRUME", ""),
+                                         self.pattern.get(), self.binning.get())[0]
         # Catalog magnitudes for the scan stars that sit on a labeled (non-variable) chart star: the ensemble zero
         # point that puts the whole scan on the catalog's scale (2.2).
         cat_mag = np.full(n_xy, np.nan)
@@ -22263,6 +22286,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # Color calibration: labeled chart stars with catalog colors, measured on a sample of frames.
         cal_stars = []
         saved_cal = core.load_color_calibration() if measure_color else None
+        saved_had = bool(saved_cal)
+        # #121 (John 4 Dec): the saved term only on frames like the ones it was made on (same camera, pattern,
+        # binning), never on mono frames (no color)
+        saved_cal, saved_why = core.saved_color_for(saved_cal, (self.preview_header or {}).get("INSTRUME", ""),
+                                                    self.pattern.get(), self.binning.get())
         if measure_color and self.chart_placed:
             for x, y, star in core.color_calibration_stars(self.chart_placed, self.target_xy, radius, sky_out, ref_shape):
                 cx, cy, moved = core.recenter(self.preview, x, y, radius)
@@ -22277,7 +22305,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 and (saved_cal is None or cat_bv is None):
             reasons = [f"only {n_cal_found} labeled stars have catalog B and V (5 are needed for a field fit)"]
             if saved_cal is None:
-                reasons.append("no color term has been saved from an earlier night")
+                reasons.append(f"the saved color term does not fit these frames ({saved_why})" if saved_had and saved_why
+                               else "no color term has been saved from an earlier night")
             if cat_bv is None:
                 reasons.append("the comps' catalog colors are unknown (no catalog lists B and V for them, or the image is not solved)")
             if not ask_no(
@@ -22481,15 +22510,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self.log(f"Color calibration: only {n_cal_found} usable labeled stars with catalog B and V "
                          "(5 needed) for a field fit.")
             if not cal_stars and saved_cal:
-                camera = (self.preview_header or {}).get("INSTRUME", "")
-                note = ""
-                if saved_cal.get("camera") and camera and saved_cal["camera"] != camera:
-                    note = (f"⚠ Color: the saved color term was made with {saved_cal['camera']}, these frames are "
-                            f"{camera}; it may not fit them. A field fit tonight (more comps with colors) replaces it.")
+                # #121: a saved term from another camera / pattern / binning is no longer used at all (the old
+                # "⚠ may not fit them" line is gone with it)
                 self.log(f"Color: no field fit tonight; the color term saved {saved_cal.get('date', '')[:10]} "
                          f"({saved_cal.get('star', '')}) will be used with the comps' catalog colors.")
-                if note:   # 2.3.6 (audit fix, m400): its own ⚠ line, no "Careful:"
-                    self.log(note)
+            elif saved_had and saved_why:
+                self.log(f"Color: the saved color term is not used on this run: {saved_why}.")
         self.spare_marks = [(sp.x, sp.y, sp.name) for sp in spares]
         if spares:
             def spare_words(sp):
@@ -30352,8 +30378,19 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         zp = self._zero_point_check()
         if not zp:
             return
+        transits = self.mode_key == "transits"
         for night_key, line in zip(sorted(zp["warn"]), zp["text"]):
             if night is None or night_key == night:
+                if transits:
+                    # #121 ("so what", John 4 Dec): on a Transits night the depth and Tc are relative, so the level
+                    # the comps put the target at changes neither: a plain note, no ⚠, no Findings panel
+                    sh = zp["nights"][night_key]["shift"]
+                    self.log(self.label_nights(
+                        f"{night_key}: the {len(zp['selection'])} chosen comps put the target "
+                        f"{abs(sh):.3f} mag {'fainter' if sh > 0 else 'brighter'} than the comp(s) nearest its "
+                        f"brightness ({', '.join(zp['reference'])}) do. A plain note: a transit's depth and Tc are "
+                        "measured relative to the night's own level, so this changes neither."), keep_status=True)
+                    continue
                 # (sheet row m621 asked for a plain Log copy: not done. This ⚠ line is the run's finding: it is what
                 # lists the caution in the Findings panel and opens it after the run, _run_summary.)
                 self.log("⚠ Ensemble zero point, " + self.label_nights(line))

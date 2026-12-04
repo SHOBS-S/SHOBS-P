@@ -45,7 +45,7 @@ Click a row in the table to highlight that star's curve.
 - **over the linear limit in 12 of 99 frames (left out of those nights)** — the star's brightest raw pixel reached the linear limit, where the camera's response bends, so it is not called steady whatever its scatter (from 2.4.0). A comp over the limit in any frame of a night is left out of that whole night (chapter 8). Without a linear limit set, the verdict reads **over the saturation level in …**. A SUSPECT verdict follows after a semicolon when the star also drifts or jumps.
 - **SUSPECT: drifts night to night** — its level moves between nights more than the others'. Replace it.
 - **SUSPECT: jumps … at the flip** — it changes at the meridian flip while the others do not. Often a flat-field problem at its position on one side of the pier.
-- **SUSPECT: noisier than the others tonight** — perhaps a faint star, a close neighbor, or a bad pixel.
+- **SUSPECT: noisier than the others tonight** — scatter over 10 mmag and over 1.5 × the other comps' typical scatter: perhaps a faint star, a close neighbor, or a bad pixel. From 2.4.0 the comp survey uses the same test before it suggests S1–S4 (chapter 8), so Use suggested comps no longer loads a star that gets this verdict for noise.
 - **pair drifts; add a 3rd star to tell which** — with only two stars, SHOBS-P can see that they disagree but not which one is at fault. Add a spare or a third comp. (On one night the same pair reads **one night; steady pair** or **one night; pair jumps at the flip, add a 3rd star to tell which**.)
 - **too few points** — not enough data to judge.
 
@@ -114,6 +114,10 @@ An ensemble of comps is only as good as its catalog magnitudes. If one comp's ca
 When they differ by more than 0.025 mag, you see a caution on the Output page (and in **Comp health…**):
 
 > ⚠ Ensemble zero point: the 4 comps in use put the target off the level the comp(s) nearest its brightness give (…) by more than 0.025 mag (…). Compare both sets in Use comps… before reporting.
+
+The Log line names the comps that are far from the target's brightness and says which way, for example *In the chosen set 000-BMP-362 is more than 1 mag brighter than the target; comps far from the target's brightness can shift the zero point …* (before 2.4.0 it always said *Comps much fainter than the target*, even when the comp that moved the level was brighter).
+
+**On a Transits night** this is a plain Log note, with no ⚠ and no Findings panel (from 2.4.0, GitHub #121): *… the 3 chosen comps put the target 0.040 mag fainter than the comp(s) nearest its brightness (…) do. A plain note: a transit's depth and Tc are measured relative to the night's own level, so this changes neither.*
 
 What to do:
 

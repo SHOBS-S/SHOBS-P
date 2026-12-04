@@ -1713,6 +1713,20 @@
   {
    "section": "Photometry",
    "patterns": [
+    "Left out by the comp survey: … (noisy: scatters … mmag tonight, over 1.5 × the steadiest comps' … mmag, so Comp health would call it SUSPECT)"
+   ],
+   "todo": "Nothing. Steadier stars are suggested instead, even from the wider colour band."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "…: the … chosen comps put the target … mag fainter (or brighter) than the comp(s) nearest its brightness (…) do. A plain note: a transit's depth and Tc are measured relative to the night's own level, so this changes neither."
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
     "Left out by the comp survey: … (jumps … ppt at the meridian flip on its own (the target against it alone; a comp should stay within ±10 ppt on both pier sides))"
    ],
    "todo": "Nothing. A set with such a star would rest on another star jumping the other way."
@@ -2282,9 +2296,12 @@
   {
    "section": "Photometry",
    "patterns": [
-    "Color: the saved color term was made with …, these frames are …"
+    "Color: the saved color term is not used on this run: these frames are monochrome (one channel), so there is no color to calibrate.",
+    "… it was made with …, these frames are …",
+    "… Bayer pattern …",
+    "Color: the saved color term was made with …"
    ],
-   "todo": "Trust the colors less, or get a field fit (more comps with colors)."
+   "todo": "Nothing. For real colors on these frames, get a field fit (more comps with catalog colors) on a color camera."
   },
   {
    "section": "Photometry",
