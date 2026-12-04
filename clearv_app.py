@@ -20100,7 +20100,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             else:
                 s_in = core.sky_inner_radius(rr, fwhm) if math.isfinite(fwhm) else max(si, rr + 3.0)
                 rings[rr] = (s_in, float(math.ceil(math.sqrt(s_in ** 2 + 4.0 * rr ** 2))))
-        cache = self._survey_cache = {"key": key, "state": "loading", "result": None,
+        # #121: the first pass's plan goes by the FILE's pixels (what is read from disk), not the binned preview's
+        try:
+            hdr_ = self.preview_header or {}
+            frame_px = int(hdr_.get("NAXIS1", 0)) * int(hdr_.get("NAXIS2", 0))
+        except (TypeError, ValueError):
+            frame_px = 0
+        if frame_px <= 0 and self.preview is not None:
+            frame_px = int(self.preview.size) * max(int(binning or 1), 1) ** 2
+        cache = self._survey_cache = {"key": key, "state": "loading", "result": None, "frame_px": frame_px,
                                       "aperture_at_start": (r, si, so), "stars": stars}
         cache["tok"] = self.busy_begin("Choosing comps from the night's frames…")   # step 6 nit a
         base_model = None
@@ -20132,6 +20140,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         alive = lambda: getattr(self, "_survey_cache", None) is cache
         r_near = min(radii, key=lambda v: abs(v - r_now))
         transits = self.mode_key == "transits"   # re-review nit: the flip pass only where the target's step is used
+        frame_px = int(cache.get("frame_px") or 0)   # #121: for the first pass's plan
 
         def work():
             out = {"radii": list(radii), "rings": dict(rings), "frames": {}, "of": n, "failed": 0, "error": ""}
@@ -20227,7 +20236,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                             out["failed"] += 1
                             log_to_file(f"Comp survey: {os.path.basename(path)} skipped ({type(exc).__name__}: {exc}).")
 
-                first = cs.sample_indices(n)
+                # #121: small frames (MicroObservatory) are read every one while the night fits the pixel budget
+                first = cs.sample_indices(n, *cs.first_pass_plan(n, frame_px))
                 if ref_path in lights and lights.index(ref_path) not in first:
                     first = sorted(set(first) | {lights.index(ref_path)})
                 read(first, "first pass")

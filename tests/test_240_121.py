@@ -106,6 +106,14 @@ class TestNoisyComp(unittest.TestCase):
         self.assertIn(cs.noisiest_pick(picks, core.comp_noisy, n_frames=16, spares=spares)[0], {"S3", "S4"})
         self.assertEqual(cs.noise_margin(None), 1.0)
 
+    def test_small_frames_read_every_light(self):
+        # MOBS: 65 frames of 650 x 500 are read in full; John's 26 MP frames keep every 10th (at most 24)
+        self.assertEqual(cs.first_pass_plan(65, 650 * 500), (1, 65))
+        self.assertEqual(len(cs.sample_indices(65, *cs.first_pass_plan(65, 650 * 500))), 65)
+        self.assertEqual(cs.first_pass_plan(232, 6248 * 4176), (cs.SURVEY_EVERY, cs.SURVEY_MAX))
+        self.assertEqual(len(cs.sample_indices(232, *cs.first_pass_plan(232, 6248 * 4176))), 24)
+        self.assertEqual(cs.first_pass_plan(65, 0), (cs.SURVEY_EVERY, cs.SURVEY_MAX))   # unknown size: as before
+
     def test_comp_health_uses_the_shared_rule(self):
         src = inspect.getsource(core)
         self.assertIn('elif others and comp_noisy(sc, float(np.median(others))):', src)

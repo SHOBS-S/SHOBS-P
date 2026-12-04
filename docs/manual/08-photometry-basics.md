@@ -412,7 +412,7 @@ page, then the frames either side of the two sharpest ones read (so the night's 
 night with a meridian flip enough frames on each side of it, including the frames where it happened. Each is
 calibrated with your masters and lined up like the run itself. Measured on John's 14″ RC with the ASI2600MC
 (WASP-49 b, 19 Nov 2026): 36 of the night's 232 frames of 6248 × 4176 px in about 40 seconds, read from his data
-drive. Small frames (MicroObservatory) take a few seconds.
+drive. Small frames are read **every one** (from 2.4.0, GitHub #121) as long as the whole night is no more pixels than 24 frames of 26 MP: a MicroObservatory night (65 frames of 650 × 500) is read in full in a few seconds, so the survey's scatter is the whole night's, as Comp health measures it. (On 16 of WASP-43 b's 65 frames a faint comp measured 17 mmag; on all 65, 24 mmag.)
 
 **What each candidate must pass** (a star that fails any of these is never suggested, however good it looks
 otherwise):

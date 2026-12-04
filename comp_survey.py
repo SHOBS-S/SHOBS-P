@@ -60,6 +60,24 @@ APERTURE_MIN_STARS = 3     # #61: judged on at least 3 stars like the target ...
 APERTURE_MIN_FRAMES = 12   # ... on at least 12 frames, else a note only
 
 
+SURVEY_PIXEL_BUDGET = SURVEY_MAX * 26_000_000   # #121: what the first pass may read, in pixels (24 frames of 26 MP)
+
+
+def first_pass_plan(n: int, frame_pixels: int) -> tuple[int, int]:
+    """#121 (John 4 Dec, WASP-43 b MOBS): (every, cap) for sample_indices. Big frames keep about every 10th light
+    (at most 24); small frames are read EVERY light while the whole night fits the same pixel budget (a 650 x 500
+    MicroObservatory frame is 1/80 of a 26 MP one). On 16 of 65 MOBS frames the survey measured WASP-43 b's faint
+    comp 264128 at 17 mmag; on all 65, 24 mmag, as Comp health found (25.2): a scatter from 16 frames is too
+    uncertain (about 18 %) to tell a noisy comp from a steady one at 1.8 x."""
+    try:
+        px = int(frame_pixels)
+    except (TypeError, ValueError):
+        px = 0
+    if n > 0 and px > 0 and n * px <= SURVEY_PIXEL_BUDGET:
+        return 1, n
+    return SURVEY_EVERY, SURVEY_MAX
+
+
 def sample_indices(n: int, every: int = SURVEY_EVERY, cap: int = SURVEY_MAX) -> list[int]:
     """The first pass: about every `every`-th of n lights (at least SURVEY_MIN), always the first and the last, at most
     `cap` frames."""
