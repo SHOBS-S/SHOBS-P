@@ -19625,8 +19625,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             keyed.sort()
             return [(name, dm) for _k, name, dm in keyed]
 
-        def choose(pool, max_dbv):
+        def choose(pool, max_dbv, any_colour=False):
             kw = dict(target_bv=t_bv, max_dbv=max_dbv, color_weight=2.0, count=40)
+            if any_colour:
+                # #121 (John 4 Dec): the steady stars of any colour, a little further on the bright side, ranked by
+                # the night's scatter (ranked); for the noise reference and the last-resort fill only
+                kw.update(target_bv=None, max_dbv=99.0, count=200)
+                win = (-2.0 - cs.LAST_RESORT_REACH, 0.3) if faint else (-1.0 - cs.LAST_RESORT_REACH, 1.0)
+                return ranked([g for g in core.suggest_comps_near(t_inst, pool, aim=-1.0 if faint else 0.0,
+                                                                  window=win, **kw)
+                               if linear_ok(g[0]) and survey_ok(g[0])])
             if faint:
                 # #121 (Fable M1): the wide window is used only when the narrow one has no star at all; a narrow
                 # window emptied by the noise test does not open the fainter stars (the next colour tier fills in)
@@ -19645,6 +19653,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # (no pool lets a star nearer the edge back in; the field gets fewer suggestions instead, and the log says so).
         seq_names = {self._cat_name(st) for _x, _y, st in stars if st.get("seq")}
         inside = {c[0] for c in cands if edge_px.get(c[0], 0.0) >= safe_edge}
+        any_colour_used = set()   # #121: stars of the last-resort fill in the latest pick_all
+
         def pick_all():
             relaxed_, picks_ = set(), []
             for pool_names, gate in ((seq_names & inside, 0.3), (inside, 0.3), (inside, 0.6)):
@@ -19657,6 +19667,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 got = choose(pool, gate)[:4 - len(picks_)]
                 if gate > 0.3:
                     relaxed_.update(n for n, _dm in got)
+                picks_ += got
+            any_colour_used.clear()
+            if len(picks_) < 4 and noisy and survey is not None:
+                # #121 (John 4 Dec): slots the noise test emptied, with nothing steady left in the colour bands, are
+                # filled from the steadiest stars of any colour (a little further on the bright side); said per S line
+                have = {n for n, _dm in picks_}
+                got = choose([c for c in cands if c[0] in inside and c[0] not in have], 99.0,
+                             any_colour=True)[:4 - len(picks_)]
+                any_colour_used.update(n for n, _dm in got)
+                relaxed_.update(n for n, _dm in got)
                 picks_ += got
             return picks_, relaxed_
 
@@ -19677,8 +19697,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return float(survey["scatter"][j_]) if j_ is not None else float("nan")
 
         def spares_for(picked):
+            # #121 (John 4 Dec, WASP-43 b): every steady star of about the target's brightness, of ANY colour (the
+            # stars Comp health measures as spares); for a very red target the colour-matched ones are faint too
             rej_ = set(self._survey_rejected)
-            names_ = [n_ for n_, _dm in choose([c for c in cands if c[0] in inside], 0.6)]
+            names_ = [n_ for n_, _dm in choose([c for c in cands if c[0] in inside], 99.0, any_colour=True)]
             self._survey_rejected = rej_
             return {n_: sc_of(n_) for n_ in names_ if n_ not in picked}
 
@@ -19747,7 +19769,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             own_back.intersection_update(n for n, _dm in picks)
             self._survey_rejected = set(rejected_before) - own_back
         picks, set_step, series_kept, relaxed_set, shortened = self._survey_final_picks(
-            picks, survey, choose, cands, inside, seq_names, t_bv, min_size=need if own_back else 2)
+            picks, survey, choose, cands, inside, seq_names, t_bv, min_size=need if own_back else 2,
+            extra=[p for p in picks if p[0] in any_colour_used])
         if survey is not None:
             # #121 (Fable r2 M1): the set finally chosen (on a flip night from the 8 best-ranked, whose unpicked stars
             # were never judged) is judged again; a noisy member is left out and the choice made again
@@ -19761,7 +19784,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 noisy[w_[0]] = w_[1:] + (noise_factor,)
                 p0, _r0 = noise_pass(*pick_all())
                 again = self._survey_final_picks(p0, survey, choose, cands, inside, seq_names, t_bv,
-                                                 min_size=need if own_back else 2)
+                                                 min_size=need if own_back else 2,
+                                                 extra=[p for p in p0 if p[0] in any_colour_used])
                 if len(again[0]) < min(cs.NOISY_MIN_COMPS, len(picks)):
                     noisy.clear()
                     noisy.update(before_try[0])
@@ -19822,6 +19846,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                          "seq_label": (st.get("seq") or {}).get("label"), "dm": dm,
                                          "bv": core.catalog_bv(st) if st else None, "target_bv": t_bv, "faint": faint,
                                          "target_bv_from": t_bv_from, "relaxed": name in relaxed,
+                                         "any_colour": name in any_colour_used,
                                          "edge": edge_px.get(name), "safe_edge": safe_edge,
                                          "edge_at": edge_at.get(name, ""), "drift_how": drift.get("how", ""),
                                          "peak": peaks.get(name, float("nan")), "linear": lin,
@@ -20401,6 +20426,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # brighter comps, the widest of its two passes; else within 1 mag) decides what is judged and said
         lo, hi = (-2.0, 0.3) if faint else (-1.0, 1.0)
         window = (inst - t_inst >= lo) & (inst - t_inst <= hi) & np.array(have)
+        # #121: stars the any-colour fill can reach (a little further on the bright side) are judged too
+        judged = (inst - t_inst >= lo - cs.LAST_RESORT_REACH) & (inst - t_inst <= hi) & np.array(have)
         var = cs.variable_flags(scatter, inst)
         h, w = self.preview.shape[:2]
         half_diag = 0.5 * math.hypot(w, h)
@@ -20411,7 +20438,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         out = {}
         for k, c in enumerate(cands):
             j = cols[k]
-            if j is None or not window[k]:
+            if j is None or not judged[k]:
                 continue
             miss = [labels[f] or str(idx[f] + 1) for f in range(len(idx)) if not math.isfinite(mags[f, j])]
             if miss:
@@ -20579,7 +20606,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             snap["aperture"] = self._camera_values_now()["aperture"]
         self.log(words + ", so it is set (Suggest… shows the FWHM rule's sizes).", keep_status=True)
 
-    def _survey_final_picks(self, picks, survey, choose, cands, inside, seq_names, t_bv, min_size=2):
+    def _survey_final_picks(self, picks, survey, choose, cands, inside, seq_names, t_bv, min_size=2, extra=()):
         """2.4.0 step 5 (#76): with the survey: a loaded series' comps come first when they pass tonight (and the
         ones that do not are said), and on a flip night the set whose measured flip step for the target is nearest
         zero is chosen from the 8 best-ranked survivors of the same colour tier as the picks (Fable 8; step 5 fix).
@@ -20599,6 +20626,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     ranked_all.append((n_, dm))
                     tier_of[n_] = gate
                     dm_of.setdefault(n_, dm)
+        for n_, dm in extra:   # #121: the any-colour fill (after the noise test) is part of the pool too
+            if n_ not in tier_of:
+                ranked_all.append((n_, dm))
+                tier_of[n_] = 99.0
+                dm_of.setdefault(n_, dm)
         series_kept = set()
         self._survey_series_failed = []
         if self.observations:
@@ -20615,7 +20647,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if survey["flip"] and not series_kept and len(ranked_all) >= 2:
             tight = [p for p in ranked_all if tier_of.get(p[0]) == 0.3]
             # #121 (Fable r2 M1): when the picks needed the wider colour tier (e.g. after the noise test), so does the pool
-            pool = tight if (len(tight) >= len(picks) and not any(tier_of.get(n) == 0.6 for n, _d in picks)) \
+            pool = tight if (len(tight) >= len(picks) and not any(tier_of.get(n, 0.3) > 0.3 for n, _d in picks)) \
                 else ranked_all
             names = [n for n, _d in pool if n in survey["index"]][:cs.SET_TOP]
             if len(names) >= 2:
@@ -20632,7 +20664,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 if chosen:
                     shortened = len(chosen) < min(want, len(names))   # re-review 9
                     picks = [(nm, dm_of[nm]) for nm in chosen]
-        relaxed = {n for n, _d in picks if tier_of.get(n) == 0.6}
+        relaxed = {n for n, _d in picks if tier_of.get(n, 0.3) > 0.3}
         return picks, set_step, series_kept, relaxed, shortened
 
     @staticmethod
@@ -20800,7 +20832,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 frm = info.get("target_bv_from") or ""
                 why += (f", B−V {info['bv']:.2f} (target {info['target_bv']:.2f}"
                         + (f", {frm}" if frm else "") + ")")
-                if info.get("relaxed"):
+                if info.get("any_colour"):   # #121
+                    why += " — the stars nearer in colour are noisy tonight, so the steadiest of any colour"
+                elif info.get("relaxed"):
                     why += " — the closest color left here (no more within 0.3)"
             elif info.get("bv") is None:
                 why += ", color not in the catalogs"
@@ -20867,7 +20901,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             relaxed = any(((getattr(self, "suggested_info", None) or {}).get(n) or {}).get("relaxed")
                           for n, _dm, sx, sy in (self.suggested_comps or [])
                           if math.hypot(sx - xy[0], sy - xy[1]) < 2.0)
-            if relaxed:   # review nit: a suggestion offered as the closest color the field has
+            any_c = any(((getattr(self, "suggested_info", None) or {}).get(n) or {}).get("any_colour")
+                        for n, _dm, sx, sy in (self.suggested_comps or [])
+                        if math.hypot(sx - xy[0], sy - xy[1]) < 2.0)
+            if any_c:   # #121: the steadiest choice here, because the colour-matched stars are noisy tonight
+                parts.append(f"B−V {c_bv:.2f} against the target's {t_bv:.2f}: the stars nearer in colour are noisy "
+                             "tonight, so this steady one is used; watch for a slow trend with airmass.")
+            elif relaxed:   # review nit: a suggestion offered as the closest color the field has
                 parts.append(f"B−V {c_bv:.2f} against the target's {t_bv:.2f}: the closest color this field offers; "
                              "watch for a slow trend with airmass.")
             else:

@@ -1721,6 +1721,13 @@
   {
    "section": "Photometry",
    "patterns": [
+    "S3 = … : … mag brighter than the target, B−V … (target …) — the stars nearer in colour are noisy tonight, so the steadiest of any colour, …"
+   ],
+   "todo": "Nothing. On a long night watch the check star for a slow trend with airmass (a comp of another colour dims differently)."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
     "…; … (… mmag, over … × …) is noisy, but kept: without it fewer than three would be left"
    ],
    "todo": "Check Comp health after the run; a hand-picked brighter star may do better."

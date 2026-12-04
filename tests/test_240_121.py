@@ -213,11 +213,11 @@ if HAVE_TK:
         _setup = S.TestSurveyInTheApp._setup
         _wait = S.TestSurveyInTheApp._wait
 
-        def _run(self, scatter, out=()):
+        def _run(self, scatter, out=(), peaky_b=13.15):
             app = self._setup(linear=1e9)   # PEAKY passes the linear test here: a fifth steady star ...
             for _x, _y, st in app.chart_placed:   # ... but 0.55 redder than the target: the 0.6 colour tier only
                 if st["label"] == "PEAKY":
-                    st["mags"] = {"V": 12.0, "B": 13.15}
+                    st["mags"] = {"V": 12.0, "B": peaky_b}
             real = app._survey_view
             seen = []
 
@@ -286,6 +286,24 @@ if HAVE_TK:
                 app.observations = old_obs
             self.assertIn("STEADY C", names)   # without the protection C (the worst) would go first
             self.assertIn("PEAKY", names)
+
+        def test_wasp43_shape_any_colour_fill(self):
+            # John 4 Dec (WASP-43 b, B-V 1.33): the colour-matched stars are faint and noisy, the steady ones are of
+            # another colour (here PEAKY, 1.1 bluer: outside every colour band)
+            app, names, _v = self._run({"STEADY A": 0.009, "STEADY B": 0.006, "STEADY C": 0.022,
+                                        "STEADY D": 0.025, "PEAKY": 0.006}, peaky_b=11.5)
+            self.assertNotIn("STEADY C", names)
+            self.assertNotIn("STEADY D", names)
+            self.assertIn("PEAKY", names)
+            self.assertTrue(app.suggested_info["PEAKY"]["any_colour"])
+            line = [ln for ln in app._suggested_lines() if "PEAKY" in ln][0]
+            self.assertIn("the stars nearer in colour are noisy tonight, so the steadiest of any colour", line)
+
+        def test_no_any_colour_fill_without_noise(self):
+            # nothing noisy: a star outside the colour bands is never suggested (the old rule stands)
+            _app, names, _v = self._run({"STEADY A": 0.004, "STEADY B": 0.0045, "STEADY C": 0.005,
+                                         "PEAKY": 0.003}, out=("STEADY D",), peaky_b=11.5)
+            self.assertEqual(set(names), {"STEADY A", "STEADY B", "STEADY C"})
 
         def test_steady_night_unchanged(self):
             _app, names, v = self._run({"STEADY A": 0.004, "STEADY B": 0.0045, "STEADY C": 0.005,

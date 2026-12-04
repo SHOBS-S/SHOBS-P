@@ -734,6 +734,8 @@ def noise_margin(n_frames) -> float:
     return 1.0 + 1.0 / math.sqrt(2.0 * (n - 1)) if n >= 3 else 1.0
 
 
+LAST_RESORT_REACH = 0.3   # #121 (John 4 Dec, WASP-43 b): the any-colour fill reaches 0.3 mag beyond the usual window
+                          # on the bright side (000-BMP-362, the steady star of John's hand swap, sat at -1.07 mag)
 SPARE_QUANTILE = 25    # #121 (Fable r3 S1): the spares' lower quartile, not the single steadiest (the luckiest)
 
 
