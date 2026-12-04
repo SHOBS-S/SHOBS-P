@@ -23421,9 +23421,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     at = "re-center" if why.get("kind") == core.STEP_RECENTER else "flip"
                     older_flip = (f" This night's {at} step is {why['step']:+.3f} mag ⚠ ({why['text']}): see the Log "
                                   "before saving.")
-                    self.log(f"⚠ {at.capitalize()} step {why['step']:+.3f} mag on this night: {why['text']}.")
+                    self.log(f"⚠ {at.capitalize()} step {why['step']:+.3f} mag on this night: {why['text']}.",
+                             keep_status=True)
             except Exception:
-                pass
+                traceback.print_exc()
         if save_now and not older:   # another version's series is not auto-saved at all (below): nothing to ask
             # 2.2.19 (#24): a night whose meridian-flip step looks like an aperture problem (the check star steps too,
             # or comp and check jumped together at the flip, or with no check star a step far beyond the night's
