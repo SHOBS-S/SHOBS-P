@@ -298,7 +298,7 @@ class TestOutputPage(unittest.TestCase):
     def _draw(self):
         got = {}
 
-        def grab(series_lines, period_lines, color_lines, rows, cautions):
+        def grab(series_lines, period_lines, color_lines, rows, cautions, *_plain):
             got["rows"], got["cautions"] = [dict(r) for r in rows], list(cautions)
         with self.mock.patch.object(self.app, "_fill_summary", side_effect=grab):
             self.app.draw_output()

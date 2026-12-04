@@ -157,7 +157,7 @@ Hover over a row's label to read what the row is for. A button that cannot work 
 
 Click a row to zoom the light curve and check-star plot to that night. Click it again to show all nights.
 
-Two lines can appear under the table: the spread of the nightly means (with two or more nights), and an orange ⚠ line with the series' cautions. From 2.4.0 each takes room only while it has something to say, so the plots are a little taller without them and move down a line when one appears.
+Up to three lines can appear under the table: the spread of the nightly means (with two or more nights), a plain line of notes (for example *One night: the night-to-night spread needs more nights.* on a single night), and an orange ⚠ line with the series' cautions. From 2.4.0 each takes room only while it has something to say, so the plots are a little taller without them and move down a line when one appears. When the columns are wider than the window (a long **Flip/re-center step**, say), a sideways scroll bar appears under the table.
 
 ![One night of a ten-night series, clicked in the night table](img/10-night-zoom.png)
 
@@ -186,7 +186,7 @@ Under the plots is the save area: the **Results** row. It has:
 - **Save AAVSO report**: see chapter 15. The **Notes** box beside it holds the report's notes. **Open AAVSO WebObs…** opens the AAVSO's upload page. When VSX knows your star but has no AUID for it, an orange line under this row says **⚠ No AUID: WebObs will reject this report. …** (chapter 15).
 - **Save light-curve CSV**: every point, including flagged ones with their flag word. A long series can take a few seconds; the CSV is written in the background, the busy bar says, for example, **Saving the light-curve CSV (412 points)…**, and then the status bar says **✔ Saved …**.
 - **Export…**: a CSV for other programs, with a choice of time system (JD, HJD or BJD_TDB), magnitudes or flux, binning, and extra columns. After **Export…** the window itself says what it wrote, for example **Exported 245 rows to …\GSC_03308-00462_HJD_UTC_mag.csv** (from 2.3.3), or why it could not write (a file open in Excel, say).
-- **Save plot PNG**: the four plots with the summary boxes and cautions above them.
+- **Save plot PNG**: the four plots with the summary boxes, notes and cautions above them (notes in gray, cautions in red).
 - **Save field image**: a picture of the reference frame as shot (not turned), with yellow **N** and **E** arrows showing where north and east lie, a scale bar, and the target, comps and check star marked with their apertures. (On an unsolved image the arrows are replaced by "Orientation unknown (the image is not solved)".) The AAVSO chart of the same field is fetched and saved beside it when the AAVSO's chart server answers, so you can compare the two. **Save AAVSO report** saves both by itself, next to the report: the field image comes with the report. After that the button reads **Field image saved ✓** and is grayed out (hover over it for the file's path), so a second, identical image is never made. If the image was saved but the chart server did not answer, the button reads **Fetch AAVSO chart** and fetches only the chart, beside the image. A new night, a new reduction, another series or a changed star marker makes it **Save field image** again.
 
 **Refit period** is now in the **Fit** row above the plots.

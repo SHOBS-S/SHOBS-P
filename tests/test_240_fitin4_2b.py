@@ -99,7 +99,7 @@ class TestPeriodBoxRows(Base):
     def _draw(self):
         app, got = self.app, {}
 
-        def grab(series_lines, period_lines, color_lines, rows, cautions):
+        def grab(series_lines, period_lines, color_lines, rows, cautions, *_plain):
             got["period"], got["cautions"] = list(period_lines), list(cautions)
         with mock.patch.object(app, "_fill_summary", side_effect=grab):
             app.draw_output()

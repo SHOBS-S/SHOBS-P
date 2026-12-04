@@ -252,7 +252,7 @@ class TestPeriodFollowsInApp(Base):
         app._refresh_period()
         got = {}
 
-        def grab(series_lines, period_lines, color_lines, rows, cautions):
+        def grab(series_lines, period_lines, color_lines, rows, cautions, *_plain):
             got["period"], got["cautions"] = list(period_lines), list(cautions)
         with mock.patch.object(app, "_fill_summary", side_effect=grab):
             app.draw_output()
@@ -331,7 +331,7 @@ class TestPeriodFollowsInApp(Base):
         app.period = dict(app.period, edge="max", period_days=0.95, max_period=1.0)
         got = {}
 
-        def grab(series_lines, period_lines, color_lines, rows, cautions):
+        def grab(series_lines, period_lines, color_lines, rows, cautions, *_plain):
             got["period"], got["cautions"] = list(period_lines), list(cautions)
         with mock.patch.object(app, "_fill_summary", side_effect=grab):
             app.draw_output()
@@ -369,7 +369,7 @@ class TestPeriodFollowsInApp(Base):
         app.period = fake                                          # whatever the search said: not significant
         got = {}
 
-        def grab(series_lines, period_lines, color_lines, rows, cautions):
+        def grab(series_lines, period_lines, color_lines, rows, cautions, *_plain):
             got["period"] = list(period_lines)
         with mock.patch.object(app, "_fill_summary", side_effect=grab):
             app.draw_output()
@@ -384,7 +384,7 @@ class TestPeriodFollowsInApp(Base):
         app.period = dict(app.period, fap=0.0, night_fap={"fap": 0.0, "method": "within nights"})
         got = {}
 
-        def grab(series_lines, period_lines, color_lines, rows, cautions):
+        def grab(series_lines, period_lines, color_lines, rows, cautions, *_plain):
             got["period"] = list(period_lines)
         with mock.patch.object(app, "_fill_summary", side_effect=grab):
             app.draw_output()

@@ -2960,6 +2960,13 @@
   {
    "section": "Output, Variables mode",
    "patterns": [
+    "One night: the night-to-night spread needs more nights."
+   ],
+   "todo": "Nothing. Add nights to the series."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
     "Airmass not checked (no site or RA/Dec)"
    ],
    "todo": "Type the site (Input page) and the target's RA/Dec, or use frames with pointing in their headers, to have the check made."

@@ -27347,8 +27347,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if legacy:
             cautions.append(f"Re-reduce {', '.join(legacy)}: reduced by an early version that binned before the debayer, so the channels were mixed "
                             "(the filter and colors are not real).")
-        if len(nights) == 1:
-            cautions.append("One night: the night-to-night spread needs more nights.")
+        # 2.4.0 step 9b (John, 4 Dec): every single-night run says this, so it is a plain note, not a ⚠.
+        plain_notes = ["One night: the night-to-night spread needs more nights."] if len(nights) == 1 else []
         cautions += self._pier_cautions(side_offs, pier_by_night, nights)   # 2.2.14 (item 20)
         cautions += self._zero_point_cautions()   # 2.2.15 (item 2)
         color_lines, color_cautions = self._color_lines(usable)
@@ -27379,7 +27379,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             + (f"   plot bins {self.bin_choice.get()}" if self.bin_choice.get() != "None" else ""),
         ]
         rows = self._night_rows(obs_list, mag, excluded, nights, flip_steps, pier_by_night)
-        self._fill_summary(series_lines, period_lines, color_lines, rows, cautions)
+        self._fill_summary(series_lines, period_lines, color_lines, rows, cautions, plain_notes)
         self._show_period_range_fix()   # 2.2.19 (#19)
 
         ax = self.out_ax3
@@ -27528,7 +27528,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             cw = col_width(self.night_table, label, width)
             self.night_table.column(col, width=cw, minwidth=cw, anchor=W, stretch=(col == "note"))
         scroll = ttk.Scrollbar(table_row, orient=VERTICAL, command=self.night_table.yview)
-        self.night_table.configure(yscrollcommand=scroll.set)
+        # 2.4.0 step 9b review: columns that fit their text (Side, Sent, Flip/re-center step) can run past a small
+        # window's right edge; a sideways bar appears under the table only then, so Flags/Sent/Note stay reachable.
+        self.night_xscroll = ttk.Scrollbar(holder, orient="horizontal", command=self.night_table.xview)
+        self.night_table.configure(yscrollcommand=scroll.set, xscrollcommand=self._night_xscroll_set)
         self.night_table.pack(side=LEFT, fill=X, expand=True)
         scroll.pack(side=LEFT, fill=Y)
         self.night_table.bind("<ButtonRelease-1>", self._on_night_click)
@@ -27551,14 +27554,32 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             var.trace_add("write", lambda *_a: self._show_summary_lines())
         self._show_summary_lines()
 
+    def _night_xscroll_set(self, first, last):
+        """2.4.0 step 9b review: the night table's sideways bar, shown only while some columns are out of view."""
+        bar = getattr(self, "night_xscroll", None)
+        if bar is None:
+            return
+        bar.set(first, last)
+        try:
+            # review nit: no bar under an empty table (no rows, nothing to reach)
+            need = (float(first) > 0.0 or float(last) < 1.0) and bool(self.night_table.get_children())
+            if need and not bar.winfo_manager():
+                bar.pack(fill=X, after=self._summary_table_row)   # straight under the table, above the lines
+            elif not need and bar.winfo_manager():
+                bar.pack_forget()
+        except Exception:
+            pass
+
     def _show_summary_lines(self):
-        """The spread line and the caution line under the night table: shown while they have text, hidden (no
-        empty line) while they have none. The spread line stays above the caution line."""
+        """The spread line, the plain note line and the caution line under the night table: each shown while it
+        has text, hidden (no empty line) while it has none, in that order."""
         try:
             spread, caution = self.spread_label, self.caution_label
             if self.spread_text.get().strip():
                 if not spread.winfo_manager():
-                    spread.pack(anchor=W, pady=(2, 0), after=self._summary_table_row)
+                    xbar = getattr(self, "night_xscroll", None)   # 9b review: below the sideways bar if shown
+                    spread.pack(anchor=W, pady=(2, 0), after=(xbar if xbar is not None and xbar.winfo_manager()
+                                                              else self._summary_table_row))
             elif spread.winfo_manager():
                 spread.pack_forget()
             note = getattr(self, "note_label", None)
@@ -27661,7 +27682,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         sides = [s for s in side_offs.get("counts", {}) if s]
         offs = [abs(side_offs["offsets"][s]) for s in sides if s != side_offs.get("ref")]
         varies = self._varies_within_night(max(offs) if offs else 0.0)
-        if len(sides) > 1 and not self.pier_segments.get() and not self.norm_segments.get():
+        # 2.4.0 step 9b (John, 4 Dec): one night on both sides is a flip within the night, which the night
+        # table's Flip/re-center step already reports; "Nights on both pier sides (210°: 1 night(s), 31°: 1
+        # night(s))" counted that one night twice and said nothing useful.
+        if len(sides) > 1 and len(nights) > 1 and not self.pier_segments.get() and not self.norm_segments.get():
             ref = side_offs["ref"]
             parts = [f"{s} reads {side_offs['offsets'][s]:+.3f} against {ref} ({side_offs['how'][s]})"
                      for s in sides if s != ref]
@@ -27838,14 +27862,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         except Exception:
             pass
 
-    def _fill_summary(self, series_lines, period_lines, color_lines, rows, cautions):
+    def _fill_summary(self, series_lines, period_lines, color_lines, rows, cautions, plain_notes=()):
         # 2.2.3: kept so Save plot PNG can draw the same blocks above the plots.
         note, self._output_note = getattr(self, "_output_note", ""), ""   # (x119) said by this draw only
+        # 2.4.0 step 9b: plain notes (no ⚠) join the x119 note on the plain line, and the PNG's notes
+        notes = ([note] if note else []) + [n for n in plain_notes if n]
         self._summary_snapshot = {"series": list(series_lines), "period": list(period_lines),
                                   "color": list(color_lines), "rows": [dict(r) for r in rows],
-                                  "cautions": list(cautions), "notes": [note] if note else []}
+                                  "cautions": list(cautions), "notes": notes}
         if hasattr(self, "note_text"):
-            self.note_text.set(note)
+            self.note_text.set("   ".join(notes))
         self.summary_vars["series"].set("\n".join(series_lines))
         period_before = self.summary_vars["period"].get()
         self.summary_vars["period"].set("\n".join(period_lines))
@@ -27855,6 +27881,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self._flash_period_line()
         self.summary_vars["color"].set("\n".join(color_lines) or "—")
         table = self.night_table
+        # 9b review nit: another set of nights (a new series) opens at the left edge; a plain redraw keeps the view
+        new_nights = [r["night"] for r in rows]
+        if new_nights != getattr(self, "_summary_nights", None):
+            try:
+                table.xview_moveto(0)
+            except Exception:
+                pass
+        self._summary_nights = new_nights
         table.delete(*table.get_children())
         self._night_by_item = {}
         for row in rows:
@@ -27864,6 +27898,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 table.selection_set(iid)
         table.configure(height=max(1, min(len(rows), 8)))
         self._fit_night_column("side", [str(r.get("side", "")) for r in rows])
+        # 2.4.0 step 9b (John, 4 Dec): 're-center -0.001 (check, within its noise)' was cut off at 130 px
+        self._fit_night_column("flip", [str(r.get("flip", "")) for r in rows])
+        try:   # the sideways bar follows the new columns and rows (shown or hidden) at once
+            self._night_xscroll_set(*table.xview())
+        except Exception:
+            pass
         self._fit_night_column("sent", [str(r.get("sent", "")) for r in rows])   # 2.2.18 (item 10)
         means = [r["value"] for r in rows if math.isfinite(r["value"])]
         errs = [r["err"] for r in rows if math.isfinite(r["err"])]
@@ -31254,15 +31294,20 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         box_h = (box_lines + 1.6) * line_in
         table_h = (len(rows) + 1.5) * line_in
         # 2.2.14 review: the cautions wrapped to the picture's width (one long line was clipped at the right).
-        caution_lines = []
+        # 2.4.0 step 9b review: plain notes in their own neutral lines above the red cautions (a plain note drawn in
+        # caution red read as a caution).
+        note_lines, caution_lines = [], []
         if snap.get("cautions") or snap.get("notes"):
             from transit_ui import wrap_to_width
             for c in snap.get("notes") or []:   # 2.4.0 fit-in F4 (x119): a plain note, no mark
-                caution_lines += wrap_to_width(c, 0.97 * width_in * dpi, 8, dpi=dpi)
+                note_lines += wrap_to_width(c, 0.97 * width_in * dpi, 8, dpi=dpi)
             for c in snap.get("cautions") or []:
                 caution_lines += wrap_to_width("! " + c, 0.97 * width_in * dpi, 8, dpi=dpi)
-            caution_lines = caution_lines[:14]
-        extra = (len(caution_lines) * 0.8 + 0.7 if caution_lines else 0) * line_in + 0.55
+            note_lines = note_lines[:4]
+            caution_lines = caution_lines[:14 - len(note_lines)]
+        self._png_note_lines, self._png_caution_lines = list(note_lines), list(caution_lines)   # for the tests
+        n_lines = len(note_lines) + len(caution_lines)
+        extra = (n_lines * 0.8 + 0.7 if n_lines else 0) * line_in + 0.55
         head_in = box_h + table_h + extra
         fig = Figure(figsize=(width_in, ph / dpi + head_in), dpi=dpi, facecolor="white")
         FigureCanvasAgg(fig)
@@ -31285,8 +31330,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         y -= table_h / total
         if self.spread_text.get():
             fig.text(0.01, y + 0.25 * line_in / total, self.spread_text.get().split("     Click")[0], va="top", fontsize=8.5)
+        y_lines = y - line_in / total
+        if note_lines:
+            fig.text(0.01, y_lines, "\n".join(note_lines), va="top", fontsize=8, color="#333333", linespacing=1.15)
+            y_lines -= len(note_lines) * 0.8 * line_in / total
         if caution_lines:
-            fig.text(0.01, y - line_in / total, "\n".join(caution_lines), va="top", fontsize=8, color="#a32020",
+            fig.text(0.01, y_lines, "\n".join(caution_lines), va="top", fontsize=8, color="#a32020",
                      linespacing=1.15)
         ax = fig.add_axes([0, 0, (pw / dpi) / width_in, (ph / dpi) / total])
         ax.imshow(plot)

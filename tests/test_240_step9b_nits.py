@@ -1,0 +1,184 @@
+"""2.4.0 step 9b nits (John, 4 Dec 2026, re-run of the GSC 03308-00462 30 Nov night):
+
+1. the night table's Flip/re-center step column fits its text ('re-center -0.001 (check, within its noise)' was cut
+   off at 130 px);
+2. 'One night: the night-to-night spread needs more nights.' is a plain note, not a ⚠ (every one-night run says it);
+3. no 'Nights on both pier sides' caution for a single night (one night with a flip was counted as two nights).
+"""
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+
+try:
+    import tkinter
+    tkinter.Tk().destroy()
+    HAVE_TK = True
+except Exception:
+    HAVE_TK = False
+
+
+def _obs(k, night="JD2461375", mag=12.14):
+    import photometry_core as core
+    return core.Obs(jd=float(night[2:]) + 0.6 + k * 0.002, mag=mag, merr=0.003, cmag=11.2, kmag=12.26, airmass=1.1,
+                    path=f"Light_{night}_{k:04d}.fit", exptime=180.0, flux_var=1.0, flux_comp=1.0, night=night)
+
+
+def _src():
+    with open(os.path.join(os.path.dirname(HERE), "clearv_app.py"), encoding="utf-8") as f:
+        return f.read()
+
+
+class TestSource(unittest.TestCase):
+    def test_one_night_line_is_not_a_caution(self):
+        s = _src()
+        self.assertNotIn('cautions.append("One night: the night-to-night spread needs more nights.")', s)
+        self.assertIn('plain_notes = ["One night: the night-to-night spread needs more nights."] if len(nights) == 1',
+                      s)
+
+    def test_flip_column_is_fitted(self):
+        self.assertIn('self._fit_night_column("flip", [str(r.get("flip", "")) for r in rows])', _src())
+
+
+@unittest.skipUnless(HAVE_TK, "needs a display")
+class TestWithApp(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import clearv_app as ca
+        ca.LOG_FILE = os.path.join(tempfile.gettempdir(), "shobs_p_test_240_9b_nits.log")
+        cls.ca = ca
+        cls.app = ca.App()
+        cls.app.update()
+        cls.patches = [mock.patch.object(ca.messagebox, n, return_value=True)
+                       for n in ("showwarning", "showinfo", "showerror", "askyesno")]
+        for p in cls.patches:
+            p.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        for p in cls.patches:
+            p.stop()
+        cls.app.destroy()
+
+    def _row(self, night, flip=""):
+        r = {c: "—" for c, _l, _w in self.app.SUMMARY_COLUMNS}
+        r.update(night=night, value=12.143, err=0.003, flip=flip)
+        return r
+
+    def test_plain_note_and_flip_width(self):
+        app = self.app
+        long = "re-center -0.001 (check, within its noise)"
+        try:
+            app._fill_summary(["s"], ["—"], ["c"], [self._row("JD2461375", long)], [],
+                              ["One night: the night-to-night spread needs more nights."])
+            app.update()
+            self.assertEqual(app.caution_text.get(), "")
+            self.assertEqual(app.caution_label.winfo_manager(), "")
+            self.assertIn("One night", app.note_text.get())
+            self.assertNotIn("⚠", app.note_text.get())
+            self.assertEqual(app.note_label.winfo_manager(), "pack")
+            self.assertIn("One night: the night-to-night spread needs more nights.",
+                          app._summary_snapshot["notes"])
+            from tkinter import font as tkfont
+            import photometry_core as core
+            need = tkfont.Font(app.night_table, font=(core.UI_FONT, 10)).measure(long)
+            self.assertGreaterEqual(int(app.night_table.column("flip", "width")), need)
+        finally:
+            app._fill_summary(["—"], ["—"], ["—"], [], [])
+        self.assertEqual(app.note_text.get(), "")
+
+    def test_no_pier_caution_for_one_night(self):
+        app = self.app
+        side_offs = {"ref": "31°", "offsets": {"31°": 0.0, "210°": -0.01}, "how": {"31°": "", "210°": "same night"},
+                     "counts": {"31°": 72, "210°": 1}, "nights": {"31°": 1, "210°": 1}}
+        pier = {"JD2461375": {"source": "rotator", "before": "210°", "after": "31°"}}
+        old = (app.pier_segments.get(), app.norm_segments.get())
+        try:
+            app.pier_segments.set(False)
+            app.norm_segments.set(False)
+            out = app._pier_cautions(side_offs, pier, ["JD2461375"])
+            self.assertFalse([c for c in out if c.startswith("Nights on both pier sides")], out)
+            # two nights on different sides still get it
+            side_offs2 = dict(side_offs, nights={"31°": 1, "210°": 1}, counts={"31°": 70, "210°": 60})
+            pier2 = {"JD1": {"source": "rotator", "before": "210°"}, "JD2": {"source": "rotator", "before": "31°"}}
+            out2 = app._pier_cautions(side_offs2, pier2, ["JD1", "JD2"])
+            self.assertTrue([c for c in out2 if c.startswith("Nights on both pier sides")], out2)
+        finally:
+            app.pier_segments.set(old[0])
+            app.norm_segments.set(old[1])
+
+    def _draw_real(self, nights):
+        app = self.app
+        app.mode_key = "variables"
+        rng = np.random.default_rng(9)
+        app.observations = [_obs(k, night=n, mag=12.14 + rng.normal(0, 0.003)) for n in nights for k in range(40)]
+        for var in (app.norm_segments, app.pier_segments, app.align_flip):
+            var.set(False)
+        app.draw_output()
+        app.update()
+
+    def test_draw_output_one_night_is_a_plain_note(self):
+        app = self.app
+        old = app.observations
+        try:
+            self._draw_real(["JD2461375"])
+            self.assertIn("One night: the night-to-night spread needs more nights.", app.note_text.get())
+            self.assertNotIn("One night", app.caution_text.get())
+            self.assertIn("One night: the night-to-night spread needs more nights.", app._summary_snapshot["notes"])
+            self.assertFalse(any("One night" in c for c in app._summary_snapshot["cautions"]))
+            # order under the table: note above caution when both show
+            app.caution_text.set("a caution")
+            app.update()
+            slaves = app.note_label.master.pack_slaves()
+            self.assertLess(slaves.index(app.note_label), slaves.index(app.caution_label))
+            app.caution_text.set("")
+            # Save plot PNG: the note drawn as a note (gray), not among the red cautions
+            out = os.path.join(tempfile.gettempdir(), "shobs_9b_nits.png")
+            app._save_png_with_header(out)
+            self.assertTrue(any("One night" in ln for ln in app._png_note_lines))
+            self.assertFalse(any("One night" in ln for ln in app._png_caution_lines))
+            self._draw_real(["JD2461374", "JD2461375"])
+            self.assertNotIn("One night", app.note_text.get() + app.caution_text.get())
+            os.remove(out)
+        finally:
+            app.observations = old
+            app._fill_summary(["—"], ["—"], ["—"], [], [])
+
+    def test_sideways_bar_only_when_columns_overflow(self):
+        app = self.app
+        bar = app.night_xscroll
+        geo = app.geometry()
+        long = "flip +0.012 (check, within its noise) · re-center -0.001 (check, within its noise) · re-center +0.003"
+        try:
+            app._fill_summary(["—"], ["—"], ["—"], [], [])
+            app.update()
+            self.assertEqual(bar.winfo_manager(), "")          # empty table: no bar, whatever the width
+            app.geometry("1100x760")
+            app.spread_text.set("Spread of nightly means 0.0100 mag")
+            app._fill_summary(["s"], ["—"], ["c"], [self._row("JD2461375", long), self._row("JD2461376")], [])
+            app.update()
+            app._night_xscroll_set(*app.night_table.xview())   # the real table, wired through its xview
+            self.assertEqual(bar.winfo_manager(), "pack")
+            slaves = bar.master.pack_slaves()
+            self.assertLess(slaves.index(bar), slaves.index(app.spread_label))
+            app.night_table.xview_moveto(0.5)
+            app._fill_summary(["s"], ["—"], ["c"], [self._row("JD2461377", long)], [])   # another set of nights
+            app.update()
+            self.assertEqual(float(app.night_table.xview()[0]), 0.0)
+            app._fill_summary(["—"], ["—"], ["—"], [], [])
+            app.update()
+            self.assertEqual(bar.winfo_manager(), "")
+        finally:
+            app.geometry(geo)
+            app.spread_text.set("")
+            app._fill_summary(["—"], ["—"], ["—"], [], [])
+
+
+if __name__ == "__main__":
+    unittest.main()
