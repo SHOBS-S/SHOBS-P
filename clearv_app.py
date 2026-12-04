@@ -18374,6 +18374,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # 2.4.0 step 9b (review S5): the catalogs (so the Gaia release) this solve asks, fixed at its start
         solve_catalogs = list(core.CATALOGS)
         solve_release = core.GAIA_RELEASE
+        # 9b+data re-check (John 4 Dec, Close series then another night): the image this solve is for; a result that
+        # lands after the image changed (or was dropped) is not used
+        solve_image = getattr(self, "_preview_token", 0)
 
         def work():
             try:
@@ -18535,9 +18538,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         variables, answered = core.field_variables(cone[0] * 15.0, cone[1], fov / 60.0 / 2.0 * 1.15)
                     core.flag_variables(stars, variables, max(6.0, 2.0 * scale))
                     vet = (key, variables, answered)
-                self.call_ui(self._label_done, catalog, chart_id, stars, match_set, solved, placed, band, None, vet)
+                self.call_ui(self._label_done, catalog, chart_id, stars, match_set, solved, placed, band, None, vet,
+                             solve_image)
             except Exception as exc:
-                self.call_ui(self._label_done, catalog, "", [], [], None, [], band, exc, None)
+                self.call_ui(self._label_done, catalog, "", [], [], None, [], band, exc, None, solve_image)
 
         self._blink_worker = threading.Thread(target=work, daemon=True)
         self._blink_worker.start()
@@ -18788,9 +18792,20 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             pass
         return f"{exc}. Check RA, Dec, focal length and pixel size on the Input page, then Solve again."
 
-    def _label_done(self, catalog, chart_id, stars, match_set, solved, placed, band, error, vet=None):
+    def _label_done(self, catalog, chart_id, stars, match_set, solved, placed, band, error, vet=None,
+                    solve_image=None):
         self._end_job()
         self._solving = False
+        if solve_image is not None and (getattr(self, "preview", None) is None
+                                        or solve_image != getattr(self, "_preview_token", 0)):
+            # 9b+data re-check (John 4 Dec): Close series re-solved the old image for the other Gaia release, and
+            # the 30 Nov lights were opened before it finished ('NoneType' object has no attribute 'shape'). The
+            # image it was for is gone: its stars are not used, and the new image gets its own solve.
+            self._late_solve = None
+            self.log("Solve: an earlier solve finished after the image changed; its stars were not used.",
+                     keep_status=True)
+            self._update_step_hint()
+            return
         self._update_step_hint()
         diag = getattr(self, "_chart_diag", {})
         auto = diag.get("auto", False)

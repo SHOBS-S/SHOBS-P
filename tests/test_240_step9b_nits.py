@@ -179,6 +179,29 @@ class TestWithApp(unittest.TestCase):
             app.spread_text.set("")
             app._fill_summary(["—"], ["—"], ["—"], [], [])
 
+    def test_a_solve_for_a_dropped_image_is_not_used(self):
+        """9b+data re-check (John 4 Dec): Close series re-solved the old image for the other Gaia release, the 30 Nov
+        lights were opened meanwhile, and the late result crashed on self.preview None."""
+        app = self.app
+        old = (app.preview, getattr(app, "_preview_token", 0), list(getattr(app, "chart_placed", []) or []))
+        logged = []
+        try:
+            app.preview = None
+            with mock.patch.object(app, "log", side_effect=lambda m, *a, **k: logged.append(m)):
+                app._label_done("Gaia DR4", "", [], [], {"hits": 9, "placed": []}, [], "V", None, None,
+                                getattr(app, "_preview_token", 0))
+            self.assertTrue(any("finished after the image changed" in m for m in logged), logged)
+            app.preview = np.zeros((20, 30))
+            app._preview_token = getattr(app, "_preview_token", 0) + 1   # another image since the solve started
+            logged.clear()
+            with mock.patch.object(app, "log", side_effect=lambda m, *a, **k: logged.append(m)):
+                app._label_done("Gaia DR4", "", [], [], {"hits": 9, "placed": []}, [], "V", None, None,
+                                app._preview_token - 1)
+            self.assertTrue(any("finished after the image changed" in m for m in logged), logged)
+            self.assertEqual(old[2], list(getattr(app, "chart_placed", []) or []))   # nothing placed from it
+        finally:
+            app.preview, app._preview_token = old[0], old[1]
+
 
 if __name__ == "__main__":
     unittest.main()
