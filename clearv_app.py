@@ -2849,8 +2849,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                        cursor="hand2")
         self.findings_link.bind("<Button-1>", lambda _e: self.open_findings())
         self.findings.listeners.append(self._findings_changed)
-        self.status_label = ttk.Label(status_row, textvariable=self.status, style="Status.TLabel")
+        self.status_label = ttk.Label(status_row, textvariable=self.status, style="Status.TLabel", justify=LEFT)
         self.status_label.pack(side=LEFT)
+        # #121 build nit (John 4 Dec): a long status line (a run's summary plus "Not auto-saved …" plus a pointing
+        # note) ran off the window's right edge; it wraps onto a second line inside the strip instead
+        self._status_row = status_row
+        status_row.bind("<Configure>", lambda _e: self._wrap_status(), add="+")
+        self.status.trace_add("write", lambda *_a: self.after_idle(self._wrap_status))   # links come and go with it
         # the end-of-job line ("⚠ 3 things need a look (click to see them)") opens the list too
         self.status_label.bind("<Button-1>", lambda _e: self.open_findings() if self._status_opens_findings() else None)
         self.status_link = ttk.Button(status_row, text="", command=self._open_status_link)
@@ -19658,34 +19663,50 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # 2.4.0 (#121, John 4 Dec): a star that Comp health would call "noisier than the others tonight" is not
         # suggested while steadier stars of the right brightness are there, whatever its colour tier (the colour
         # tiers only order the steady ones). Judged among every star a tier could use (inside, 0.6 colour gate).
-        # Fable S2: judged as Comp health judges: each pick against the median of the OTHER picks; the noisiest is
-        # left out and the slots refilled, until no pick is noisy, or leaving one more out would leave fewer than 3
-        # (then it stays, and the S line says so).
+        # Fable S2 / r2 S1 (John 4 Dec): judged as Comp health judges (each pick against the median of the OTHER
+        # picks) and against the steadiest spare (a star passing every other test, not picked), with the survey's
+        # frame allowance (about 1.8 x on 16 frames). The worst is left out and the slots refilled, until no pick is
+        # noisy, or leaving one more out would leave fewer than 3 (then it stays, and the S line says so).
         noisy = {}
         noise_kept = {}
+        n_read = (survey or {}).get("frames")
+        noise_factor = core.COMP_NOISY_FACTOR * cs.noise_margin(n_read)
+
+        def sc_of(n_):
+            j_ = survey["index"].get(n_)
+            return float(survey["scatter"][j_]) if j_ is not None else float("nan")
+
+        def spares_for(picked):
+            rej_ = set(self._survey_rejected)
+            names_ = [n_ for n_, _dm in choose([c for c in cands if c[0] in inside], 0.6)]
+            self._survey_rejected = rej_
+            return {n_: sc_of(n_) for n_ in names_ if n_ not in picked}
+
+        def worst_of(picks_):
+            picked = {n_ for n_, _dm in picks_}
+            w_ = cs.noisiest_pick({n_: sc_of(n_) for n_ in picked}, core.comp_noisy, n_frames=n_read,
+                                  spares=spares_for(picked))
+            return None if (w_ is None or w_[0] in noise_kept) else w_
+
+        def noise_pass(picks_, relaxed_):
+            for _round in range(len(cands)):
+                w_ = worst_of(picks_)
+                if w_ is None:
+                    break
+                noisy[w_[0]] = w_[1:] + (noise_factor,)
+                rej_ = set(self._survey_rejected)
+                new_picks, new_relaxed = pick_all()
+                if len(new_picks) < min(cs.NOISY_MIN_COMPS, len(picks_)):
+                    noise_kept[w_[0]] = noisy.pop(w_[0])   # too few left without it: it stays, said in the S line
+                    self._survey_rejected = rej_
+                    break
+                picks_, relaxed_ = new_picks, new_relaxed
+            self._survey_rejected = set(self._survey_rejected) | set(noisy)
+            return picks_, relaxed_
+
         picks, relaxed = pick_all()
         if survey is not None:
-            rej0 = set(self._survey_rejected)
-
-            def sc_of(n_):
-                j_ = survey["index"].get(n_)
-                return float(survey["scatter"][j_]) if j_ is not None else float("nan")
-            for _round in range(len(cands)):
-                worst = cs.noisiest_pick({n: sc_of(n) for n, _dm in picks}, core.comp_noisy,
-                                         n_frames=survey.get("frames"))
-                if worst is None:
-                    break
-                name_w, sc_w, ref_w = worst
-                noisy[name_w] = (sc_w, ref_w)
-                self._survey_rejected = set(rej0)
-                new_picks, new_relaxed = pick_all()
-                if len(new_picks) < min(cs.NOISY_MIN_COMPS, len(picks)):
-                    del noisy[name_w]   # too few left without it: it stays, said in the S line
-                    noise_kept[name_w] = (sc_w, ref_w)
-                    self._survey_rejected = set(rej0)
-                    break
-                picks, relaxed = new_picks, new_relaxed
-            self._survey_rejected = set(rej0) | set(noisy)
+            picks, relaxed = noise_pass(picks, relaxed)
         self._survey_noisy = dict(noisy)
         # step 6c-2 (Fable M1/S1), step 6d (John 20 Nov, S2 option A): fewer than 3 comps after every gate because
         # stars jump at the flip on their own: let the steadiest of those back (smallest |own step|, then the
@@ -19721,6 +19742,25 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self._survey_rejected = set(rejected_before) - own_back
         picks, set_step, series_kept, relaxed_set, shortened = self._survey_final_picks(
             picks, survey, choose, cands, inside, seq_names, t_bv, min_size=need if own_back else 2)
+        if survey is not None:
+            # #121 (Fable r2 M1): the set finally chosen (on a flip night from the 8 best-ranked, whose unpicked stars
+            # were never judged) is judged again; a noisy member is left out and the choice made again
+            for _round in range(len(cands)):
+                w_ = worst_of(picks)
+                if w_ is None:
+                    break
+                noisy[w_[0]] = w_[1:] + (noise_factor,)
+                err_before = self._survey_set_err
+                p0, _r0 = noise_pass(*pick_all())
+                again = self._survey_final_picks(p0, survey, choose, cands, inside, seq_names, t_bv,
+                                                 min_size=need if own_back else 2)
+                if len(again[0]) < min(cs.NOISY_MIN_COMPS, len(picks)):
+                    noise_kept[w_[0]] = noisy.pop(w_[0])
+                    self._survey_rejected = set(self._survey_rejected) - {w_[0]}
+                    self._survey_set_err = err_before   # the set kept is the one before this try
+                    break
+                picks, set_step, series_kept, relaxed_set, shortened = again
+            self._survey_noisy = dict(noisy)
         # step 6d: the note names the let-back comps in the set actually chosen (the flip choice may swap them)
         back_used = [n for n, _dm in picks if n in own_back]
         if own_back - set(back_used):
@@ -19743,10 +19783,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if survey is not None:
             kept_noisy = [n for n, _dm in picks if n in noise_kept]
             survey["noise_note"] = ("" if not kept_noisy else
-                                    ", ".join(f"{n} ({cs.mmag(noise_kept[n][0])}, over {core.COMP_NOISY_FACTOR:g} × "
-                                              f"the other comps' {cs.mmag(noise_kept[n][1])})" for n in kept_noisy)
+                                    ", ".join(f"{n} ({cs.mmag(noise_kept[n][0])}, over {noise_kept[n][3]:.1f} × "
+                                              + self._noise_ref_words(noise_kept[n]) + ")" for n in kept_noisy)
                                     + (" is" if len(kept_noisy) == 1 else " are")
-                                    + " noisier than the other comps, but kept: without "
+                                    + " noisy, but kept: without "
                                     + ("it" if len(kept_noisy) == 1 else "them") + " fewer than three would be left")
         if survey is not None:
             relaxed = relaxed_set   # Fable 8: the colour-tier words follow the set actually chosen
@@ -19851,6 +19891,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         cm = np.array([c[2] for c in crowd], dtype=float) if crowd else np.zeros(0)
         reach = float(sky_out) if sky_out and math.isfinite(float(sky_out)) else 3.0 * float(r)
         noisy_ = getattr(self, "_survey_noisy", None) or {}   # #121 (Fable S3): never a star left out as noisy
+        comp_sc = [float(survey["scatter"][survey["index"][n_]]) for n_ in comps if n_ in survey["index"]
+                   and math.isfinite(float(survey["scatter"][survey["index"][n_]]))]
         for name, inst, x, y, *rest in cands:
             if name in comps or name not in inside or name not in win or name in out or name in noisy_:
                 continue
@@ -19862,6 +19904,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             sc = float(survey["scatter"][j])
             if not math.isfinite(sc):
                 continue
+            if comp_sc and core.comp_noisy(sc, float(np.median(comp_sc)) * cs.noise_margin(survey.get("frames"))):
+                continue   # #121 (Fable r2 N3): a check star noisy beside the comps is no check
             dm = inst - t_inst
             if abs(dm) > self.CHECK_MAX_DMAG:
                 continue
@@ -20558,7 +20602,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._survey_set_err = float("nan")
         if survey["flip"] and not series_kept and len(ranked_all) >= 2:
             tight = [p for p in ranked_all if tier_of.get(p[0]) == 0.3]
-            pool = tight if len(tight) >= len(picks) else ranked_all
+            # #121 (Fable r2 M1): when the picks needed the wider colour tier (e.g. after the noise test), so does the pool
+            pool = tight if (len(tight) >= len(picks) and not any(tier_of.get(n) == 0.6 for n, _d in picks)) \
+                else ranked_all
             names = [n for n, _d in pool if n in survey["index"]][:cs.SET_TOP]
             if len(names) >= 2:
                 n_ = max(len(names) - 1, 1)
@@ -20576,6 +20622,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     picks = [(nm, dm_of[nm]) for nm in chosen]
         relaxed = {n for n, _d in picks if tier_of.get(n) == 0.6}
         return picks, set_step, series_kept, relaxed, shortened
+
+    @staticmethod
+    def _noise_ref_words(why) -> str:
+        """#121: what a noisy comp was judged against: "the other suggested comps' 6.2 mmag" or "the steadier
+        spare TYC 5490-13-1's 6.0 mmag" (why = (scatter, ref, spare name or "", factor))."""
+        return (f"the steadier spare {why[2]}'s {cs.mmag(why[1])}" if why[2]
+                else f"the other suggested comps' {cs.mmag(why[1])}")
 
     @staticmethod
     def _survey_info(survey, name):
@@ -20641,11 +20694,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                  + (f"(over the linear limit {lin:,.0f} on {over} of {survey['frames']})" if over
                                     else f"(within 10 % of the linear limit {lin:,.0f})"))
         picked = {n for n, _d in picks}
-        for name, (sc_, ref_) in (getattr(self, "_survey_noisy", None) or {}).items():
-            # #121: left out for noise before colour (the words say what Comp health would have said)
+        for name, why in (getattr(self, "_survey_noisy", None) or {}).items():
+            # #121: left out for noise before colour
             if name not in out and name not in picked and (inside is None or name in inside):
-                out[name] = (f"noisy: scatters {cs.mmag(sc_)} tonight, over {core.COMP_NOISY_FACTOR:g} × the "
-                             f"other suggested comps' {cs.mmag(ref_)}, so Comp health would call it SUSPECT")
+                out[name] = (f"noisy: scatters {cs.mmag(why[0])} tonight, over {why[3]:.1f} × "
+                             + self._noise_ref_words(why))
         rejected = getattr(self, "_survey_rejected", set())
         said_key = (id(survey), lin, tuple(n for n, _d in picks))
         if getattr(self, "_survey_said", None) == said_key:
@@ -22300,7 +22353,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             measure_color = False
             self.log(f"Color: not measured on a Sloan {core.band_label(self._band())} run (the B-V / V-R color index "
                      "needs B, V and R; one Sloan filter gives one band).")
-        if measure_color and (pattern == core.MONO or core._SENSOR.get("mono")):
+        if measure_color and pattern == core.MONO:
             # #121 (Fable S7): a mono sensor has one channel, so there is no B-V / V-R to measure or calibrate
             measure_color = False
             self.log("Color: not measured on monochrome frames (one channel: B-V and V-R need color channels).")
@@ -27173,13 +27226,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             saved = core.load_color_calibration() or {}
             # #121 (Fable S6): another camera / pattern starts a fresh file, so its other index (e.g. V-R) is not
             # carried over under tonight's camera name
-            if core.saved_color_for(saved, str((self.preview_header or {}).get("INSTRUME", "")),
-                                    self.pattern.get())[0] is None:
+            cam_now = str((self.preview_header or {}).get("INSTRUME", ""))
+            if core.saved_color_for(saved, cam_now, self.pattern.get())[0] is None:
                 saved = {}
+            cam_keep = cam_now or str(saved.get("camera", ""))   # Fable r2 N4: no INSTRUME tonight keeps the stored one
             saved.update(good)
             saved.update({
                 "date": core.jd_to_datetime_utc(float(night[2:])).strftime("%Y-%m-%d") if night[2:].isdigit() else "",
-                "night": night, "star": self.star_id.get(), "camera": str((self.preview_header or {}).get("INSTRUME", "")),
+                "night": night, "star": self.star_id.get(), "camera": cam_keep,
                 "pattern": self.pattern.get(), "binning": int(self.binning.get() or 1), "app_version": APP_VERSION,
             })
             try:
@@ -30419,6 +30473,27 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self._zp_caution_cache = (key, list(out))
         return out
 
+    def _wrap_status(self):
+        """#121 build nit: the status line wraps to the room the strip leaves it (the strip's width less the busy bar,
+        Findings link, upload button and update note beside it)."""
+        row = getattr(self, "_status_row", None)
+        if row is None:
+            return
+        try:
+            others = sum(w.winfo_reqwidth() + 12 for w in row.pack_slaves() if w is not self.status_label)
+            self.status_label.configure(wraplength=max(240, row.winfo_width() - others - 8))
+        except TclError:
+            pass
+
+    @staticmethod
+    def _zp_transit_words(zp, night_key) -> str:
+        """#121: the ensemble zero-point finding as a Transits night's plain note (Log and Comp health)."""
+        sh = zp["nights"][night_key]["shift"]
+        return (f"{night_key}: the {len(zp['selection'])} chosen comps put the target {abs(sh):.3f} mag "
+                f"{'fainter' if sh > 0 else 'brighter'} than the comp(s) nearest its brightness "
+                f"({', '.join(zp['reference'])}) do. A plain note: a transit's depth and Tc are measured relative to "
+                "the night's own level, so this changes neither.")
+
     def _log_zero_point_check(self, night: str | None = None):
         """2.2.14 (item 10): log a warning when the comp ensemble moves a night's level by more than a few
         hundredths against the comps nearest the target's brightness (all nights, or just `night`)."""
@@ -30431,12 +30506,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 if transits:
                     # #121 ("so what", John 4 Dec): on a Transits night the depth and Tc are relative, so the level
                     # the comps put the target at changes neither: a plain note, no ⚠, no Findings panel
-                    sh = zp["nights"][night_key]["shift"]
-                    self.log(self.label_nights(
-                        f"{night_key}: the {len(zp['selection'])} chosen comps put the target "
-                        f"{abs(sh):.3f} mag {'fainter' if sh > 0 else 'brighter'} than the comp(s) nearest its "
-                        f"brightness ({', '.join(zp['reference'])}) do. A plain note: a transit's depth and Tc are "
-                        "measured relative to the night's own level, so this changes neither."), keep_status=True)
+                    self.log(self.label_nights(self._zp_transit_words(zp, night_key)), keep_status=True)
                     continue
                 # (sheet row m621 asked for a plain Log copy: not done. This ⚠ line is the run's finding: it is what
                 # lists the caution in the Findings panel and opens it after the run, _run_summary.)
@@ -31935,8 +32005,7 @@ class CompHealthWindow:
             # 2.2.14 (item 10): the ensemble moves the night's level against the comps nearest the target's brightness.
             if app.mode_key == "transits":
                 # #121 (Fable S5): a plain note on a Transits night (the depth and Tc are relative)
-                ttk.Label(top, text="Ensemble zero point (plain note: a transit's depth and Tc do not depend on it): "
-                          + "\n".join(app.label_nights(t) for t in zp["text"]),
+                ttk.Label(top, text="\n".join(app.label_nights(app._zp_transit_words(zp, n_)) for n_ in sorted(zp["warn"])),
                           style="Hint.TLabel", wraplength=1050, justify=LEFT).pack(side="bottom", anchor=W, pady=(4, 0))
             else:
                 ttk.Label(top, text="⚠ Ensemble zero point: " + "\n⚠ ".join(app.label_nights(t) for t in zp["text"]),

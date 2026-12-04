@@ -8,3 +8,4 @@ No screenshots are taken until 2.4.0 is complete. This list adds to `_reshoots_2
 | any Transits Photometry/Output shot or Findings panel showing *⚠ Ensemble zero point* | 11, 17 | on a Transits night it is a plain Log note, no ⚠, no Findings entry | RESHOOT if the line is in view |
 | any shot with *⚠ Ensemble zero point …* text (Variables) | 11 | the Log line names the far comps and says brighter or fainter (no longer always "much fainter") | CHECK (the Output caution's words are unchanged) |
 | any shot with *⚠ Color: the saved color term was made with …* | 23 | gone: a saved term from other frames is no longer used; plain note *Color: the saved color term is not used on this run: …* | RESHOOT if the line is in view |
+| any shot of the main window's status strip with a long status line | 3, 8 | the status line wraps onto a second line inside the strip instead of running off the right edge | RESHOOT if a long status line is in view |

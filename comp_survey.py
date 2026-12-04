@@ -723,36 +723,47 @@ NOISY_MIN_COMPS = 3    # #121: a noisy pick is kept when leaving it out would le
 
 
 def noise_margin(n_frames) -> float:
-    """#121 (Fable S2): a scatter measured on n frames is uncertain by about 1/sqrt(2(n-1)) of itself; the survey
-    reads far fewer frames than the run, so its reference is raised by two of those before Comp health's rule is
-    applied (16 frames: x1.36), else about one equally good star in eight was called noisy."""
+    """#121 (Fable S2; John 4 Dec, "1.8"): a scatter measured on n frames is uncertain by about 1/sqrt(2(n-1)) of
+    itself, and the survey reads far fewer frames than the run, so the reference is raised by one of those before
+    Comp health's rule is applied: on 16 frames x1.18, i.e. a comp is left out at about 1.8 x the others (Comp
+    health: 1.5 x on the whole night). Two of them (2 x) let a comp at 11 mmag beside three at 6 through."""
     try:
         n = int(n_frames)
     except (TypeError, ValueError):
         return 1.0
-    return 1.0 + 2.0 / math.sqrt(2.0 * (n - 1)) if n >= 3 else 1.0
+    return 1.0 + 1.0 / math.sqrt(2.0 * (n - 1)) if n >= 3 else 1.0
 
 
-def noisiest_pick(scatter_of: dict, noisy, n_frames=None):
-    """2.4.0 (#121, John 4 Dec; Fable S2): the pick that Comp health would call "SUSPECT: noisier than the others
-    tonight", judged the way Comp health judges it: each pick's survey scatter (mag) against the median of the
-    OTHER picks' (noisy(sc, ref) -> bool is photometry_core.comp_noisy). Returns (name, scatter, ref) for the
-    noisiest such pick, or None (none noisy, or fewer than 3 picks measured: Comp health does not judge a pair).
+def noisiest_pick(scatter_of: dict, noisy, n_frames=None, spares: dict | None = None):
+    """2.4.0 (#121, John 4 Dec; Fable S2): the pick that is too noisy to suggest. Two ways (noisy(sc, ref) -> bool
+    is photometry_core.comp_noisy, Comp health's "SUSPECT: noisier than the others tonight" rule):
+      - beside the OTHER picks (the way Comp health judges it): ref = their median scatter; needs 3 picks measured
+        (Comp health does not judge a pair);
+      - beside a steadier SPARE (Fable r2 S1, John 4 Dec): ref = the steadiest of `spares` ({name: scatter} of the
+        stars that pass every other test but were not picked), so a set filled mostly with faint stars of the right
+        colour (where each looks normal beside the others) is still caught when a steadier star is there.
     n_frames: the frames the scatters were measured on (noise_margin); None = Comp health's rule exactly.
-    _suggest_comps leaves it out, refills the slots from the colour tiers, and asks again, so noise is judged
-    before colour: on WASP-43 b (MOBS, B-V 1.33) the tight-colour tier held two faint, well colour-matched stars at
-    half the target's SNR that filled S3/S4 ahead of steadier, bluer stars, and Comp health then called both
-    SUSPECT. (Judging against the steadiest few of every candidate instead called about a third of equally good
-    stars noisy on 16 frames: the steadiest few are the luckiest.)"""
-    vals = {n: float(v) for n, v in scatter_of.items() if v is not None and math.isfinite(float(v))}
-    if len(vals) < 3:
-        return None
+    Returns (name, scatter, ref, spare name or "") for the worst such pick (highest scatter / ref), or None.
+    _suggest_comps leaves it out, refills the slots from the colour tiers and asks again, so noise is judged before
+    colour: on WASP-43 b (MOBS, B-V 1.33) the tight-colour tier held two faint, well colour-matched stars at half
+    the target's SNR that filled S3/S4 ahead of steadier, bluer stars, and Comp health then called both SUSPECT."""
+    def fin(d):
+        return {n: float(v) for n, v in (d or {}).items() if v is not None and math.isfinite(float(v))}
+    vals, sp = fin(scatter_of), fin(spares)
+    for n in vals:
+        sp.pop(n, None)
     margin = noise_margin(n_frames) if n_frames is not None else 1.0
+    best = min(sp.items(), key=lambda kv: kv[1]) if sp else None
     worst = None
     for n, v in vals.items():
-        ref = float(np.median([w for m, w in vals.items() if m != n]))
-        if noisy(v, ref * margin) and (worst is None or v / ref > worst[1] / worst[2]):
-            worst = (n, v, ref)
+        cands = []
+        if len(vals) >= 3:
+            cands.append((float(np.median([w for m, w in vals.items() if m != n])), ""))
+        if best is not None:
+            cands.append((best[1], best[0]))
+        for ref, by in cands:
+            if ref > 0 and noisy(v, ref * margin) and (worst is None or v / ref > worst[1] / worst[2]):
+                worst = (n, v, ref, by)
     return worst
 
 

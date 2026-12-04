@@ -43,8 +43,8 @@ class TestNoisyComp(unittest.TestCase):
     def test_wasp43_noisiest_pick(self):
         # the issue's night: S3/S4 at about half the target's SNR against S1/S2
         picks = {"S1": 0.0090, "S2": 0.0060, "S3": 0.0215, "S4": 0.0225}
-        name, sc, ref = cs.noisiest_pick(picks, core.comp_noisy)
-        self.assertEqual(name, "S4")
+        name, sc, ref, by = cs.noisiest_pick(picks, core.comp_noisy)
+        self.assertEqual((name, by), ("S4", ""))
         self.assertAlmostEqual(ref, 0.0090)   # median of the other three
         picks.pop("S4")
         picks["BMP362"] = 0.0062
@@ -64,12 +64,23 @@ class TestNoisyComp(unittest.TestCase):
         for _ in range(2000):
             sc = {k: float(np.std(rng.normal(0, 0.012, 16), ddof=1)) for k in "abcd"}
             hits += cs.noisiest_pick(sc, core.comp_noisy, n_frames=16) is not None
-        self.assertLess(hits / 2000, 0.01)
+        self.assertLess(hits / 2000, 0.05)
 
     def test_wasp43_still_caught_with_the_margin(self):
         picks = {"S1": 0.0090, "S2": 0.0060, "S3": 0.0215, "S4": 0.0225}
         self.assertEqual(cs.noisiest_pick(picks, core.comp_noisy, n_frames=16)[0], "S4")
-        self.assertAlmostEqual(cs.noise_margin(16), 1.0 + 2.0 / (30 ** 0.5))
+        self.assertAlmostEqual(cs.noise_margin(16), 1.0 + 1.0 / (30 ** 0.5))   # John 4 Dec: about 1.8 x
+        self.assertAlmostEqual(core.COMP_NOISY_FACTOR * cs.noise_margin(16), 1.77, places=2)
+        # Fable r2 S2: 11 mmag beside three at 6 is caught now (it passed at 2 x)
+        self.assertEqual(cs.noisiest_pick({"a": 0.006, "b": 0.006, "c": 0.006, "d": 0.011}, core.comp_noisy,
+                                          n_frames=16)[0], "d")
+
+    def test_majority_noisy_caught_by_a_steadier_spare(self):
+        # Fable r2 S1: three faint picks look normal beside each other; a steadier spare shows them up
+        picks = {"a": 0.006, "b": 0.020, "c": 0.020, "d": 0.021}
+        self.assertIsNone(cs.noisiest_pick(picks, core.comp_noisy, n_frames=16))
+        name, sc, ref, by = cs.noisiest_pick(picks, core.comp_noisy, n_frames=16, spares={"S": 0.007, "d": 0.001})
+        self.assertEqual((name, by, ref), ("d", "S", 0.007))   # a pick listed as a spare is not its own spare
         self.assertEqual(cs.noise_margin(None), 1.0)
 
     def test_comp_health_uses_the_shared_rule(self):
@@ -152,6 +163,8 @@ class TestAppWiring(unittest.TestCase):
     def test_suggest_judges_noise_before_colour(self):
         src = inspect.getsource(ca.App._suggest_comps)
         self.assertIn("cs.noisiest_pick(", src)
+        # Fable r2 M1: the set finally chosen (flip nights) is judged again
+        self.assertGreater(src.index("worst_of(picks)"), src.index("self._survey_final_picks("))
         self.assertIn("if noise and name in noisy:", src)
         # Fable M1: a faint target's narrow window emptied by noise does not open the wider (fainter) one
         self.assertIn("survey_ok(g[0], noise=False)", src)
@@ -207,18 +220,25 @@ if HAVE_TK:
             self.assertNotIn("STEADY D", names)
             self.assertIn("PEAKY", names)
             left = [t for t in self.lines if t.startswith("Left out by the comp survey")][-1]
-            self.assertIn("STEADY D (noisy: scatters 30.0 mmag tonight, over 1.5 × the other suggested comps'", left)
-            self.assertIn("so Comp health would call it SUSPECT", left)
+            self.assertIn("STEADY D (noisy: scatters 30.0 mmag tonight, over 1.", left)
+            self.assertTrue("× the other suggested comps'" in left or "× the steadier spare PEAKY's" in left, left)
             self.assertNotEqual((app.suggested_check or ("",))[0], "STEADY D")   # Fable S3
 
         def test_noisy_kept_when_three_would_not_be_left(self):
             app, names, v = self._run({"STEADY A": 0.004, "STEADY B": 0.004, "STEADY C": 0.030},
                                       out=("STEADY D", "PEAKY"))
             self.assertEqual(set(names), {"STEADY A", "STEADY B", "STEADY C"})
-            self.assertIn("STEADY C (30.0 mmag, over 1.5 × the other comps' 4.0 mmag) is noisier than the other "
-                          "comps, but kept: without it fewer than three would be left", v["noise_note"])
+            self.assertIn("STEADY C (30.0 mmag, over 1.", v["noise_note"])
+            self.assertIn("× the other suggested comps' 4.0 mmag) is noisy, but kept: without it fewer than three "
+                          "would be left", v["noise_note"])
             said = [t for t in self.lines if t.startswith("Suggested comps")][-1]
             self.assertIn("but kept: without it fewer than three would be left", said)
+
+        def test_majority_noisy_tier_gives_way(self):
+            _app, names, _v = self._run({"STEADY A": 0.004, "STEADY B": 0.020, "STEADY C": 0.020,
+                                         "STEADY D": 0.021, "PEAKY": 0.005})
+            self.assertIn("PEAKY", names)
+            self.assertNotIn("STEADY D", names)
 
         def test_steady_night_unchanged(self):
             _app, names, v = self._run({"STEADY A": 0.004, "STEADY B": 0.0045, "STEADY C": 0.005,
@@ -267,6 +287,9 @@ class TestZeroPointByMode(unittest.TestCase):
             finally:
                 self.app.observations = []
                 self.app.active_comps = []
+
+    def test_transit_words_shared_with_comp_health(self):
+        self.assertIn("app._zp_transit_words(zp, n_)", inspect.getsource(ca.CompHealthWindow))
 
     def test_variables_still_a_finding(self):
         (text, _kw), = self._lines("variables")

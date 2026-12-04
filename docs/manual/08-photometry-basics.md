@@ -424,13 +424,16 @@ otherwise):
 - not **noisy beside the other suggested comps** (from 2.4.0, GitHub #121): judged the way **Comp health** judges
   *SUSPECT: noisier than the others tonight*: each suggested comp's scatter against the median of the other suggested
   comps'. A comp over 10 mmag **and** over 1.5 × that is left out, whatever its colour, and its slot is filled again
-  (from any colour band), until none is noisy. The 3 × test above compares a star with stars of its own brightness,
+  (from any colour band), until none is noisy. It is also judged against the steadiest **spare** (a star that passes
+  every other test but was not picked), so a set filled mostly with faint stars, each looking normal beside the
+  others, still gives way to a steadier star. On a meridian-flip night the set finally chosen for its flip step is
+  judged again the same way. The 3 × test above compares a star with stars of its own brightness,
   so a faint star (photon noise twice the target's) passed it; this one compares it with the comps it would sit
   beside. When leaving one more out would leave fewer than three comps, it stays, and the suggestions line says so
-  (*… is noisier than the other comps, but kept: without it fewer than three would be left*). (WASP-43 b,
+  (*… is noisy, but kept: without it fewer than three would be left*). (WASP-43 b,
   MicroObservatory, 6–7 Feb 2020: two faint, well colour-matched stars filled S3 and S4 at half the target's SNR,
   and Comp health then called both SUSPECT; with them left out, a brighter, steadier star from the wider colour band
-  takes their place.) The survey reads fewer frames than the run, so its comparison allows for that (on 16 frames a comp must be about 2 × the others, not 1.5 ×, before it is left out), and Comp health can still, rarely, disagree.
+  takes their place.) The survey reads fewer frames than the run, so its comparison allows for that (on 16 frames a comp must be about 1.8 × the others, not 1.5 ×, before it is left out), and Comp health can still, rarely, disagree.
 
 The edge, brightness and colour rules above still apply first, except that noise is judged **before** colour: the
 colour bands (within 0.3, then 0.6) only order the steady stars, so a well colour-matched but noisy star does not take
