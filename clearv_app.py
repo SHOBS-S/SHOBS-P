@@ -19631,7 +19631,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 # #121 (John 4 Dec): the steady stars of any colour, a little further on the bright side, ranked by
                 # the night's scatter (ranked); for the noise reference and the last-resort fill only
                 kw.update(target_bv=None, max_dbv=99.0, count=200)
-                win = (-2.0 - cs.LAST_RESORT_REACH, 0.3) if faint else (-1.0 - cs.LAST_RESORT_REACH, 1.0)
+                # (Fable r5 N4: for a faint target only brighter stars, as its narrow window)
+                win = (-2.0 - cs.LAST_RESORT_REACH, -0.5) if faint else (-1.0 - cs.LAST_RESORT_REACH, 1.0)
                 return ranked([g for g in core.suggest_comps_near(t_inst, pool, aim=-1.0 if faint else 0.0,
                                                                   window=win, **kw)
                                if linear_ok(g[0]) and survey_ok(g[0])])
@@ -19653,7 +19654,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # (no pool lets a star nearer the edge back in; the field gets fewer suggestions instead, and the log says so).
         seq_names = {self._cat_name(st) for _x, _y, st in stars if st.get("seq")}
         inside = {c[0] for c in cands if edge_px.get(c[0], 0.0) >= safe_edge}
-        any_colour_used = set()   # #121: stars of the last-resort fill in the latest pick_all
+        any_colour_used = set()   # #121: stars ever placed by the any-colour fill
 
         def pick_all():
             relaxed_, picks_ = set(), []
@@ -19668,13 +19669,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 if gate > 0.3:
                     relaxed_.update(n for n, _dm in got)
                 picks_ += got
-            any_colour_used.clear()
-            if len(picks_) < 4 and noisy and survey is not None:
+            # #121 (Fable r5 S2): a running set (a star is only ever any-colour-filled when no colour band offers it),
+            # so an abandoned trial call never takes the flag from a kept pick. N1: only as many as the noise test
+            # left out are filled (a field with three colour-matched stars and nothing noisy keeps three).
+            n_fill = min(4 - len(picks_), len(noisy))
+            if n_fill > 0 and survey is not None:
                 # #121 (John 4 Dec): slots the noise test emptied, with nothing steady left in the colour bands, are
                 # filled from the steadiest stars of any colour (a little further on the bright side); said per S line
                 have = {n for n, _dm in picks_}
                 got = choose([c for c in cands if c[0] in inside and c[0] not in have], 99.0,
-                             any_colour=True)[:4 - len(picks_)]
+                             any_colour=True)[:n_fill]
                 any_colour_used.update(n for n, _dm in got)
                 relaxed_.update(n for n, _dm in got)
                 picks_ += got
@@ -20427,7 +20431,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         lo, hi = (-2.0, 0.3) if faint else (-1.0, 1.0)
         window = (inst - t_inst >= lo) & (inst - t_inst <= hi) & np.array(have)
         # #121: stars the any-colour fill can reach (a little further on the bright side) are judged too
-        judged = (inst - t_inst >= lo - cs.LAST_RESORT_REACH) & (inst - t_inst <= hi) & np.array(have)
+        reach = (inst - t_inst >= lo - cs.LAST_RESORT_REACH) & (inst - t_inst <= hi) & np.array(have)
         var = cs.variable_flags(scatter, inst)
         h, w = self.preview.shape[:2]
         half_diag = 0.5 * math.hypot(w, h)
@@ -20438,7 +20442,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         out = {}
         for k, c in enumerate(cands):
             j = cols[k]
-            if j is None or not judged[k]:
+            if j is None or not reach[k]:
                 continue
             miss = [labels[f] or str(idx[f] + 1) for f in range(len(idx)) if not math.isfinite(mags[f, j])]
             if miss:
@@ -20477,7 +20481,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             # cancelling (WASP-49 b 19 Nov: -59 and +63 ppt in one set)
             # Fable M1/S1: the fallback (too few comps left) is decided in _suggest_comps, after the edge, linear and
             # colour gates, from own_out; here only who is beyond the limit
-            judged = [cols[k] is not None and bool(window[k]) and c[0] not in out for k, c in enumerate(cands)]
+            # #121 (Fable r5 S1): over the any-colour fill's reach too, so a star it can use is flip-step judged
+            judged = [cols[k] is not None and bool(reach[k]) and c[0] not in out for k, c in enumerate(cands)]
             gone, _k = cs.own_step_out(step_rel, step_err, judged, keep_min=0)
             for k, ppt in gone.items():
                 own_out[cands[k][0]] = ppt

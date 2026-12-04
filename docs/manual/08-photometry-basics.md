@@ -433,7 +433,7 @@ otherwise):
   the bright side; their S line says *the stars nearer in colour are noisy tonight, so the steadiest of any colour*,
   and the comp box notes the colour difference without a ⚠. On a night where nothing is noisy, a star outside the
   colour bands is still never suggested. (WASP-43 b, B−V 1.33: every star within 0.6 in colour was faint; the steady
-  stars of John's hand swap are bluer.) On a meridian-flip night the set finally chosen for its flip step is
+  stars of John's hand swap are bluer.) Because the spare stars include the brighter ones, a comp fainter than the target that scatters over 10 mmag usually gives way to a steadier star, whatever its colour: on such fields noise, not colour, decides the faint half of the window. On a meridian-flip night the set finally chosen for its flip step is
   judged again the same way. The 3 × test above compares a star with stars of its own brightness,
   so a faint star (photon noise twice the target's) passed it; this one compares it with the comps it would sit
   beside. When leaving one more out would leave fewer than three comps, it stays, and the suggestions line says so
