@@ -251,6 +251,27 @@ class TestInputPage(unittest.TestCase):
         self.app._apply_meta_values(meta)
         self.assertEqual(self.app._dq_run["file"], "old.json")
 
+    def test_close_series_drops_the_runs_record(self):
+        """Combined 9b+data review S1: run on star A, Close series, Load series B: B reads its own record (A's never
+        leaks into B's next save)."""
+        self.app._dq_run = {"file": "starA.json", "verdict": "marginal"}
+        self.app._dq_run_here = True
+        with mock.patch("clearv_app.messagebox.askyesnocancel", return_value=False), \
+                mock.patch("clearv_app.messagebox.askyesno", return_value=False):
+            self.app._clear_series_state()          # what Close series does
+        self.assertIsNone(self.app._dq_run)
+        self.assertFalse(self.app._dq_run_here)
+        meta = self.app._meta()
+        meta["data_quality"] = {"file": "starB.json", "verdict": "ok"}
+        self.app._apply_meta_values(meta)
+        self.assertEqual(self.app._dq_run["file"], "starB.json")
+        # a new series started from tonight's run keeps tonight's record
+        self.app._dq_run = {"file": "tonight.json", "verdict": "ok"}
+        self.app._dq_run_here = True
+        self.app._clear_series_state(keep_night="JD2461375")
+        self.assertEqual(self.app._dq_run["file"], "tonight.json")
+        self.app._dq_run, self.app._dq_run_here = None, False
+
     def test_button_acts_only_on_what_it_said(self):
         """Check 2 S-B: SHOBS-DATA re-checked the night (8 cloud-hit now); the button still said 3: no action."""
         lights, paths = _night(self.tmp.name)

@@ -157,7 +157,9 @@ and is read as DR3, the release it was made with (chapter 8, *Which Gaia release
   check (chapter 5), the series carries a `"data_quality"` entry, taken when that run started: the results file it
   came from, its verdict and check time (UTC), how many frames it marks cloud-hit, how many of those were left out
   (and their file names), and how many frames it never judged. The frames left out are also in `"rejected"`, like
-  frames rejected in Blink.
+  frames rejected in Blink. Every series also carries `"data_quality_aside"`: the frames the **Leave out** button had
+  out when the series was saved (an empty list when none), so **Put the N back** after Load series returns exactly
+  those.
 - A series records its mode. Loading it switches SHOBS-P to that mode.
 
 See [10. Build a multi-night series](10-build-a-multi-night-series.md).

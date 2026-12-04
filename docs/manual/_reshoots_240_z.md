@@ -1,6 +1,6 @@
 # 2.4.0 step 9b nits (4 Dec 2026)
 
-No screenshots are taken until 2.4.0 is complete. This list adds to `_reshoots_240_a.md` … `_reshoots_240_y.md`.
+No screenshots are taken until 2.4.0 is complete. This list adds to `_reshoots_240_a.md` … `_reshoots_240_y.md` and `_reshoots_240_y_data.md`.
 
 | Shot | Chapter | What changed in it | Action |
 |---|---|---|---|

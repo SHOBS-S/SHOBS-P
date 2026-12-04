@@ -1191,9 +1191,15 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                 p["depth_note"] = info["depth_note"]
         return p if p and p.get("period") else None
 
+    def _report_start_dir(self):
+        """Where the AAVSO report picker opens: the Output folder if it still exists, else SHOBS-DATA's library,
+        else the picker's own default (combined 9b+data review N4: a stale Output path no longer skips the library)."""
+        out = self.app.output_dir.get().strip()
+        return out if out and os.path.isdir(out) else (data_link.library() or None)
+
     def open_report(self):
         path = filedialog.askopenfilename(parent=self.app, title="AAVSO exoplanet report",
-                                          initialdir=(self.app.output_dir.get().strip() or data_link.library() or None),
+                                          initialdir=self._report_start_dir(),
                                           filetypes=[("Text", "*.txt"), ("All files", "*.*")])
         if not path:
             return

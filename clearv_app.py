@@ -25920,6 +25920,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.series_mode_unknown = False
         if not keep_night and reset_release:   # (a series load sets its own release right after)
             self._set_gaia_release("DR4", why="new work")   # 2.4.0 step 9b: new work uses Gaia DR4
+        if not keep_night and reset_release:
+            # combined 9b+data review S1: Close series (and a mode switch that closes it) drops the run's SHOBS-DATA
+            # quality record with the run's points, so a series loaded next reads its own "data_quality" and is
+            # never saved with another star's record. Load series straight after a run keeps it (check 2 S-C), and
+            # so does a new series started from tonight's run (keep_night).
+            self._dq_run = None
+            self._dq_run_here = False
         self.period = None
         self.night_bin = {}            # with it the nights' setup, pier sides and planet-transit info (item 1)
         self.legacy_mixed = set()

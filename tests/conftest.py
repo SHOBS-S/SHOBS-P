@@ -107,6 +107,26 @@ def _ask_night_without_a_window():
 
 
 @pytest.fixture(autouse=True)
+def _no_real_shobs_data_library(tmp_path_factory, monkeypatch):
+    """Combined 9b+data review N3: no test reads the real SHOBS-DATA library (~/.shobs) on a PC that has one;
+    tests that need a library set SHOBS_DATA_HOME themselves (their own value wins)."""
+    import os
+    if not os.environ.get("SHOBS_DATA_HOME"):
+        monkeypatch.setenv("SHOBS_DATA_HOME", str(tmp_path_factory.mktemp("no_shobs_data")))
+    try:
+        import shobs_data_link
+        shobs_data_link.forget_library()
+    except Exception:
+        pass
+    yield
+    try:
+        import shobs_data_link
+        shobs_data_link.forget_library()
+    except Exception:
+        pass
+
+
+@pytest.fixture(autouse=True)
 def _gaia_release_back_to_dr4():
     """2.4.0 step 9b (review S6): the Gaia release is module state (a loaded pre-9b series sets DR3); every test
     starts, and leaves the next one, at DR4, also when its own asserts fail."""
