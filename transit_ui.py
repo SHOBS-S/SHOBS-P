@@ -2,6 +2,7 @@
 ExoFOP package. Built by the App in clearv_app.py; everything here reaches the App through `app`."""
 from __future__ import annotations
 
+import shobs_data_link as data_link   # 2.4.0 step 9 (SHOBS-DATA M6)
 import csv
 import hashlib
 import io
@@ -1192,6 +1193,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
 
     def open_report(self):
         path = filedialog.askopenfilename(parent=self.app, title="AAVSO exoplanet report",
+                                          initialdir=(self.app.output_dir.get().strip() or data_link.library() or None),
                                           filetypes=[("Text", "*.txt"), ("All files", "*.*")])
         if not path:
             return

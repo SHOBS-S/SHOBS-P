@@ -30,6 +30,13 @@ To choose your frames:
 3. Optionally, choose an **Output** folder (see below).
 4. Press **Scan folders**.
 
+**Where Browse opens** (from 2.4.0): at the folder already in the box (for **Master file…**, the master's folder).
+When the box is empty and you use SHOBS-DATA, Browse opens in SHOBS-DATA's library folder instead, so your nights are
+one click away. **Load series…** and **Add series…** open in your series folder, else the library; the AAVSO report
+picker in the Output folder, else the library; Multi-night's **Add files** in the folder of the last night added,
+else the Output folder, else the library. Without SHOBS-DATA they open where they did before when there is no folder
+to start from.
+
 You can also type or paste a path into the box. The count updates by itself a moment after you stop typing (and at
 once when you press Enter or leave the box), just as after **Browse**. While the path does not name an existing
 folder yet, the count says **no such folder**.
@@ -82,6 +89,41 @@ from other programs are refused with a message explaining why.
 
 > **Tip:** Folders are not remembered between sessions. If you reduce the same target often, load its series
 > (chapter 10) instead: it brings back most of the setup.
+
+### SHOBS-DATA's quality check of the lights
+
+If you use SHOBS-DATA and ran its **Quality check** on the night (SHOBS-DATA's own manual, chapter 11), SHOBS-P shows
+the result under the Frames box as soon as the **Lights** row points at that night (from 2.4.0), for example:
+
+*SHOBS-DATA quality check (3 Dec 16:20): marginal. Cloud came and went: 108 of 210 frames lost 0.5 mag or more
+(mostly 19:23–19:48 and 20:07–20:50). Worth reducing; expect larger error bars than on a clear night.*
+
+The line is a plain note, with no ⚠ or ✖: SHOBS-DATA's verdict is advice about the night, not a SHOBS-P warning.
+
+When the check marks frames cloud-hit, a button under the line offers **Leave out the 108 cloud-hit frames**.
+
+- **Nothing is left out until you press it.** By default every frame is kept, so a reduction gives the same answer as
+  without SHOBS-DATA.
+- Pressing it sets those frames aside as rejected frames, exactly as rejecting them in **Blink** does (chapter 6):
+  the line adds **108 cloud-hit frames left out**, the log lists them, and **Blink** can bring any of them back.
+  The button then reads **Put the 108 cloud-hit frames back**, which returns only the frames it left out; a frame
+  you reject or keep in Blink yourself is yours from then on and stays as you set it.
+- Saving the series keeps the frames left out (as it keeps every rejected frame), so after **Load series** the
+  button still offers to put them back. As with rejected frames, this works when the **Lights** row already points at
+  that night when you load the series.
+- If SHOBS-DATA checks the night again while SHOBS-P is open, the line is read again before the button acts: a press
+  never leaves out more (or other) frames than the button said.
+- SHOBS-P's own checks are unchanged: a frame the photometry finds clouded is still flagged on the Output page,
+  whether or not SHOBS-DATA was used.
+- A frame counts as one the check looked at only when its folder, name and size match. Frames added to the folder
+  after the check are not judged; the line says how many.
+- A results file SHOBS-P can't use is named on the line and never acted on: a damaged file, one written by a newer
+  SHOBS-DATA, or one where none of the folder's frames is one the check looked at (a capture folder used again for
+  another night: **not used (none of these frames is one it looked at)**).
+- The series records which check the last photometry run used, its verdict and how many frames were left out
+  (chapter 22).
+
+With no quality check for the night (or no SHOBS-DATA at all), nothing shows here.
 
 ### The Output folder
 

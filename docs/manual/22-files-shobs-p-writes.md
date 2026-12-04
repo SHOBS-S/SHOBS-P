@@ -153,6 +153,11 @@ and is read as DR3, the release it was made with (chapter 8, *Which Gaia release
   only the stacked points, and its settings carry a `"stack"` entry: the stack size N, the number of stacks and
   frames, how many were partial, the effective exposure and the frames' own exposure, and how far the field turned,
   how much was clipped and the largest shift. A per-frame night has none.
+- **SHOBS-DATA's quality check.** From 2.4.0, when the lights of the last photometry run had a SHOBS-DATA quality
+  check (chapter 5), the series carries a `"data_quality"` entry, taken when that run started: the results file it
+  came from, its verdict and check time (UTC), how many frames it marks cloud-hit, how many of those were left out
+  (and their file names), and how many frames it never judged. The frames left out are also in `"rejected"`, like
+  frames rejected in Blink.
 - A series records its mode. Loading it switches SHOBS-P to that mode.
 
 See [10. Build a multi-night series](10-build-a-multi-night-series.md).
