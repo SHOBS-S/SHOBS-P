@@ -65,7 +65,7 @@ def _old_meta(comps, cat, check=K, check_mag="9.786", extra=None):
     meta = {"star_id": "HD 219134", "mode": "variables", "comps_used": list(comps), "check_used": check,
             "check_name": check, "check_mag": check_mag, "comp_catalog_mags": dict(cat), "active_comps": [],
             "comp_coords": {n: list(POS[n]) for n in list(comps) + [check] if n in POS},
-            "site_tz": "America/New_York", "app_version": "2.3.6",
+            "site_tz": "America/New_York", "app_version": "2.4.0",   # old STAR format; written by this version, so its automatic saves run (John 4 Dec: an older app_version is never auto-saved, see test_240_step9b_nits)
             "star_bands": {"comp": {"name": comps[0], "source": "APASS DR9", "mags": {"V": cat[comps[0]]}}}}
     roles = ["comp", "comp2"] + [f"comp{i}" for i in range(3, 11)]
     for role, name in zip(roles, comps):

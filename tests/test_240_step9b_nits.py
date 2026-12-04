@@ -232,6 +232,7 @@ class TestWithApp(unittest.TestCase):
         with open(path, "w", encoding="utf-8") as f:
             f.write("ORIGINAL")
         old = (app.series_path, getattr(app, "_series_made_by", ""), getattr(app, "_explicit_save", False))
+        old_obs = app.observations
         try:
             app.series_path, app._series_made_by, app._explicit_save = path, "2.3.6", False
             self.assertIsNone(app._write_series(path, ask=False))
@@ -239,6 +240,11 @@ class TestWithApp(unittest.TestCase):
             with open(path, encoding="utf-8") as f:
                 self.assertEqual(f.read(), "ORIGINAL")
             self.assertIn("2.3.6", app._save_series_words(ask=False))
+            app.observations = old_obs or [object()]
+            self.assertTrue(app.series_unsaved())          # review M2: a refused write makes the series unsaved
+            app.observations = old_obs
+            app._series_made_by = "2.5.0"                  # a newer version's series is not written either
+            self.assertIsNone(app._write_series(path, ask=False))
             app._series_made_by = self.ca.APP_VERSION          # a series this version wrote: no guard
             meta = {"app_version": "2.3.6"}
             app._apply_meta_values(dict(app._meta(), **meta))
@@ -247,6 +253,8 @@ class TestWithApp(unittest.TestCase):
             self.assertEqual(app._series_made_by, "")
         finally:
             app.series_path, app._series_made_by, app._explicit_save = old
+            app.observations = old_obs
+            app._older_pending = False
 
     def test_pier_note_plain_when_the_star_varies(self):
         app = self.app

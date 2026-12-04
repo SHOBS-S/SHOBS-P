@@ -2745,6 +2745,14 @@
   {
    "section": "Output, Variables mode",
    "patterns": [
+    "Not saved: … was made by SHOBS-P …; Save series writes it.",
+    "Not saved to … (made by SHOBS-P …): Save series keeps it."
+   ],
+   "todo": "Press Save series to keep it in the file."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
     "Not auto-saved (… was made by SHOBS-P 2.3.6): Save series keeps tonight in it.",
     "Not saved automatically: … was last saved by SHOBS-P …; this version writes it only when you press Save series."
    ],

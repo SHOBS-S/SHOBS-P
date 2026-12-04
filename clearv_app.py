@@ -5400,6 +5400,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             name = os.path.basename(self.series_path)
             self.log(f"Series file updated: {self.series_path} (the report is noted for its nights).")
             self._series_note_pending = f"Series file updated: {name}."
+        elif self._other_version_words():
+            self._series_note_pending = self._other_version_words().strip()   # review S2
         return done
 
     def _series_note(self, text: str, keep: bool = False) -> str:
@@ -23408,9 +23410,21 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         nights = sorted({obs.night for obs in self.observations})
         self.status.set(f"{len(self.observations)} points across {len(nights)} night(s). Save the series to add more later.")
         save_now = bool(self.series_path)
-        made_by = str(getattr(self, "_series_made_by", "") or "")
-        older = bool(made_by) and self._version_tuple(made_by) < self._version_tuple(APP_VERSION)
-        if save_now and not older:   # an older series is not auto-saved at all (below), so nothing to ask here
+        older = self._series_other_version()
+        older_flip = ""
+        if save_now and older:
+            # review S4: nothing is asked (no automatic save), but a suspect flip/re-center step is said, so Save
+            # series is not pressed blind
+            try:
+                why = self._flip_step_suspect(night_points, night)
+                if why and why.get("text"):
+                    at = "re-center" if why.get("kind") == core.STEP_RECENTER else "flip"
+                    older_flip = (f" This night's {at} step is {why['step']:+.3f} mag ⚠ ({why['text']}): see the Log "
+                                  "before saving.")
+                    self.log(f"⚠ {at.capitalize()} step {why['step']:+.3f} mag on this night: {why['text']}.")
+            except Exception:
+                pass
+        if save_now and not older:   # another version's series is not auto-saved at all (below): nothing to ask
             # 2.2.19 (#24): a night whose meridian-flip step looks like an aperture problem (the check star steps too,
             # or comp and check jumped together at the flip, or with no check star a step far beyond the night's
             # scatter) is not auto-saved into the series unasked (the 21-22 Oct night went in at -0.81 mag). A real
@@ -23455,7 +23469,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 written = self._write_series(self.series_path)
                 if written is None and getattr(self, "_last_write_older", ""):
                     self.status.set(self.status.get() + f"  Not auto-saved ({os.path.basename(self.series_path)} was "
-                                    f"made by SHOBS-P {self._last_write_older}): Save series keeps tonight in it.")
+                                    f"made by SHOBS-P {self._last_write_older}): Save series keeps tonight in it."
+                                    + older_flip)
                 elif written is not None:
                     self.status.set(self.status.get() + f"  Auto-saved to {os.path.basename(self.series_path)}."
                                     + self._held_words())
@@ -23850,6 +23865,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 if self._write_series(self.series_path, ask=False) is not None:
                     self.status.set(f"Planet transit flags saved to {os.path.basename(self.series_path)}."
                                     + self._held_words())
+                elif self._other_version_words():
+                    self.status.set("Planet transit flags changed." + self._other_version_words())
             except OSError as exc:
                 self.series_not_saved(exc, box=False)
 
@@ -25419,9 +25436,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                  f"file keeps {stored:g} µm until its next save.")
 
     def _apply_meta_values(self, meta: dict):
-        # 2.4.0 (John 4 Dec): no auto-save into a series last saved by an older SHOBS-P ("0" = from before versions
-        # were recorded)
-        self._series_made_by = str(meta.get("app_version") or "0")
+        # 2.4.0 (John 4 Dec): no auto-save into a series last saved by an older SHOBS-P (every series SHOBS-P has
+        # written since 2.2 carries app_version; one without it is not guarded)
+        self._series_made_by = str(meta.get("app_version") or "")
         for key in self._META_STRINGS:
             if meta.get(key) not in (None, ""):
                 getattr(self, key).set(meta[key])
@@ -25664,16 +25681,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # change under a report already saved; the user's clear stays pending and the next real save asks.
         self._last_write_older = ""
         made_by = str(getattr(self, "_series_made_by", "") or "")
-        if (not getattr(self, "_explicit_save", False) and path == self.series_path and made_by
-                and self._version_tuple(made_by) < self._version_tuple(APP_VERSION)):
+        if not getattr(self, "_explicit_save", False) and path == self.series_path and self._series_other_version():
             # 2.4.0 (John 4 Dec, 'no auto save yet'): a series last saved by an older SHOBS-P (the record series kept
             # on 2.3.6) is written by this version only on Save series; every automatic write (a run, a stack change,
             # transit flags, a report note) leaves the file on disk as it is.
             self._last_write_older = made_by
+            self._older_pending = True   # review M2: a note/sent mark refused here makes the series unsaved
             if not getattr(self, "_older_write_logged", False):
                 self._older_write_logged = True
                 self.log(f"Not saved automatically: {os.path.basename(path)} was last saved by SHOBS-P {made_by}; "
-                         f"this version writes it only when you press Save series.")
+                         f"this version writes it only when you press Save series.", keep_status=True)
             self.update_series_status()
             return None
         if ask:
@@ -25762,6 +25779,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.series_path = path
         self._series_made_by = APP_VERSION   # written by this version now: its own saves follow as usual
         self._older_write_logged = False
+        self._older_pending = False
         if not held:
             self._series_saved_fp = self._series_fingerprint()   # 2.2.15 (item 7); held: the file lacks a night
         self.update_series_status()
@@ -25776,12 +25794,31 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         return hash((pts, tuple(self.active_comps or ()), repr(sorted(self.night_bin.items(), key=lambda kv: kv[0]))))
 
     def series_unsaved(self) -> bool:
-        """True when the open series has points that are not in its file (never saved, or changed since)."""
+        """True when the open series has points that are not in its file (never saved, or changed since). 2.4.0
+        (review M2): also when an automatic write to a series made by another SHOBS-P version was refused (a report
+        note, a sent mark, a night note), so closing asks before that is lost."""
         if not self.observations:
             return False
         if not self.series_path:
             return True
+        if getattr(self, "_older_pending", False):
+            return True
         return getattr(self, "_series_saved_fp", None) != self._series_fingerprint()
+
+    def _series_other_version(self) -> bool:
+        """2.4.0 (John 4 Dec, 'no auto save yet'): the open series was last saved by another SHOBS-P version (major.
+        minor; older, like the record series kept on 2.3.6, or newer), so this version writes it only on Save
+        series."""
+        made_by = str(getattr(self, "_series_made_by", "") or "")
+        return bool(made_by) and self._version_tuple(made_by) != self._version_tuple(APP_VERSION)
+
+    def _other_version_words(self) -> str:
+        """Status-line words after an automatic write was refused (\"\" when none was)."""
+        made_by = getattr(self, "_last_write_older", "")
+        if not made_by:
+            return ""
+        return (f"  Not saved to {os.path.basename(self.series_path)} (made by SHOBS-P {made_by}): Save series "
+                "keeps it.")
 
     def series_status_text(self) -> str:
         """The Input page's series line: "Series: HD_219134.cvseries — 8 nights, last 13–14 Oct"."""
@@ -25999,6 +26036,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.series_mode_unknown = False
         self._series_made_by = ""          # 2.4.0 (John 4 Dec): the next series' own version decides auto-saves
         self._older_write_logged = False
+        self._older_pending = False
         if not keep_night and reset_release:   # (a series load sets its own release right after)
             self._set_gaia_release("DR4", why="new work")   # 2.4.0 step 9b: new work uses Gaia DR4
         if not keep_night:
@@ -28479,6 +28517,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self._apply_meta(meta)
             finally:
                 self._meta_file_name = ""
+            if not self.series_path:
+                self._series_made_by = ""   # review N3: an added file's version is not an open series' version
         elif not self.observations:
             # 2.4.0 step 9b (review N3): comps marked but no series yet: the file's points start the series, so its
             # Gaia release is the series' release

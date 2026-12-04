@@ -1977,7 +1977,10 @@ class MultiNightWindow:
                 # 2.2.21 review: with the series' own site and observer (nit j), not the Input page's
                 override = self.app._report_series_override() if hasattr(self.app, "_report_series_override") else None
                 # re-review 4: bookkeeping, so never the cleared-comp question (it could re-derive the nights)
-                self.app._write_series(self.app.series_path, override, ask=False)
+                if self.app._write_series(self.app.series_path, override, ask=False) is None and \
+                        self.app._other_version_words():
+                    self.app.log("Multi-night: the alternative ephemeris is kept in the open series;"
+                                 + self.app._other_version_words(), keep_status=True)   # 2.4.0 (review S2)
             except Exception as exc:
                 self.app.log(f"Multi-night: the alternative ephemeris was not saved in the series ({exc}).")
 

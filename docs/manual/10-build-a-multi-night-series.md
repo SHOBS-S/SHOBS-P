@@ -72,11 +72,11 @@ The order matters: load first, reduce second.
 
 **Yes** adds the night and keeps every earlier night. Because the series file is open, SHOBS-P saves it at once (the status bar says **Auto-saved to …**). The one exception is a night with a large meridian-flip step that looks like an aperture problem: SHOBS-P asks before saving it (chapter 9, "After the run"), and if you answer **No**, the file is left as it was until you press **Save series**.
 
-**A series last saved by an older SHOBS-P (2.4.0).** SHOBS-P 2.4.0 never writes such a file by itself: a run, a
+**A series last saved by another SHOBS-P version (2.4.0).** SHOBS-P 2.4.0 never writes a series last saved by an older (or newer) version by itself: a run, a
 stack change, planet-transit flags or a report note leave it as it is on disk, and the status bar says **Not
 auto-saved (… was made by SHOBS-P 2.3.6): Save series keeps tonight in it.** Press **Save series** when you want the
 file in the 2.4.0 version; from then on it saves itself as above. This keeps a series you still keep with an
-earlier version (a record series) from being changed by a run in the new one.
+earlier version (a record series) from being changed by a run in the new one. Closing, Load series or New reduction still ask before an unsaved change is lost. A night whose flip or re-center step looks like an aperture problem is named in the status bar and the Log, so you can look before pressing **Save series**.
 
 **Stacked nights.** If you stack a night (chapter 8, "Stacking when comps are weak"), the series keeps only the set
 the **Points** box has chosen, **Per frame** or **Stacked**. Switching the Points box saves the series again with the

@@ -773,7 +773,8 @@ class StackMixin:
             self.log(self.results_use.get() + f" for {night}.")
         if self.series_path:   # 2.3.5 (#81): a held night is kept out by _write_series itself
             try:
-                self._write_series(self.series_path)
+                if self._write_series(self.series_path) is None and self._other_version_words():
+                    self.status.set(self.status.get() + self._other_version_words())   # 2.4.0 (review S2)
             except OSError as exc:
                 self.log(f"⚠ Could not auto-save the series: {exc}. The change is in the open series only: press "
                          "Save series (under the plot on the Output page).")   # 2.4.0 fit-in F4 (sheet sweep)
