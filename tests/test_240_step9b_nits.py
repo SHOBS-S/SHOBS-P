@@ -202,6 +202,28 @@ class TestWithApp(unittest.TestCase):
         finally:
             app.preview, app._preview_token = old[0], old[1]
 
+    def test_folder_boxes_greyed_while_a_job_runs(self):
+        """Review S3: the Frames rows (box, Browse, Master file…, ✕) are greyed while a job holds the run lock, and
+        dropping the image bumps the image token."""
+        app = self.app
+        entries = list(app._folder_entries)
+        self.assertEqual(len(entries), 6)   # Bias, Dark, Dark flats, Flat, Lights, Output
+        self.assertTrue(all(app.gates.is_gated(e) for e in entries))
+        old = app.busy
+        try:
+            app.busy = True
+            app.gates.refresh()
+            self.assertTrue(all(e.instate(["disabled"]) for e in entries))
+            app.busy = False
+            app.gates.refresh()
+            self.assertFalse(any(e.instate(["disabled"]) for e in entries))
+        finally:
+            app.busy = old
+            app.gates.refresh()
+        before = getattr(app, "_preview_token", 0)
+        app._folders_changed()
+        self.assertEqual(getattr(app, "_preview_token", 0), before + 1)
+
 
 if __name__ == "__main__":
     unittest.main()

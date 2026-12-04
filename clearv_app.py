@@ -2500,6 +2500,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.masters_binning = None
         self.calibrated = None
         self.preview = None
+        # 9b+data review S3: a dropped image is a new image for every token-keyed guard (a late solve, retries)
+        self._preview_token = getattr(self, "_preview_token", 0) + 1
         # step 3 regression (18 Nov): the old frames' "Preview: green from RGGB -> 1562x1044 (superpixel)" line went
         # with them (it stayed up beside MicroObservatory MONO frames)
         if getattr(self, "debayer_info", None) is not None:
@@ -3428,17 +3430,27 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         ttk.Label(row, text=label, width=12, style="Card.TLabel").pack(side=LEFT, padx=(0, 6))
         entry = ttk.Entry(row, textvariable=variable)
         entry.pack(side=LEFT, fill=X, expand=True)
+        # 9b+data re-check (John 4 Dec; review S3): the folder boxes and their buttons are greyed while a job holds
+        # the run lock (a solve, Calibrate, a run), as every other job-affecting control is; a folder changed under a
+        # running job dropped its image and crashed the job's ending.
+        self.gate(entry, None, busy=True)
+        self.__dict__.setdefault("_folder_entries", []).append(entry)
         # 2.2.21 (nit a): a path typed or pasted into the box counts its files as Browse does: ~400 ms after the last
         # key, and at once on Enter or leaving the box.
         variable.trace_add("write", lambda *_a, v=variable, k=key: self._folder_typed(v, k))
         for seq in ("<Return>", "<KP_Enter>", "<FocusOut>"):
             entry.bind(seq, lambda _e, v=variable, k=key: self._folder_typed(v, k, now=True), add="+")
-        ttk.Button(row, text="Browse", command=lambda: self._browse(variable, key)).pack(side=LEFT, padx=(6, 0))
+        browse = ttk.Button(row, text="Browse", command=lambda: self._browse(variable, key))
+        browse.pack(side=LEFT, padx=(6, 0))
+        self.gate(browse, None, busy=True)
         if key in CAL_KEYS:
             # 2.2.8: a calibration entry can also be one SHOBS-P master file.
-            ttk.Button(row, text="Master file…", command=lambda: self._browse_master(variable, key)).pack(
-                side=LEFT, padx=(4, 0))
-        ttk.Button(row, text="✕", width=3, command=lambda: self._clear_folder(variable, key)).pack(side=LEFT, padx=(4, 0))
+            master = ttk.Button(row, text="Master file…", command=lambda: self._browse_master(variable, key))
+            master.pack(side=LEFT, padx=(4, 0))
+            self.gate(master, None, busy=True)
+        clear = ttk.Button(row, text="✕", width=3, command=lambda: self._clear_folder(variable, key))
+        clear.pack(side=LEFT, padx=(4, 0))
+        self.gate(clear, None, busy=True)
         count = StringVar(value="" if key == "Output" else "0 files")
         ttk.Label(row, textvariable=count, width=16, style="Card.TLabel").pack(side=LEFT, padx=(8, 0))
         self._counts[key] = count
@@ -18556,7 +18568,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         late Gaia half for other lights is worded neutrally."""
         current = getattr(self, "_solve_token", None)
         if state == "late":
-            self._catalog_late(cat, detail or {}, token is None or token[1] == getattr(self, "preview_path", None))
+            self._catalog_late(cat, detail or {}, (token is None or token[1] == getattr(self, "preview_path", None))
+                               and getattr(self, "preview", None) is not None)   # review N4: image dropped
             return
         if token is not None and token != current:
             return
@@ -18802,6 +18815,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             # the 30 Nov lights were opened before it finished ('NoneType' object has no attribute 'shape'). The
             # image it was for is gone: its stars are not used, and the new image gets its own solve.
             self._late_solve = None
+            if not (getattr(self, "_chart_diag", {}) or {}).get("auto", False):
+                self._cat_retry = None   # review N5: as a by-hand solve's normal ending
             self.log("Solve: an earlier solve finished after the image changed; its stars were not used.",
                      keep_status=True)
             self._update_step_hint()
