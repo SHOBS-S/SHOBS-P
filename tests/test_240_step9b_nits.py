@@ -207,7 +207,7 @@ class TestWithApp(unittest.TestCase):
         dropping the image bumps the image token."""
         app = self.app
         entries = list(app._folder_entries)
-        self.assertEqual(len(entries), 6)   # Bias, Dark, Dark flats, Flat, Lights, Output
+        self.assertEqual(len(entries), 5)   # Bias, Dark, Dark flats, Flat, Lights (Output stays live, N3)
         self.assertTrue(all(app.gates.is_gated(e) for e in entries))
         old = app.busy
         try:
@@ -223,6 +223,51 @@ class TestWithApp(unittest.TestCase):
         before = getattr(app, "_preview_token", 0)
         app._folders_changed()
         self.assertEqual(getattr(app, "_preview_token", 0), before + 1)
+
+    def test_no_auto_save_into_an_older_series(self):
+        """John 4 Dec ('no auto save yet'): the 2.4.0 build auto-saved his 2.3.6 GSC record series after a re-run."""
+        app = self.app
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "old.cvseries")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("ORIGINAL")
+        old = (app.series_path, getattr(app, "_series_made_by", ""), getattr(app, "_explicit_save", False))
+        try:
+            app.series_path, app._series_made_by, app._explicit_save = path, "2.3.6", False
+            self.assertIsNone(app._write_series(path, ask=False))
+            self.assertEqual(app._last_write_older, "2.3.6")
+            with open(path, encoding="utf-8") as f:
+                self.assertEqual(f.read(), "ORIGINAL")
+            self.assertIn("2.3.6", app._save_series_words(ask=False))
+            app._series_made_by = self.ca.APP_VERSION          # a series this version wrote: no guard
+            meta = {"app_version": "2.3.6"}
+            app._apply_meta_values(dict(app._meta(), **meta))
+            self.assertEqual(app._series_made_by, "2.3.6")
+            app._clear_series_state()
+            self.assertEqual(app._series_made_by, "")
+        finally:
+            app.series_path, app._series_made_by, app._explicit_save = old
+
+    def test_pier_note_plain_when_the_star_varies(self):
+        app = self.app
+        side_offs = {"ref": "31°", "offsets": {"31°": 0.0, "210°": -0.01}, "how": {"31°": "", "210°": "x"},
+                     "counts": {"31°": 300, "210°": 250}, "nights": {"31°": 3, "210°": 3}}
+        pier = {f"JD{i}": {"source": "rotator", "before": "31°" if i % 2 else "210°"} for i in range(6)}
+        old = (app.pier_segments.get(), app.norm_segments.get())
+        try:
+            app.pier_segments.set(False)
+            app.norm_segments.set(False)
+            plain = []
+            with mock.patch.object(app, "_varies_within_night", return_value="period 0.1491 d against 4.7 h nights"):
+                out = app._pier_cautions(side_offs, pier, list(pier), plain)
+            self.assertFalse([c for c in out if "both pier sides" in c], out)
+            self.assertTrue([c for c in plain if "both pier sides" in c], plain)
+            with mock.patch.object(app, "_varies_within_night", return_value=""):
+                out = app._pier_cautions(side_offs, pier, list(pier), [])
+            self.assertTrue([c for c in out if "both pier sides" in c], out)   # a real offset keeps its ⚠
+        finally:
+            app.pier_segments.set(old[0])
+            app.norm_segments.set(old[1])
 
 
 if __name__ == "__main__":

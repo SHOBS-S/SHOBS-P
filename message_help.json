@@ -2745,6 +2745,14 @@
   {
    "section": "Output, Variables mode",
    "patterns": [
+    "Not auto-saved (… was made by SHOBS-P 2.3.6): Save series keeps tonight in it.",
+    "Not saved automatically: … was last saved by SHOBS-P …; this version writes it only when you press Save series."
+   ],
+   "todo": "Nothing, if you keep that series with the older version. Press Save series to keep the change in the file (it is then saved in this version and saves itself from then on)."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
     "This night's meridian-flip step is … mag ⚠ … Save … with this night now?",
     "This night's re-center step is … mag ⚠ (the frames after the re-center read …) …"
    ],

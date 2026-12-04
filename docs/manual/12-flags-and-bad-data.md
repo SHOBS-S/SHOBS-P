@@ -185,7 +185,7 @@ If more than one is ticked, **Line up segments** wins over **Pier side as segmen
 
 An alt-az mount has no meridian flips and no pier sides, so there is nothing to line up: the **Side** column shows **—**, and **Pier side as segments** says **the mount is alt-az (no pier sides).**
 
-When a series of two or more nights has nights on both pier sides and neither **Pier side as segments** nor **Line up segments** is ticked (a single night with a flip gets no caution: its step is in the night table's **Flip/re-center step** column), a caution tells you how much each side reads against the other and suggests **Pier side as segments**.
+When a series of two or more nights has nights on both pier sides and neither **Pier side as segments** nor **Line up segments** is ticked (a single night with a flip gets no caution: its step is in the night table's **Flip/re-center step** column), a caution tells you how much each side reads against the other and suggests **Pier side as segments**. On a star that changes within a night (a short period against the night's length) the offset read from the light curve means little, so from 2.4.0 that line is a plain note with no ⚠.
 
 ### A re-center without a flip
 

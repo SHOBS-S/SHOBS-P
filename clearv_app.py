@@ -3433,8 +3433,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # 9b+data re-check (John 4 Dec; review S3): the folder boxes and their buttons are greyed while a job holds
         # the run lock (a solve, Calibrate, a run), as every other job-affecting control is; a folder changed under a
         # running job dropped its image and crashed the job's ending.
-        self.gate(entry, None, busy=True)
-        self.__dict__.setdefault("_folder_entries", []).append(entry)
+        if key != "Output":   # review N3: the Output box does not touch the frames; typing there is never cut off
+            self.gate(entry, None, busy=True)
+            self.__dict__.setdefault("_folder_entries", []).append(entry)
         # 2.2.21 (nit a): a path typed or pasted into the box counts its files as Browse does: ~400 ms after the last
         # key, and at once on Enter or leaving the box.
         variable.trace_add("write", lambda *_a, v=variable, k=key: self._folder_typed(v, k))
@@ -3463,6 +3464,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             kwargs["initialdir"] = start
         path = filedialog.askdirectory(**kwargs)
         if not path:
+            return
+        if self.busy:   # 9b+data review S1: a step started while the dialog was open
+            self.status.set(f"A step started meanwhile: choose the {key} folder again when it finishes.")
             return
         self._folder_job_cancel(key)
         variable.set(path)
@@ -3616,6 +3620,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             kwargs["initialdir"] = start
         path = filedialog.askopenfilename(**kwargs)
         if not path:
+            return
+        if self.busy:   # 9b+data review S1: a step started while the dialog was open
+            self.status.set(f"A step started meanwhile: choose the {key} master again when it finishes.")
             return
         problem = core.check_master_file(path, kind)
         if problem:
@@ -12612,6 +12619,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 return True
             return False
         self._target_searched_for = getattr(self, "_preview_token", 0)
+        self._target_search_image = self._target_searched_for   # review S1: the image this search is for
         self._target_search_radec = (round(ra, 5), round(dec, 5))   # 2.2.19 (r2: M1)
         self._target_search_hops = getattr(self, "_target_search_hops", 0) + 1
         start = lights.index(self.preview_path) if self.preview_path in lights else -1
@@ -12680,6 +12688,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         Target marker placed), and remember the frames before it, which the run skips and lists."""
         self._end_job()
         self._progress_end()
+        if getattr(self, "preview", None) is None or getattr(self, "_target_search_image", None) != getattr(
+                self, "_preview_token", 0):
+            # 9b+data review S1: a folder changed while the search ran (a Browse dialog opened before it started):
+            # the image it was for is gone, so nothing of it is used (no old frame put back as the image)
+            self.log("Target: the search on the next frames finished after the frames changed; not used.",
+                     keep_status=True)
+            return
         name, where, lights, start = result["name"], result["where"], result["lights"], result["start"]
         if result.get("error"):
             self.log(f"✖ Target: the search on the next frames stopped ({result['error']}); click the target by hand.")
@@ -13277,10 +13292,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 more = ""   # "off the frame edge" says it already
             n_all = len(skips) + self._night_frame_count(night)
             big = whole or n_all == 0 or n > SKIP_FINDING_SHARE * n_all
+            # 2.4.0 (John 4 Dec, GSC 30 Nov): a measured comp that is not one of the series' comps in use does not
+            # touch the result, so its frames off the edge are a plain note with nothing to do
+            in_use = set(self.active_comps or [])
+            unused = name != "check" and bool(in_use) and name not in in_use
+            big = big and not unused
             how = (edge.get("how") or ("" if whole or name == "check" else self.USE_COMPS_HOW)) if big else ""
             parts.append(("⚠ " if big else "") + f"{label} left out of {n} frame{'s' if n != 1 else ''} ({what}; frames "
                          f"{self._frame_ranges(rec.get('frames') or [])}" + (f"; it {more}" if more else "") + ")"
-                         + ("; out of the whole night (missing in most frames)" if whole else
+                         + ("; not one of the comps in use, so the result is unchanged" if unused else
+                            "; out of the whole night (missing in most frames)" if whole else
                             "; those frames use the other comps" if name != "check" else "; no check value there")
                          + "." + (f" {how}" if how else ""))
         recover = self.recoverable_skips(night)
@@ -23387,7 +23408,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         nights = sorted({obs.night for obs in self.observations})
         self.status.set(f"{len(self.observations)} points across {len(nights)} night(s). Save the series to add more later.")
         save_now = bool(self.series_path)
-        if save_now:
+        made_by = str(getattr(self, "_series_made_by", "") or "")
+        older = bool(made_by) and self._version_tuple(made_by) < self._version_tuple(APP_VERSION)
+        if save_now and not older:   # an older series is not auto-saved at all (below), so nothing to ask here
             # 2.2.19 (#24): a night whose meridian-flip step looks like an aperture problem (the check star steps too,
             # or comp and check jumped together at the flip, or with no check star a step far beyond the night's
             # scatter) is not auto-saved into the series unasked (the 21-22 Oct night went in at -0.81 mag). A real
@@ -23429,7 +23452,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if self._series_holds().pop(night, None) is not None:
                 self.update_series_status()
             try:
-                if self._write_series(self.series_path) is not None:
+                written = self._write_series(self.series_path)
+                if written is None and getattr(self, "_last_write_older", ""):
+                    self.status.set(self.status.get() + f"  Not auto-saved ({os.path.basename(self.series_path)} was "
+                                    f"made by SHOBS-P {self._last_write_older}): Save series keeps tonight in it.")
+                elif written is not None:
                     self.status.set(self.status.get() + f"  Auto-saved to {os.path.basename(self.series_path)}."
                                     + self._held_words())
                     self._log_only(f"Auto-saved to {os.path.basename(self.series_path)}."   # (review S4)
@@ -25392,6 +25419,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                  f"file keeps {stored:g} µm until its next save.")
 
     def _apply_meta_values(self, meta: dict):
+        # 2.4.0 (John 4 Dec): no auto-save into a series last saved by an older SHOBS-P ("0" = from before versions
+        # were recorded)
+        self._series_made_by = str(meta.get("app_version") or "0")
         for key in self._META_STRINGS:
             if meta.get(key) not in (None, ""):
                 getattr(self, key).set(meta[key])
@@ -25614,6 +25644,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def _save_series_words(self, ask: bool = True) -> str:
         """2.3.5 (#81): write the open series and say what was written, for a status line. Raises OSError."""
         if self._write_series(self.series_path, ask=ask) is None:
+            if getattr(self, "_last_write_older", ""):
+                return (f" Not saved: {os.path.basename(self.series_path)} was made by SHOBS-P "
+                        f"{self._last_write_older}; Save series writes it.")
             held = list(self._series_holds())
             return (f" Not saved: {self._held_names(held)} {'is' if len(held) == 1 else 'are'} held and the comps "
                     "changed since; Save series writes everything.")
@@ -25629,6 +25662,20 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # Re-review 3 (M1): not asked (ask=False) on bookkeeping writes — a report note or sent mark (the report on
         # disk was written from the numbers as they are), a night note, planet-transit flags — so the numbers never
         # change under a report already saved; the user's clear stays pending and the next real save asks.
+        self._last_write_older = ""
+        made_by = str(getattr(self, "_series_made_by", "") or "")
+        if (not getattr(self, "_explicit_save", False) and path == self.series_path and made_by
+                and self._version_tuple(made_by) < self._version_tuple(APP_VERSION)):
+            # 2.4.0 (John 4 Dec, 'no auto save yet'): a series last saved by an older SHOBS-P (the record series kept
+            # on 2.3.6) is written by this version only on Save series; every automatic write (a run, a stack change,
+            # transit flags, a report note) leaves the file on disk as it is.
+            self._last_write_older = made_by
+            if not getattr(self, "_older_write_logged", False):
+                self._older_write_logged = True
+                self.log(f"Not saved automatically: {os.path.basename(path)} was last saved by SHOBS-P {made_by}; "
+                         f"this version writes it only when you press Save series.")
+            self.update_series_status()
+            return None
         if ask:
             try:
                 self._save_comps_question()
@@ -25713,6 +25760,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._prev_kept.add(key)   # a new file has nothing to keep; later saves this session keep the first _prev
         os.replace(part, path)
         self.series_path = path
+        self._series_made_by = APP_VERSION   # written by this version now: its own saves follow as usual
+        self._older_write_logged = False
         if not held:
             self._series_saved_fp = self._series_fingerprint()   # 2.2.15 (item 7); held: the file lacks a night
         self.update_series_status()
@@ -25948,6 +25997,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.series_path = ""
         self.series_mode = ""
         self.series_mode_unknown = False
+        self._series_made_by = ""          # 2.4.0 (John 4 Dec): the next series' own version decides auto-saves
+        self._older_write_logged = False
         if not keep_night and reset_release:   # (a series load sets its own release right after)
             self._set_gaia_release("DR4", why="new work")   # 2.4.0 step 9b: new work uses Gaia DR4
         if not keep_night:
@@ -27610,7 +27661,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                             "(the filter and colors are not real).")
         # 2.4.0 step 9b (John, 4 Dec): every single-night run says this, so it is a plain note, not a ⚠.
         plain_notes = ["One night: the night-to-night spread needs more nights."] if len(nights) == 1 else []
-        cautions += self._pier_cautions(side_offs, pier_by_night, nights)   # 2.2.14 (item 20)
+        cautions += self._pier_cautions(side_offs, pier_by_night, nights, plain_notes)   # 2.2.14 (item 20)
         cautions += self._zero_point_cautions()   # 2.2.15 (item 2)
         color_lines, color_cautions = self._color_lines(usable)
         cautions += color_cautions
@@ -27936,7 +27987,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         return "Bin " + "/".join(str(b) for b in sorted(seen))
 
 
-    def _pier_cautions(self, side_offs: dict, pier_by_night: dict, nights: list) -> list[str]:
+    def _pier_cautions(self, side_offs: dict, pier_by_night: dict, nights: list, plain=None) -> list[str]:
         """2.2.14 (item 20): warn when the series mixes pier sides without 'Pier side as segments', and say when
         some nights' sides are unknown."""
         out = []
@@ -27965,8 +28016,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                                              for s in sides) + "): ")
             if varies:
                 # 2.2.14 review: on a short-period or large-amplitude star the "offset" is mostly the star changing.
-                out.append(head + f"the star itself changes within a night ({varies}), so a side offset read from "
-                           "its light curve means little. Comp health shows each comp's step at the flip.")
+                # 2.4.0 (John 4 Dec): nothing to act on, so a plain note (no ⚠) where the caller takes them
+                words = (head + f"the star itself changes within a night ({varies}), so a side offset read from "
+                         "its light curve means little. Comp health shows each comp's step at the flip.")
+                (plain if plain is not None else out).append(words)
             else:
                 out.append(head + "; ".join(parts)
                            + ". Tick 'Pier side as segments' to normalize each side on its own.")
