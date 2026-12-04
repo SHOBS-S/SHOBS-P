@@ -20450,11 +20450,21 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         labels = result["labels"]
         idx = result["idx"]
         out = {}
+        # #121 (Fable r6 S1): with a whole small-frame night read, one bad frame (thin cloud, trailing) where most
+        # stars come out unmeasured must not remove them all: such frames are set aside for the "not measured" test
+        # (the edge rule is unchanged: a star near the edge is missing on frames where its neighbours are not)
+        win_cols = [cols[k] for k in range(len(cands)) if cols[k] is not None and window[k]]
+        bad_frames = set()
+        if len(idx) > cs.SURVEY_MAX and win_cols:
+            for f in range(len(idx)):
+                if np.isfinite(mags[f, win_cols]).mean() < 0.5:
+                    bad_frames.add(f)
         for k, c in enumerate(cands):
             j = cols[k]
             if j is None or not reach[k]:
                 continue
-            miss = [labels[f] or str(idx[f] + 1) for f in range(len(idx)) if not math.isfinite(mags[f, j])]
+            miss = [labels[f] or str(idx[f] + 1) for f in range(len(idx))
+                    if f not in bad_frames and not math.isfinite(mags[f, j])]
             if miss:
                 out[c[0]] = ("not measured, or too near the frame edge, on frame" + ("s " if len(miss) != 1 else " ")
                              + core.frame_list_text(miss, 6) + f" of the {len(idx)} read")

@@ -113,6 +113,11 @@ class TestNoisyComp(unittest.TestCase):
         self.assertEqual(cs.first_pass_plan(232, 6248 * 4176), (cs.SURVEY_EVERY, cs.SURVEY_MAX))
         self.assertEqual(len(cs.sample_indices(232, *cs.first_pass_plan(232, 6248 * 4176))), 24)
         self.assertEqual(cs.first_pass_plan(65, 0), (cs.SURVEY_EVERY, cs.SURVEY_MAX))   # unknown size: as before
+        # Fable r6 S2: graduated, no cliff, capped; John's short 26 MP nights unchanged
+        self.assertEqual(cs.first_pass_plan(104, 6_000_000), (1, 104))
+        self.assertEqual(cs.first_pass_plan(105, 6_000_000), (1, 104))
+        self.assertEqual(cs.first_pass_plan(5000, 650 * 500), (1, cs.SURVEY_ALL_MAX))
+        self.assertEqual(cs.first_pass_plan(20, 6248 * 4176), (cs.SURVEY_EVERY, cs.SURVEY_MAX))
 
     def test_comp_health_uses_the_shared_rule(self):
         src = inspect.getsource(core)

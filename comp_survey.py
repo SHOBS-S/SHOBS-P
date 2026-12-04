@@ -23,7 +23,9 @@ import numpy as np
 
 SURVEY_EVERY = 10          # about every 10th light
 SURVEY_MIN = 8             # but at least this many (every light when there are fewer)
-SURVEY_MAX = 24            # at most this many frames in the first pass (26 MP frames read at ~0.7 s each)
+SURVEY_MAX = 24            # at most this many frames in the first pass (26 MP frames read at ~0.7 s each); smaller
+                           # frames may read more (first_pass_plan, #121)
+SURVEY_ALL_MAX = 200       # #121: never more than this many in the first pass, however small the frames
 SURVEY_SHARP_NEIGHBORS = 2  # frames read either side of the sharpest two of the first pass
 SURVEY_SIDE_MIN = 3        # frames wanted on each side of a meridian flip
 LINEAR_MARGIN = 0.9        # a comp's highest raw peak must stay under 90 % of the linear limit
@@ -68,14 +70,19 @@ def first_pass_plan(n: int, frame_pixels: int) -> tuple[int, int]:
     (at most 24); small frames are read EVERY light while the whole night fits the same pixel budget (a 650 x 500
     MicroObservatory frame is 1/80 of a 26 MP one). On 16 of 65 MOBS frames the survey measured WASP-43 b's faint
     comp 264128 at 17 mmag; on all 65, 24 mmag, as Comp health found (25.2): a scatter from 16 frames is too
-    uncertain (about 18 %) to tell a noisy comp from a steady one at 1.8 x."""
+    uncertain (about 18 %) to tell a noisy comp from a steady one at 1.8 x.
+    Graduated (Fable r6 S2): frames whose budget allows no more than SURVEY_MAX (John's 26 MP) keep the old plan
+    exactly; smaller frames get min(n, budget // pixels, SURVEY_ALL_MAX) frames spread evenly (no cliff)."""
     try:
         px = int(frame_pixels)
     except (TypeError, ValueError):
         px = 0
-    if n > 0 and px > 0 and n * px <= SURVEY_PIXEL_BUDGET:
-        return 1, n
-    return SURVEY_EVERY, SURVEY_MAX
+    if n <= 0 or px <= 0:
+        return SURVEY_EVERY, SURVEY_MAX
+    room = SURVEY_PIXEL_BUDGET // px
+    if room <= SURVEY_MAX:
+        return SURVEY_EVERY, SURVEY_MAX
+    return 1, int(min(n, room, SURVEY_ALL_MAX))
 
 
 def sample_indices(n: int, every: int = SURVEY_EVERY, cap: int = SURVEY_MAX) -> list[int]:
