@@ -236,7 +236,8 @@ class TestInputPage(unittest.TestCase):
         self.assertEqual(self.app.data_quality_button.cget("text"), "Put the 3 cloud-hit frames back")
 
     def test_a_run_here_keeps_its_record_over_a_loaded_series(self):
-        """Check 2 S-C: Load series after a run in this session keeps the run's record."""
+        """Check 2 S-C, as _apply_meta_values alone: a run's record wins while _dq_run_here is set. (Combined 9b+data
+        review S1 r2: Load series now clears it first, see test_load_series_reads_its_own_record.)"""
         lights, paths = _night(self.tmp.name)
         self._show(lights)
         self.app._dq_run = None
@@ -263,6 +264,12 @@ class TestInputPage(unittest.TestCase):
         self.assertFalse(self.app._dq_run_here)
         meta = self.app._meta()
         meta["data_quality"] = {"file": "starB.json", "verdict": "ok"}
+        self.app._apply_meta_values(meta)
+        self.assertEqual(self.app._dq_run["file"], "starB.json")
+        # Load series straight after a run sets the run aside too (reset_release=False is the load path)
+        self.app._dq_run = {"file": "starA.json", "verdict": "marginal"}
+        self.app._dq_run_here = True
+        self.app._clear_series_state(reset_release=False)
         self.app._apply_meta_values(meta)
         self.assertEqual(self.app._dq_run["file"], "starB.json")
         # a new series started from tonight's run keeps tonight's record
