@@ -355,6 +355,11 @@ From 2.3.4 the rules are:
 - **Not a known or suspected variable** (VSX and SIMBAD), and labeled in a catalog with a magnitude in your band.
 - **Constant in Gaia DR4 (2.4.0):** see "The Gaia DR4 constancy check" below. Stars DR4 shows clearly varying are
   never suggested; stars it calls only possibly variable fill in last.
+- **Isolated (2.4.0):** no catalog star (a known variable included) within the aperture radius plus two star widths
+  (FWHM) that is less than 3 mag fainter: its light would reach the comp's aperture and its catalog magnitude would
+  no longer match what is measured. This is the same rule the suggested check star has. The *Suggested comps* line
+  names the stars of about the target's brightness it left out: *Left out as not isolated: … (a star 0.5 mag fainter
+  2.8″ away adds light in its aperture).* Not applied to an established series (its comps are the record).
 - **Brightness:** within 1 mag of the target (for a faint target, 0.5 to 2 mag brighter, about 1 mag brighter best).
 - **Colour first:** within 0.3 in B−V of the target, and colour counts twice as much as brightness when they are
   ranked. The target's colour is its **measured** B−V when the loaded series has nights with **Also measure R and B**,
@@ -427,6 +432,13 @@ longer for them. (When only some are missing, the Log says the details *were cut
 
 On a meridian-flip night the set chosen for its flip step never swaps a star DR4 calls constant for one it calls
 possibly variable: such a set is chosen again among the constant stars, or the picks stay as they were.
+
+**Close pairs (2.4.0).** Gaia DR4 separates pairs of stars that Gaia DR3 listed as one star, some well under an
+arcsecond apart. On a night both halves fall in one aperture, so SHOBS-P counts Gaia DR4 stars closer than 2″ to
+each other as **one star**, as DR3 did: their light added in every band both have, the brighter one's name, and a
+note on the star's line in the Stars panel (*V from Gaia DR4 (with Gaia DR4 … 0.4″ away, counted as one)*).
+If either half varies in DR4, the pair counts as varying for the constancy check. (Found on S033's field: a
+suggested comp's own V, 14.18, was one half of a 0.44″ pair whose light together is about V 13.2.)
 
 #### The comp survey (2.4.0)
 

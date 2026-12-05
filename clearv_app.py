@@ -17483,12 +17483,20 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if role != "target" and star is not None:
                 # 2.2.13: where the magnitude came from, and the AAVSO sequence label when the star has one.
                 src = (star.get("mag_source") or {}).get(star.get("band", "V")) or star.get("catalog")
+                src_cat = src   # (the catalog's own name, before the notes below are added to src)
                 if (star.get("band", "V") == "V"   # 2.2.17 (item 1): the V note only for V (a Sloan run has its own)
                         and "V from G" in str(((star.get("sources") or {}).get(src) or {}).get("service") or "")):
                     src = f"{src} (from G and BP-RP, ±0.03)"   # 2.2.14 (item 5): a faint star without GSPC
                 band_note = (star.get("mag_notes") or {}).get(star.get("band", "V"))
                 if band_note:
                     src = f"{src} ({band_note})"   # 2.2.17 (item 1): e.g. i′ from Gaia G and BP-RP, ±0.04
+                # 2.4.0 step 9c fix (call A): a Gaia DR4 pair counted as one star says so
+                src_rec = (star.get("sources") or {}).get(src_cat)
+                pair = (src_rec.get("pair") if isinstance(src_rec, dict) else None) or (
+                    star.get("pair") if star.get("catalog") == src_cat else None)
+                if pair and pair.get("names"):
+                    src = (f"{src} (with {', '.join(pair['names'])} {float(pair.get('sep') or 0.0):.1f}\u2033 away, "
+                           "counted as one)")
                 seq = star.get("seq")
                 if src or seq:
                     source.append(f"{core.band_label(star.get('band', 'V'))} from {src}"

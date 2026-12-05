@@ -1937,6 +1937,20 @@
   {
    "section": "Photometry",
    "patterns": [
+    "Suggested comps (…): … Left out as not isolated: … (a star 0.5 mag fainter 2.8″ away adds light in its aperture)."
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "V from Gaia DR4 (with Gaia DR4 … 0.4″ away, counted as one)"
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
     "…; Gaia DR4: variable, solar-like (starspots), G spread 8 mmag (too few stars Gaia calls constant are left)"
    ],
    "todo": "Nothing; Comp health after the run shows how it did."

@@ -165,6 +165,24 @@ if HAVE_TK:
             app = self._setup(dist=5 + 2 * 4.5 + 1.0)   # aperture 5 + 2 FWHM (4.5) = 14 px; 15 px away
             self.assertIn("STEADY A", self._wait(app))
 
+        def test_panel_says_the_pair_is_one(self):
+            app = self._setup()
+            self._wait(app)
+            app.field_check_sources = ["VSX", "SIMBAD"]
+            role = ca.COMP_ROLES[0]
+            x, y, st = next(p_ for p_ in app.chart_placed if p_[2]["label"] == "STEADY B")
+            st.update(catalog="Gaia DR4", pair={"names": ["Gaia DR4 439075232527136896"], "sep": 0.438})
+            try:
+                getattr(app, f"{role}_name").set("STEADY B")
+                setattr(app, f"{role}_xy", (x, y))
+                app.update_star_panel()
+                text = app.star_status[role].get()
+                self.assertIn("V from Gaia DR4 (with Gaia DR4 439075232527136896 0.4\u2033 away, counted as one)",
+                              text)
+            finally:
+                getattr(app, f"{role}_name").set("")
+                setattr(app, f"{role}_xy", None)
+
         def test_series_not_judged(self):
             app = self._setup(observations=[object()])
             app.series_path = "x.cvseries"
