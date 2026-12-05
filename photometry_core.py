@@ -9667,7 +9667,8 @@ CURVE_CSV_IN_FIT_LINE = (
     "(flagged, trimmed on the light curve, or without airmass); blank = not part of a transit fit. The fit's own points "
     "are in the fit CSV saved with it from the Transit fit page (..._transit_fit.csv, with the same number as this "
     "file when numbered).")
-CURVE_CSV_IN_FIT_BLANK = "# in_fit: blank (no transit fit was shown when this file was saved)."   # Fable N10
+CURVE_CSV_IN_FIT_BLANK = ("# in_fit: blank (no transit fit of these frames, as now measured, was shown when this file "
+                          "was saved).")   # Fable N10, r2
 
 
 def write_curve_csv(path: str, observations: list[Obs], notes: dict | None = None, scint: dict | None = None,

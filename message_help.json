@@ -2446,8 +2446,7 @@
   {
    "section": "Photometry",
    "patterns": [
-    "Photon noise: the headers give no EGAIN …, and tonight's sky could not measure the gain (…), so the gain the sky measured with this camera before is used: … e-/ADU (…).",
-    "It comes from the nights reduced before this one, …"
+    "Photon noise: the headers give no EGAIN …, and tonight's sky could not measure the gain (…), so the gain the sky measured with this camera before is used: … e-/ADU (…)."
    ],
    "todo": "Nothing. For a night that measures its own gain, put two darks at the lights' exposure in the Dark folder."
   },

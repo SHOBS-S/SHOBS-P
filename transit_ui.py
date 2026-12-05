@@ -4790,8 +4790,9 @@ def fit_csv_comments(r: dict, meta: dict | None = None, jd_utc=False) -> list:
     # 2.4.0 (#122): the rows here are the fit's points; every measured frame is in the light-curve CSV (Fable S5: not
     # for a fit of an opened report, whose fit CSV is saved alone; the trimmed / outlier words only when there are any)
     extra_rows = []
-    if len(((r or {}).get("trim") or {}).get("t", [])) or len((((r or {}).get("trim") or {}).get("flagged_cut") or {})
-                                                               .get("t", [])):
+    cut_rows = len((((r or {}).get("trim") or {}).get("flagged_cut") or {}).get("t", [])) if (r or {}).get(
+        "with_flagged") else 0   # Fable r2: write_fit_csv writes those rows only with flagged frames put back
+    if len(((r or {}).get("trim") or {}).get("t", [])) or cut_rows:
         extra_rows.append("the trimmed ones (flag 'trimmed')")
     if len(((r or {}).get("left_out") or {}).get("t", [])):
         extra_rows.append("those left out as single-point outliers (flag 'trimmed outlier')")
