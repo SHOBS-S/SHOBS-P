@@ -29127,6 +29127,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         srcs = star.get("sources") or {}
         paired = {c: (v.get("pair") or {}) for c, v in srcs.items() if isinstance(v, dict) and v.get("pair")}
         others = {str(n) for p_ in paired.values() for n in (p_.get("names") or [])}
+        if any(star_record.has_name(rec, o) for o in others):
+            # (Fable r3 N3) the record is the fainter half's: the brighter one's names are not its own either
+            others |= {str(star.get("auid") or "")} | {str(v.get("auid") or "") for v in srcs.values()
+                                                       if isinstance(v, dict) and v.get("pair")}
         for n in core.star_names(star):
             if n in others:
                 continue

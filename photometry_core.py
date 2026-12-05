@@ -5411,12 +5411,16 @@ def combine_gaia(esa: list[dict], deep: list[dict], max_rows: int) -> list[dict]
         if st.get("ra") is None or st.get("dec") is None:
             return False
         g1 = st.get("bright")
+        # (Fable r3 N1: 0.1 mag inside the list's limit, as DR3's and DR4's G differ by a few hundredths there)
         twin_reach = (GAIA_PAIR_MERGE_ARCSEC if (g1 is not None and esa_faint is not None
-                                                 and float(g1) < esa_faint) else 0.0)
+                                                 and float(g1) < esa_faint - 0.1) else 0.0)
         reach = max(1, pair_cells) if twin_reach else 1
+        # (Fable r3 N2: near the pole the field's one cos(Dec) understates this star's RA cells)
+        reach_ra = reach if not twin_reach else int(math.ceil(
+            reach * cos0 / max(math.cos(math.radians(float(st["dec"]))), 1e-3)))
         cd, cr = key(st["ra"], st["dec"])
         for dd in range(-reach, reach + 1):
-            for dr in range(-reach, reach + 1):
+            for dr in range(-reach_ra, reach_ra + 1):
                 for o in grid.get((cd + dd, cr + dr), ()):
                     sep = sky_separation_arcsec(st["ra"], st["dec"], o["ra"], o["dec"])
                     if twin_reach and sep <= twin_reach:

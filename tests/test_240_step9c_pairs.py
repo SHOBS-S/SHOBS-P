@@ -168,6 +168,21 @@ class TestMergePairs(unittest.TestCase):
         main = next(s_ for s_ in stars if s_["auid"] == one["auid"])
         self.assertLess(main["bright"], 13.0)
 
+    def test_twin_rule_edges(self):
+        # Fable r3 N1: a companion at the list's faint limit is summed, not taken for a twin
+        cosd = math.cos(math.radians(A["dec"]))
+        lim = dr4("90", A["ra"] + 60 / 3600 / cosd, A["dec"], 16.99, 0.8)
+        prim = dr4("91", A["ra"], A["dec"], 16.90, 0.8)
+        comp = dict(prim, auid="Gaia DR3 92", catalog="Gaia DR3", bright=16.95, ra=A["ra"] + 1.5 / 3600 / cosd)
+        self.assertEqual(len(core.combine_gaia([prim, lim], [comp], 3000)), 3)
+        # Fable r3 N2: near the pole a 1.9" east-west twin is still found
+        dec = 88.5
+        far = dr4("93", 10.0, 86.8, 16.9, 0.8)   # the field reaches south, so one cos(Dec) is too big here
+        one = dr4("94", 100.0, dec, 13.0, 0.8)
+        twin = dict(one, auid="Gaia DR3 95", catalog="Gaia DR3", bright=13.0,
+                    ra=100.0 + 1.9 / 3600 / math.cos(math.radians(dec)))
+        self.assertEqual(len(core.combine_gaia([far, one], [twin], 3000)), 2)
+
     def test_unequal_dr3_resolved_pair_and_triple(self):
         # Fable r1 S1 cases: a 1.2" pair G 13.0 / 13.8 and three equal stars, in DR4 and resolved in DR3 too
         cosd = math.cos(math.radians(A["dec"]))
@@ -327,6 +342,14 @@ if HAVE_TK:
             self.assertNotIn("Gaia DR3 2", rec.get("names", []))
             self.assertIn("Gaia DR3 1", rec.get("names", []))
             self.assertEqual(rec["v"], {"Gaia DR3 (pair counted as one)": 13.27, "APASS DR9": 13.3})
+
+        def test_record_of_the_fainter_half(self):
+            # Fable r3 N3: a record that is the fainter half's takes neither half's other name
+            rec = {"band": "V", "names": ["Gaia DR4 2"]}
+            star = {"auid": "Gaia DR4 1", "cat_mags": {"Gaia DR4": {"V": 13.2}},
+                    "sources": {"Gaia DR4": {"auid": "Gaia DR4 1", "pair": {"names": ["Gaia DR4 2"], "sep": 0.4}}}}
+            ca.App._record_learn(type("F", (), {})(), rec, star)
+            self.assertEqual(rec["names"], ["Gaia DR4 2"])
 
         def test_series_not_judged(self):
             app = self._setup(observations=[object()])
