@@ -67,11 +67,11 @@ class TestMergePairs(unittest.TestCase):
         self.assertEqual(pair["pm"], B["pm"])
         self.assertIs(out[1]["auid"], LONE["auid"])   # a lone star untouched
 
-    def test_wider_pair_and_other_catalogs_untouched(self):
+    def test_wider_pair_and_other_catalogs(self):
         far = dict(A, ra=A["ra"] + 2.5 / 3600 / math.cos(math.radians(A["dec"])))   # 2.5" apart: two stars
         self.assertEqual(len(core.merge_close_gaia_pairs([far, dict(B)])), 2)
-        a3, b3 = dict(A, catalog="Gaia DR3"), dict(B, catalog="Gaia DR3")   # DR3 lists: left as they are
-        self.assertEqual(len(core.merge_close_gaia_pairs([a3, b3])), 2)
+        a3, b3 = dict(A, catalog="Gaia DR3"), dict(B, catalog="Gaia DR3")   # DR3 too (John 21:40)
+        self.assertEqual(len(core.merge_close_gaia_pairs([a3, b3])), 1)
         tyc = dict(A, catalog="Tycho-2")
         self.assertEqual(len(core.merge_close_gaia_pairs([tyc, dict(B)])), 2)
 
@@ -110,19 +110,83 @@ class TestMergePairs(unittest.TestCase):
         lone = core.CatalogRows([dict(LONE)])
         self.assertIs(core.merge_close_gaia_pairs(lone), lone)
 
-    def test_esa_half_merges_dr4_only_and_cache_asks_again(self):
-        src = inspect.getsource(core._gaia_esa)
-        self.assertIn('if release == "DR4":\n        stars = merge_close_gaia_pairs(stars)', src)
+    def test_merged_in_merge_catalogs_not_in_the_cache(self):
+        # every Gaia list goes through merge_catalogs (cached or not); the archive half keeps its own rows
+        self.assertNotIn("merge_close_gaia_pairs", inspect.getsource(core._gaia_esa))
         k4 = core.catalog_cache_key("Gaia DR4", 2.8, 50.9, 60.0, "V", {"max_rows": 3000, "glimit": 17.0})
-        self.assertEqual(k4.get("var"), 2)   # fields cached before the merge are asked again
+        self.assertEqual(k4.get("var"), 1)
+        stars = core.merge_catalogs({"Gaia DR4": [dict(A), dict(B), dict(LONE)]}, "V")
+        self.assertEqual(len(stars), 2)
+        pair = next(s_ for s_ in stars if s_["auid"] == B["auid"])
+        self.assertAlmostEqual(pair["mag"], -2.5 * math.log10(10 ** (-0.4 * A["mag"]) + 10 ** (-0.4 * B["mag"])), 6)
+        self.assertEqual(pair["sources"]["Gaia DR4"]["pair"]["names"], [A["auid"]])
+        # the other half's name still finds it (Fable r1 N5)
+        self.assertIn(A["auid"], core.star_names(pair))
 
-    def test_deep_dr3_twin_of_a_merged_pair_dropped(self):
-        # combine_gaia: VizieR's DR3 star at the pair (G 13.40) is the merged DR4 star, not a third star
-        pair = core.merge_close_gaia_pairs([dict(A), dict(B)])
-        dr3 = dict(B, auid="Gaia DR3 439075232525528064", catalog="Gaia DR3", bright=13.402096,
-                   ra=41.85332445221825, dec=50.75250876761448)
-        out = core.combine_gaia(pair, [dr3], 3000)
+    def test_dr3_lists_merged_too(self):
+        # Fable r1 S4 / John 21:40: a pair DR3 itself resolves is one star too
+        a3 = dr4("1", A["ra"], A["dec"], 13.9, 1.2, release="DR3")
+        b3 = dr4("2", B["ra"], B["dec"], 13.5, 1.4, release="DR3")
+        stars = core.merge_catalogs({"Gaia DR3": [a3, b3]}, "V")
+        self.assertEqual(len(stars), 1)
+        self.assertEqual(stars[0]["auid"], "Gaia DR3 2")
+
+    def test_deep_dr3_twin_of_a_pair_dropped(self):
+        # combine_gaia drops VizieR's DR3 twins star by star on the archive's own rows; the merge comes after
+        for dr3_rows in (
+                # DR3 had one star (the S033 case)
+                [dict(B, auid="Gaia DR3 9", catalog="Gaia DR3", bright=13.402096, ra=41.85332445221825,
+                      dec=50.75250876761448)],
+                # DR3 resolved the pair itself (unequal halves: Fable r1 S1's ghost)
+                [dict(A, auid="Gaia DR3 8", catalog="Gaia DR3", bright=13.90),
+                 dict(B, auid="Gaia DR3 9", catalog="Gaia DR3", bright=13.45)]):
+            out = core.combine_gaia([dict(A), dict(B)], dr3_rows, 3000)
+            stars = core.merge_catalogs({"Gaia DR4": out}, "V")
+            self.assertEqual(len(stars), 1, [s_["auid"] for s_ in stars])
+            self.assertEqual(stars[0]["auid"], B["auid"])
+
+    def test_unequal_dr3_resolved_pair_and_triple(self):
+        # Fable r1 S1 cases: a 1.2" pair G 13.0 / 13.8 and three equal stars, in DR4 and resolved in DR3 too
+        cosd = math.cos(math.radians(A["dec"]))
+        p1 = dr4("10", A["ra"], A["dec"], 13.0, 0.8)
+        p2 = dr4("11", A["ra"] + 1.2 / 3600 / cosd, A["dec"], 13.8, 0.8)
+        d1 = dict(p1, auid="Gaia DR3 20", catalog="Gaia DR3")
+        d2 = dict(p2, auid="Gaia DR3 21", catalog="Gaia DR3")
+        stars = core.merge_catalogs({"Gaia DR4": core.combine_gaia([p1, p2], [d1, d2], 3000)}, "V")
+        self.assertEqual(len(stars), 1)
+        t = [dr4(str(30 + k), A["ra"] + k * 0.8 / 3600 / cosd, A["dec"], 13.0, 0.8) for k in range(3)]
+        dr3_one = dict(t[1], auid="Gaia DR3 40", catalog="Gaia DR3", bright=13.0 - 1.19)
+        stars = core.merge_catalogs({"Gaia DR4": core.combine_gaia([dict(x) for x in t], [dr3_one], 3000)}, "V")
+        self.assertEqual(len(stars), 1, [s_["auid"] for s_ in stars])
+
+    def test_high_declination_and_across_0h(self):
+        # Fable r1 S2: one cos(Dec) for a field from Dec 87 to 89 still finds a 1.9" pair near the pole edge
+        rows = [dr4("50", 10.0, 87.0, 12.0, 0.8)]
+        dec = 88.9
+        rows += [dr4("51", 200.0, dec, 13.0, 0.8),
+                 dr4("52", 200.0 + 1.9 / 3600 / math.cos(math.radians(dec)), dec, 13.5, 0.8)]
+        self.assertEqual(len(core.merge_close_gaia_pairs(rows)), 2)
+        # a pair across RA 0h
+        a = dr4("60", 359.99995, 10.0, 12.0, 0.8)
+        b = dr4("61", 0.0002, 10.0, 12.5, 0.8)   # 0.89" apart
+        out = core.merge_close_gaia_pairs([a, b])
         self.assertEqual(len(out), 1)
+        self.assertTrue(out[0]["ra"] > 359.9 or out[0]["ra"] < 0.1, out[0]["ra"])
+
+    def test_notes_carry_over(self):
+        # Fable r1 N3: a member with a magnitude from G and BP-RP keeps the note, and the service says so
+        a = dict(A, mags={"V": A["mag"], "SG": 14.2}, mag_notes={"SG": "from Gaia G and BP-RP, ±0.07"})
+        b = dict(B, mags={"V": B["mag"], "SG": 13.9}, service="ESA Gaia archive (DR4) (V from G, DR3 relation)")
+        out = core.merge_close_gaia_pairs([a, b])[0]
+        self.assertEqual(out["mag_notes"], {"SG": "from Gaia G and BP-RP, ±0.07"})
+        self.assertIn("V from G", out["service"])
+        a2 = dict(A, service="ESA Gaia archive (DR4) (V from G, DR3 relation)")
+        out = core.merge_close_gaia_pairs([a2, dict(B)])[0]   # the brightest from GSPC, the other from G
+        self.assertIn("(V from G for part of the pair)", out["service"])
+        # Fable r1 N4: the varying member is named
+        a3 = dict(A, gaia_var={"flag": "VARIABLE", "cls": "ECL", "iqr": 0.05, "details": True, "release": "DR4"})
+        out = core.merge_close_gaia_pairs([a3, dict(B)])[0]
+        self.assertEqual(out["gaia_var"]["of"], A["auid"])
 
 
 if HAVE_TK:
@@ -164,6 +228,43 @@ if HAVE_TK:
         def test_neighbour_beyond_reach_ignored(self):
             app = self._setup(dist=5 + 2 * 4.5 + 1.0)   # aperture 5 + 2 FWHM (4.5) = 14 px; 15 px away
             self.assertIn("STEADY A", self._wait(app))
+
+        def test_same_star_in_another_catalog_is_no_neighbor(self):
+            # Fable r1 N1: an entry under 1" (here 1 px at the made-up night's scale or none) is the star itself
+            app = self._setup(dist=1.0)
+            self.assertIn("STEADY A", self._wait(app))
+
+        def test_neighbor_without_a_band_magnitude(self):
+            # Fable r1 N2: judged by its V, or its Gaia G
+            app = self._setup()
+            nb = app.chart_placed[-1][2]
+            nb["mag"] = None
+            nb["mags"] = {}
+            nb["bright"] = 12.4
+            names = self._wait(app)
+            self.assertNotIn("STEADY A", names)
+
+        def test_field_with_only_blended_stars_says_so(self):
+            app = self._setup()
+            placed = list(app.chart_placed)
+            for x, y, st in placed:
+                if st["label"] not in ("T", "NEIGHBOUR"):
+                    app.chart_placed.append((x + 9.0, y, {"label": "N " + st["label"], "mag": st["mag"] + 0.2,
+                                                          "band": "V", "catalog": "Gaia DR4", "ra": 30.0, "dec": 0.0,
+                                                          "mags": {"V": st["mag"] + 0.2},
+                                                          "variable": [{"source": "VSX", "name": "n", "desc": "x"}]}))
+            app._suggest_comps()
+            import time
+            t0 = time.time()
+            while getattr(app, "_suggest_drift_pending", False) and time.time() - t0 < 60:
+                app.update()
+                time.sleep(0.02)
+            app.update()
+            self.assertEqual(app.suggested_comps, [])
+            said = " ".join(self.lines)
+            self.assertIn("has a close neighbor", said)
+            self.assertIn("Left out as not isolated:", said)
+            self.assertNotIn("varies in Gaia DR4", said)
 
         def test_panel_says_the_pair_is_one(self):
             app = self._setup()

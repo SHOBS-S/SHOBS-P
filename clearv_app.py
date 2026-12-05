@@ -19577,19 +19577,36 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # 2.4.0 step 9c fix (John 4 Dec 20:44, call B): a suggested comp is isolated, as the check star is: no catalog
         # star (variables too) within the aperture plus 2 FWHM whose light could reach the aperture, unless it is
         # 3 mag or more fainter (under 7 % of the light). Never on a loaded series (its comps are the record).
+        # Fable r1: a neighbor under 1" is another catalog's entry for the same star (Gaia pairs that close are one
+        # star), never a neighbor (N1); a star without a magnitude in the band is judged by its V or Gaia G (N2);
+        # one k-d tree for the field (S3: thousands of labeled stars on a deep solve).
         blend_out = {}   # name -> (words, dm)
         self._suggest_blend_out = blend_out
-        crowd = [(cx_, cy_, cs_.get("mag"), cs_) for cx_, cy_, cs_ in self.chart_placed if cs_.get("mag") is not None]
-        bx = np.array([c_[0] for c_ in crowd], dtype=float) if crowd else np.zeros(0)
-        by = np.array([c_[1] for c_ in crowd], dtype=float) if crowd else np.zeros(0)
+
+        def mag_any(st_):
+            for m_ in (st_.get("mag"), (st_.get("mags") or {}).get("V"), st_.get("bright")):
+                try:
+                    if m_ is not None and math.isfinite(float(m_)):
+                        return float(m_)
+                except (TypeError, ValueError):
+                    pass
+            return None
+        crowd = [(cx_, cy_, mag_any(cs_)) for cx_, cy_, cs_ in self.chart_placed]
+        crowd = [c_ for c_ in crowd if c_[2] is not None]
         bm = np.array([c_[2] for c_ in crowd], dtype=float) if crowd else np.zeros(0)
         fwhm = self._seeing()
         blend_reach = r + 2.0 * (float(fwhm) if math.isfinite(fwhm) and fwhm > 0 else r)
-        check_blends = bx.size > 0 and not self._gaia_series_quiet()
+        check_blends = bm.size > 0 and not self._gaia_series_quiet()
         try:
             scale_as = self._field_scale_arcsec()[0]
         except Exception:
             scale_as = None
+        same_px = max(1.0, 1.0 / scale_as) if scale_as else 1.0   # under 1": the same star in another catalog
+        tree = None
+        if check_blends:
+            from scipy.spatial import cKDTree
+            bxy = np.array([(c_[0], c_[1]) for c_ in crowd], dtype=float)
+            tree = cKDTree(bxy)
         for (x, y, st), f in zip(stars, flux):
             if not (f > 0):
                 continue
@@ -19600,13 +19617,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             name = self._cat_name(st)   # step 6b: the #72 display name, as the boxes use
             if not name:
                 continue
-            if check_blends:
-                d = np.hypot(bx - x, by - y)
-                near = (d > 1.0) & (d < blend_reach) & (bm < float(st["mag"]) + 3.0)
-                if near.any():
-                    j = int(np.flatnonzero(near)[np.argmin(bm[near])])   # the brightest neighbour, named
-                    dist = (f"{d[j] * scale_as:.1f}″" if scale_as else f"{d[j]:.0f} px")
-                    dmn = float(bm[j]) - float(st["mag"])
+            if tree is not None:
+                own = mag_any(st)
+                hits = [j_ for j_ in tree.query_ball_point((x, y), blend_reach)
+                        if math.hypot(bxy[j_][0] - x, bxy[j_][1] - y) > same_px and bm[j_] < own + 3.0]
+                if hits:
+                    j = min(hits, key=lambda j_: bm[j_])   # the brightest neighbor, named
+                    dj = math.hypot(bxy[j][0] - x, bxy[j][1] - y)
+                    dist = (f"{dj * scale_as:.1f}″" if scale_as else f"{dj:.0f} px")
+                    dmn = float(bm[j]) - own
                     blend_out[name] = (f"a star {abs(dmn):.1f} mag {'fainter' if dmn >= 0 else 'brighter'} "
                                        f"{dist} away adds light in its aperture", -2.5 * math.log10(f) - t_inst)
                     continue
@@ -20040,12 +20059,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                      + g_out + b_out)
         elif self._closest_dm is not None:
             self.log(f"No labeled star within 1 mag of the target here (closest: {self._closest_dm:.1f} mag away)"
-                     + (", apart from stars Gaia DR4 shows varying" if g_out else "")
-                     + (", apart from stars too close to a neighbour" if b_out else "")
+                     + (", apart from " + " and ".join(w_ for w_, on in (("stars Gaia DR4 shows varying", g_out),
+                                                                        ("stars too close to a neighbor", b_out)) if on)
+                        if (g_out or b_out) else "")
                      + "; pick the closest in brightness and color you can." + g_out + b_out)
         elif g_out or b_out:
             self.log("No comp can be suggested: every star of about the target's brightness "
-                     + " or ".join(w_ for w_, on in (("varies in Gaia DR4", g_out), ("has a close neighbour", b_out))
+                     + " or ".join(w_ for w_, on in (("varies in Gaia DR4", g_out), ("has a close neighbor", b_out))
                                    if on)
                      + "." + g_out + b_out + " Pick the steadiest you can by hand.")
 

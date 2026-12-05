@@ -5513,8 +5513,6 @@ def _gaia_esa(ra_deg: float, dec_deg: float, radius_deg: float, band: str, glimi
     stars = parse_gaia_csv(text, band, release=release)
     if var_job is not None:
         stars = add_gaia_var_details(stars, var_job.result(timeout))
-    if release == "DR4":
-        stars = merge_close_gaia_pairs(stars)   # 2.4.0 step 9c fix (call A): pairs DR3 listed as one star
     return stars
 
 
@@ -5906,9 +5904,12 @@ def add_gaia_var_details(stars: list, answer) -> list:
 # ---- 2.4.0 step 9c fix (John 4 Dec 20:44, call A): Gaia DR4 close pairs -------------------------------------------
 # DR4 resolves pairs DR3 listed as one star (9c regression, S033 2Dec26: S4 = Gaia DR4 439075232527136896, G 13.87,
 # is half of a 0.44" pair with ...137024, G 13.44; DR3 had one star, G 13.40). Both halves fall in one aperture, so a
-# half's own V (14.18) was about a magnitude fainter than what the aperture measures. Stars closer than
-# GAIA_PAIR_MERGE_ARCSEC (under any night's seeing at SHOBS-P's scales) become one catalog star, as DR3 gave them:
-# summed light in every band all members have, the brightest member's name, the light-weighted position.
+# half's own V (14.18) was about a magnitude fainter than what the aperture measures. Gaia stars closer than
+# GAIA_PAIR_MERGE_ARCSEC (under any night's seeing at SHOBS-P's scales) become one catalog star: summed light in
+# every band all members have, the brightest member's name, the light-weighted position. Fable r1 S4 / John 21:40:
+# DR3 lists too (pairs DR3 itself resolves, ~0.6-2"), and DR4 + DR3 deep stars together: done in merge_catalogs, on
+# every Gaia list (cached or not; the caches keep the catalogs' own rows), after combine_gaia has dropped the deep
+# DR3 twins of the archive's stars star by star.
 GAIA_PAIR_MERGE_ARCSEC = 2.0
 _GATE_RANK = {"clean": 0, "fill": 1, "out": 2}
 
@@ -5917,22 +5918,22 @@ def _sum_mags(values) -> float:
     return -2.5 * math.log10(sum(10.0 ** (-0.4 * float(m)) for m in values))
 
 
-def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCSEC, release: str = "DR4") -> list:
-    """2.4.0 step 9c fix (call A): the `release` Gaia stars closer than sep_arcsec to each other merged into one star
-    (groups chain: A-B and B-C are one star). Other stars, and lone ones, are kept as they are. The combined star
-    keeps the brightest member's name, proper motion and record keys; its mags are the summed light of the bands every
-    member has (a band one member lacks is dropped: its sum is not known); its position is the G-light-weighted mean
-    (pos0 moved by the same offset); its Gaia DR4 variability record is the member's that the constancy gate ranks
-    worst (a varying half varies the pair); "pair" names the others and the widest separation. The answer keeps the
-    list's type and its incomplete / var_missing notes."""
-    cat = gaia_catalog(release)
-    idx = [k for k, s_ in enumerate(stars) if s_.get("catalog") == cat and s_.get("ra") is not None
+def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCSEC) -> list:
+    """2.4.0 step 9c fix (call A): Gaia stars (any release, mixed too) closer than sep_arcsec to each other merged
+    into one star (groups chain: A-B and B-C are one star). Other stars, and lone ones, are kept as they are. The
+    combined star keeps the brightest member's name, proper motion and record keys; its mags are the summed light of
+    the bands every member has (a band one member lacks is dropped: its sum is not known); its position is the
+    G-light-weighted mean (pos0 moved by the same offset); its Gaia DR4 variability record is the member's that the
+    constancy gate ranks worst (a varying half varies the pair; "of" names that member); "pair" names the others and
+    the farthest one's separation from the brightest. The answer keeps the list's type and its incomplete /
+    var_missing notes."""
+    idx = [k for k, s_ in enumerate(stars) if is_gaia(s_.get("catalog")) and s_.get("ra") is not None
            and s_.get("dec") is not None and s_.get("bright") is not None]
     if len(idx) < 2:
         return stars
     ra0 = float(stars[idx[0]]["ra"])
     cos0 = max(math.cos(math.radians(float(np.median([float(stars[k]["dec"]) for k in idx])))), 0.05)
-    cell = sep_arcsec / 3600.0
+    cell = 1.5 * sep_arcsec / 3600.0   # Fable r1 S2: wider than the match (one cos(Dec) for the field)
 
     def unwrap(ra):
         return ((float(ra) - ra0 + 180.0) % 360.0) - 180.0
@@ -5992,18 +5993,30 @@ def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCS
         new["mag"] = mags.get(band) if band in mags else (
             _sum_mags(m["mag"] for m in members) if all(m.get("mag") is not None for m in members) else None)
         new["label"] = f"{new['mag']:.1f}" if new["mag"] is not None else ""
-        if head.get("mag_notes"):
-            new["mag_notes"] = {b_: n_ for b_, n_ in head["mag_notes"].items() if b_ in mags}
+        notes = {}
+        for m in members:   # Fable r1 N3: a member's note (e.g. a magnitude from G and BP-RP) carries over
+            for b_, n_ in (m.get("mag_notes") or {}).items():
+                if b_ in mags:
+                    notes.setdefault(b_, n_)
+        if notes:
+            new["mag_notes"] = notes
+        else:
+            new.pop("mag_notes", None)
         worst = max(members, key=lambda m: _GATE_RANK.get(gaia_gate(m)[0], 0))
         if worst.get("gaia_var") is not None:
             new["gaia_var"] = dict(worst["gaia_var"])
+            if worst is not head:
+                new["gaia_var"]["of"] = str(worst.get("auid") or "")   # Fable r1 N4
         widest = max(sky_separation_arcsec(head["ra"], head["dec"], m["ra"], m["dec"]) for m in members[1:])
         others = [str(m.get("auid") or "") for m in members[1:]]
         new["pair"] = {"names": others, "sep": widest}
         n = len(others)
-        new["service"] = (str(head.get("service") or "") + f"; with {n} star{'s' if n != 1 else ''} within "
-                          f"{widest:.1f}″ ({', '.join(others)}) counted as one: Gaia {release} lists them apart, "
-                          "one aperture measures them together")
+        v_g = ("V from G" in str(head.get("service") or "")) or not any(
+            "V from G" in str(m.get("service") or "") for m in members[1:])
+        new["service"] = (str(head.get("service") or "")
+                          + ("" if v_g else " (V from G for part of the pair)")   # Fable r1 N3
+                          + f"; with {n} star{'s' if n != 1 else ''} within {widest:.1f}″ ({', '.join(others)}) "
+                          "counted as one: Gaia lists them apart, one aperture measures them together")
         merged_at[ks[0]] = new
         drop.update(ks[1:])
     out = type(stars)() if isinstance(stars, CatalogRows) else []
@@ -6182,6 +6195,9 @@ def merge_catalogs(by_catalog: dict, band: str = "V", tol_arcsec: float = MERGE_
     SHOBS-P reads (auid, label, ra, dec, mag, mags, band, catalog, bright, service) plus: sources {catalog: that
     catalog's own entry}, aka (every other name), seq (AAVSO sequence label, AUID, chart) and mag_source per band."""
     band = _band_for(band)
+    # 2.4.0 step 9c fix (call A; Fable r1 S1/S4): Gaia stars under GAIA_PAIR_MERGE_ARCSEC apart are one star, in
+    # every Gaia list (DR4, DR3, DR4 with VizieR's DR3 deep stars), whatever was cached
+    by_catalog = {c: (merge_close_gaia_pairs(v) if is_gaia(c) and v else v) for c, v in by_catalog.items()}
     merged: list[dict] = []
     order = [c for c in ("Gaia DR4", "Gaia DR3", "Tycho-2", "APASS DR9", "AAVSO sequence") if c in by_catalog]
     order += [c for c in by_catalog if c not in order]
@@ -6301,6 +6317,9 @@ def merge_catalogs(by_catalog: dict, band: str = "V", tol_arcsec: float = MERGE_
 def star_names(star: dict) -> list[str]:
     """Every name a (merged) catalog star answers to: its ID, other catalogs' IDs, the AAVSO AUID and label."""
     names = [str(star.get("auid") or "")] + [str(n) for n in star.get("aka") or []]
+    # 2.4.0 step 9c fix (Fable r1 N5): a Gaia star counted into a pair still answers to its own name
+    for rec in [star] + [v for v in (star.get("sources") or {}).values() if isinstance(v, dict)]:
+        names += [str(n) for n in ((rec.get("pair") or {}).get("names") or [])]
     seq = star.get("seq") or {}
     names += [seq.get("auid", ""), seq.get("label", "")]
     if not seq:
@@ -6418,8 +6437,7 @@ def catalog_cache_key(catalog: str, ra_hours: float, dec_deg: float, fov_arcmin:
     if is_gaia(catalog) and depth:
         key["glimit"] = round(float(depth.get("glimit", 17.0)), 2)
     if catalog == "Gaia DR4":
-        key["var"] = 2   # 2.4.0 step 9c: with the class and G spread (9b's DR4 entries had neither); 2: close
-        #                  pairs merged (step 9c fix, call A), so a field cached earlier on 4 Dec is asked again
+        key["var"] = 1   # 2.4.0 step 9c: with the class and G spread (9b's DR4 entries had neither)
     return key
 
 
