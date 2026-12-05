@@ -33,6 +33,9 @@ The dip is not significant against the noise. Typical causes: the transit is too
 night was noisy, or much of the transit is missing.
 
 - Compare **per 10-min bin** on the quality line with the expected depth. A transit needs bins well below its depth.
+  If it says *from only … bins*, the figure is rough (chapter 17).
+- The **Robustness check** says *Inconclusive* on such a night (from 2.4.0, beta B1): with no transit measured there
+  is no depth or Tc for it to test.
 - Check that the transit is actually inside your data (the gray band on the plot is the predicted time).
 - Look at **Comp health…**: a noisy comp raises the scatter for every point.
 - Try fewer, better comps with **Use comps…** (the fit reruns at once).

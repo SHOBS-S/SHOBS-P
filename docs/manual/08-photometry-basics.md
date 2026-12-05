@@ -863,7 +863,16 @@ other capture programs), that is used. When they don't (MicroObservatory frames,
    read noise comes from the photon-transfer line, the log gives the gain as *"… +/- … electrons per image unit"*,
    the line's own uncertainty, and the EGAIN check below uses that. As a cross-check, SHOBS-P fits a **photon-transfer line** (variance against sky
    level across the night: its slope is 1 ÷ gain, its intercept the read noise squared; Janesick 2007). It is
-   shown only when the night's sky changed enough to pin the slope down to better than 15 %.
+   shown only when the night's sky changed enough to pin the slope down to better than 15 %. **It is a cross-check
+   only: the gain used is always the frame pairs' median.** From 2.4.0 (beta B1), when the two disagree (the
+   photon-transfer value lies outside the pairs' middle two thirds and more than twice its own error from their
+   median), the line adds a plain note: *"The two do not agree within their uncertainties. SHOBS-P uses the
+   frame-pair value (33.6): each pair measures the gain at its own sky level, while the photon-transfer slope rests
+   on the night's brightest and faintest skies and is pulled by anything the background model does not follow there
+   (thin cloud, moonlight, twilight); so if the photon-transfer value is the right one, the error bars are a little
+   large (the safe side)."* (Joanna Puszkarska's WASP-35 b MicroObservatory night: 33.6 against 47.3 ± 5.9.) Either
+   way it changes only the size of the error bars, never the magnitudes, and the transit fit scales its error bars to
+   the scatter anyway.
 
 The background model and source mask, and taking the read noise from the darks first, are **Mike Fitzgerald's idea**
 (EXOTIC, November 2026).
@@ -920,12 +929,18 @@ over 8 megapixels. **Measure skipped frames** measures the same frames as the ni
 frames get the same gain.
 
 **When a night cannot measure it (from 2.4.0).** Each night whose sky measures the gain leaves the value behind for
-that camera (camera name, gain setting, offset and binning), in the file `shobs_p_sky_gain.json` in the SHOBS data
+that camera (camera name, gain setting, offset and binning, and from 2.4.0 beta B1 the telescope name, TELESCOP, when
+the header gives one: every MicroObservatory telescope calls its camera "Main", so without it their gains were
+pooled), in the file `shobs_p_sky_gain.json` in the SHOBS data
 folder. A later night with no EGAIN whose own sky cannot give the gain (too few frames, clouds, a sky too faint
 against the read noise) then uses the remembered value, the median of the last nights (up to 12), and the log says
 *"… so the gain the sky measured with this camera before is used: 0.26 e-/ADU (about 0.26 electrons per image unit;
-the median of 3 nights, the last 2026-11-14)."* Only a camera never measured before falls back on the one-frame
-lower limit, or on 1 e-/ADU.
+the median of 3 nights, the last 2026-11-14). It comes from the nights reduced before this one, so a rerun after
+other nights of this camera are reduced can give slightly different error bars."* That is the one case where the order
+you reduce nights in matters: a night that measures its own gain never uses the remembered value, and the settings
+file records which was used. Only a camera never measured before falls back on the one-frame lower limit, or on
+1 e-/ADU. (Remembered values from before beta B1 were kept without the telescope name, so a camera with a TELESCOP
+in its headers starts afresh once.)
 
 **When EGAIN is far off (from 2.4.0).** With EGAIN in the headers, the night's sky is still measured as a check. Up
 to 1.5 times apart nothing is said; between 1.5 and 2 times a ⚠ line says which way EGAIN looks wrong, and EGAIN is

@@ -2432,6 +2432,14 @@
   {
    "section": "Photometry",
    "patterns": [
+    "… Photon-transfer check across the night: … The two do not agree within their uncertainties. SHOBS-P uses the frame-pair value (…): …; so if the photon-transfer value is the right one, the error bars are a little large (the safe side).",
+    "… a little small"
+   ],
+   "todo": "Nothing; it changes only the size of the error bars. If it happens night after night with clear skies, put two darks at the lights' exposure in the Dark folder (the read noise from the darks steadies both)."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
     "Photon noise: the header gives EGAIN … e-/ADU (about … electrons per image unit), but the night's sky measures … (… x that; …). That is over 2x off, so the sky's gain is used for the error bars and EGAIN is not (…)."
    ],
    "todo": "Nothing. Check what your capture program writes as EGAIN."
@@ -2439,9 +2447,9 @@
   {
    "section": "Photometry",
    "patterns": [
-    "Photon noise: the headers give no EGAIN …, and tonight's sky could not measure the gain (…), so the gain the sky measured with this camera before is used: … e-/ADU (…)."
+    "Photon noise: the headers give no EGAIN …, and tonight's sky could not measure the gain (…), so the gain the sky measured with this camera before is used: … e-/ADU (…). It comes from the nights reduced before this one, so a rerun after other nights of this camera are reduced can give slightly different error bars."
    ],
-   "todo": "Nothing."
+   "todo": "Nothing. For a night that measures its own gain, put two darks at the lights' exposure in the Dark folder."
   },
   {
    "section": "Photometry",
@@ -3229,6 +3237,14 @@
     "Robustness check (… least-squares refits: …): depth …, ± … across choices (formal ± …); Tc ± … across choices (formal ± …); rms …"
    ],
    "todo": "Nothing."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Robustness check (… least-squares refits: …): Inconclusive: no transit was measured, so this check says nothing about the depth or Tc (their formal errors are too large for the spread to mean anything). The numbers, for the record: depth …",
+    "Robustness check done: inconclusive, no transit was measured (see the notes)."
+   ],
+   "todo": "Nothing. The rms range shows which reduction choice gave the quietest light curve."
   },
   {
    "section": "Output, Transits mode",

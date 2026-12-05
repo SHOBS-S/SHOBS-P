@@ -180,7 +180,12 @@ Under the verdict a single line sums up the noise, for example:
 
 - **Fit rms per point**: the scatter of single frames around the model.
 - **per 10-min bin**: the scatter after averaging 10 minutes of frames. Compare it with the depth: a 1% transit
-  measured with 0.2% bins is clear; a 0.5% transit with 0.4% bins is not.
+  measured with 0.2% bins is clear; a 0.5% transit with 0.4% bins is not. It is always 10 minutes (AstroImageJ's
+  convention, so nights compare), and a bin needs at least 2 frames. From 2.4.0 (beta B1) the brackets after it say
+  what it rests on: *(AIJ convention)*, plus *from only 5 bins* when fewer than 8 bins went into it (a short run, or
+  frames far apart, such as stacks), and *plot bins 18 min* when the plot's black points use another width. The plot's
+  bins are set by **Plot bins** (**Auto** = 10 minutes or 3 frames' worth, whichever is longer), so on frames 6 minutes
+  apart the plot shows 18-minute bins while this figure stays at 10.
 - **red-noise β**: above 1 means the noise is correlated in time (seeing, guiding, thin cloud). The fit widens its
   uncertainties by β, and the notes say so when β is above 1.5. From 2.4.0 β is worked out on bins of 10 to 30 minutes
   only (before, 2-point bins counted too and kept β near 1 on sparse nights).
@@ -468,6 +473,14 @@ across reasonable reduction choices than its formal error (± 3.10 min against �
 6.4 px, which moves it by 4.2 min. Report the larger spread with the result, or find out which choice is right before reporting."*
 Press it again after a new fit: the check belongs to the fit it was run on.
 
+**When no transit was measured (from 2.4.0, beta B1).** On a fit whose verdict is not "detected" (chapter 18), the
+fit's formal errors are huge, so any spread looks small against them and the check would read as a pass. It does not:
+the note starts *"Robustness check (…): Inconclusive: no transit was measured, so this check says nothing about the
+depth or Tc (their formal errors are too large for the spread to mean anything). The numbers, for the record: …"*, no
+⚠ is raised, the result line reads *"Robustness (inconclusive, no transit measured): …"* and the status bar says
+*"Robustness check done: inconclusive, no transit was measured (see the notes)."* The rms range across the choices
+is still worth a look: it shows which reduction choice gave the quietest light curve.
+
 On a night with a meridian flip, each refit decides the flip step for itself, as the fit does (above). When some
 refits decide otherwise than the fit on the page, the note says which: *"… Flip step: 2 of 10 refits need a flip step
 of their own, though the night as fitted has none (TYC 5936-2126-1 left out; Gaia DR3 2991287972537580288 left
@@ -617,7 +630,13 @@ When the verdict is "detected" and you are happy with the fit:
    `after flip` on a night with a meridian flip, and is blank otherwise. Trimmed points are rows too, flagged
    `trimmed`, with no error, model, residual or airmass; so is a point left out as a single-point outlier, flagged
    `trimmed outlier` (from 2.4.0). With an **Output** folder set, both files get the same number
-   as the report and plot of this fit. For a fit of an opened EXOTIC report, only the fit CSV is saved. Under its
+   as the report and plot of this fit. **Which file holds what (from 2.4.0, beta B1):** the light-curve CSV holds every
+   measured frame, whatever the fit did with it; its last column, `in_fit`, says what the fit shown when you saved did
+   with each frame of the fitted night: `yes` (fitted, including a cloud-flagged frame put back with **Fit with
+   flagged**), `trimmed` (in a trimmed span, from **Trim** or **Trim high airmass**), `outlier` (left out as a
+   single-point outlier) or `no` (a frame of that night the fit left out, a cloud flag). Other nights' rows, and every
+   row when no fit is shown, are blank. The fit CSV holds only the fit's own points (plus the trimmed and outlier
+   rows). A `#` line at the top of each file says this and names the other. For a fit of an opened EXOTIC report, only the fit CSV is saved. Under its
    first line, the fit CSV has comment lines starting with `#`: the planet, filter, fitted Tc and verdict, the O − C
    line, what the columns hold, and the time of the meridian flip when there was one.
 
