@@ -5400,16 +5400,30 @@ def combine_gaia(esa: list[dict], deep: list[dict], max_rows: int) -> list[dict]
     for s_ in placed:
         grid.setdefault(key(s_["ra"], s_["dec"]), []).append(s_)
 
+    # 2.4.0 step 9c fix (Fable r2 S1): a deep star within GAIA_PAIR_MERGE_ARCSEC of an archive star and brighter
+    # than the archive list's faintest is a twin (the archive would list it itself): dropped, never summed into the
+    # pair by merge_catalogs (three equal DR4 stars with one bright DR3 entry; a twin 1.5" off for want of proper
+    # motion). Fainter companions are kept, and merge_catalogs adds their light.
+    esa_faint = max((float(s_["bright"]) for s_ in placed if s_.get("bright") is not None), default=None)
+    pair_cells = int(math.ceil(GAIA_PAIR_MERGE_ARCSEC / (cell * 3600.0)))
+
     def near(st):
         if st.get("ra") is None or st.get("dec") is None:
             return False
+        g1 = st.get("bright")
+        twin_reach = (GAIA_PAIR_MERGE_ARCSEC if (g1 is not None and esa_faint is not None
+                                                 and float(g1) < esa_faint) else 0.0)
+        reach = max(1, pair_cells) if twin_reach else 1
         cd, cr = key(st["ra"], st["dec"])
-        for dd in (-1, 0, 1):
-            for dr in (-1, 0, 1):
+        for dd in range(-reach, reach + 1):
+            for dr in range(-reach, reach + 1):
                 for o in grid.get((cd + dd, cr + dr), ()):
-                    if sky_separation_arcsec(st["ra"], st["dec"], o["ra"], o["dec"]) > GAIA_SAME_STAR_ARCSEC:
+                    sep = sky_separation_arcsec(st["ra"], st["dec"], o["ra"], o["dec"])
+                    if twin_reach and sep <= twin_reach:
+                        return True
+                    if sep > GAIA_SAME_STAR_ARCSEC:
                         continue
-                    g1, g2 = st.get("bright"), o.get("bright")
+                    g2 = o.get("bright")
                     if g1 is not None and g2 is not None and abs(float(g1) - float(g2)) >= 1.0:
                         continue   # review: a faint companion under 1" of a bright star is another star
                     return True

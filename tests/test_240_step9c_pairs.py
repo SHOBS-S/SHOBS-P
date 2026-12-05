@@ -145,6 +145,29 @@ class TestMergePairs(unittest.TestCase):
             self.assertEqual(len(stars), 1, [s_["auid"] for s_ in stars])
             self.assertEqual(stars[0]["auid"], B["auid"])
 
+    def test_twin_never_summed(self):
+        # Fable r2 S1: three equal DR4 stars 0.3" apart with ONE bright DR3 entry; and a DR3 twin 1.5" off
+        cosd = math.cos(math.radians(A["dec"]))
+        t = [dr4(str(70 + k), A["ra"] + k * 0.3 / 3600 / cosd, A["dec"], 13.0, 0.8) for k in range(3)]
+        faint_end = dr4("79", A["ra"] + 60 / 3600 / cosd, A["dec"], 16.9, 0.8)   # the archive list goes to G 16.9
+        twin = dict(t[1], auid="Gaia DR3 80", catalog="Gaia DR3", bright=11.81)
+        stars = core.merge_catalogs({"Gaia DR4": core.combine_gaia([dict(x) for x in t] + [faint_end], [twin], 3000)},
+                                    "V")
+        pair = [s_ for s_ in stars if s_["auid"] != faint_end["auid"]]
+        self.assertEqual(len(pair), 1)
+        self.assertTrue(pair[0]["auid"].startswith("Gaia DR4"))
+        self.assertAlmostEqual(pair[0]["bright"], 13.0 - 2.5 * math.log10(3), places=3)
+        one = dr4("81", A["ra"], A["dec"], 13.0, 0.8)
+        off = dict(one, auid="Gaia DR3 82", catalog="Gaia DR3", bright=13.02, ra=A["ra"] + 1.5 / 3600 / cosd)
+        stars = core.merge_catalogs({"Gaia DR4": core.combine_gaia([one, dict(faint_end)], [off], 3000)}, "V")
+        main = next(s_ for s_ in stars if s_["auid"] == one["auid"])
+        self.assertAlmostEqual(main["bright"], 13.0, places=6)
+        # a genuine companion fainter than the archive list goes is still summed
+        comp = dict(one, auid="Gaia DR3 83", catalog="Gaia DR3", bright=17.3, ra=A["ra"] + 0.8 / 3600 / cosd)
+        stars = core.merge_catalogs({"Gaia DR4": core.combine_gaia([one, dict(faint_end)], [comp], 3000)}, "V")
+        main = next(s_ for s_ in stars if s_["auid"] == one["auid"])
+        self.assertLess(main["bright"], 13.0)
+
     def test_unequal_dr3_resolved_pair_and_triple(self):
         # Fable r1 S1 cases: a 1.2" pair G 13.0 / 13.8 and three equal stars, in DR4 and resolved in DR3 too
         cosd = math.cos(math.radians(A["dec"]))
@@ -283,6 +306,27 @@ if HAVE_TK:
             finally:
                 getattr(app, f"{role}_name").set("")
                 setattr(app, f"{role}_xy", None)
+
+        def test_merged_away_name_finds_the_pair(self):
+            # Fable r2 N4: typing the fainter half's name lands on the star counted as one
+            app = self._setup()
+            st = next(p_[2] for p_ in app.chart_placed if p_[2]["label"] == "STEADY C")
+            st.update(auid="Gaia DR4 439075232527137024", catalog="Gaia DR4",
+                      pair={"names": ["Gaia DR4 439075232527136896"], "sep": 0.438})
+            app.chart_placed = list(app.chart_placed)   # the name index is rebuilt for a new list
+            self.assertIs(app._chart_star_named("Gaia DR4 439075232527136896"), st)
+            self.assertIs(app._chart_star_named("Gaia DR4 439075232527137024"), st)
+
+        def test_record_keeps_the_pair_apart(self):
+            # Fable r2 N2: a series star's record: not the other half's name, the summed V under its own source
+            rec = {"band": "V"}
+            star = {"auid": "Gaia DR3 1", "cat_mags": {"Gaia DR3": {"V": 13.27}, "APASS DR9": {"V": 13.3}},
+                    "sources": {"Gaia DR3": {"pair": {"names": ["Gaia DR3 2"], "sep": 0.5}}, "APASS DR9": {}}}
+            import star_record
+            ca.App._record_learn(type("F", (), {})(), rec, star)
+            self.assertNotIn("Gaia DR3 2", rec.get("names", []))
+            self.assertIn("Gaia DR3 1", rec.get("names", []))
+            self.assertEqual(rec["v"], {"Gaia DR3 (pair counted as one)": 13.27, "APASS DR9": 13.3})
 
         def test_series_not_judged(self):
             app = self._setup(observations=[object()])

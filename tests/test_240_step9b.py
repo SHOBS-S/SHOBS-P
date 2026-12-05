@@ -273,9 +273,15 @@ class TestReviewFixes(unittest.TestCase):
                "mags": {"V": 14.2}, "service": "ESA Gaia archive (DR4)"}
         deep = {"auid": "Gaia DR3 2", "catalog": "Gaia DR3", "ra": 42.01, "dec": 50.0, "bright": 18.0,
                 "mags": {"V": 18.3}, "service": "VizieR I/355"}
-        near = dict(deep, auid="Gaia DR3 3", ra=42.0 + 2.0 / 3600)   # another star 2" from the DR4 one
+        # another star 2.6" from the DR4 one (2.4.0 step 9c fix: under 2" two Gaia stars are one, below)
+        near = dict(deep, auid="Gaia DR3 3", ra=42.0 + 4.0 / 3600)
         out = {s["auid"]: s for s in core.merge_catalogs({"Gaia DR4": [dr4, deep, near]}, "V")}
         self.assertEqual(set(out), {"Gaia DR4 1", "Gaia DR3 2", "Gaia DR3 3"})   # a Gaia star never joins another
+        closer = dict(deep, auid="Gaia DR3 4", ra=42.0 + 2.0 / 3600)   # 1.29": counted into the DR4 star
+        out2 = {s["auid"]: s for s in core.merge_catalogs({"Gaia DR4": [dr4, deep, closer]}, "V")}
+        self.assertEqual(set(out2), {"Gaia DR4 1", "Gaia DR3 2"})
+        self.assertEqual(out2["Gaia DR4 1"]["catalog"], "Gaia DR4")
+        self.assertIn("Gaia DR3 4", core.star_names(out2["Gaia DR4 1"]))
         d = out["Gaia DR3 2"]
         self.assertEqual(d["catalog"], "Gaia DR3")
         self.assertEqual(d["mag_source"], {"V": "Gaia DR3"})

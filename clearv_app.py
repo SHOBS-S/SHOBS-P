@@ -17490,7 +17490,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 band_note = (star.get("mag_notes") or {}).get(star.get("band", "V"))
                 if band_note:
                     src = f"{src} ({band_note})"   # 2.2.17 (item 1): e.g. i′ from Gaia G and BP-RP, ±0.04
-                # 2.4.0 step 9c fix (call A): a Gaia DR4 pair counted as one star says so
+                # 2.4.0 step 9c fix (call A): a Gaia pair (DR4 or DR3) counted as one star says so
                 src_rec = (star.get("sources") or {}).get(src_cat)
                 pair = (src_rec.get("pair") if isinstance(src_rec, dict) else None) or (
                     star.get("pair") if star.get("catalog") == src_cat else None)
@@ -29122,13 +29122,20 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         band, and its proper motion. Never changes the key or the magnitude the series uses."""
         if not star:
             return
+        # 2.4.0 step 9c fix (Fable r2 N2): a Gaia pair counted as one star: the other half's name is not this
+        # record's, and the pair's summed magnitude is kept under its own source, apart from the catalog's own
+        srcs = star.get("sources") or {}
+        paired = {c: (v.get("pair") or {}) for c, v in srcs.items() if isinstance(v, dict) and v.get("pair")}
+        others = {str(n) for p_ in paired.values() for n in (p_.get("names") or [])}
         for n in core.star_names(star):
+            if n in others:
+                continue
             if star_record.name_kind(n) != "aavso_label" or (star.get("seq") or {}).get("label") == n:
                 star_record.add_name(rec, n)
         band = rec.get("band") or "V"
         for cat, mags in (star.get("cat_mags") or {}).items():
             if isinstance(mags, dict) and mags.get(band) is not None:
-                star_record.add_v(rec, cat, mags[band])
+                star_record.add_v(rec, f"{cat} (pair counted as one)" if cat in paired else cat, mags[band])
         if star.get("ra") is not None and star.get("dec") is not None and (
                 star_record.position(rec) is None or (star.get("pm") and not rec.get("pm"))):
             try:
