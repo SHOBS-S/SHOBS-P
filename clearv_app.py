@@ -16535,12 +16535,26 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     PLACE_STEP = "Placing a comp or check star"
 
-    def _place_finding(self, role: str, text: str | None):
-        """2.4.0 step 4 (#71): the Findings panel's entry for a slot whose marker could not be centered or placed;
-        text None takes it off (the slot was marked again or cleared)."""
+    GAIA_STEP = "Gaia DR4 check"   # 2.4.0 step 9c: a picked comp or check that Gaia DR4 shows varying
+
+    def _gaia_finding(self, role: str, text: str | None):
+        """2.4.0 step 9c (review S6): the slot's Gaia DR4 Findings entry; None takes it off."""
         store = getattr(self, "findings", None)
         if store is None:
             return
+        step = f"{self.GAIA_STEP}: {role_label(role)}"
+        store.drop_step(step)
+        if text:
+            store.add("warn", text, step=step, where="Photometry page")
+
+    def _place_finding(self, role: str, text: str | None):
+        """2.4.0 step 4 (#71): the Findings panel's entry for a slot whose marker could not be centered or placed;
+        text None takes it off (the slot was marked again or cleared). 2.4.0 step 9c: the slot's Gaia DR4 entry goes
+        with it (a new pick is judged again after this)."""
+        store = getattr(self, "findings", None)
+        if store is None:
+            return
+        self._gaia_finding(role, None)
         step = f"{self.PLACE_STEP}: {role_label(role)}"
         store.drop_step(step)
         if text:
@@ -17056,7 +17070,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 g_tier, g_words = core.gaia_gate(star)
                 if g_tier == "out":
                     label = self._cat_name(star) or star.get("auid") or "This star"
-                    self.log(f"⚠ {role_label(role)} {label}: {g_words}: {self._gaia_out_advice(role)}.")
+                    line = f"⚠ {role_label(role)} {label}: {g_words}: {self._gaia_out_advice(role)}."
+                    # 9c review S6: the slot's own Findings entry, taken off when the slot is marked again or cleared
+                    self.log(line, finding=False)
+                    self._gaia_finding(role, line)
             return
         what = "check star" if role == "check" else f"comparison star ({role_label(role)})"
         label = (star or {}).get("auid") or (star or {}).get("label") or "This star"
@@ -17486,6 +17503,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     parts.append(piece[2:])
                 else:
                     sort_in(piece, SLOT_RANK["color"])
+            g_tier = "clean"
             if role != "target" and star is not None and not hits and not self.observations:
                 # 2.4.0 step 9c (John 4 Dec): what Gaia DR4 says of a comp or check you picked: ⚠ when the constancy
                 # gate would leave it out, a plain note when it would only let it fill in; nothing on a loaded series
@@ -17503,7 +17521,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             elif role != "target":
                 if checked and (star or xy is not None):
                     var_ok = True
-                    parts.append("not a known or suspected variable (" + core.check_sources_text(
+                    # (9c review S5: with a Gaia DR4 flag beside it, "not in VSX or SIMBAD", not "not a variable")
+                    parts.append(("not a known or suspected variable (" if g_tier == "clean"
+                                  else "not listed as a variable (") + core.check_sources_text(
                         self.field_check_sources)   # 2.2.21 (#48): "; VSX not reached"
                                  + ("" if star else ", checked by position") + ")")
                 elif not checked:
@@ -19455,6 +19475,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.suggested_check = None   # 2.4.0 step 9a (#120): the survey's best check star (CK)
         self.suggested_check_note = ""
         self._suggest_from_survey = False   # 2.4.0 step 9a (#120): S1-S4 are the comp survey's (the button loads them)
+        self._suggest_gaia_soft, self._suggest_gaia_out = {}, {}   # 2.4.0 step 9c (review nit)
         self._closest_dm = None
         self._target_bv = None
         if self.mode_key == "discovery" or self.target_xy is None or not self.chart_placed:
@@ -19529,7 +19550,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             # 2.4.0 step 9c (John 4 Dec): the Gaia DR4 constancy gate. "out" (a named periodic class, or a G spread
             # of 20 mmag or more) is never a candidate; "fill" (possibly variable, spots, short-timescale or no class,
             # under 20 mmag) only fills in when the clean stars run short
-            tier, g_words = core.gaia_gate(st)
+            # (9c review S7: never on a loaded series, John's call 3: its comps are the record)
+            tier, g_words = core.gaia_gate(st) if not self.observations else ("clean", "")
             if tier == "out":
                 gaia_out[name] = (g_words, -2.5 * math.log10(f) - t_inst)
                 continue
@@ -19932,24 +19954,32 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             far = ", ".join(f"{n} ({max(d_, 0.0):.0f} px" + (f" on frame {lab}" if lab else "") + ")"
                             for n, (d_, lab) in list(self._suggest_edge_left.items())[:4])
             during = " during the night" if drift.get("regs") else ""
+            g_out = self._gaia_out_words(gaia_out, faint)   # 9c review S4: the gate named too
             if self.suggested_comps:
                 self.log(f"Only {len(self.suggested_comps)} comp{'s' if len(self.suggested_comps) != 1 else ''} "
                          f"suggested: {len(edge_left)} more star{'s' if len(edge_left) != 1 else ''} of the right "
                          f"brightness come{'s' if len(edge_left) == 1 else ''} nearer the frame edge{during} "
-                         f"than the {safe_edge:.0f} px a comp needs to stay clear: {far}. They are not suggested.")
+                         f"than the {safe_edge:.0f} px a comp needs to stay clear: {far}. They are not suggested."
+                         + g_out)
             else:
                 self.log(f"⚠ No comp can be suggested: the stars of the right brightness all come nearer the frame "
                          f"edge{during} than the {safe_edge:.0f} px a comp needs to stay clear: {far}. "
-                         "Pick comps by hand further in, or reject the frames where the field drifted farthest.")
+                         "Pick comps by hand further in, or reject the frames where the field drifted farthest."
+                         + g_out)
             return
         if self.suggested_comps or getattr(self, "_suggest_quiet", False) or nogood:
             return
+        g_out = self._gaia_out_words(gaia_out, faint)   # 9c review S4
         if self._closest_dm is not None and self._closest_dm <= 1.0:
             self.log("Labeled stars within 1 mag of the target here all differ from it in color (B−V more than 0.6 "
-                     "apart) or are near the linear limit; pick the closest in brightness and color you can.")
+                     "apart) or are near the linear limit; pick the closest in brightness and color you can." + g_out)
         elif self._closest_dm is not None:
-            self.log(f"No labeled star within 1 mag of the target here (closest: {self._closest_dm:.1f} mag away); "
-                     "pick the closest in brightness and color you can.")
+            self.log(f"No labeled star within 1 mag of the target here (closest: {self._closest_dm:.1f} mag away)"
+                     + (", apart from stars Gaia DR4 shows varying" if g_out else "")
+                     + "; pick the closest in brightness and color you can." + g_out)
+        elif g_out:
+            self.log("No comp can be suggested: every star of about the target's brightness varies in Gaia DR4."
+                     + g_out + " Pick one by hand if you must.")
 
     @staticmethod
     def _gaia_out_words(gaia_out: dict, faint: bool = False) -> str:
@@ -19972,7 +20002,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         star of the night that is not a comp, close to the target in brightness (and colour when both are known),
         isolated (no catalog star within the sky ring that could add light), unsaturated with headroom (raw peak
         under CHECK_HEADROOM of the linear limit on every frame read), and inside the safe edge all night. The
-        Gaia DR4 constancy gate joins in step 9c. Returns ((name, dm, x, y), why) or (None, plain note)."""
+        Gaia DR4 constancy gate (step 9c) leaves out its "out" stars (never candidates) and puts its "fill" stars
+        last. Returns ((name, dm, x, y), why) or (None, plain note)."""
         if not survey or not cands:
             return None, ""
         h, w = self.preview.shape[:2]
@@ -20741,8 +20772,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             # 2.4.0 step 9c: the flip-step choice never swaps a Gaia-constant pick for a possibly variable star
             # (those stay in the pool only when the picks already needed them)
             clean = [p for p in pool if p[0] not in soft]
-            if soft and not any(n in soft for n, _d in picks) and len(clean) >= max(2, len(picks)):
-                pool = clean
+            if soft:
+                # 9c review M2: only the possibly-variable stars the picks already needed stay in the pool
+                picked = {n for n, _d in picks}
+                pool = clean + [p for p in pool if p[0] in soft and p[0] in picked]
+                if not any(n in soft for n in picked) and len(clean) >= max(2, len(picks)):
+                    pool = clean
             names = [n for n, _d in pool if n in survey["index"]][:cs.SET_TOP]
             if len(names) >= 2:
                 n_ = max(len(names) - 1, 1)
@@ -20755,6 +20790,23 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     names, keys, lambda nm: cs.set_curve(survey["tdiffs"], [index[x] for x in nm]),
                     survey["b_rows"], survey["a_rows"], count=want, scatter=[survey["scatter"][j] for j in ix],
                     weights=survey.get("weights"), min_size=min(min_size, want))
+                if chosen and soft and any(nm in soft for nm in chosen):
+                    # 9c review M2: a set keeping a possibly-variable star while leaving out a constant one of the
+                    # pool is not taken; the choice is made again among the constant stars when there are 2 or more
+                    dropped_clean = [nm for nm in names if nm not in soft and nm not in chosen]
+                    clean_names = [nm for nm in names if nm not in soft]
+                    if dropped_clean and len(clean_names) >= 2:
+                        ixc = [survey["index"][nm] for nm in clean_names]
+                        nc = max(len(clean_names) - 1, 1)
+                        keys_c = [cs.rank_key(k / nc, survey["scatter"][j], survey["ref_scatter"], survey["step"][j],
+                                              survey["dist"][j], True) for k, j in enumerate(ixc)]
+                        again = cs.choose_set(
+                            clean_names, keys_c, lambda nm: cs.set_curve(survey["tdiffs"], [index[x] for x in nm]),
+                            survey["b_rows"], survey["a_rows"], count=min(want, len(clean_names)),
+                            scatter=[survey["scatter"][j] for j in ixc], weights=survey.get("weights"),
+                            min_size=min(min_size, want, len(clean_names)))
+                        if again[0]:
+                            chosen, set_step, self._survey_set_err = again
                 if chosen:
                     shortened = len(chosen) < min(want, len(names))   # re-review 9
                     picks = [(nm, dm_of[nm]) for nm in chosen]
@@ -20949,10 +21001,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     why += f", raw peak {sv['peak']:,.0f} ADU on the sharpest ({sv['peak'] / lin:.0%} of the linear limit)"
                 if info.get("series"):
                     why += ", the series' comp"
-            if info.get("gaia"):   # 2.4.0 step 9c (John 4 Dec): a plain note, never ⚠
-                why += f"; {info['gaia']} (too few stars Gaia calls constant are left)"
             elif lin and pk is not None and math.isfinite(pk):
                 why += f", raw peak {pk:,.0f} ADU ({pk / lin:.0%} of the linear limit)"
+            if info.get("gaia"):   # 2.4.0 step 9c (John 4 Dec): a plain note, never ⚠
+                why += f"; {info['gaia']} (too few stars Gaia calls constant are left)"
             role = role_at(name, _x, _y)
             lines.append(f"{head}: {why}" + (f" — now {role_label(role)}" if role else ""))
         ck = getattr(self, "suggested_check", None)
@@ -22606,7 +22658,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 reasons = {}
                 picked = core.pick_spare_comps(self.chart_placed, avoid, ref_shape, radius, sky_out,
                                                (min(comp_mags) - 1.0, max(comp_mags) + widen), max_spares=200,
-                                               reasons=reasons)
+                                               reasons=reasons, gaia_gate=not self.observations)   # 9c (John)
                 faint_edge = max(comp_mags) + widen
                 ordered = []
                 for x, y, star in (preferred if widen == 2.5 else []) + picked:

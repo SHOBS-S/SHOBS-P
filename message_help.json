@@ -1367,10 +1367,18 @@
   {
    "section": "Photometry",
    "patterns": [
-    "Comp … …: Gaia DR4: variable, …: a varying comp shifts every measurement it touches; pick another (green rings) if you can.",
-    "pick a steadier star"
+    "… …: Gaia DR4: …: a varying … shifts every measurement it touches; … if you can.",
+    "Comp 1 …: Gaia DR4: variable, eclipsing binary, G spread 50 mmag: a varying comp shifts every measurement it touches; pick another (green rings) if you can.",
+    "… a varying check star …; pick a steadier star if you can."
    ],
    "todo": "Pick another star if the field has one; a loaded series is never told this."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "CK = …: …; Gaia DR4: … (no star Gaia calls constant qualifies)"
+   ],
+   "todo": "Nothing; or pick a check star by hand."
   },
   {
    "section": "Photometry",

@@ -386,7 +386,8 @@ class TestRegressionFixes(unittest.TestCase):
         calls = []
 
         def http(url, timeout=None):
-            calls.append(url)
+            if "vari_summary" not in url:   # step 9c: DR4's variability details are asked beside the main query
+                calls.append(url)
             raise urllib.error.HTTPError(url, 429, "Too Many Requests", {}, None)
         dr3 = [{"auid": "Gaia DR3 5", "catalog": "Gaia DR3", "ra": 1.0, "dec": 2.0, "bright": 12.0}]
         with mock.patch.object(core, "_http_get", side_effect=http), \

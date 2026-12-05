@@ -5616,7 +5616,8 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
                 raise
             # review: the archive refused DR4: its DR3 half (kept under the DR3 half's own key, so the night's later
             # solves read it instead of fetching it again)
-            dr3_key = dict(half_keys["esa"], catalog="Gaia DR3") if half_keys else None
+            dr3_key = ({k: v for k, v in dict(half_keys["esa"], catalog="Gaia DR3").items() if k != "var"}
+                       if half_keys else None)   # (9c review S8: the DR3 archive half's own key)
             stars = catalog_cache_load(dr3_key) if dr3_key else None
             if stars is None:
                 stars = _gaia_esa(*args, "DR3")
@@ -5780,6 +5781,7 @@ GAIA_CLASS_WORDS = {
     "RCB": "R CrB", "MICROLENSING": "microlensing event", "SN": "supernova", "AGN": "AGN", "QSO": "quasar",
 }
 GAIA_VAR_DETAILS_ROWS = 20000
+GAIA_VAR_AFTER_S = 8.0   # how long the details may come after the main answer (they usually come together)
 
 
 def gaia_var_details_adql(ra_deg: float, dec_deg: float, radius_deg: float, glimit: float = 17.0) -> str:
@@ -5788,24 +5790,27 @@ def gaia_var_details_adql(ra_deg: float, dec_deg: float, radius_deg: float, glim
     the S033 field, 4 Dec), this one alone takes about as long as the main one and runs at the same time."""
     return (
         f"SELECT TOP {GAIA_VAR_DETAILS_ROWS} g.source_id, g.phot_variable_best_class, v.iqr_mag_g_fov "
-        "FROM gaiadr4.gaia_source AS g JOIN gaiadr4.vari_summary AS v ON v.source_id = g.source_id "
+        "FROM gaiadr4.gaia_source AS g LEFT OUTER JOIN gaiadr4.vari_summary AS v ON v.source_id = g.source_id "
         f"WHERE 1 = CONTAINS(POINT('ICRS', g.ra, g.dec), CIRCLE('ICRS', {ra_deg:.6f}, {dec_deg:.6f}, {radius_deg:.4f})) "
-        f"AND g.phot_g_mean_mag < {glimit:.2f} AND g.phot_variable_flag <> 'NON_VARIABLE'"
+        f"AND g.phot_g_mean_mag < {glimit:.2f} AND g.phot_variable_flag <> 'NON_VARIABLE' "
+        "ORDER BY g.phot_g_mean_mag"
     )
 
 
 def parse_gaia_var_details(text: str) -> dict:
-    """{source_id: (class, iqr or None)} from the details answer's CSV."""
+    """{source_id: (class, iqr or None)} from the details answer's CSV. An answer without the source_id column (an
+    error page, an empty body) raises, so it is never taken for "no star varies here" (review M3)."""
     import csv
     import io
 
+    reader = csv.DictReader(io.StringIO(text))
+    if "source_id" not in (reader.fieldnames or []):
+        raise ValueError("Gaia archive (variability): " + (text.strip()[:200] or "an empty answer"))
     out = {}
-    for row in csv.DictReader(io.StringIO(text)):
+    for row in reader:
         sid = str(row.get("source_id") or "").strip()
         if sid:
             out[sid] = (str(row.get("phot_variable_best_class") or "").strip(), _num(row.get("iqr_mag_g_fov")))
-    if not out and "error" in text.lower():
-        raise ValueError("Gaia archive (variability): " + text.strip()[:200])
     return out
 
 
@@ -5827,22 +5832,35 @@ class _GaiaVarJob:
         except Exception as exc:
             self._out = (None, (str(exc).splitlines() or [exc.__class__.__name__])[0][:160])
 
-    def result(self, timeout: float):
+    def result(self, timeout: float, after: float = GAIA_VAR_AFTER_S):
+        """Waits until `timeout` from the start, and at most `after` seconds from now (review nit: the main answer
+        is back; a slow details answer does not hold the solve, it is asked again next time)."""
         import time as _time
 
-        self._thread.join(max(0.5, float(timeout) - (_time.monotonic() - self._t0)))
+        left = float(timeout) - (_time.monotonic() - self._t0)
+        self._thread.join(max(0.5, min(left, float(after))))
         if self._thread.is_alive():
-            return None, f"no answer within {timeout:.0f} s"
+            return None, f"no answer within {_time.monotonic() - self._t0:.0f} s"
         return self._out
 
 
 def _start_gaia_var_details(ra_deg, dec_deg, radius_deg, glimit, timeout):
     import urllib.parse
 
+    import urllib.error
+
     def fetch():
         adql = gaia_var_details_adql(ra_deg, dec_deg, radius_deg, min(float(glimit), GAIA_ESA_G))
         query = urllib.parse.urlencode({"REQUEST": "doQuery", "LANG": "ADQL", "FORMAT": "csv", "QUERY": adql})
-        body = _http_get("https://gea.esac.esa.int/tap-server/tap/sync?" + query, timeout=timeout)
+        try:
+            body = _http_get("https://gea.esac.esa.int/tap-server/tap/sync?" + query, timeout=timeout)
+        except urllib.error.HTTPError as exc:
+            # review S9: in plain words. (No hold of its own: it is only ever asked beside the main query, which
+            # sets the hold on its own 429 and is not asked at all during one, so neither is this.)
+            if exc.code == 429:
+                raise RuntimeError("the Gaia ESA archive is busy (too many requests)") from None
+            raise RuntimeError(archive_answer_problem(b"", exc.code, "the Gaia ESA archive")
+                               or f"the Gaia ESA archive answered HTTP {exc.code}") from None
         why = archive_answer_problem(body, None, "the Gaia ESA archive")
         if why:
             raise RuntimeError(why)
@@ -5859,19 +5877,27 @@ def add_gaia_var_details(stars: list, answer) -> list:
     out = stars if isinstance(stars, CatalogRows) else CatalogRows(stars)
     if isinstance(stars, CatalogRows):
         out.incomplete = stars.incomplete
+    missing = 0
     for st in out:
         gv = st.get("gaia_var")
         if not gv or gv.get("release") != "DR4":
             continue
-        if details is None:
-            if gv.get("flag") not in ("NON_VARIABLE", "NOT_AVAILABLE", ""):
-                gv["details"] = False
-            continue
+        flagged = gv.get("flag") not in ("NON_VARIABLE", "NOT_AVAILABLE", "")
         sid = str(st.get("auid") or "").rsplit(" ", 1)[-1]
+        if details is None or (flagged and sid not in details):
+            # review M3: a flagged star the answer does not list (cut short) is never taken as "no class, no spread"
+            if flagged:
+                gv["details"] = False
+                missing += details is not None
+            continue
         cls, iqr = details.get(sid, ("", None))
         gv.update(cls=cls, iqr=iqr, details=True)
     if details is None:
         out.var_missing = why or "no answer"
+    elif missing:
+        out.var_missing = f"the answer left out {missing} flagged star{'s' if missing != 1 else ''}"
+    elif len(details) >= GAIA_VAR_DETAILS_ROWS:
+        out.var_missing = f"the answer stopped at {GAIA_VAR_DETAILS_ROWS:,} rows"
     return out
 
 
@@ -5892,7 +5918,7 @@ def gaia_variability(star: dict | None) -> dict | None:
 def gaia_gate(star: dict | None) -> tuple[str, str]:
     """2.4.0 step 9c (John 4 Dec): ("clean" | "fill" | "out", plain words) for a comp or check candidate (see
     GAIA_GATE_IQR). The words name what Gaia DR4 says, e.g. "Gaia DR4: variable, eclipsing binary, G spread
-    0.052 mag"; "" for a clean star."""
+    52 mmag"; "" for a clean star."""
     gv = gaia_variability(star)
     if not gv:
         return "clean", ""
@@ -5914,9 +5940,14 @@ def gaia_gate(star: dict | None) -> tuple[str, str]:
     words = "Gaia DR4: " + ", ".join(bits)
     if not gv.get("details", False) and flag == "VARIABLE":
         return "fill", words + " (class and spread not known tonight)"
-    if (iqr is not None and iqr >= GAIA_GATE_IQR) or (flag == "VARIABLE" and cls not in GAIA_FILL_CLASSES):
+    # John 4 Dec (review S11): a named class is out whatever the flag (POSSIBLE with ECL too)
+    if (iqr is not None and iqr >= GAIA_GATE_IQR) or cls not in GAIA_FILL_CLASSES:
         return "out", words
     return "fill", words
+
+
+def gaia_gate_tier(star: dict | None) -> str:
+    return gaia_gate(star)[0]
 
 
 def fetch_gaia_dr3_vizier(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V", glimit: float = 17.0,
@@ -9301,11 +9332,13 @@ def aperture_test_stats(mags_by_r: dict, ref_label: str, has_comp2: bool, boot: 
 
 def pick_spare_comps(placed: list, avoid_xy: list, shape: tuple[int, int], radius: float, sky_outer: float,
                      mag_range: tuple[float, float], max_spares: int = 8,
-                     reasons: dict | None = None) -> list[tuple[float, float, dict]]:
+                     reasons: dict | None = None, gaia_gate: bool = False) -> list[tuple[float, float, dict]]:
     """Labeled chart stars to measure as spare comps: a catalog magnitude in mag_range, inside
     the frame, well away from the target, comps, and check star, and with no catalog star
     brighter than 3 mag fainter within the sky annulus. Brightest first.
-    reasons (2.2.2), when given, counts why stars in the magnitude range were turned away."""
+    reasons (2.2.2), when given, counts why stars in the magnitude range were turned away.
+    gaia_gate (2.4.0 step 9c, John 4 Dec: on a new night, not a loaded series): a star the Gaia DR4 constancy gate
+    puts out is never a spare (it could be offered later as a comp)."""
     h, w = shape
     edge = sky_outer + 6
     lo, hi = mag_range
@@ -9326,6 +9359,9 @@ def pick_spare_comps(placed: list, avoid_xy: list, shape: tuple[int, int], radiu
             continue
         if star.get("variable"):
             turned_away("known variable")
+            continue
+        if gaia_gate and gaia_gate_tier(star) == "out":
+            turned_away("varies in Gaia DR4")
             continue
         if (catalog_bv(star) or 0.0) > RED_LIMIT_BV:
             turned_away("very red")

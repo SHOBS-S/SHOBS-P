@@ -61,6 +61,11 @@ class TestGate(unittest.TestCase):
         self.assertEqual(core.gaia_gate(gv("VARIABLE", "NEWCLASS", 0.001))[1], "Gaia DR4: variable, newclass, "
                                                                                  "G spread 1 mmag")
 
+    def test_named_class_out_whatever_the_flag(self):
+        # John 4 Dec (review S11): POSSIBLE with a named class is out too
+        self.assertEqual(core.gaia_gate(gv("POSSIBLE", "ECL", 0.003))[0], "out")
+        self.assertEqual(core.gaia_gate(gv("POSSIBLE", "SOLARLIKE", 0.003))[0], "fill")
+
     def test_no_details_only_fills(self):
         tier, words = core.gaia_gate(gv("VARIABLE", details=False))
         self.assertEqual(tier, "fill")
@@ -90,6 +95,62 @@ class TestQueries(unittest.TestCase):
         d = core.parse_gaia_var_details("source_id,phot_variable_best_class,iqr_mag_g_fov\n"
                                         "11,SOLARLIKE,0.0067\n12,,0.0029\n13,ECL,\n")
         self.assertEqual(d, {"11": ("SOLARLIKE", 0.0067), "12": ("", 0.0029), "13": ("ECL", None)})
+
+    def test_parse_details_refuses_a_non_answer(self):
+        # review M3: an empty or garbled answer is never "no star varies here"
+        for bad in ("", "<html>Service unavailable</html>", "foo,bar\n1,2\n"):
+            with self.assertRaises(ValueError):
+                core.parse_gaia_var_details(bad)
+        self.assertEqual(core.parse_gaia_var_details("source_id,phot_variable_best_class,iqr_mag_g_fov\n"), {})
+
+    def test_details_cut_short(self):
+        # review M3: a flagged star the answer does not list is not "no class, no spread"; nothing is cached
+        stars = core.add_gaia_var_details(self._stars(), ({"11": ("SOLARLIKE", 0.0067)}, ""))
+        self.assertFalse(stars[1]["gaia_var"]["details"])
+        self.assertEqual(stars.var_missing, "the answer left out 1 flagged star")
+        self.assertFalse(core._cacheable("Gaia DR4", stars, {"release": "DR4"}))
+        with mock.patch.object(core, "GAIA_VAR_DETAILS_ROWS", 2):
+            full = core.add_gaia_var_details(self._stars(), ({"11": ("", 0.001), "12": ("", 0.002)}, ""))
+        self.assertIn("stopped at 2 rows", full.var_missing)
+
+    def test_details_query_left_join_ordered(self):
+        q = core.gaia_var_details_adql(42.05, 50.88, 0.5, 17.0)
+        self.assertIn("LEFT OUTER JOIN gaiadr4.vari_summary", q)
+        self.assertTrue(q.endswith("ORDER BY g.phot_g_mean_mag"))
+
+    def test_slow_details_do_not_hold_the_answer(self):
+        import threading
+        import time
+        gate = threading.Event()
+        job = core._GaiaVarJob(lambda: gate.wait(5) and {})
+        t0 = time.monotonic()
+        got, why = job.result(25.0, after=0.3)
+        self.assertLess(time.monotonic() - t0, 1.5)
+        self.assertIsNone(got)
+        self.assertIn("no answer within", why)
+        gate.set()
+
+    def test_details_http_error_in_plain_words(self):
+        import urllib.error
+
+        def http(url, timeout=None):
+            raise urllib.error.HTTPError(url, 429, "Too Many Requests", {}, None)
+        with mock.patch.object(core, "_http_get", side_effect=http):
+            got, why = core._start_gaia_var_details(42.0, 50.9, 0.3, 17.0, 5.0).result(5.0)
+        self.assertIsNone(got)
+        self.assertEqual(why, "the Gaia ESA archive is busy (too many requests)")
+        self.assertNotIn("HTTP Error", why)
+
+    def test_spares_gated_on_new_nights(self):
+        placed = [(50.0, 50.0, dict(gv("VARIABLE", "ECL", 0.05), mag=12.0, label="E")),
+                  (150.0, 150.0, dict(gv("POSSIBLE", "", 0.005), mag=12.1, label="P")),
+                  (100.0, 30.0, {"mag": 12.2, "label": "C"})]
+        reasons = {}
+        got = core.pick_spare_comps(placed, [], (200, 200), 3.0, 8.0, (11.0, 13.0), reasons=reasons, gaia_gate=True)
+        self.assertEqual([st["label"] for _x, _y, st in got], ["P", "C"])
+        self.assertEqual(reasons, {"varies in Gaia DR4": 1})
+        got = core.pick_spare_comps(placed, [], (200, 200), 3.0, 8.0, (11.0, 13.0))   # a loaded series: as before
+        self.assertEqual(len(got), 3)
 
     def _stars(self):
         return core.parse_gaia_csv(
@@ -165,6 +226,7 @@ class TestQueries(unittest.TestCase):
         src = inspect.getsource(core.fetch_gaia)
         self.assertIn('if k not in ("release", "var")}, half="deep"', src)   # the deep half's DR3 entry kept
         self.assertIn('getattr(got[1], "var_missing", "")', src)
+        self.assertIn('if k != "var"}', src)   # review S8: the DR3 fallback key is the DR3 half's own
 
 
 @unittest.skipUnless(HAVE_TK, "needs Tk")
@@ -178,6 +240,20 @@ class TestAppWiring(unittest.TestCase):
         self.assertIn("pool = clean", inspect.getsource(ca.App._survey_final_picks))
         self.assertIn("core.gaia_gate(star)", inspect.getsource(ca.App._vet_choice))
         self.assertIn("not hits and not self.observations", inspect.getsource(ca.App.update_star_panel))
+
+    def test_fill_line_keeps_raw_peak_without_survey(self):
+        # review M1: the Gaia note no longer takes the raw-peak words' elif
+        app = mock.MagicMock()
+        app.mode_key = "variables"
+        app.suggested_comps = [("P", 0.2, 10.0, 10.0)]
+        app.suggested_info = {"P": {"mag": 12.0, "band": "V", "dm": 0.2, "peak": 30000.0, "linear": 60000.0,
+                                    "survey": None, "gaia": "Gaia DR4: possibly variable, G spread 5 mmag"}}
+        app.suggested_check = None
+        for r in ca.COMP_ROLES:
+            setattr(app, f"{r}_xy", None)
+        line = ca.App._suggested_lines(app)[1]
+        self.assertIn(", raw peak 30,000 ADU (50% of the linear limit); Gaia DR4: possibly variable, G spread 5 mmag "
+                      "(too few stars Gaia calls constant are left)", line)
 
     def test_out_words(self):
         w = ca.App._gaia_out_words({"A": ("Gaia DR4: variable, eclipsing binary, G spread 50 mmag", 0.2),
@@ -254,6 +330,59 @@ if HAVE_TK:
             xy_b = next((x, y) for x, y, st in app.chart_placed if st["label"] == "STEADY B")
             app._vet_choice(role, xy_b)
             self.assertFalse([t for t in self.lines if "⚠" in t], self.lines)
+
+        def test_panel_warns_and_finding_goes_with_the_slot(self):
+            app = self._setup({"STEADY A": ("VARIABLE", "ECL", 0.05), "STEADY B": ("POSSIBLE", "", 0.006)})
+            self._wait(app)
+            app.field_check_sources = ["VSX", "SIMBAD"]
+            role = ca.COMP_ROLES[0]
+            xy = next((x, y) for x, y, st in app.chart_placed if st["label"] == "STEADY A")
+            getattr(app, f"{role}_name").set("STEADY A")
+            setattr(app, f"{role}_xy", xy)
+            app.update_star_panel()
+            text = app.star_status[role].get()
+            self.assertTrue(text.startswith("⚠ Gaia DR4: variable, eclipsing binary, G spread 50 mmag: a varying "
+                                            "comp shifts every measurement it touches"), text)
+            self.assertIn("not listed as a variable (", text)        # review S5
+            self.assertNotIn("not a known or suspected variable", text)
+            app._vet_choice(role, xy)
+            self.assertEqual(sum("STEADY A" in f.text for f in app.findings.items), 1)
+            app._place_finding(role, None)   # the slot marked again or cleared
+            self.assertFalse([f for f in app.findings.items if "STEADY A" in f.text])
+            # a fill star: a plain note on the panel
+            xy_b = next((x, y) for x, y, st in app.chart_placed if st["label"] == "STEADY B")
+            getattr(app, f"{role}_name").set("STEADY B")
+            setattr(app, f"{role}_xy", xy_b)
+            app.update_star_panel()
+            text = app.star_status[role].get()
+            self.assertNotIn("⚠ Gaia", text)
+            self.assertIn("Gaia DR4: possibly variable, G spread 6 mmag", text)
+            getattr(app, f"{role}_name").set("")
+            setattr(app, f"{role}_xy", None)
+
+        def test_gate_names_an_empty_field(self):
+            # review S4: every star of the right brightness varies in Gaia DR4: said, not "no labeled star"
+            out = {n: ("VARIABLE", "ECL", 0.05) for n in ("STEADY A", "STEADY B", "STEADY C", "STEADY D", "PEAKY", "WOBBLY")}
+            app = self._setup(out)
+            app._suggest_comps()   # (nothing to survey: no candidate is left; the drift is read first)
+            import time
+            t0 = time.time()
+            while getattr(app, "_suggest_drift_pending", False) and time.time() - t0 < 60:
+                app.update()
+                time.sleep(0.02)
+            app.update()
+            said = " ".join(self.lines)
+            self.assertIn("Gaia DR4", said)
+            self.assertNotIn("No labeled star within 1 mag of the target here (closest", said)
+            self.assertEqual(app.suggested_comps, [])
+
+        def test_series_not_gated(self):
+            # review S7: a loaded series' candidates are never gated (its comps are the record)
+            app = self._setup({"STEADY A": ("VARIABLE", "ECL", 0.05)}, observations=[object()])
+            with mock.patch.object(app, "_series_no_survey", return_value=False):
+                app._suggest_comps()
+            self.assertEqual(app._suggest_gaia_out, {})
+            app.observations = []
 
         def test_series_says_nothing(self):
             app = self._setup({"STEADY A": ("VARIABLE", "ECL", 0.05)}, observations=[object()])
