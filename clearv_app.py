@@ -31976,7 +31976,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if path:
             obs = [o for o in self.observations if scope == "series" or o.night == self.highlight_night]
             notes, scint = dict(self.night_notes), self._scint_setup()
-            fit_status = self._curve_fit_status()   # 2.4.0 beta B1 (#122): the in_fit column
+            fit_status = self._curve_fit_status()   # 2.4.0 (#122): the in_fit column
             # 2.2.19 (r2: S4): the worker writes from a snapshot taken here, so Use comps, catalog magnitudes or
             # Remove night recomputing the observations in place while it writes cannot mix old and new rows.
             import copy
@@ -32003,7 +32003,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         return path or ""
 
     def _curve_fit_status(self) -> dict | None:
-        """2.4.0 beta B1 (#122): which frames the Transit fit page's fit used, or None (not Transits, no fit, a fit of
+        """2.4.0 (#122): which frames the Transit fit page's fit used, or None (not Transits, no fit, a fit of
         an opened report, or a fit no longer of these frames)."""
         tp = getattr(self, "transit_page", None)
         if self.mode_key != "transits" or tp is None:

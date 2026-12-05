@@ -101,7 +101,7 @@ def planet_summary(p: dict | None) -> str:
 
 def quality_text(r, plot_bin_min=None) -> str:
     """2.2.14 (GitHub #5): "Fit rms 0.48% per point · 0.21% per 10-min bin · 68 points · β 1.12 · χ²ν 1.05".
-    2.4.0 beta B1 (#125): the 10-min figure says what it rests on and the plot's own bin width (tc.rms_bin10_words)."""
+    2.4.0 (#125): the 10-min figure says what it rests on and the plot's own bin width (tc.rms_bin10_words)."""
     if not r or r.get("rms") is None:
         return ""
     parts = [f"Fit rms {r['rms'] * 100:.3f}% per point"]
@@ -1377,7 +1377,8 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             meta = {"obscode": h.get("OBSCODE", ""), "obsdate": self._report_date(), "lat": h.get("OBSLAT", ""),
                     "lon": h.get("OBSLON", ""), "elev": h.get("OBSELEV", ""), "exposure": h.get("EXPOSURE_TIME", ""),
                     "binning": h.get("BINNING", ""), "filter": h.get("FILTER", "CV"), "notes": h.get("NOTES", ""),
-                    "source": os.path.basename(r.get("path", ""))}
+                    "source": os.path.basename(r.get("path", "")),
+                    "from_report": True}   # 2.4.0 (#122, Fable S5): its fit CSV is saved alone
             t = np.asarray(r["t"])
             # 2.2.13: a report has no flip segment. Use the flip SHOBS-P wrote into its NOTES, else, when the user ticks
             # "meridian flip at the largest gap", the middle of the largest gap (never guessed on its own).
@@ -1784,7 +1785,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         try:
             self._data_extra = {}
             t, flux, err, am, meta = self._data()
-            self._status_src = self._frame_status_source(t)   # 2.4.0 beta B1 (#122): the light-curve CSV's in_fit
+            self._pending_status_src = self._frame_status_source(t)   # 2.4.0 (#122): the light-curve CSV's in_fit
             # 2.2.17 (item 5): trimmed spans are left out of everything below (kept in memory; Clear trim).
             self._time_map = self._time_map_for(t)
             t, flux, err, am, trim = self._apply_trim(t, flux, err, am)
@@ -2246,7 +2247,8 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         token = object()
         self._robust_token = token
         # Fable N9: a second press does not repeat the first one's "Robustness: …" on the result line
-        self._robust_done_text = self.prog_text.get().split("   Robustness:")[0].split("Robustness:")[0].rstrip()
+        # 2.4.0 (#123, Fable S3): the inconclusive form of the line too
+        self._robust_done_text = re.split(r"\s*Robustness(?: \(inconclusive[^)]*\))?:", self.prog_text.get())[0].rstrip()
         summary = dict(r["summary"])
         choice = r.get("detrend_choice") or {}
         rows = choice.get("rows") or []
@@ -2274,7 +2276,8 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                     detrend_progress=lambda j, n, label=None, sub=None: app.call_ui(
                         self._robust_progress, token, "choosing the detrend… " + detrend_step_words(j, n, label, sub)),
                     log=lambda msg: app.call_ui(app.log, msg, True),
-                    transit_measured=_state(r.get("verdict")) == "detected",   # 2.4.0 beta B1 (#123)
+                    # 2.4.0 (#123, Fable S4): only NO TRANSIT MEASURED; an inconclusive fit has normal errors
+                    transit_measured=_state(r.get("verdict")) != "none",
                     fallback_note=lambda w: app.call_ui(self._say_in_window, w))   # (cleanup review S7)
                 if rob is not None and why_not:
                     rob["measure_note"] = why_not
@@ -2425,12 +2428,12 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             done = getattr(self, "_robust_done_text", "")
             self.prog_text.set(done + ("   " if done else "")
                                + ("Robustness (inconclusive, no transit measured): " if rob.get("inconclusive")
-                                  else "Robustness: ")   # 2.4.0 beta B1 (#123)
+                                  else "Robustness: ")   # 2.4.0 (#123)
                                + f"depth {tc.robust_pm('depth', sp['depth'])} (formal "
                                + f"{tc.robust_pm('depth', fe['depth'])}), Tc {tc.robust_pm('tc', sp['tc'])} (formal "
                                + f"{tc.robust_pm('tc', fe['tc'])})")
             warned = any(lv == "warn" for lv, _x in rob["flags"])
-            if rob.get("inconclusive"):   # 2.4.0 beta B1 (#123): never reads as a pass without a measured transit
+            if rob.get("inconclusive"):   # 2.4.0 (#123): never reads as a pass without a measured transit
                 app.status.set("Robustness check done: inconclusive, no transit was measured (see the notes).")
             else:
                 app.status.set("Robustness check done" + (": the result moves more than its formal error, see the "
@@ -2530,6 +2533,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         result["_serial"] = next(_FIT_SERIAL)   # 2.2.17 review: names this fit for the numbered save set
         self.result = result
         self._fit_signature = getattr(self, "_pending_signature", None)
+        self._status_src = getattr(self, "_pending_status_src", None)   # 2.4.0 (#122): the frames this fit took
         self._fit_settings = getattr(self, "_pending_settings", None)   # 2.4.0 (#98)
         self.meta_for_files = meta
         s = result["summary"]
@@ -2834,12 +2838,12 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         self.canvas.draw_idle()
 
     def _plot_bin_min_for(self, r):
-        """2.4.0 beta B1 (#125): the bin width (minutes) the plot drew for this fit, or None."""
+        """2.4.0 (#125): the bin width (minutes) the plot drew for this fit, or None."""
         pb = getattr(self, "_plot_bin", None)
         return pb[1] if pb and r is not None and pb[0] is r else None
 
     def _note_plot_bins(self, r, minutes: float):
-        """2.4.0 beta B1 (#125): the plot drew bins this wide for fit r: the quality line names them."""
+        """2.4.0 (#125): the plot drew bins this wide for fit r: the quality line names them."""
         old = self._plot_bin_min_for(r)
         self._plot_bin = (r, float(minutes))
         if r is not None and r is self.result and (r.get("verdict") is not None) and \
@@ -3155,6 +3159,8 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         if self.fig is None:
             return
         r = self.result
+        if r is None:
+            self._plot_bin = None   # 2.4.0 (#125, Fable N7): nothing held for a cleared fit
         ax, axr = self.ax, self.ax_r
         ax.clear()
         axr.clear()
@@ -3199,8 +3205,9 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         width = self._plot_bin_width(r["cadence_days"] * 24)   # 2.3.2 (item 6): Plot bins box; legend names it
         yb = self._outlier_bin_values(r, y)   # 2.4.0 fit-in F3 (#117): a named single-point outlier is in no bin
         width, bin_note = self._bins_that_work(x, width, r["cadence_days"] * 24, yb)   # step 6c (item f)
-        self._note_plot_bins(r, width * 60.0)   # 2.4.0 beta B1 (#125)
         bins = _bin(x, yb, width)
+        if bins:
+            self._note_plot_bins(r, width * 60.0)   # 2.4.0 (#125)
         if bins:
             ax.errorbar([b[0] for b in bins], [b[1] for b in bins], [b[2] for b in bins], fmt="o", color="k", ms=4,
                         capsize=2, label=plot_bin_label(width) + (f"\n({bin_note})" if bin_note else ""))
@@ -3994,7 +4001,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
     def _file_meta(self) -> dict:
         meta = dict(self.meta_for_files)
         meta["version"] = getattr(self.app, "app_version", "")
-        meta["plot_bin_min"] = self._plot_bin_min_for(self.result)   # 2.4.0 beta B1 (#125)
+        meta["plot_bin_min"] = self._plot_bin_min_for(self.result)   # 2.4.0 (#125)
         st = self._target_status_shown()   # 2.2.21 (#32, item 14): for the fit summary (tc.fit_text)
         toi = st.get("toi") or {}
         # 2.2.21 review: only a real TOI answer goes into the files ("TOI status unknown" was a moment's outage)
@@ -4164,7 +4171,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             return   # 2.4.0 fit-in F2: the button is greyed until a fit with MCMC samples is shown
         CornerWindow(self.app, self)
 
-    # ---- 2.4.0 beta B1 (#122, Joanna 5 Dec): which frames the shown fit used, for the light-curve CSV ------------
+    # ---- 2.4.0 (#122, Joanna 5 Dec): which frames the shown fit used, for the light-curve CSV ------------
     FIT_STATUS_MATCH_DAYS = 2e-6   # a frame matches a fitted point within 0.17 s (both are the same BJD_TDB numbers)
 
     def _frame_status_source(self, t):
@@ -4184,14 +4191,20 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         return {"night": self.night.get(), "paths": [getattr(o, "path", "") for o in objs], "t": np.asarray(ts)}
 
     def frame_fit_status(self) -> dict | None:
-        """2.4.0 beta B1 (#122): {"night", "status": {frame path: "yes" | "trimmed" | "outlier" | "no"}} for the fit on
+        """2.4.0 (#122): {"night", "status": {frame path: "yes" | "trimmed" | "outlier" | "no"}} for the fit on
         the page, or None (no fit, a fit of an opened report, or a fit whose frames no longer match the photometry).
         yes = fitted (also a flagged frame put back with Fit with flagged); trimmed = in a trimmed span (Trim, Trim
-        high airmass); outlier = left out as a single-point outlier; no = a frame of the night the fit left out (a
-        cloud flag it was not refitted with)."""
+        high airmass); outlier = left out as a single-point outlier; no = a frame of the night the fit did not use
+        (flagged, trimmed on the light curve, or without airmass)."""
         r = self.result
         src = getattr(self, "_status_src", None)
         if r is None or self.report is not None or not src or not len(src.get("paths") or []):
+            return None
+        # Fable S1: photometry changed since the fit (catalog magnitudes, a rerun, flags) with the same frame times
+        try:
+            if self._signature() != self._fit_signature:
+                return None
+        except Exception:
             return None
         t_all = np.asarray(src["t"], dtype=float)
         order = np.argsort(t_all)
@@ -4774,11 +4787,20 @@ def fit_csv_comments(r: dict, meta: dict | None = None, jd_utc=False) -> list:
     out.append(f"# Columns: rel_flux is the raw relative flux (divided by its median, NOT detrended); model = transit "
                f"x baseline (detrend: {det}); residual = rel_flux - model; airmass per point"
                + ("" if has_am else " (none in these data: blank)") + "; segment = before / after the meridian flip")
-    # 2.4.0 beta B1 (#122): the rows here are the fit's points; every measured frame is in the light-curve CSV
-    out.append("# Rows: the points this fit used, plus the trimmed ones (flag 'trimmed') and those left out as "
-               "single-point outliers (flag 'trimmed outlier'), which have no error, model or residual. Every measured "
-               "frame of the night, with an in_fit column, is in the light-curve CSV saved with this file "
-               "(..._lightcurve.csv, with the same number as this file when numbered).")
+    # 2.4.0 (#122): the rows here are the fit's points; every measured frame is in the light-curve CSV (Fable S5: not
+    # for a fit of an opened report, whose fit CSV is saved alone; the trimmed / outlier words only when there are any)
+    extra_rows = []
+    if len(((r or {}).get("trim") or {}).get("t", [])) or len((((r or {}).get("trim") or {}).get("flagged_cut") or {})
+                                                               .get("t", [])):
+        extra_rows.append("the trimmed ones (flag 'trimmed')")
+    if len(((r or {}).get("left_out") or {}).get("t", [])):
+        extra_rows.append("those left out as single-point outliers (flag 'trimmed outlier')")
+    rows_line = "# Rows: the points this fit used" + (
+        (", plus " + " and ".join(extra_rows) + ", which have no error, model or residual") if extra_rows else "") + "."
+    if not (meta or {}).get("from_report"):
+        rows_line += (" Every measured frame of the night, with an in_fit column, is in the light-curve CSV saved with "
+                      "this file (..._lightcurve.csv, with the same number as this file when numbered).")
+    out.append(rows_line)
     sl = fit_csv_error_line(r)
     if sl:
         out.append(sl)

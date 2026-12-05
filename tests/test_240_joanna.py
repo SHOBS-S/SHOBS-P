@@ -1,4 +1,4 @@
-"""2.4.0 beta B1 (Joanna Puszkarska's beta report, 5 Dec 2026): the light-curve CSV's in_fit column and the fit CSV's
+"""2.4.0 2.4.0 (Joanna Puszkarska's beta report, 5 Dec 2026): the light-curve CSV's in_fit column and the fit CSV's
 pointer (#122), the robustness check marked inconclusive without a measured transit (#123), the photon-transfer
 disagreement note and the remembered gain keyed on the telescope (#124), and the 10-min binned rms naming what it
 rests on and the plot's bin width (#125)."""
@@ -77,11 +77,13 @@ class CurveCsvInFit(unittest.TestCase):
                 core.write_curve_csv(p, obs)
             _c, rows = self._read(p)
         self.assertEqual([r["in_fit"] for r in rows], ["", "", ""])
+        self.assertEqual(_c[1], core.CURVE_CSV_IN_FIT_BLANK)   # Fable N10: no transit words without a fit
 
 
 class FrameFitStatus(unittest.TestCase):
     def _page(self, t_frames, result, report=None):
-        pg = types.SimpleNamespace(result=result, report=report, FIT_STATUS_MATCH_DAYS=tu.TransitPage.FIT_STATUS_MATCH_DAYS)
+        pg = types.SimpleNamespace(result=result, report=report, FIT_STATUS_MATCH_DAYS=tu.TransitPage.FIT_STATUS_MATCH_DAYS,
+                                   _fit_signature="sig", _signature=lambda: "sig")
         pg._status_src = {"night": "N1", "paths": [f"p{k}" for k in range(len(t_frames))], "t": np.asarray(t_frames)}
         return pg
 
@@ -105,6 +107,13 @@ class FrameFitStatus(unittest.TestCase):
         r = {"t": t + 0.0005}   # the photometry changed since this fit
         self.assertIsNone(tu.TransitPage.frame_fit_status(self._page(t, r)))
 
+    def test_photometry_changed_with_same_times_gives_none(self):
+        """Fable S1: a rerun or catalog magnitudes keep the frame times; the signature tells."""
+        t = 2461000.6 + np.arange(5) * 0.002
+        pg = self._page(t, {"t": t})
+        pg._signature = lambda: "other"
+        self.assertIsNone(tu.TransitPage.frame_fit_status(pg))
+
     def test_report_fit_or_no_fit_gives_none(self):
         t = 2461000.6 + np.arange(5) * 0.002
         self.assertIsNone(tu.TransitPage.frame_fit_status(self._page(t, {"t": t}, report={"t": t})))
@@ -113,7 +122,26 @@ class FrameFitStatus(unittest.TestCase):
     def test_fit_csv_names_the_light_curve(self):
         r = {"summary": {"tc": (2461000.7, 0.001)}, "planet": {"name": "T b"}}
         lines = tu.fit_csv_comments(r, {"filter": "CV"})
-        self.assertTrue(any("in_fit column" in ln and "_lightcurve.csv" in ln for ln in lines), lines)
+        rows = [ln for ln in lines if ln.startswith("# Rows:")]
+        self.assertEqual(len(rows), 1)
+        self.assertIn("in_fit column", rows[0])
+        self.assertIn("_lightcurve.csv", rows[0])
+        self.assertNotIn("outlier", rows[0])   # no such rows in this fit
+        self.assertNotIn("trimmed", rows[0])
+        r2 = dict(r, trim={"t": [1.0]}, left_out={"t": [2.0]})
+        row2 = [ln for ln in tu.fit_csv_comments(r2, {"filter": "CV"}) if ln.startswith("# Rows:")][0]
+        self.assertIn("flag 'trimmed'", row2)
+        self.assertIn("flag 'trimmed outlier'", row2)
+        # Fable S5: an opened report's fit CSV is saved alone: no light-curve CSV named
+        row3 = [ln for ln in tu.fit_csv_comments(r, {"filter": "CV", "from_report": True}) if ln.startswith("# Rows:")][0]
+        self.assertNotIn("_lightcurve.csv", row3)
+
+    def test_strip_old_robustness_text(self):
+        """Fable S3: a second press drops the first one's line, inconclusive form included."""
+        for old in ("Robustness: depth ± 0.1 %", "Robustness (inconclusive, no transit measured): depth ± 0.1 %"):
+            text = "✔ Done: Tc 1.0   " + old
+            self.assertEqual(tu.re.split(r"\s*Robustness(?: \(inconclusive[^)]*\))?:", text)[0].rstrip(),
+                             "✔ Done: Tc 1.0")
 
 
 # ---- #123 ---------------------------------------------------------------------------------------------------------
@@ -178,6 +206,7 @@ class RememberKeyTelescope(unittest.TestCase):
     def test_mobs_telescopes_are_not_pooled(self):
         cec, don = dict(self.MOBS, TELESCOP="Cecilia "), dict(self.MOBS, TELESCOP="Donald")
         self.assertNotEqual(sg.remember_key(cec), sg.remember_key(don))
+        self.assertEqual(sg.remember_key(cec), sg.remember_key(dict(self.MOBS, TELESCOP="CECILIA")))   # Fable N8
         self.assertTrue(sg.remember(cec, 40.0, "2026-11-01", 20))
         self.assertIsNone(sg.recall(don))
         self.assertAlmostEqual(sg.recall(cec)["e_per_adu"], 40.0)

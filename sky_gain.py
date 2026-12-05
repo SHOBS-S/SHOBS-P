@@ -626,11 +626,11 @@ def ptc_words(meas: dict) -> str:
     return ""
 
 
-PTC_AGREE_SIGMA = 2.0       # 2.4.0 beta B1 (#124): the photon-transfer gain this many of its errors off the pairs'
+PTC_AGREE_SIGMA = 2.0       # 2.4.0 (#124): the photon-transfer gain this many of its errors off the pairs'
 
 
 def ptc_disagrees(meas: dict) -> bool:
-    """2.4.0 beta B1 (#124, Joanna 5 Dec: WASP-35 b 33.6 against 47.3 +/- 5.9): the photon-transfer gain lies outside
+    """2.4.0 (#124, Joanna 5 Dec: WASP-35 b 33.6 against 47.3 +/- 5.9): the photon-transfer gain lies outside
     the pairs' own 16-84 % range AND more than PTC_AGREE_SIGMA of its error from the pairs' median. Never when the
     floor itself came from the photon-transfer line (then the two are one measurement)."""
     m = meas or {}
@@ -649,7 +649,7 @@ def ptc_disagrees(meas: dict) -> bool:
 
 
 def ptc_agreement_words(meas: dict) -> str:
-    """2.4.0 beta B1 (#124): a plain sentence when the two gains disagree (else ''): which one is used, and which way
+    """2.4.0 (#124): a plain sentence when the two gains disagree (else ''): which one is used, and which way
     that leaves the error bars."""
     if not ptc_disagrees(meas):
         return ""
@@ -727,14 +727,14 @@ def remember_path(make: bool = True) -> str:
 
 def remember_key(header: dict | None) -> str:
     """The camera's id for the remembered gain, or '' when the header does not name the camera (INSTRUME).
-    2.4.0 beta B1 (#124): with the telescope (TELESCOP) when the header names one. Every MicroObservatory telescope
+    2.4.0 (#124): with the telescope (TELESCOP) when the header names one. Every MicroObservatory telescope
     writes INSTRUME 'Main' (only TELESCOP, e.g. 'Cecilia', tells them apart), so without it their cameras' gains were
     pooled as one. (ASIAIR writes the mount driver in TELESCOP: steady for one observer, so harmless here.)"""
     import shobs_profile as sp
     key = sp.setup_key(header or {})
     if not key.get("instrume"):
         return ""
-    scope = str(key.get("telescop_header") or "").strip()
+    scope = " ".join(str(key.get("telescop_header") or "").split()).lower()   # Fable N8: 'Cecilia' = 'CECILIA'
     return f"{key['camera_id']} @ {scope}" if scope else key["camera_id"]
 
 

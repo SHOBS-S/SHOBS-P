@@ -275,7 +275,7 @@ class TestTransitPageOutliers(unittest.TestCase):
                       f"point {self.k + 1} of 51 BJD_TDB {self.t[self.k]:.5f}", a["notes"])
         self.assertTrue(a["notes"].isascii())
         self.assertIn(f"point {self.k + 1} of 51 BJD_TDB {self.t[self.k]:.5f}", a["settings"])
-        rows = [ln for ln in a["csv"].splitlines() if "trimmed outlier" in ln]
+        rows = [ln for ln in a["csv"].splitlines() if "trimmed outlier" in ln and not ln.startswith("#")]   # 2.4.0 (#122): the # Rows: line names the flag
         self.assertEqual(len(rows), 1)
         self.assertTrue(rows[0].startswith(f"{self.t[self.k]:.7f},"))
         self.assertEqual(rows[0].split(",")[2:5], ["", "", ""], "no error, model or residual: it was not fitted")

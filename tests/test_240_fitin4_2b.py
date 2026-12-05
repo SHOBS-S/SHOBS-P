@@ -51,7 +51,7 @@ class TestSaveCsvBar(Base):
             order.append(("bar", words, threading_name()))
             return real_begin(words)
 
-        def write(p, obs, notes, scint):
+        def write(p, obs, notes, scint, **_kw):
             order.append(("write", len(obs), threading_name()))
             with open(p, "w") as fh:
                 fh.write("x\n")
