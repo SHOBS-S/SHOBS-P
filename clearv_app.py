@@ -17040,11 +17040,23 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 return (x, y)
         return None
 
+    def _gaia_out_advice(self, role: str) -> str:
+        """2.4.0 step 9c: what to do about a picked star the Gaia DR4 constancy gate would leave out."""
+        return ("a varying " + ("check star" if role == "check" else "comp") + " shifts every measurement it touches; "
+                + ("pick another (green rings)" if self.suggested_comps else "pick a steadier star") + " if you can")
+
     def _vet_choice(self, role: str, xy):
-        """Warn when a star chosen as comp or check is a known or suspected variable."""
+        """Warn when a star chosen as comp or check is a known or suspected variable. 2.4.0 step 9c (John 4 Dec):
+        a star Gaia DR4 lists as clearly variable (the constancy gate's "out") is kept, with a ⚠ line (status, Log,
+        Findings); never on a loaded series (its comps are the record)."""
         star = self._chart_star_at(xy)
         hits = (star or {}).get("variable") or self._variables_at(xy)
         if not hits:
+            if star is not None and not self.observations:
+                g_tier, g_words = core.gaia_gate(star)
+                if g_tier == "out":
+                    label = self._cat_name(star) or star.get("auid") or "This star"
+                    self.log(f"⚠ {role_label(role)} {label}: {g_words}: {self._gaia_out_advice(role)}.")
             return
         what = "check star" if role == "check" else f"comparison star ({role_label(role)})"
         label = (star or {}).get("auid") or (star or {}).get("label") or "This star"
@@ -17474,6 +17486,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     parts.append(piece[2:])
                 else:
                     sort_in(piece, SLOT_RANK["color"])
+            if role != "target" and star is not None and not hits and not self.observations:
+                # 2.4.0 step 9c (John 4 Dec): what Gaia DR4 says of a comp or check you picked: ⚠ when the constancy
+                # gate would leave it out, a plain note when it would only let it fill in; nothing on a loaded series
+                g_tier, g_words = core.gaia_gate(star)
+                if g_tier == "out":
+                    reasons.append((SLOT_RANK["variable"], "warn", f"⚠ {g_words}: " + self._gaia_out_advice(role)))
+                elif g_tier == "fill":
+                    parts.append(g_words)
+                    asides.append(g_words)
             if hits:
                 if role == "target":
                     parts.append("Listed: " + core.variable_text({"variable": hits}))
@@ -18776,6 +18797,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 if g.get("fallback"):
                     # 2.4.0 step 9b: DR4 was asked and DR3 answered instead (said, plainly)
                     text += f" ({g['fallback']}: Gaia DR3 used tonight)"
+                if g.get("var_missing"):
+                    # 2.4.0 step 9c: the constancy gate's details (class, G spread) did not come back
+                    text += (f" (Gaia DR4's variability details did not answer: {g['var_missing']}; the stars it "
+                             "flags only fill in tonight)")
 
                 def half(name, ok, secs, n):
                     if ok == "ok":
@@ -19460,6 +19485,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         lin = self._linear_limit()
         h, w = self.preview.shape
         cands, where, star_of, edge_px, edge_at = [], {}, {}, {}, {}
+        gaia_out, gaia_soft = {}, {}   # 2.4.0 step 9c: name -> (words, dm) / words
+        self._suggest_gaia_soft = gaia_soft
+        self._suggest_gaia_out = gaia_out
         stars = [(x, y, st) for x, y, st in self.chart_placed
                  if not st.get("variable") and st.get("mag") is not None and edge <= x < w - edge and edge <= y < h - edge
                  and math.hypot(x - self.target_xy[0], y - self.target_xy[1]) > 2 * r]
@@ -19498,6 +19526,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             name = self._cat_name(st)   # step 6b: the #72 display name, as the boxes use
             if not name:
                 continue
+            # 2.4.0 step 9c (John 4 Dec): the Gaia DR4 constancy gate. "out" (a named periodic class, or a G spread
+            # of 20 mmag or more) is never a candidate; "fill" (possibly variable, spots, short-timescale or no class,
+            # under 20 mmag) only fills in when the clean stars run short
+            tier, g_words = core.gaia_gate(st)
+            if tier == "out":
+                gaia_out[name] = (g_words, -2.5 * math.log10(f) - t_inst)
+                continue
+            if tier == "fill":
+                gaia_soft[name] = g_words
             cands.append((name, -2.5 * math.log10(f), x, y, core.catalog_bv(st)))
             edge_px[name] = float(min(x, y, (w - 1) - x, (h - 1) - y))
             edge_at[name] = ""
@@ -19658,17 +19695,21 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
         def pick_all():
             relaxed_, picks_ = set(), []
-            for pool_names, gate in ((seq_names & inside, 0.3), (inside, 0.3), (inside, 0.6)):
-                if len(picks_) >= 4:
-                    break
-                have = {n for n, _dm in picks_}
-                pool = [c for c in cands if c[0] not in have and (pool_names is None or c[0] in pool_names)
-                        # review nit: with the target's colour known, a star of unknown colour only fills in (0.6)
-                        and (gate > 0.3 or t_bv is None or (len(c) > 4 and c[4] is not None))]
-                got = choose(pool, gate)[:4 - len(picks_)]
-                if gate > 0.3:
-                    relaxed_.update(n for n, _dm in got)
-                picks_ += got
+            # 2.4.0 step 9c (John 4 Dec): every colour tier with the stars Gaia DR4 calls constant first; the stars
+            # it calls possibly variable (under 20 mmag) only when those run short
+            for soft_pass in ((False, True) if gaia_soft else (False,)):
+                for pool_names, gate in ((seq_names & inside, 0.3), (inside, 0.3), (inside, 0.6)):
+                    if len(picks_) >= 4:
+                        break
+                    have = {n for n, _dm in picks_}
+                    pool = [c for c in cands if c[0] not in have and (pool_names is None or c[0] in pool_names)
+                            and (c[0] in gaia_soft) == soft_pass
+                            # review nit: with the target's colour known, a star of unknown colour only fills in (0.6)
+                            and (gate > 0.3 or t_bv is None or (len(c) > 4 and c[4] is not None))]
+                    got = choose(pool, gate)[:4 - len(picks_)]
+                    if gate > 0.3:
+                        relaxed_.update(n for n, _dm in got)
+                    picks_ += got
             # #121 (Fable r5 S2): a running set (a star is only ever any-colour-filled when no colour band offers it),
             # so an abandoned trial call never takes the flag from a kept pick. N1: only as many as the noise test
             # left out are filled (a field with three colour-matched stars and nothing noisy keeps three).
@@ -19677,8 +19718,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 # #121 (John 4 Dec): slots the noise test emptied, with nothing steady left in the colour bands, are
                 # filled from the steadiest stars of any colour (a little further on the bright side); said per S line
                 have = {n for n, _dm in picks_}
-                got = choose([c for c in cands if c[0] in inside and c[0] not in have], 99.0,
-                             any_colour=True)[:n_fill]
+                pool_ = [c for c in cands if c[0] in inside and c[0] not in have]
+                got = choose([c for c in pool_ if c[0] not in gaia_soft], 99.0, any_colour=True)[:n_fill]
+                if len(got) < n_fill and gaia_soft:   # 2.4.0 step 9c: Gaia's possibly-variable stars last
+                    got += choose([c for c in pool_ if c[0] in gaia_soft], 99.0,
+                                  any_colour=True)[:n_fill - len(got)]
                 any_colour_used.update(n for n, _dm in got)
                 relaxed_.update(n for n, _dm in got)
                 picks_ += got
@@ -19851,6 +19895,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                          "bv": core.catalog_bv(st) if st else None, "target_bv": t_bv, "faint": faint,
                                          "target_bv_from": t_bv_from, "relaxed": name in relaxed,
                                          "any_colour": name in any_colour_used,
+                                         "gaia": gaia_soft.get(name, ""),   # 2.4.0 step 9c
                                          "edge": edge_px.get(name), "safe_edge": safe_edge,
                                          "edge_at": edge_at.get(name, ""), "drift_how": drift.get("how", ""),
                                          "peak": peaks.get(name, float("nan")), "linear": lin,
@@ -19877,7 +19922,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                  for name, dm, _x, _y in self.suggested_comps)
                      + ". Comps like the target cancel airmass, focus, and calibration errors best."
                      + self._drift_words(drift, safe_edge) + self._survey_words(survey, set_step, shortened, picks,
-                                                                     getattr(self, "_survey_set_err", None)))
+                                                                     getattr(self, "_survey_set_err", None))
+                     + self._gaia_out_words(gaia_out, faint))
         nogood = False
         if not getattr(self, "_suggest_quiet", False):
             nogood = self._survey_report(survey, lin, picks)
@@ -19904,6 +19950,18 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         elif self._closest_dm is not None:
             self.log(f"No labeled star within 1 mag of the target here (closest: {self._closest_dm:.1f} mag away); "
                      "pick the closest in brightness and color you can.")
+
+    @staticmethod
+    def _gaia_out_words(gaia_out: dict, faint: bool = False) -> str:
+        """2.4.0 step 9c: the stars of about the target's brightness that the Gaia DR4 constancy gate left out, for the
+        "Suggested comps" Log line (a plain note: nothing to do)."""
+        lo, hi = (-2.5, 0.0) if faint else (-1.5, 1.2)
+        near = sorted(((abs(dm), n, w_) for n, (w_, dm) in (gaia_out or {}).items() if lo <= dm <= hi))
+        if not near:
+            return ""
+        shown = "; ".join(f"{n} ({w_.replace('Gaia DR4: ', '')})" for _a, n, w_ in near[:4])
+        more = f" and {len(near) - 4} more" if len(near) > 4 else ""
+        return f" Left out by the Gaia DR4 constancy check: {shown}{more}."
 
     CHECK_HEADROOM = 0.75     # 2.4.0 step 9a (#120): the check's raw peak stays under this share of the linear limit
     CHECK_MAX_DMAG = 1.0      # ... and within this of the target's brightness (a faint target: its comps' window)
@@ -19968,7 +20026,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     near &= cm < float(mine) + 3.0   # a star 3 mag fainter adds under 7 % light: ignored
                 if near.any():
                     continue
-            best.append((sc, abs(dm), abs(bv - t_bv) if (bv is not None and t_bv is not None) else 1.0,
+            # 2.4.0 step 9c: a star Gaia DR4 calls possibly variable is the check only when no constant one qualifies
+            soft = name in (getattr(self, "_suggest_gaia_soft", None) or {})
+            best.append((soft, sc, abs(dm), abs(bv - t_bv) if (bv is not None and t_bv is not None) else 1.0,
                          name, dm, x, y))
         limited = lin is not None and not getattr(self, "precalibrated", False)   # Fable 9a nit: said only when checked
         if not best:
@@ -19977,10 +20037,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                           "night" + (" and below the linear limit with room to spare" if limited else "")
                           + ". Pick one by hand, or leave Check empty.")
         best.sort()
-        sc, _a, _b, name, dm, x, y = best[0]
+        soft, sc, _a, _b, name, dm, x, y = best[0]
+        g_words = (getattr(self, "_suggest_gaia_soft", None) or {}).get(name, "") if soft else ""
         return (name, dm, x, y), (f"steady {cs.mmag(sc)} on {survey['frames']} frames, {abs(dm):.1f} mag "
                                   f"{'brighter' if dm < 0 else 'fainter'} than the target, isolated, inside the frame "
-                                  "edge all night" + (", below the linear limit with room to spare" if limited else ""))
+                                  "edge all night" + (", below the linear limit with room to spare" if limited else "")
+                                  + (f"; {g_words} (no star Gaia calls constant qualifies)" if g_words else ""))
 
     # ---- 2.4.0 step 5 (#76, #61): the pre-run comp survey ----------------------------------------------------------
 
@@ -20642,15 +20704,17 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return picks, float("nan"), set(), set(), False
         dm_of = {n: dm for n, dm in picks}
         ranked_all, tier_of = [], {}
-        for pool_names, gate in ((seq_names & inside, 0.3), (inside, 0.3), (inside, 0.6)):
-            have = {n for n, _d in ranked_all}
-            pool = [c for c in cands if c[0] in pool_names and c[0] not in have
-                    and (gate > 0.3 or t_bv is None or (len(c) > 4 and c[4] is not None))]
-            for n_, dm in choose(pool, gate):
-                if n_ not in {n for n, _d in ranked_all}:
-                    ranked_all.append((n_, dm))
-                    tier_of[n_] = gate
-                    dm_of.setdefault(n_, dm)
+        soft = getattr(self, "_suggest_gaia_soft", None) or {}   # 2.4.0 step 9c: Gaia DR4's possibly variable
+        for soft_pass in ((False, True) if soft else (False,)):
+            for pool_names, gate in ((seq_names & inside, 0.3), (inside, 0.3), (inside, 0.6)):
+                have = {n for n, _d in ranked_all}
+                pool = [c for c in cands if c[0] in pool_names and c[0] not in have and (c[0] in soft) == soft_pass
+                        and (gate > 0.3 or t_bv is None or (len(c) > 4 and c[4] is not None))]
+                for n_, dm in choose(pool, gate):
+                    if n_ not in {n for n, _d in ranked_all}:
+                        ranked_all.append((n_, dm))
+                        tier_of[n_] = gate
+                        dm_of.setdefault(n_, dm)
         for n_, dm in extra:   # #121: the any-colour fill (after the noise test) is part of the pool too
             if n_ not in tier_of:
                 ranked_all.append((n_, dm))
@@ -20674,6 +20738,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             # #121 (Fable r2 M1): when the picks needed the wider colour tier (e.g. after the noise test), so does the pool
             pool = tight if (len(tight) >= len(picks) and not any(tier_of.get(n, 0.3) > 0.3 for n, _d in picks)) \
                 else ranked_all
+            # 2.4.0 step 9c: the flip-step choice never swaps a Gaia-constant pick for a possibly variable star
+            # (those stay in the pool only when the picks already needed them)
+            clean = [p for p in pool if p[0] not in soft]
+            if soft and not any(n in soft for n, _d in picks) and len(clean) >= max(2, len(picks)):
+                pool = clean
             names = [n for n, _d in pool if n in survey["index"]][:cs.SET_TOP]
             if len(names) >= 2:
                 n_ = max(len(names) - 1, 1)
@@ -20880,6 +20949,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     why += f", raw peak {sv['peak']:,.0f} ADU on the sharpest ({sv['peak'] / lin:.0%} of the linear limit)"
                 if info.get("series"):
                     why += ", the series' comp"
+            if info.get("gaia"):   # 2.4.0 step 9c (John 4 Dec): a plain note, never ⚠
+                why += f"; {info['gaia']} (too few stars Gaia calls constant are left)"
             elif lin and pk is not None and math.isfinite(pk):
                 why += f", raw peak {pk:,.0f} ADU ({pk / lin:.0%} of the linear limit)"
             role = role_at(name, _x, _y)

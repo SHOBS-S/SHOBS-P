@@ -343,7 +343,8 @@ spare*). It is the steadiest star of the night that is not one of S1–S4, withi
 in B−V when both colours are known), with no catalog star inside its sky ring (stars more than 3 mag fainter than it
 are ignored: they add under 7 % of its light), at least two sky-ring radii from the target, its brightest raw pixel
 under 75 % of the linear limit on every frame read (when a linear limit is set), inside the frame edge all night, and
-not already a comp or a Watch star. When no star passes, the line says so plainly (*No check star suggested: …*) and
+not already a comp or a Watch star, and not left out by the Gaia DR4 constancy check (a star DR4 calls possibly
+variable is the check only when no star it calls constant passes; the CK line then says what DR4 says). When no star passes, the line says so plainly (*No check star suggested: …*) and
 Check stays empty: pick one by hand, or leave it empty. **Use suggested comps** also skips any S star that is on the
 Watch list.
 
@@ -352,6 +353,8 @@ Watch list.
 From 2.3.4 the rules are:
 
 - **Not a known or suspected variable** (VSX and SIMBAD), and labeled in a catalog with a magnitude in your band.
+- **Constant in Gaia DR4 (2.4.0):** see "The Gaia DR4 constancy check" below. Stars DR4 shows clearly varying are
+  never suggested; stars it calls only possibly variable fill in last.
 - **Brightness:** within 1 mag of the target (for a faint target, 0.5 to 2 mag brighter, about 1 mag brighter best).
 - **Colour first:** within 0.3 in B−V of the target, and colour counts twice as much as brightness when they are
   ranked. The target's colour is its **measured** B−V when the loaded series has nights with **Also measure R and B**,
@@ -382,6 +385,38 @@ From 2.3.4 the rules are:
     alone. With 8 frames checked, a frame in
     between can drift a little further (a sudden jump of the mount), which the margin of 3 × the sky-out radius
     covers in most cases; the lines say how many frames were checked.
+
+#### The Gaia DR4 constancy check (2.4.0)
+
+Gaia DR4 watched every star for about five and a half years and says which ones vary. SHOBS-P reads that for every
+Gaia DR4 star on a new night (with the catalog answer, at the same time) and sorts the comp candidates in three:
+
+- **Left out:** a star DR4 puts in a named class of variable star (an eclipsing binary, a long-period variable, a
+  δ Scuti star, an RR Lyrae star and so on), or whose G brightness spread over those years (the middle half of its
+  measurements, Gaia's *interquartile range*) is **20 mmag or more**. Such a star is never an S ring or the CK ring.
+  The *Suggested comps* line names the ones of about the target's brightness: *Left out by the Gaia DR4 constancy
+  check: … (variable, eclipsing binary, G spread 50 mmag).*
+- **Fill in last:** a star DR4 calls *possibly variable*, or variable with spots (*solar-like*), *short-timescale*
+  or no class, with a spread under 20 mmag. These are used only when the stars DR4 calls constant run short; their
+  S line ends with a plain note, for example *Gaia DR4: variable, solar-like (starspots), G spread 8 mmag (too few
+  stars Gaia calls constant are left)*. (Most of them vary by only a few mmag over years; on one night they usually
+  behave, and the survey still measures them tonight like every other star.)
+- **Constant:** everything else, including stars DR4 does not cover (the faint stars from DR3, or a night that used
+  DR3), which are judged as before.
+
+Why tiered and not "any variable is out": in the S033 field (1°, stars brighter than G 14) DR4 flags a quarter of
+the stars as variable, most of them spotted stars varying by 5 to 10 mmag. Leaving them all out would leave too few
+comps on many fields.
+
+**A star you pick yourself** that DR4 would leave out is kept, but its Stars panel line gets a ⚠ and the Log, the
+status line and the Findings panel say so (*⚠ Comp 1 …: Gaia DR4: variable, eclipsing binary, G spread 50 mmag: a
+varying comp shifts every measurement it touches; pick another (green rings) if you can.*). A star DR4 calls only
+possibly variable gets a plain note on its Stars panel line. **A loaded series** says nothing either way: its comps
+are the series' record.
+
+If DR4's variability details do not answer on a night (the catalog timing line in the Log says *Gaia DR4's
+variability details did not answer …*), every star DR4 flags only fills in that night, and the answer is not kept,
+so the next solve asks again.
 
 #### The comp survey (2.4.0)
 

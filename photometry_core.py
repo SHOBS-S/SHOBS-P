@@ -4937,6 +4937,7 @@ class CatalogRows(list):
     """2.2.16 (review): a list of rows or stars that remembers why it may be incomplete ('' when complete), from
     VizieR's '#' comment lines (an error, a time limit, a truncated answer). Such an answer is used but not cached."""
     incomplete = ""
+    var_missing = ""   # 2.4.0 step 9c: why Gaia DR4's variability details are missing ('' when they came back)
 
 
 # "error" not after a dot or a letter: VizieR's column descriptions carry UCDs such as "stat.error" (APASS e_Vmag).
@@ -5489,6 +5490,7 @@ def _gaia_esa(ra_deg: float, dec_deg: float, radius_deg: float, band: str, glimi
     import urllib.error
 
     query = urllib.parse.urlencode({"REQUEST": "doQuery", "LANG": "ADQL", "FORMAT": "csv", "QUERY": adql})
+    var_job = _start_gaia_var_details(ra_deg, dec_deg, radius_deg, glimit, timeout) if release == "DR4" else None
     try:
         body = _http_get("https://gea.esac.esa.int/tap-server/tap/sync?" + query, timeout=timeout)
     except urllib.error.HTTPError as exc:
@@ -5508,7 +5510,10 @@ def _gaia_esa(ra_deg: float, dec_deg: float, radius_deg: float, band: str, glimi
         # "field larger than field limit (131072)")
         raise RuntimeError(why)
     text = body.decode("utf-8", errors="replace")
-    return parse_gaia_csv(text, band, release=release)
+    stars = parse_gaia_csv(text, band, release=release)
+    if var_job is not None:
+        stars = add_gaia_var_details(stars, var_job.result(timeout))
+    return stars
 
 
 def fetch_gaia_dr3(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V", glimit: float = 17.0,
@@ -5548,8 +5553,11 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
     deep = glimit > GAIA_ESA_G or max_rows > GAIA_ESA_ROWS or bool(polygon)
     if not deep:
         try:
-            return _gaia_esa_answer(ra_deg, dec_deg, radius_deg, band, glimit, max_rows, GAIA_ESA_TIMEOUT_S, release,
-                                    status)[0]
+            got = _gaia_esa_answer(ra_deg, dec_deg, radius_deg, band, glimit, max_rows, GAIA_ESA_TIMEOUT_S, release,
+                                   status)[0]
+            if status is not None and getattr(got, "var_missing", ""):
+                status["var_missing"] = got.var_missing   # 2.4.0 step 9c: said in the catalog Log line
+            return got
         except Exception as exc:
             # ESA archive slow or down (25 s, 2.2.13: so the fallback still fits in the solve's 45 s): same stars from
             # the VizieR copy of Gaia DR3 (2.4.0 step 9b: also when DR4 was asked; said in status).
@@ -5585,7 +5593,7 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
     # 2.4.0 step 9b: the archive half's cache is per release (the deep half is always VizieR's DR3)
     half_keys = ({"esa": dict({k: v for k, v in cache_key.items() if k not in ("max_rows", "glimit")}, half="esa"),
                   # the deep half is VizieR's DR3 whichever release was asked: one cache entry for both
-                  "deep": dict({k: v for k, v in cache_key.items() if k != "release"}, half="deep",
+                  "deep": dict({k: v for k, v in cache_key.items() if k not in ("release", "var")}, half="deep",
                                catalog="Gaia DR3")}
                  if cache_key else {})
     from_cache = {}
@@ -5632,7 +5640,8 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
         got = results.get(h)
         if h == "esa" and esa_release.get("r", release) != release:
             continue   # 2.4.0 step 9b: DR3 stars are never kept as this release's archive half
-        if h in half_keys and got and got[0] == "ok" and got[1] and not getattr(got[1], "incomplete", ""):
+        if (h in half_keys and got and got[0] == "ok" and got[1] and not getattr(got[1], "incomplete", "")
+                and not getattr(got[1], "var_missing", "")):   # 2.4.0 step 9c
             saved_halves[h] = catalog_cache_save(half_keys[h], got[1])   # 2.2.16 (item 2): each half on its own
     esa = results.get("esa", ("error", TimeoutError("no answer")))
     viz_now = results.get("deep")   # 2.2.16 (review): read once, then decide whether it is still running
@@ -5640,6 +5649,8 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
     viz = viz_now or ("error", TimeoutError("no answer"))
     if status is not None and esa_status:
         status.update(esa_status)   # the archive refused DR4 and answered DR3
+    if status is not None and esa[0] == "ok" and getattr(esa[1], "var_missing", ""):
+        status["var_missing"] = esa[1].var_missing   # 2.4.0 step 9c: said in the catalog Log line
     if status is not None and esa[0] != "ok" and release != "DR3":
         # 2.4.0 step 9b: DR4's archive half did not answer: tonight's Gaia stars are the deep half's Gaia DR3
         status.update(release="DR3", fallback=f"Gaia {release} did not answer "
@@ -5735,12 +5746,177 @@ def parse_gaia_csv(text: str, band: str = "V", release: str = "DR3") -> list[dic
         score = _num(row.get("phot_variable_score"))
         if flag or score is not None:
             star["gaia_var"] = {"flag": flag, "score": score, "release": release}   # step 9c's constancy gate
+            if "phot_variable_best_class" in row or "iqr_mag_g_fov" in row:
+                # 2.4.0 step 9c: the class and G spread when the answer carries them (tests; the archive gets them
+                # from gaia_var_details_adql, merged in by add_gaia_var_details)
+                star["gaia_var"].update(cls=str(row.get("phot_variable_best_class") or "").strip(),
+                                        iqr=_num(row.get("iqr_mag_g_fov")), details=True)
         if notes:
             star["mag_notes"] = notes
         stars.append(star)
     if not stars and "error" in text.lower():
         raise ValueError("Gaia archive: " + text.strip()[:300])
     return stars
+
+
+# ---- 2.4.0 step 9c (#69): the Gaia DR4 constancy gate ---------------------------------------------------------
+# John, 4 Dec 2026 (19:24): TIERED. Gaia DR4 flags about a quarter of the bright stars VARIABLE, most of them
+# SOLARLIKE (spots) or unclassified with a G spread of a few mmag (S033 field, 1 deg, G < 14: 1323 NON_VARIABLE,
+# 141 POSSIBLE ~6 mmag, 229 SOLARLIKE ~8 mmag, 191 unclassified ~36 mmag, 51 S, 30 LPV, 17 ECL, 6 DSCT). So:
+#   out   - a named periodic class (anything but SOLARLIKE / S / no class), or a G spread (IQR of the G field-of-view
+#           photometry, vari_summary.iqr_mag_g_fov) of GAIA_GATE_IQR or more: never a suggested comp or check;
+#   fill  - POSSIBLE, or VARIABLE as SOLARLIKE / S / no class under that spread: used only when the clean stars run
+#           short (the S line says so);
+#   clean - NON_VARIABLE, NOT_AVAILABLE, or no DR4 entry at all (a DR3 night, VizieR's deep stars).
+# Only DR4 counts (DR3's flag has no class or spread). Without the details answer a flagged star is only "fill".
+GAIA_GATE_IQR = 0.020
+GAIA_FILL_CLASSES = ("", "SOLARLIKE", "S")
+GAIA_CLASS_WORDS = {
+    "SOLARLIKE": "solar-like (starspots)", "S": "short-timescale", "ECL": "eclipsing binary",
+    "LPV": "long-period variable", "DSCT|SXPHE": "δ Scuti / SX Phe", "DSCT": "δ Scuti", "ELL": "ellipsoidal",
+    "ACV": "α² CVn", "RR": "RR Lyrae", "CEP": "Cepheid", "T2CEP": "type II Cepheid", "ACEP": "anomalous Cepheid",
+    "YSO": "young stellar object", "RS": "RS CVn", "BCEP": "β Cephei", "SPB": "slowly pulsating B star",
+    "GDOR": "γ Doradus", "CV": "cataclysmic variable", "WD": "white dwarf", "BE|GCAS|SDOR|WR": "eruptive (Be/γ Cas)",
+    "RCB": "R CrB", "MICROLENSING": "microlensing event", "SN": "supernova", "AGN": "AGN", "QSO": "quasar",
+}
+GAIA_VAR_DETAILS_ROWS = 20000
+
+
+def gaia_var_details_adql(ra_deg: float, dec_deg: float, radius_deg: float, glimit: float = 17.0) -> str:
+    """2.4.0 step 9c: the class and G spread of every star DR4 does not call NON_VARIABLE in the circle. Asked beside
+    the main query, not joined into it: the join made the main query about three times slower (12 s -> 31-43 s on
+    the S033 field, 4 Dec), this one alone takes about as long as the main one and runs at the same time."""
+    return (
+        f"SELECT TOP {GAIA_VAR_DETAILS_ROWS} g.source_id, g.phot_variable_best_class, v.iqr_mag_g_fov "
+        "FROM gaiadr4.gaia_source AS g JOIN gaiadr4.vari_summary AS v ON v.source_id = g.source_id "
+        f"WHERE 1 = CONTAINS(POINT('ICRS', g.ra, g.dec), CIRCLE('ICRS', {ra_deg:.6f}, {dec_deg:.6f}, {radius_deg:.4f})) "
+        f"AND g.phot_g_mean_mag < {glimit:.2f} AND g.phot_variable_flag <> 'NON_VARIABLE'"
+    )
+
+
+def parse_gaia_var_details(text: str) -> dict:
+    """{source_id: (class, iqr or None)} from the details answer's CSV."""
+    import csv
+    import io
+
+    out = {}
+    for row in csv.DictReader(io.StringIO(text)):
+        sid = str(row.get("source_id") or "").strip()
+        if sid:
+            out[sid] = (str(row.get("phot_variable_best_class") or "").strip(), _num(row.get("iqr_mag_g_fov")))
+    if not out and "error" in text.lower():
+        raise ValueError("Gaia archive (variability): " + text.strip()[:200])
+    return out
+
+
+class _GaiaVarJob:
+    """The details query on its own thread; result(timeout) gives ({source_id: (class, iqr)} or None, why)."""
+
+    def __init__(self, fn):
+        import threading
+        import time as _time
+
+        self._t0 = _time.monotonic()
+        self._out = (None, "no answer")
+        self._thread = threading.Thread(target=self._run, args=(fn,), daemon=True)
+        self._thread.start()
+
+    def _run(self, fn):
+        try:
+            self._out = (fn(), "")
+        except Exception as exc:
+            self._out = (None, (str(exc).splitlines() or [exc.__class__.__name__])[0][:160])
+
+    def result(self, timeout: float):
+        import time as _time
+
+        self._thread.join(max(0.5, float(timeout) - (_time.monotonic() - self._t0)))
+        if self._thread.is_alive():
+            return None, f"no answer within {timeout:.0f} s"
+        return self._out
+
+
+def _start_gaia_var_details(ra_deg, dec_deg, radius_deg, glimit, timeout):
+    import urllib.parse
+
+    def fetch():
+        adql = gaia_var_details_adql(ra_deg, dec_deg, radius_deg, min(float(glimit), GAIA_ESA_G))
+        query = urllib.parse.urlencode({"REQUEST": "doQuery", "LANG": "ADQL", "FORMAT": "csv", "QUERY": adql})
+        body = _http_get("https://gea.esac.esa.int/tap-server/tap/sync?" + query, timeout=timeout)
+        why = archive_answer_problem(body, None, "the Gaia ESA archive")
+        if why:
+            raise RuntimeError(why)
+        return parse_gaia_var_details(body.decode("utf-8", errors="replace"))
+
+    return _GaiaVarJob(fetch)
+
+
+def add_gaia_var_details(stars: list, answer) -> list:
+    """Each DR4 star's class and G spread from the details answer ((details, why), as _GaiaVarJob.result gives).
+    Without it the stars are kept, flagged stars get details=False (gaia_gate then only lets them fill in), and the
+    list says why in .var_missing, so it is used tonight but never cached (_cacheable, fetch_gaia's halves)."""
+    details, why = answer if isinstance(answer, tuple) else (answer, "")
+    out = stars if isinstance(stars, CatalogRows) else CatalogRows(stars)
+    if isinstance(stars, CatalogRows):
+        out.incomplete = stars.incomplete
+    for st in out:
+        gv = st.get("gaia_var")
+        if not gv or gv.get("release") != "DR4":
+            continue
+        if details is None:
+            if gv.get("flag") not in ("NON_VARIABLE", "NOT_AVAILABLE", ""):
+                gv["details"] = False
+            continue
+        sid = str(st.get("auid") or "").rsplit(" ", 1)[-1]
+        cls, iqr = details.get(sid, ("", None))
+        gv.update(cls=cls, iqr=iqr, details=True)
+    if details is None:
+        out.var_missing = why or "no answer"
+    return out
+
+
+def gaia_variability(star: dict | None) -> dict | None:
+    """The Gaia DR4 variability record of a (merged) catalog star, or None (no DR4 entry, a DR3 night)."""
+    if not star:
+        return None
+    gv = star.get("gaia_var")
+    if gv and gv.get("release") == "DR4":
+        return gv
+    for src in (star.get("sources") or {}).values():
+        gv = (src or {}).get("gaia_var") if isinstance(src, dict) else None
+        if gv and gv.get("release") == "DR4":
+            return gv
+    return None
+
+
+def gaia_gate(star: dict | None) -> tuple[str, str]:
+    """2.4.0 step 9c (John 4 Dec): ("clean" | "fill" | "out", plain words) for a comp or check candidate (see
+    GAIA_GATE_IQR). The words name what Gaia DR4 says, e.g. "Gaia DR4: variable, eclipsing binary, G spread
+    0.052 mag"; "" for a clean star."""
+    gv = gaia_variability(star)
+    if not gv:
+        return "clean", ""
+    flag = str(gv.get("flag") or "").upper()
+    if flag in ("", "NON_VARIABLE", "NOT_AVAILABLE"):
+        return "clean", ""
+    cls = str(gv.get("cls") or "").strip().upper()
+    iqr = gv.get("iqr")
+    try:
+        iqr = float(iqr) if iqr is not None and math.isfinite(float(iqr)) else None
+    except (TypeError, ValueError):
+        iqr = None
+    what = "variable" if flag == "VARIABLE" else "possibly variable"
+    bits = [what]
+    if cls:
+        bits.append(GAIA_CLASS_WORDS.get(cls, cls.lower()))
+    if iqr is not None:
+        bits.append(f"G spread {iqr * 1000:.0f} mmag" if iqr < 0.1 else f"G spread {iqr:.2f} mag")
+    words = "Gaia DR4: " + ", ".join(bits)
+    if not gv.get("details", False) and flag == "VARIABLE":
+        return "fill", words + " (class and spread not known tonight)"
+    if (iqr is not None and iqr >= GAIA_GATE_IQR) or (flag == "VARIABLE" and cls not in GAIA_FILL_CLASSES):
+        return "out", words
+    return "fill", words
 
 
 def fetch_gaia_dr3_vizier(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V", glimit: float = 17.0,
@@ -6095,6 +6271,8 @@ def catalog_cache_key(catalog: str, ra_hours: float, dec_deg: float, fov_arcmin:
             key["box"] = [round(float(x), 4) for x in depth["_box"]]
     if is_gaia(catalog) and depth:
         key["glimit"] = round(float(depth.get("glimit", 17.0)), 2)
+    if catalog == "Gaia DR4":
+        key["var"] = 1   # 2.4.0 step 9c: with the class and G spread (9b's DR4 entries had neither)
     return key
 
 
@@ -6237,6 +6415,8 @@ def _cacheable(catalog: str, stars: list[dict], status: dict | None) -> bool:
     """2.2.16 (item 2): only a complete answer is kept: never Gaia with a half missing or the VizieR fallback."""
     if not stars or getattr(stars, "incomplete", ""):
         return False   # 2.2.16 (review): VizieR said the answer was cut short
+    if getattr(stars, "var_missing", ""):
+        return False   # 2.4.0 step 9c: DR4's variability details did not answer (asked again next time)
     if is_gaia(catalog):
         st = status or {}
         # (a deep answer's halves; 9b: status always carries "release", so a plain answer is told apart by "esa")

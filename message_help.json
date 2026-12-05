@@ -1367,6 +1367,14 @@
   {
    "section": "Photometry",
    "patterns": [
+    "Comp … …: Gaia DR4: variable, …: a varying comp shifts every measurement it touches; pick another (green rings) if you can.",
+    "pick a steadier star"
+   ],
+   "todo": "Pick another star if the field has one; a loaded series is never told this."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
     "The aperture (r = 12 px) is much larger than the stars on this frame (FWHM 3.2 px)."
    ],
    "todo": "No, then Suggest… to set sizes from the stars."
@@ -1910,6 +1918,27 @@
     "… its sky ring … runs past the edge on frames …"
    ],
    "todo": "Pick a star further in."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Suggested comps (…): … Left out by the Gaia DR4 constancy check: … (variable, eclipsing binary, G spread 50 mmag)."
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "…; Gaia DR4: variable, solar-like (starspots), G spread 8 mmag (too few stars Gaia calls constant are left)"
+   ],
+   "todo": "Nothing; Comp health after the run shows how it did."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "… (Gaia DR4's variability details did not answer: …; the stars it flags only fill in tonight)"
+   ],
+   "todo": "Nothing; Solve again later if you want the full check."
   },
   {
    "section": "Photometry",
