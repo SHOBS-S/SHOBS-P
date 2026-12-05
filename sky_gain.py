@@ -620,10 +620,46 @@ def ptc_words(meas: dict) -> str:
     p = (meas or {}).get("ptc") or {}
     if p.get("ok"):
         return (f"Photon-transfer check across the night: {p['g']:.3g} +/- {p['g_err']:.2g} electrons per image unit "
-                f"(the sky level ranged {p['range']:.2g}x over the pairs).")
+                f"(the sky level ranged {p['range']:.2g}x over the pairs)." + ptc_agreement_words(meas))
     if (meas or {}).get("n_pairs", 0) >= PTC_MIN_PAIRS:
         return "No photon-transfer check: the night's sky level changed too little to give a slope."
     return ""
+
+
+PTC_AGREE_SIGMA = 2.0       # 2.4.0 beta B1 (#124): the photon-transfer gain this many of its errors off the pairs'
+
+
+def ptc_disagrees(meas: dict) -> bool:
+    """2.4.0 beta B1 (#124, Joanna 5 Dec: WASP-35 b 33.6 against 47.3 +/- 5.9): the photon-transfer gain lies outside
+    the pairs' own 16-84 % range AND more than PTC_AGREE_SIGMA of its error from the pairs' median. Never when the
+    floor itself came from the photon-transfer line (then the two are one measurement)."""
+    m = meas or {}
+    p = m.get("ptc") or {}
+    if not (m.get("ok") and p.get("ok")) or m.get("floor_source") == "ptc":
+        return False
+    try:
+        g, ge, k = float(p["g"]), float(p["g_err"]), float(m["k"])
+        lo, hi = float(m.get("k_lo", k)), float(m.get("k_hi", k))
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not all(math.isfinite(x) for x in (g, ge, k)) or ge <= 0:
+        return False
+    outside = (math.isfinite(lo) and g < lo) or (math.isfinite(hi) and g > hi)
+    return outside and abs(g - k) > PTC_AGREE_SIGMA * ge
+
+
+def ptc_agreement_words(meas: dict) -> str:
+    """2.4.0 beta B1 (#124): a plain sentence when the two gains disagree (else ''): which one is used, and which way
+    that leaves the error bars."""
+    if not ptc_disagrees(meas):
+        return ""
+    g, k = float(meas["ptc"]["g"]), float(meas["k"])
+    side = ("so if the photon-transfer value is the right one, the error bars are a little large (the safe side)"
+            if k < g else "so if the photon-transfer value is the right one, the error bars are a little small")
+    return (f" The two do not agree within their uncertainties. SHOBS-P uses the frame-pair value ({k:.3g}): each pair "
+            "measures the gain at its own sky level, while the photon-transfer slope rests on the night's brightest "
+            "and faintest skies and is pulled by anything the background model does not follow there (thin cloud, "
+            f"moonlight, twilight); {side}.")
 
 
 FLUX_GAIN_TOL = 0.15        # gain within 15 % of the bench value: agrees
@@ -690,10 +726,16 @@ def remember_path(make: bool = True) -> str:
 
 
 def remember_key(header: dict | None) -> str:
-    """The camera's id for the remembered gain, or '' when the header does not name the camera (INSTRUME)."""
+    """The camera's id for the remembered gain, or '' when the header does not name the camera (INSTRUME).
+    2.4.0 beta B1 (#124): with the telescope (TELESCOP) when the header names one. Every MicroObservatory telescope
+    writes INSTRUME 'Main' (only TELESCOP, e.g. 'Cecilia', tells them apart), so without it their cameras' gains were
+    pooled as one. (ASIAIR writes the mount driver in TELESCOP: steady for one observer, so harmless here.)"""
     import shobs_profile as sp
     key = sp.setup_key(header or {})
-    return key["camera_id"] if key.get("instrume") else ""
+    if not key.get("instrume"):
+        return ""
+    scope = str(key.get("telescop_header") or "").strip()
+    return f"{key['camera_id']} @ {scope}" if scope else key["camera_id"]
 
 
 def _remember_load() -> dict:

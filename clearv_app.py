@@ -31976,6 +31976,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if path:
             obs = [o for o in self.observations if scope == "series" or o.night == self.highlight_night]
             notes, scint = dict(self.night_notes), self._scint_setup()
+            fit_status = self._curve_fit_status()   # 2.4.0 beta B1 (#122): the in_fit column
             # 2.2.19 (r2: S4): the worker writes from a snapshot taken here, so Use comps, catalog magnitudes or
             # Remove night recomputing the observations in place while it writes cannot mix old and new rows.
             import copy
@@ -31989,15 +31990,29 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self._busy_show_now()
             try:
                 obs, notes, scint = copy.deepcopy(obs), copy.deepcopy(notes), copy.deepcopy(scint)
+                fit_status = copy.deepcopy(fit_status)
                 # 2.2.19 (nit): written in a worker thread with a spinner (the window froze ~10 s: the CSV's
                 # frame-label column reads the frame folders' headers); the whole series when no night is
                 # highlighted, as before.
-                self._save_in_background(path, lambda: core.write_curve_csv(path, obs, notes, scint), what)
+                self._save_in_background(path, lambda: core.write_curve_csv(path, obs, notes, scint,
+                                                                             fit_status=fit_status), what)
             finally:
                 if tok is not None:
                     self.busy_end(tok, soon=True)   # the worker's own bar takes over without a flicker
             self._last_csv_scope = scope   # 2.2.18 (item 18): the Transit page's fit CSV joins this numbered set
         return path or ""
+
+    def _curve_fit_status(self) -> dict | None:
+        """2.4.0 beta B1 (#122): which frames the Transit fit page's fit used, or None (not Transits, no fit, a fit of
+        an opened report, or a fit no longer of these frames)."""
+        tp = getattr(self, "transit_page", None)
+        if self.mode_key != "transits" or tp is None:
+            return None
+        try:
+            return tp.frame_fit_status()
+        except Exception as exc:   # never stops a save
+            self.log(f"Light-curve CSV: in_fit column left blank ({type(exc).__name__}: {exc})")
+            return None
 
     CSV_BAR_POINTS = 2000   # Save light-curve CSV: from this many points the busy bar is up before the snapshot
 

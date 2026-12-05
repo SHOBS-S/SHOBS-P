@@ -3936,7 +3936,8 @@ def photon_noise_setup(header: dict | None, binning: int, pattern: str, mode: st
                           f"(about {at:.3g} electrons per image unit; "
                         + (f"the median of {nn} nights, the last {rem.get('last')}" if nn > 1 and rem.get("last")
                            else f"measured on {rem.get('last')}" if rem.get("last") else "from an earlier night")
-                        + ")." + ped_note}
+                        + "). It comes from the nights reduced before this one, so a rerun after other nights of this "
+                          "camera are reduced can give slightly different error bars." + ped_note}
     if bias_removed and math.isfinite(sky_k) and sky_k > 0:
         why_not = str((sky_meas or {}).get("why") or "")
         safe = ("a lower limit: error bars on the safe side" if not (precalibrated or pedestal)
@@ -9660,11 +9661,31 @@ def segment_words(observations: list[Obs]) -> list[str]:
     return out
 
 
-def write_curve_csv(path: str, observations: list[Obs], notes: dict | None = None, scint: dict | None = None) -> None:
+CURVE_CSV_IN_FIT_LINE = (
+    "# in_fit: the transit fit shown when this file was saved: yes = fitted; trimmed = in a trimmed span (Trim, Trim "
+    "high airmass); outlier = left out as a single-point outlier; no = a frame of that night the fit left out (a cloud "
+    "flag); blank = not part of a transit fit. The fit's own points are in the fit CSV saved with it from the Transit "
+    "fit page (..._transit_fit.csv, with the same number as this file when numbered).")
+
+
+def write_curve_csv(path: str, observations: list[Obs], notes: dict | None = None, scint: dict | None = None,
+                    fit_status: dict | None = None) -> None:
+    """Every measured frame, one row each. 2.4.0 beta B1 (#122): a last column in_fit, from fit_status ({"night",
+    "status": {frame path: word}}, TransitPage.frame_fit_status): that night's frames get their word, every other
+    row is blank; no fit_status = the column is blank throughout. A comment line under the Created line says what
+    the words mean."""
     corrected = apply_night_zero_point(observations) if observations else []
     n_comps = max([len((o.pos or {}).get("c") or []) for o in observations] + [2])   # 2.2.14 (item 9)
+    fs_night = str((fit_status or {}).get("night") or "")
+    fs = (fit_status or {}).get("status") or {}
+
+    def in_fit(obs):
+        if not fs or obs.night != fs_night:
+            return ""
+        return fs.get(obs.path, "no")
     with AsciiWriter(path) as fh:
         fh.write(created_line() + "\n")
+        fh.write(CURVE_CSV_IN_FIT_LINE + "\n")
         fh.write(
             "jd,mag,merr,filter,zero_pointed_mag,comp_inst_mag,check_inst_mag,check_reduced_mag,"
             "airmass,exptime,fwhm_px,peak,raw_peak,sky,flag,night,segment,segment_normalized_mag,"
@@ -9673,6 +9694,7 @@ def write_curve_csv(path: str, observations: list[Obs], notes: dict | None = Non
             # 2.2.14 (item 9): every comp's position, comps 3 and up appended at the end (old columns keep their place).
             + "".join(f",comp{k + 1}_x,comp{k + 1}_y" for k in range(2, n_comps))
             + ",frame"   # 2.2.17 (item 6): the frame's own number from its file name (as on the Blink page), last
+            + ",in_fit"   # 2.4.0 beta B1 (#122): after frame, so the older columns keep their place
             + "\n"
         )
         by_night, night_labels, dir_ok = {}, {}, {}
@@ -9728,6 +9750,7 @@ def write_curve_csv(path: str, observations: list[Obs], notes: dict | None = Non
                     num(point_err(obs, scint)),
                     *_extra_comp_pos_fields(obs, n_comps),
                     frame_of(obs).replace(",", "_"),
+                    in_fit(obs),
                 ])
                 + "\n"
             )

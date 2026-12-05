@@ -523,6 +523,40 @@ def binned_rms(t, resid, minutes: float = 10.0, min_bins: int = 3):
     return float(np.std(means, ddof=1))   # ddof=1: few bins on a short run would read ~15% low
 
 
+def binned_rms_count(t, minutes: float = 10.0) -> int:
+    """2.4.0 beta B1 (#125): how many bins binned_rms counts (bins of at least 2 points)."""
+    t = np.asarray(t, dtype=float)
+    t = t[np.isfinite(t)]
+    if not t.size:
+        return 0
+    idx = np.floor((t - t.min()) * 1440.0 / minutes).astype(int)
+    _u, counts = np.unique(idx, return_counts=True)
+    return int(np.count_nonzero(counts >= 2))
+
+
+BINNED_RMS_FEW = 8   # 2.4.0 beta B1 (#125): a 10-min rms from fewer bins than this says "(from only N bins)"
+
+
+def rms_bin10_words(r: dict, plot_bin_min=None) -> str:
+    """2.4.0 beta B1 (#125, Joanna 5 Dec, Qatar-9 b stacked: report "10-min bin", legend "18-minute bins"): the 10-min
+    binned rms with what it rests on: "0.920% per 10-min bin (AIJ convention; from only 5 bins; plot bins 18 min)".
+    The plot's width is named only when it is not 10 min. '' without the figure."""
+    v = (r or {}).get("rms_bin10")
+    if v is None:
+        return ""
+    extra = ["AIJ convention"]
+    n = (r or {}).get("rms_bin10_n")
+    if n is not None and int(n) < BINNED_RMS_FEW:
+        extra.append(f"from only {int(n)} bins")
+    try:
+        pm = float(plot_bin_min)
+    except (TypeError, ValueError):
+        pm = float("nan")
+    if math.isfinite(pm) and int(round(pm)) != 10:
+        extra.append(f"plot bins {int(round(pm))} min")
+    return f"{v * 100:.3f}% per 10-min bin ({'; '.join(extra)})"
+
+
 BETA_MIN_MINUTES = 10.0   # 2.4.0 (#62): the shortest bin the time-averaging beta uses
 BETA_MAX_MINUTES = 30.0
 
@@ -1573,6 +1607,7 @@ def fit_transit(t, flux, err, airmass, planet: dict, detrend_airmass=True, detre
         "error_scale": scale, "rms": float(np.std(resid)), "cadence_days": cadence, "chain": chain,
         # 2.2.14 (GitHub #5): rms of 10-minute bins, as AstroImageJ shows it.
         "rms_bin10": binned_rms(t_abs, resid, 10.0),
+        "rms_bin10_n": binned_rms_count(t_abs, 10.0),   # 2.4.0 beta B1 (#125)
         "tc_pred": S["tc_pred"], "tc_pred_err": S["tc_pred_err"], "epoch": S["n"], "period": period,
         "planet": dict(planet), "eph_err_known": S["eph_err_known"],
         "eph_source": ephemeris_source(planet) if S["has_eph"] else "",
@@ -2043,7 +2078,7 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
                      after_flip=None, flip_step=None, flagged_mask=None, allow_airmass: bool = True,
                      detrend_rows=None, flagged=None, comp_mags=None, comp_names=None, measured=None,
                      cancel=None, progress=None, log=None, flip_gated: bool = False,
-                     detrend_progress=None) -> dict | None:
+                     detrend_progress=None, transit_measured: bool = True) -> dict | None:
     """2.4.0 step 6b (#35): least-squares refits of one night over reasonable reduction choices.
 
     t, flux, err, airmass, after_flip, flagged_mask: the main fit's data and settings (flagged_mask: flagged frames
@@ -2062,7 +2097,11 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
     "ref", "spread": {"depth", "tc", "rms_lo", "rms_hi"}, "formal": {"depth", "tc"}, "most": {"depth", "tc"},
     "left_out": [labels], "skipped": [labels], "flags", "note", "groups"} or None without a reference fit.
     cancel: a threading.Event; set, it raises RuntimeError("Canceled") between refits.
-    detrend_progress (2.4.0 fit-in F2): the hidden Auto pass's step words (j, n, label, sub), for the busy bar."""
+    detrend_progress (2.4.0 fit-in F2): the hidden Auto pass's step words (j, n, label, sub), for the busy bar.
+    transit_measured (2.4.0 beta B1, #123, Joanna 5 Dec): False when the main fit's verdict is not "detected". The
+    formal errors of an unmeasured transit are huge, so the spread always looks small against them: the result is
+    marked "inconclusive" (no robustness flag is raised, and the note says the check says nothing about depth or Tc)
+    instead of reading as a pass."""
     say = log or (lambda _m: None)
     t = np.asarray(t, dtype=float)
     flux = np.asarray(flux, dtype=float)
@@ -2208,9 +2247,10 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
     out = {"rows": rows, "ref": ref_row, "spread": spread, "formal": formal, "most": most, "left_out": left_out,
            "skipped": skipped + [f"{x} (measured on too few frames)" for x in too_few], "groups": [g for g, _w in ROBUST_GROUPS if any(r_["group"] == g for r_ in rows)]}
     flags = []
+    out["inconclusive"] = not transit_measured   # 2.4.0 beta B1 (#123)
     for key, what in (("depth", "depth"), ("tc", "Tc")):
         sp, fe = spread[key], formal[key]
-        if math.isfinite(fe) and fe > 0 and sp > fe:
+        if transit_measured and math.isfinite(fe) and fe > 0 and sp > fe:
             m = most[key]
             move = (f"{_pct(abs(m['depth'] - ref_row['depth']))}" if key == "depth"
                     else f"{abs(m['tc'] - ref_row['tc']) * 1440:.1f} min")
@@ -2222,6 +2262,11 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
     out["note"] = robustness_text(out)
     out["flags"].append(("info", out["note"]))
     return out
+
+
+ROBUST_INCONCLUSIVE = ("Inconclusive: no transit was measured, so this check says nothing about the depth or Tc "
+                       "(their formal errors are too large for the spread to mean anything). The numbers, for the "
+                       "record:")
 
 
 def robust_pm(key: str, v: float, ascii_only: bool = False) -> str:
@@ -2240,7 +2285,8 @@ def robustness_text(rob: dict | None, ascii_only: bool = False) -> str:
     dep = [r_["depth"] for r_ in rob["rows"]] + [rob["ref"]["depth"]]
     names = {g: w for g, w in ROBUST_GROUPS}
     what = ", ".join(names[g] for g in rob.get("groups") or [])
-    txt = (f"Robustness check ({len(rob['rows'])} least-squares refits: {what}): depth "
+    lead = (ROBUST_INCONCLUSIVE + " " if rob.get("inconclusive") else "")   # 2.4.0 beta B1 (#123)
+    txt = (f"Robustness check ({len(rob['rows'])} least-squares refits: {what}): {lead}depth "
            f"{min(dep) * 100:.2f}-{max(dep) * 100:.2f} %, {robust_pm('depth', sp['depth'], ascii_only)} across "
            f"choices (formal {robust_pm('depth', fe['depth'], ascii_only)}); Tc "
            f"{robust_pm('tc', sp['tc'], ascii_only)} across choices (formal {robust_pm('tc', fe['tc'], ascii_only)})")
@@ -4269,7 +4315,8 @@ def fit_text(result: dict, meta: dict) -> str:
                  else ""),
               # 2.4.0 (#93): the exact inputs at full precision follow this block ("Fit inputs (full precision)")
               f"Noise            rms {result['rms'] * 100:.3f}% per point"
-              + (f" ({result['rms_bin10'] * 100:.3f}% per 10-min bin)" if result.get("rms_bin10") is not None else "")
+              + (f" ({rms_bin10_words(result, meta.get('plot_bin_min'))})" if result.get("rms_bin10") is not None
+                 else "")   # 2.4.0 beta B1 (#125)
               + f", reduced chi-square {result['rchi2']:.2f}, "
               f"red-noise beta {result['beta']:.2f}, error bars x{result['error_scale']:.2f}",
               "Detrending       " + ", ".join(w for w in ([tc_detrend_words(result)] + (["meridian flip step"]
