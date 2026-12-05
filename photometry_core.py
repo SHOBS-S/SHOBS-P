@@ -5513,6 +5513,8 @@ def _gaia_esa(ra_deg: float, dec_deg: float, radius_deg: float, band: str, glimi
     stars = parse_gaia_csv(text, band, release=release)
     if var_job is not None:
         stars = add_gaia_var_details(stars, var_job.result(timeout))
+    if release == "DR4":
+        stars = merge_close_gaia_pairs(stars)   # 2.4.0 step 9c fix (call A): pairs DR3 listed as one star
     return stars
 
 
@@ -5898,6 +5900,119 @@ def add_gaia_var_details(stars: list, answer) -> list:
         out.var_missing = f"the answer left out {missing} flagged star{'s' if missing != 1 else ''}"
     elif len(details) >= GAIA_VAR_DETAILS_ROWS:
         out.var_missing = f"the answer stopped at {GAIA_VAR_DETAILS_ROWS:,} rows"
+    return out
+
+
+# ---- 2.4.0 step 9c fix (John 4 Dec 20:44, call A): Gaia DR4 close pairs -------------------------------------------
+# DR4 resolves pairs DR3 listed as one star (9c regression, S033 2Dec26: S4 = Gaia DR4 439075232527136896, G 13.87,
+# is half of a 0.44" pair with ...137024, G 13.44; DR3 had one star, G 13.40). Both halves fall in one aperture, so a
+# half's own V (14.18) was about a magnitude fainter than what the aperture measures. Stars closer than
+# GAIA_PAIR_MERGE_ARCSEC (under any night's seeing at SHOBS-P's scales) become one catalog star, as DR3 gave them:
+# summed light in every band all members have, the brightest member's name, the light-weighted position.
+GAIA_PAIR_MERGE_ARCSEC = 2.0
+_GATE_RANK = {"clean": 0, "fill": 1, "out": 2}
+
+
+def _sum_mags(values) -> float:
+    return -2.5 * math.log10(sum(10.0 ** (-0.4 * float(m)) for m in values))
+
+
+def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCSEC, release: str = "DR4") -> list:
+    """2.4.0 step 9c fix (call A): the `release` Gaia stars closer than sep_arcsec to each other merged into one star
+    (groups chain: A-B and B-C are one star). Other stars, and lone ones, are kept as they are. The combined star
+    keeps the brightest member's name, proper motion and record keys; its mags are the summed light of the bands every
+    member has (a band one member lacks is dropped: its sum is not known); its position is the G-light-weighted mean
+    (pos0 moved by the same offset); its Gaia DR4 variability record is the member's that the constancy gate ranks
+    worst (a varying half varies the pair); "pair" names the others and the widest separation. The answer keeps the
+    list's type and its incomplete / var_missing notes."""
+    cat = gaia_catalog(release)
+    idx = [k for k, s_ in enumerate(stars) if s_.get("catalog") == cat and s_.get("ra") is not None
+           and s_.get("dec") is not None and s_.get("bright") is not None]
+    if len(idx) < 2:
+        return stars
+    ra0 = float(stars[idx[0]]["ra"])
+    cos0 = max(math.cos(math.radians(float(np.median([float(stars[k]["dec"]) for k in idx])))), 0.05)
+    cell = sep_arcsec / 3600.0
+
+    def unwrap(ra):
+        return ((float(ra) - ra0 + 180.0) % 360.0) - 180.0
+
+    grid: dict = {}
+    for k in idx:
+        s_ = stars[k]
+        grid.setdefault((int(math.floor(float(s_["dec"]) / cell)), int(math.floor(unwrap(s_["ra"]) * cos0 / cell))),
+                        []).append(k)
+    parent = {k: k for k in idx}
+
+    def find(k):
+        while parent[k] != k:
+            parent[k] = parent[parent[k]]
+            k = parent[k]
+        return k
+
+    for (cd, cr), ks in grid.items():
+        for dd in (-1, 0, 1):
+            for dr in (-1, 0, 1):
+                for j in grid.get((cd + dd, cr + dr), ()):
+                    for k in ks:
+                        if j <= k:
+                            continue
+                        a, b = stars[k], stars[j]
+                        if sky_separation_arcsec(a["ra"], a["dec"], b["ra"], b["dec"]) <= sep_arcsec:
+                            parent[find(j)] = find(k)
+    groups: dict = {}
+    for k in idx:
+        groups.setdefault(find(k), []).append(k)
+    groups = {g: ks for g, ks in groups.items() if len(ks) > 1}
+    if not groups:
+        return stars
+    merged_at, drop = {}, set()
+    for ks in groups.values():
+        ks = sorted(ks, key=lambda k_: float(stars[k_]["bright"]))
+        members = [stars[k_] for k_ in ks]
+        head = members[0]
+        new = dict(head)
+        w_ = np.array([10.0 ** (-0.4 * float(m["bright"])) for m in members])
+        w_ = w_ / w_.sum()
+        new_ra = (ra0 + float(np.sum(w_ * np.array([unwrap(m["ra"]) for m in members])))) % 360.0
+        new_dec = float(np.sum(w_ * np.array([float(m["dec"]) for m in members])))
+        if head.get("pos0") is not None:
+            r0, d0, ep = head["pos0"]
+            new["pos0"] = ((float(r0) + unwrap(new_ra) - unwrap(head["ra"])) % 360.0,
+                           float(d0) + new_dec - float(head["dec"]), ep)
+        new["ra"], new["dec"] = new_ra, new_dec
+        new["bright"] = _sum_mags(m["bright"] for m in members)
+        mags = {}
+        for band_ in (head.get("mags") or {}):
+            vals = [(m.get("mags") or {}).get(band_) for m in members]
+            if all(v is not None and math.isfinite(float(v)) for v in vals):
+                mags[band_] = _sum_mags(vals)
+        new["mags"] = mags
+        band = head.get("band")
+        new["mag"] = mags.get(band) if band in mags else (
+            _sum_mags(m["mag"] for m in members) if all(m.get("mag") is not None for m in members) else None)
+        new["label"] = f"{new['mag']:.1f}" if new["mag"] is not None else ""
+        if head.get("mag_notes"):
+            new["mag_notes"] = {b_: n_ for b_, n_ in head["mag_notes"].items() if b_ in mags}
+        worst = max(members, key=lambda m: _GATE_RANK.get(gaia_gate(m)[0], 0))
+        if worst.get("gaia_var") is not None:
+            new["gaia_var"] = dict(worst["gaia_var"])
+        widest = max(sky_separation_arcsec(head["ra"], head["dec"], m["ra"], m["dec"]) for m in members[1:])
+        others = [str(m.get("auid") or "") for m in members[1:]]
+        new["pair"] = {"names": others, "sep": widest}
+        n = len(others)
+        new["service"] = (str(head.get("service") or "") + f"; with {n} star{'s' if n != 1 else ''} within "
+                          f"{widest:.1f}″ ({', '.join(others)}) counted as one: Gaia {release} lists them apart, "
+                          "one aperture measures them together")
+        merged_at[ks[0]] = new
+        drop.update(ks[1:])
+    out = type(stars)() if isinstance(stars, CatalogRows) else []
+    if isinstance(stars, CatalogRows):
+        out.incomplete, out.var_missing = stars.incomplete, stars.var_missing
+    for k, s_ in enumerate(stars):
+        if k in drop:
+            continue
+        out.append(merged_at.get(k, s_))
     return out
 
 
@@ -6303,7 +6418,8 @@ def catalog_cache_key(catalog: str, ra_hours: float, dec_deg: float, fov_arcmin:
     if is_gaia(catalog) and depth:
         key["glimit"] = round(float(depth.get("glimit", 17.0)), 2)
     if catalog == "Gaia DR4":
-        key["var"] = 1   # 2.4.0 step 9c: with the class and G spread (9b's DR4 entries had neither)
+        key["var"] = 2   # 2.4.0 step 9c: with the class and G spread (9b's DR4 entries had neither); 2: close
+        #                  pairs merged (step 9c fix, call A), so a field cached earlier on 4 Dec is asked again
     return key
 
 

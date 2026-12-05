@@ -221,7 +221,7 @@ class TestQueries(unittest.TestCase):
     def test_cache_key(self):
         k4 = core.catalog_cache_key("Gaia DR4", 2.8, 50.9, 60.0, "V", {"max_rows": 3000, "glimit": 17.0})
         k3 = core.catalog_cache_key("Gaia DR3", 2.8, 50.9, 60.0, "V", {"max_rows": 3000, "glimit": 17.0})
-        self.assertEqual(k4.get("var"), 1)     # 9b's DR4 entries (no class or spread) are not reused
+        self.assertEqual(k4.get("var"), 2)     # 9b's DR4 entries (no class or spread) are not reused; 2: pairs merged
         self.assertNotIn("var", k3)
         src = inspect.getsource(core.fetch_gaia)
         self.assertIn('if k not in ("release", "var")}, half="deep"', src)   # the deep half's DR3 entry kept

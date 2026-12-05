@@ -19504,6 +19504,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.suggested_check_note = ""
         self._suggest_from_survey = False   # 2.4.0 step 9a (#120): S1-S4 are the comp survey's (the button loads them)
         self._suggest_gaia_soft, self._suggest_gaia_out = {}, {}   # 2.4.0 step 9c (review nit)
+        self._suggest_blend_out = {}   # 2.4.0 step 9c fix (call B)
         self._closest_dm = None
         self._target_bv = None
         if self.mode_key == "discovery" or self.target_xy is None or not self.chart_placed:
@@ -19565,6 +19566,22 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         except Exception:
             return
         ri = int(math.ceil(r))
+        # 2.4.0 step 9c fix (John 4 Dec 20:44, call B): a suggested comp is isolated, as the check star is: no catalog
+        # star (variables too) within the aperture plus 2 FWHM whose light could reach the aperture, unless it is
+        # 3 mag or more fainter (under 7 % of the light). Never on a loaded series (its comps are the record).
+        blend_out = {}   # name -> (words, dm)
+        self._suggest_blend_out = blend_out
+        crowd = [(cx_, cy_, cs_.get("mag"), cs_) for cx_, cy_, cs_ in self.chart_placed if cs_.get("mag") is not None]
+        bx = np.array([c_[0] for c_ in crowd], dtype=float) if crowd else np.zeros(0)
+        by = np.array([c_[1] for c_ in crowd], dtype=float) if crowd else np.zeros(0)
+        bm = np.array([c_[2] for c_ in crowd], dtype=float) if crowd else np.zeros(0)
+        fwhm = self._seeing()
+        blend_reach = r + 2.0 * (float(fwhm) if math.isfinite(fwhm) and fwhm > 0 else r)
+        check_blends = bx.size > 0 and not self._gaia_series_quiet()
+        try:
+            scale_as = self._field_scale_arcsec()[0]
+        except Exception:
+            scale_as = None
         for (x, y, st), f in zip(stars, flux):
             if not (f > 0):
                 continue
@@ -19575,6 +19592,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             name = self._cat_name(st)   # step 6b: the #72 display name, as the boxes use
             if not name:
                 continue
+            if check_blends:
+                d = np.hypot(bx - x, by - y)
+                near = (d > 1.0) & (d < blend_reach) & (bm < float(st["mag"]) + 3.0)
+                if near.any():
+                    j = int(np.flatnonzero(near)[np.argmin(bm[near])])   # the brightest neighbour, named
+                    dist = (f"{d[j] * scale_as:.1f}″" if scale_as else f"{d[j]:.0f} px")
+                    dmn = float(bm[j]) - float(st["mag"])
+                    blend_out[name] = (f"a star {abs(dmn):.1f} mag {'fainter' if dmn >= 0 else 'brighter'} "
+                                       f"{dist} away adds light in its aperture", -2.5 * math.log10(f) - t_inst)
+                    continue
             # 2.4.0 step 9c (John 4 Dec): the Gaia DR4 constancy gate. "out" (a named periodic class, or a G spread
             # of 20 mmag or more) is never a candidate; "fill" (possibly variable, spots, short-timescale or no class,
             # under 20 mmag) only fills in when the clean stars run short
@@ -19973,7 +20000,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                      + ". Comps like the target cancel airmass, focus, and calibration errors best."
                      + self._drift_words(drift, safe_edge) + self._survey_words(survey, set_step, shortened, picks,
                                                                      getattr(self, "_survey_set_err", None))
-                     + self._gaia_out_words(gaia_out, faint))
+                     + self._gaia_out_words(gaia_out, faint) + self._blend_out_words(blend_out, faint))
         nogood = False
         if not getattr(self, "_suggest_quiet", False):
             nogood = self._survey_report(survey, lin, picks)
@@ -19982,7 +20009,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             far = ", ".join(f"{n} ({max(d_, 0.0):.0f} px" + (f" on frame {lab}" if lab else "") + ")"
                             for n, (d_, lab) in list(self._suggest_edge_left.items())[:4])
             during = " during the night" if drift.get("regs") else ""
-            g_out = self._gaia_out_words(gaia_out, faint)   # 9c review S4: the gate named too
+            g_out = self._gaia_out_words(gaia_out, faint) + self._blend_out_words(blend_out, faint)
             if self.suggested_comps:
                 self.log(f"Only {len(self.suggested_comps)} comp{'s' if len(self.suggested_comps) != 1 else ''} "
                          f"suggested: {len(edge_left)} more star{'s' if len(edge_left) != 1 else ''} of the right "
@@ -19998,16 +20025,33 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if self.suggested_comps or getattr(self, "_suggest_quiet", False) or nogood:
             return
         g_out = self._gaia_out_words(gaia_out, faint)   # 9c review S4
+        b_out = self._blend_out_words(blend_out, faint)   # 9c fix (call B)
         if self._closest_dm is not None and self._closest_dm <= 1.0:
             self.log("Labeled stars within 1 mag of the target here all differ from it in color (B−V more than 0.6 "
-                     "apart) or are near the linear limit; pick the closest in brightness and color you can." + g_out)
+                     "apart) or are near the linear limit; pick the closest in brightness and color you can."
+                     + g_out + b_out)
         elif self._closest_dm is not None:
             self.log(f"No labeled star within 1 mag of the target here (closest: {self._closest_dm:.1f} mag away)"
                      + (", apart from stars Gaia DR4 shows varying" if g_out else "")
-                     + "; pick the closest in brightness and color you can." + g_out)
-        elif g_out:
-            self.log("No comp can be suggested: every star of about the target's brightness varies in Gaia DR4."
-                     + g_out + " Pick the steadiest you can by hand.")
+                     + (", apart from stars too close to a neighbour" if b_out else "")
+                     + "; pick the closest in brightness and color you can." + g_out + b_out)
+        elif g_out or b_out:
+            self.log("No comp can be suggested: every star of about the target's brightness "
+                     + " or ".join(w_ for w_, on in (("varies in Gaia DR4", g_out), ("has a close neighbour", b_out))
+                                   if on)
+                     + "." + g_out + b_out + " Pick the steadiest you can by hand.")
+
+    @staticmethod
+    def _blend_out_words(blend_out: dict, faint: bool = False) -> str:
+        """2.4.0 step 9c fix (call B): the stars of about the target's brightness left out as not isolated, for the
+        "Suggested comps" Log line (a plain note: nothing to do)."""
+        lo, hi = (-2.5, 0.0) if faint else (-1.5, 1.2)
+        near = sorted(((abs(dm), n, w_) for n, (w_, dm) in (blend_out or {}).items() if lo <= dm <= hi))
+        if not near:
+            return ""
+        shown = "; ".join(f"{n} ({w_})" for _a, n, w_ in near[:4])
+        more = f" and {len(near) - 4} more" if len(near) > 4 else ""
+        return f" Left out as not isolated: {shown}{more}."
 
     @staticmethod
     def _gaia_out_words(gaia_out: dict, faint: bool = False) -> str:
