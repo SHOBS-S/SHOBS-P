@@ -414,15 +414,19 @@ comps on many fields.
 status line and the Findings panel say so (*⚠ Comp 1 …: Gaia DR4: variable, eclipsing binary, G spread 50 mmag: a
 varying comp shifts every measurement it touches; pick another (green rings) if you can.*). A star DR4 calls only
 possibly variable (under 20 mmag, no named class) gets a plain note on its Stars panel line. The Findings entry goes
-when you mark that slot again or clear it. **A loaded series** says nothing either way: its comps are the series'
-record. On a new night, a star the check leaves out is never measured as a **spare** either (Comp health could
-otherwise offer it as a replacement); a loaded series' spares are picked as before.
+when you mark that slot again or clear it. **An established series** (one you opened, or saved) says nothing either
+way and is not checked: its comps are the series' record. On a new night (until you save it as a series), a star the
+check leaves out is never measured as a **spare** either (Comp health could otherwise offer it as a replacement); an
+established series' spares are picked as before.
 
 If DR4's variability details do not answer on a night (the catalog timing line in the Log says *Gaia DR4's
 variability details did not answer …*), every star DR4 flags only fills in that night, and the answer is not kept,
 so the next solve asks again. The same happens when the details answer leaves out a flagged star (cut short). The
 details are asked at the same time as the stars and usually come back with them; SHOBS-P waits at most 8 seconds
-longer for them.
+longer for them. (When only some are missing, the Log says the details *were cut short*, and only those stars fill in.)
+
+On a meridian-flip night the set chosen for its flip step never swaps a star DR4 calls constant for one it calls
+possibly variable: such a set is chosen again among the constant stars, or the picks stay as they were.
 
 #### The comp survey (2.4.0)
 

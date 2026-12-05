@@ -1371,7 +1371,7 @@
     "Comp 1 …: Gaia DR4: variable, eclipsing binary, G spread 50 mmag: a varying comp shifts every measurement it touches; pick another (green rings) if you can.",
     "… a varying check star …; pick a steadier star if you can."
    ],
-   "todo": "Pick another star if the field has one; a loaded series is never told this."
+   "todo": "Pick another star if the field has one; an established series (opened or saved) is never told this."
   },
   {
    "section": "Photometry",
@@ -1944,7 +1944,8 @@
   {
    "section": "Photometry",
    "patterns": [
-    "… (Gaia DR4's variability details did not answer: …; the stars it flags only fill in tonight)"
+    "… (Gaia DR4's variability details did not answer: …; the stars it flags only fill in tonight)",
+    "… were cut short: the answer left out … flagged stars; those stars only fill in tonight"
    ],
    "todo": "Nothing; Solve again later if you want the full check."
   },

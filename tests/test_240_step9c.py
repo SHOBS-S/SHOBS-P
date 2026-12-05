@@ -238,8 +238,8 @@ class TestAppWiring(unittest.TestCase):
         self.assertIn("self._gaia_out_words(gaia_out, faint)", src)
         self.assertIn("best.append((soft, sc,", inspect.getsource(ca.App._best_check_star))
         self.assertIn("pool = clean", inspect.getsource(ca.App._survey_final_picks))
-        self.assertIn("core.gaia_gate(star)", inspect.getsource(ca.App._vet_choice))
-        self.assertIn("not hits and not self.observations", inspect.getsource(ca.App.update_star_panel))
+        self.assertIn("self._gaia_pick_check(role, xy)", inspect.getsource(ca.App._vet_choice))
+        self.assertIn("not hits and not self._gaia_series_quiet()", inspect.getsource(ca.App.update_star_panel))
 
     def test_fill_line_keeps_raw_peak_without_survey(self):
         # review M1: the Gaia note no longer takes the raw-peak words' elif
@@ -254,6 +254,36 @@ class TestAppWiring(unittest.TestCase):
         line = ca.App._suggested_lines(app)[1]
         self.assertIn(", raw peak 30,000 ADU (50% of the linear limit); Gaia DR4: possibly variable, G spread 5 mmag "
                       "(too few stars Gaia calls constant are left)", line)
+
+    def _final(self, picks, soft, choose_set_answers):
+        import numpy as np
+        import comp_survey as cs
+        app = mock.MagicMock()
+        app.observations = []
+        app._suggest_gaia_soft = {n: "Gaia DR4: possibly variable" for n in soft}
+        names = ["C1", "S1", "S2", "S3"]
+        survey = {"flip": True, "index": {n: k for k, n in enumerate(names)}, "scatter": np.full(4, 0.005),
+                  "step": np.zeros(4), "dist": np.zeros(4), "ref_scatter": 0.005, "tdiffs": np.zeros((5, 4)),
+                  "b_rows": [], "a_rows": []}
+        cands = [(n, 0.0, 0.0, 0.0, 0.6) for n in names]
+        choose = lambda pool, gate: [(c[0], 0.0) for c in pool]  # noqa: E731
+        with mock.patch.object(cs, "choose_set", side_effect=choose_set_answers) as cset:
+            out = ca.App._survey_final_picks(app, picks, survey, choose, cands, set(names), set(), 0.6)
+        return out, cset
+
+    def test_flip_night_never_swaps_a_constant_star_for_a_soft_one(self):
+        # review M2 / S-A: 1 constant + 3 soft picks; choose_set's best set drops the only constant star
+        picks = [("C1", 0.0), ("S1", 0.0), ("S2", 0.0), ("S3", 0.0)]
+        out, cset = self._final(picks, {"S1", "S2", "S3"}, [(["S1", "S2", "S3"], 0.001, 0.0005)])
+        self.assertEqual([n for n, _d in out[0]], ["C1", "S1", "S2", "S3"])   # the picks stay
+        self.assertNotEqual(out[1], out[1])   # set step NaN
+        self.assertEqual(cset.call_count, 1)   # one constant star: no retry among them
+
+    def test_flip_night_set_keeping_every_constant_star_is_taken(self):
+        picks = [("C1", 0.0), ("S1", 0.0), ("S2", 0.0), ("S3", 0.0)]
+        out, _c = self._final(picks, {"S1", "S2", "S3"}, [(["C1", "S2"], 0.001, 0.0005)])
+        self.assertEqual([n for n, _d in out[0]], ["C1", "S2"])
+        self.assertAlmostEqual(out[1], 0.001)
 
     def test_out_words(self):
         w = ca.App._gaia_out_words({"A": ("Gaia DR4: variable, eclipsing binary, G spread 50 mmag", 0.2),
@@ -377,21 +407,56 @@ if HAVE_TK:
             self.assertEqual(app.suggested_comps, [])
 
         def test_series_not_gated(self):
-            # review S7: a loaded series' candidates are never gated (its comps are the record)
+            # review S7 / S-B: an established series (it has a file) is never gated; a new night's unsaved run is
             app = self._setup({"STEADY A": ("VARIABLE", "ECL", 0.05)}, observations=[object()])
-            with mock.patch.object(app, "_series_no_survey", return_value=False):
-                app._suggest_comps()
-            self.assertEqual(app._suggest_gaia_out, {})
+            app.series_path = "x.cvseries"
+            try:
+                with mock.patch.object(app, "_series_no_survey", return_value=False):
+                    app._suggest_comps()
+                self.assertEqual(app._suggest_gaia_out, {})
+            finally:
+                app.series_path = ""
+                app.observations = []
+            app = self._setup({"STEADY A": ("VARIABLE", "ECL", 0.05)}, observations=[object()])
+            self.assertFalse(app._gaia_series_quiet())   # Run before Save: still a new night
             app.observations = []
+
+        def test_ck_prefers_a_constant_star(self):
+            app = self._setup({"STEADY A": ("POSSIBLE", "", 0.003), "STEADY B": ("POSSIBLE", "", 0.003),
+                               "STEADY C": ("POSSIBLE", "", 0.003), "STEADY D": ("POSSIBLE", "", 0.003)})
+            self._wait(app)
+            ck = app.suggested_check
+            if ck is not None:
+                note = app.suggested_check_note
+                soft = ck[0] in app._suggest_gaia_soft
+                self.assertEqual(soft, "(no star Gaia calls constant qualifies)" in note, note)
+
+        def test_replace_keeps_the_finding(self):
+            # review S-C: Solve again re-places the slot (no vet): the Findings entry comes back quietly
+            app = self._setup({"STEADY A": ("VARIABLE", "ECL", 0.05)})
+            self._wait(app)
+            role = ca.COMP_ROLES[0]
+            xy = next((x, y) for x, y, st in app.chart_placed if st["label"] == "STEADY A")
+            app._vet_choice(role, xy)
+            app._place_finding(role, None)
+            self.lines.clear()
+            app._gaia_pick_check(role, xy, say=False)
+            self.assertEqual(sum("STEADY A" in f.text for f in app.findings.items), 1)
+            self.assertFalse([t for t in self.lines if "STEADY A" in t])   # no second Log line
+            app._place_finding(role, None)
 
         def test_series_says_nothing(self):
             app = self._setup({"STEADY A": ("VARIABLE", "ECL", 0.05)}, observations=[object()])
+            app.series_path = "x.cvseries"
             role = ca.COMP_ROLES[0]
             xy = next((x, y) for x, y, st in app.chart_placed if st["label"] == "STEADY A")
             self.lines.clear()
-            app._vet_choice(role, xy)
-            self.assertFalse([t for t in self.lines if "Gaia DR4" in t])
-            app.observations = []
+            try:
+                app._vet_choice(role, xy)
+                self.assertFalse([t for t in self.lines if "Gaia DR4" in t])
+            finally:
+                app.series_path = ""
+                app.observations = []
 
 
 if __name__ == "__main__":
