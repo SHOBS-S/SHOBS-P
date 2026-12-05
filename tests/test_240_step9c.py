@@ -239,6 +239,8 @@ class TestAppWiring(unittest.TestCase):
         self.assertIn("best.append((soft, sc,", inspect.getsource(ca.App._best_check_star))
         self.assertIn("pool = clean", inspect.getsource(ca.App._survey_final_picks))
         self.assertIn("self._gaia_pick_check(role, xy)", inspect.getsource(ca.App._vet_choice))
+        self.assertIn("self._gaia_pick_check(role, getattr(self, f\"{role}_xy\", None), say=False)",
+                      inspect.getsource(ca.App._auto_place_named_slots))
         self.assertIn("not hits and not self._gaia_series_quiet()", inspect.getsource(ca.App.update_star_panel))
 
     def test_fill_line_keeps_raw_peak_without_survey(self):
@@ -461,3 +463,48 @@ if HAVE_TK:
 
 if __name__ == "__main__":
     unittest.main()
+
+
+if HAVE_TK:
+    import test_234 as T234  # noqa: E402
+
+    class TestReplaceAfterSolve(unittest.TestCase):
+        """Review S-C (round 3): a name kept from an earlier run on a new night, placed by the solve
+        (_auto_place_named_slots): its Gaia DR4 Findings entry comes back; an established series: none."""
+        setUpClass = T234.TestMarkersAfterSolve.__dict__["setUpClass"]
+        tearDownClass = T234.TestMarkersAfterSolve.__dict__["tearDownClass"]
+        _solved = T234.TestMarkersAfterSolve._solved
+
+        def _run(self, series_path=""):
+            img, pts = T234._field()
+            app = self._solved(img, pts)
+            app.series_path = series_path
+            app.observations = []
+            app.findings.clear()
+            for r in list(self.ca.COMP_ROLES) + ["check"]:
+                setattr(app, f"{r}_xy", None)
+                getattr(app, f"{r}_name").set("")
+                getattr(app, f"{r}_mag").set("")
+            app.comp_coords = {}
+            app.chart_placed[5][2].update(gv("VARIABLE", "ECL", 0.05))
+            app.check_name.set("TYC 1-5-1")
+            app.check_mag.set("9.786")
+            try:
+                placed = app._auto_place_named_slots()
+            finally:
+                app.series_path = ""
+            self.assertIn("check", placed)
+            return [f for f in app.findings.items if "TYC 1-5-1" in f.text and "Gaia DR4" in f.text]
+
+        def test_new_night_finding_comes_back(self):
+            got = self._run()
+            self.assertEqual(len(got), 1)
+            self.assertTrue(got[0].text.startswith("⚠ Check TYC 1-5-1: Gaia DR4: variable, eclipsing binary"))
+
+        def test_established_series_quiet(self):
+            self.assertEqual(self._run("x.cvseries"), [])
+
+        def test_saved_series_clears_entries(self):
+            self._run()
+            self.app._gaia_findings_off()
+            self.assertFalse([f for f in self.app.findings.items if "Gaia DR4" in f.text])

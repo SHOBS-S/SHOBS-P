@@ -16542,6 +16542,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         gated or told about Gaia DR4 variability; a new night's unsaved run still is."""
         return bool(getattr(self, "series_path", ""))
 
+    def _gaia_findings_off(self):
+        """2.4.0 step 9c: every slot's Gaia DR4 Findings entry off (the series is established now)."""
+        for r in COMP_ROLES + ("check",):
+            self._gaia_finding(r, None)
+
     def _gaia_pick_check(self, role: str, xy, say: bool = True):
         """2.4.0 step 9c: a picked comp or check that the Gaia DR4 constancy gate would leave out: a ⚠ Log/status line
         (say) and the slot's Findings entry; review S-C: say=False after a re-place (Solve again), Findings only."""
@@ -16854,6 +16859,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     self.log(warn, finding=False, keep_status=True)
                     self._place_finding(role, warn)
                     self._slot_notes[role] = (name, warn, True)
+            # 2.4.0 step 9c (review S-C): a name kept from an earlier run on a new night, placed by the solve: its
+            # Gaia DR4 Findings entry comes back (quietly; the Stars panel says it), never on an established series
+            self._gaia_pick_check(role, getattr(self, f"{role}_xy", None), say=False)
             placed.append(role)
         self._update_pick_label()
         self.update_star_panel()
@@ -16934,8 +16942,6 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return
         if vet:   # 2.3.4 (review S2): not for a series comp placed after the solve (its row shows the variable check)
             self._vet_choice(role, xy)
-        else:
-            self._gaia_pick_check(role, xy, say=False)   # 9c review S-C: the Findings entry back after a re-place
 
     FAINT_PICK_DMAG = 2.5   # 2.3.4: a catalog star this much fainter than the star seen needs its own light to win
     LIGHT_SEEN_REL = 0.25   # 2.3.4 (re-review): light of its own = above the wing by this fraction of the wing too
@@ -20818,7 +20824,6 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     # else (review S-A) the picks stay as they were
                     dropped_clean = [nm for nm in names if nm not in soft and nm not in chosen]
                     clean_names = [nm for nm in names if nm not in soft]
-                    first = chosen
                     if dropped_clean:
                         chosen, set_step, self._survey_set_err = None, float("nan"), float("nan")
                     if dropped_clean and len(clean_names) >= 2:
@@ -20833,8 +20838,6 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                             min_size=min(min_size, want, len(clean_names)))
                         if again[0]:
                             chosen, set_step, self._survey_set_err = again
-                    if not dropped_clean:
-                        chosen = first
                 if chosen:
                     shortened = len(chosen) < min(want, len(names))   # re-review 9
                     picks = [(nm, dm_of[nm]) for nm in chosen]
@@ -26126,6 +26129,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._prev_kept.add(key)   # a new file has nothing to keep; later saves this session keep the first _prev
         os.replace(part, path)
         self.series_path = path
+        self._gaia_findings_off()   # 2.4.0 step 9c (review nit): an established series is not told about Gaia DR4
         self._series_made_by = APP_VERSION   # written by this version now: its own saves follow as usual
         self._older_write_logged = False
         self._older_pending = False
@@ -26894,6 +26898,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.transit_page.close_report(quiet=True)   # 2.2.7: a loaded series replaces a loaded report
         self.legacy_mixed = self._legacy_nights(meta, observations)
         self.series_path = path
+        self._gaia_findings_off()   # 2.4.0 step 9c: a loaded series is not told about Gaia DR4
         # 2.4.0 step 4 (S033; review M1): a "comps in use" star that no comp box of the file holds is never trimmed
         # silently: Load asks once (Leave it out re-derives every night as Use comps… does; Keep it leaves the file's
         # choice). The file's own fingerprint is taken first, so a re-derive shows as unsaved.
