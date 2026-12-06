@@ -2214,8 +2214,9 @@ def inst_mag(flux: float, exptime: float) -> float:
 
 
 def airmass(ra_hours: float, dec_deg: float, lat_deg: float, lon_deg: float, jd: float) -> float:
-    """Astropy AltAz secant z. East longitude positive. Site height is 300 m."""
-    loc = EarthLocation(lat=lat_deg * u.deg, lon=lon_deg * u.deg, height=300 * u.m)
+    """Astropy AltAz secant z. East longitude positive. Site height DEFAULT_SITE_HEIGHT_M (no refraction is
+    applied, so the height does not change the airmass)."""
+    loc = EarthLocation(lat=lat_deg * u.deg, lon=lon_deg * u.deg, height=DEFAULT_SITE_HEIGHT_M * u.m)
     target = SkyCoord(ra=ra_hours * u.hourangle, dec=dec_deg * u.deg)
     frame = AltAz(obstime=Time(jd, format="jd", scale="utc"), location=loc)
     secz = target.transform_to(frame).secz
@@ -8095,6 +8096,31 @@ def lomb_scargle(jd: np.ndarray, mag: np.ndarray, min_period: float, max_period:
     )
     best = int(np.argmax(power))
     period = 1.0 / float(frequency[best])
+    # Fable P3-10: the peak is refined (a parabola through the top three grid points; the grid has 8 samples per
+    # peak, so the highest point alone is up to 1/16 of a peak width off) and given a ± from the sinusoid's
+    # amplitude and the residual scatter (Montgomery & O'Donoghue 1999: sigma_f = sqrt(6/N) sigma / (pi T A)).
+    f_best = float(frequency[best])
+    if 0 < best < len(power) - 1:
+        y0, y1, y2 = float(power[best - 1]), float(power[best]), float(power[best + 1])
+        den = y0 - 2.0 * y1 + y2
+        if den < 0:
+            shift = 0.5 * (y0 - y2) / den
+            if abs(shift) < 1.0:
+                f_best = float(frequency[best]) + shift * float(frequency[best + 1] - frequency[best])
+    period = 1.0 / f_best
+    period_err = float("nan")
+    try:
+        fit = ls.model(t, f_best)
+        phase_grid = np.linspace(0.0, 1.0 / f_best, 200)
+        model_curve = ls.model(t.min() + phase_grid, f_best)
+        amp = 0.5 * float(np.max(model_curve) - np.min(model_curve))
+        sigma = float(np.std(y - fit, ddof=1))
+        span = float(t.max() - t.min())
+        if amp > 0 and span > 0 and len(t) > 3:
+            sigma_f = math.sqrt(6.0 / len(t)) * sigma / (math.pi * span * amp)
+            period_err = sigma_f / (f_best * f_best)
+    except Exception:
+        period_err = float("nan")
     bright = int(np.argmin(y))
     try:
         fap = float(ls.false_alarm_probability(power[best], minimum_frequency=1.0 / max_period, maximum_frequency=1.0 / min_period))
@@ -8107,6 +8133,7 @@ def lomb_scargle(jd: np.ndarray, mag: np.ndarray, min_period: float, max_period:
         edge = "min"
     return {
         "period_days": period,
+        "period_err_days": period_err,   # Fable P3-10 (formal; NaN when it cannot be worked out)
         "edge": edge,
         "min_period": float(min_period),
         "max_period": float(max_period),
@@ -8122,6 +8149,29 @@ def lomb_scargle(jd: np.ndarray, mag: np.ndarray, min_period: float, max_period:
 def _field(text, limit: int = 30) -> str:
     text = str(text if text is not None else "").replace(",", " ").strip()
     return text[:limit] if text else "na"
+
+
+AAVSO_NAME_LIMIT = 20   # Fable P3-5: AAVSO Extended Format: CNAME and KNAME 20 characters (STARID 30, CHART 20)
+
+
+def aavso_star_field(name, limit: int = AAVSO_NAME_LIMIT) -> str:
+    """Fable P3-5: a comp or check name cut to AAVSO's 20 characters in a way that still identifies the star:
+    'Gaia DR3 929011703982360448' -> 'G929011703982360448', 'APASS J024816.7+504250' -> 'J024816.7+504250',
+    '2MASS J02481220+5052548' -> '2M J02481220+5052548'; AUIDs, TYC names and other short names are unchanged.
+    Anything else still too long loses its spaces, then is cut. The full name goes in NOTES (aavso_report)."""
+    text = _field(name, 200)
+    if len(text) <= limit:
+        return text
+    m = _re.match(r"(?i)^gaia\s*(?:dr\d+|edr\d+)?\s*(\d+)$", text)
+    if m and len(m.group(1)) + 1 <= limit:
+        return "G" + m.group(1)
+    m = _re.match(r"(?i)^apass\s+(J[0-9.+-]+)$", text)
+    if m and len(m.group(1)) <= limit:
+        return m.group(1)
+    m = _re.match(r"(?i)^2mass\s+(J[0-9.+-]+)$", text)
+    if m and len(m.group(1)) + 3 <= limit:
+        return "2M " + m.group(1)
+    return text.replace(" ", "")[:limit]
 
 
 def flip_offsets(observations: list[Obs], values: list[float], use: list[bool] | None = None,
@@ -9988,6 +10038,7 @@ def aavso_report(
     filt: str = "CV",
     scint: dict | None = None,
     night_notes: dict | None = None,
+    night_comps: dict | None = None,
 ) -> str:
     """AAVSO Extended File Format, comma delimited, DATE=JD.
 
@@ -9996,10 +10047,14 @@ def aavso_report(
 
     comp is one Star or a list of Stars. Two or more comps are reported as an ensemble
     (CNAME=ENSEMBLE, CMAG=na), which AAVSO requires to carry a check star.
-    CMAG and KMAG are instrumental magnitudes, as the format asks.
+    CMAG is the comp's instrumental magnitude (one comp). KMAG is the check star's instrumental magnitude with one
+    comp and its calculated magnitude with an ensemble, as AAVSO's format page asks (Fable P3-4).
+    night_comps (Fable P3-6): {night: [names of the comps that night stood on]}; a night with fewer comps than the
+    series' set is reported with its own (ENSEMBLE / 'ens …' or, left with one, that comp and its CMAG).
+    CNAME / KNAME are cut to AAVSO's 20 characters identifiably (aavso_star_field); a name that was cut is given in
+    full in NOTES (Fable P3-5). MERR is 'na' when a point has no error (Fable P3-14).
     """
     comps = list(comp) if isinstance(comp, (list, tuple)) else [comp]
-    ensemble = len(comps) > 1
     lines = [
         "#TYPE=Extended",
         f"#OBSCODE={observer.strip() or 'na'}",
@@ -10011,22 +10066,49 @@ def aavso_report(
         "#NAME,DATE,MAG,MERR,FILT,TRANS,MTYPE,CNAME,CMAG,KNAME,KMAG,AMASS,GROUP,CHART,NOTES",
     ]
     chart_field = _field(chart, 20)
-    cname = "ENSEMBLE" if ensemble else _field(comps[0].name if comps else "")
-    kname = _field(check.name) if check is not None else "na"
+    all_names = [c.name for c in comps]
+    kname_full = _field(check.name) if check is not None else "na"
+    kname = aavso_star_field(check.name) if check is not None else "na"
     star = _field(star_id)
     base_notes = (notes or "").replace(",", ";").replace("|", ";").strip()
-    if ensemble:
-        base_notes = (base_notes + "; " if base_notes else "") + "ens " + " ".join(_field(c.name) for c in comps)   # 2.4.0 fit-in F4 (nit, 15 Nov): each name in
-        # full, as in CNAME / KNAME (30 characters); a cut of 15 shortened "APASS J024816.7+504250" in the notes
+
+    def night_set(night):
+        use = (night_comps or {}).get(night) if night_comps else None
+        names = [n for n in all_names if n in use] + [n for n in use if n not in all_names] if use else all_names
+        return names or all_names
+
+    def set_words(names):
+        """(cname, ensemble, notes text) for one comp set."""
+        ens = len(names) > 1
+        cname_full = _field(names[0]) if names else "na"
+        cname = "ENSEMBLE" if ens else aavso_star_field(names[0] if names else "")
+        parts = []
+        if ens:
+            # 2.4.0 fit-in F4 (nit, 15 Nov): each name in full in the notes
+            parts.append("ens " + " ".join(_field(n) for n in names))
+        elif cname != cname_full:
+            parts.append(f"comp {cname_full}")   # Fable P3-5: the full name of a cut CNAME
+        return cname, ens, "; ".join(parts)
+
     for obs in observations:
         if not math.isfinite(obs.mag):
             continue
+        cname, ensemble, set_note = set_words(night_set(obs.night))
         merr = point_err(obs, scint)
-        merr = merr if math.isfinite(merr) else 0.0
-        kmag = obs.kmag if (check is not None and obs.kmag is not None and math.isfinite(obs.kmag)) else None
+        merr_text = f"{merr:.3f}" if math.isfinite(merr) else "na"   # Fable P3-14: 'na', never a perfect 0.000
+        if ensemble:
+            # Fable P3-4: an ensemble's KMAG is the check star's calculated magnitude
+            cs = getattr(obs, "check_std", None)
+            kmag = cs if (check is not None and cs is not None and math.isfinite(cs)) else None
+        else:
+            kmag = obs.kmag if (check is not None and obs.kmag is not None and math.isfinite(obs.kmag)) else None
         am = f"{obs.airmass:.4f}" if obs.airmass is not None and math.isfinite(obs.airmass) else "na"
         cmag = "na" if ensemble or not math.isfinite(obs.cmag) else f"{obs.cmag:.3f}"
         note = base_notes
+        if set_note:
+            note = (note + "; " if note else "") + set_note
+        if kmag is not None and kname != kname_full:
+            note = (note + "; " if note else "") + f"check {kname_full}"   # Fable P3-5
         extra = (night_notes or {}).get(obs.night) if obs.night else None
         if extra:
             extra = extra.replace(",", ";").replace("|", ";").strip()
@@ -10041,7 +10123,7 @@ def aavso_report(
                     star,
                     f"{obs.jd:.5f}",
                     f"{obs.mag:.3f}",
-                    f"{merr:.3f}",
+                    merr_text,
                     obs.filt or filt,
                     "NO",
                     "STD",
@@ -12740,8 +12822,13 @@ def bin_points(observations: list[Obs], values: list[float], interval_minutes: f
 TIME_SYSTEMS = ("JD_UTC", "HJD_UTC", "BJD_TDB")
 
 
+# Fable P3-15: the site height used when none is given. It moves HJD/BJD by about 10 microseconds per 3 km, far
+# below anything SHOBS-P reports, so it is immaterial; callers that know the Elevation box pass it (height_m).
+DEFAULT_SITE_HEIGHT_M = 300.0
+
+
 def convert_times(jd_utc: np.ndarray, system: str, ra_deg: float | None, dec_deg: float | None,
-                  lat: float | None, lon: float | None) -> np.ndarray:
+                  lat: float | None, lon: float | None, height_m: float | None = None) -> np.ndarray:
     """Geocentric JD (UTC) to HJD (UTC) or BJD (TDB), using Astropy's light-travel-time model.
 
     BJD_TDB is the standard for exoplanet and timing work (Eastman et al. 2010).
@@ -12752,7 +12839,12 @@ def convert_times(jd_utc: np.ndarray, system: str, ra_deg: float | None, dec_deg
         return jd_utc
     if None in (ra_deg, dec_deg, lat, lon):
         raise ValueError("HJD and BJD need the target RA/Dec and the site latitude/longitude on the Input page")
-    site = EarthLocation(lat=lat * u.deg, lon=lon * u.deg, height=300 * u.m)
+    try:
+        h = float(height_m) if height_m is not None else DEFAULT_SITE_HEIGHT_M
+        h = h if math.isfinite(h) else DEFAULT_SITE_HEIGHT_M
+    except (TypeError, ValueError):
+        h = DEFAULT_SITE_HEIGHT_M
+    site = EarthLocation(lat=lat * u.deg, lon=lon * u.deg, height=h * u.m)
     times = Time(jd_utc, format="jd", scale="utc", location=site)
     target = SkyCoord(ra=ra_deg * u.deg, dec=dec_deg * u.deg)
     if system == "HJD_UTC":
@@ -12786,6 +12878,16 @@ def extremum_kind_for(var_type: str) -> str:
     """'min' for eclipsing binaries (their elements count minima), 'max' for pulsators and the rest."""
     head = _re.split(r"[^A-Za-z]", str(var_type or "").strip().upper())[0]
     return "min" if head in ECLIPSING_TYPES else "max"
+
+
+def extremum_half_cycles(kind, var_type=None) -> bool:
+    """Fable P3-13: whether a minimum may sit at a half cycle (a secondary eclipse). Only for an eclipsing star, or
+    when the star's type is not known (it may be one). A pulsator's minimum timed against the elements of its maxima
+    (the only elements VSX has for it) keeps whole cycles; its O-C then reads the minimum's phase offset plainly."""
+    if str(kind or "").strip().lower() != "min":
+        return False
+    vt = str(var_type or "").strip()
+    return not vt or extremum_kind_for(vt) == "min"
 
 
 def _running_median(t: np.ndarray, m: np.ndarray, width: float) -> np.ndarray:
@@ -12948,12 +13050,15 @@ def poly_extremum(t, m, t_guess: float, half_width: float, kind: str = "max", de
     # Fourier series at the period (noise=) show it, so their blocks are used when given.
     pool = np.asarray(noise, dtype=float) if noise is not None else res
     pool = pool[np.isfinite(pool)]
+    prayer_bead = False
     if pool is not res and pool.size >= 2 * n:
         # Whole-night residuals: each draw is one stretch of real noise as long as the window ("prayer bead" style,
         # cf. Desert et al. 2009 for transit times), so correlations of any length up to the window survive.
         blk = n
+        prayer_bead = True
     if pool.size < blk + 1:
         pool = res
+        prayer_bead = False
     for _ in range(int(n_boot)):
         starts = rng.integers(0, pool.size - blk + 1, int(math.ceil(n / blk)))
         idx = (starts[:, None] + np.arange(blk)[None, :]).ravel()[:n]
@@ -12968,7 +13073,10 @@ def poly_extremum(t, m, t_guess: float, half_width: float, kind: str = "max", de
         raise ValueError("polynomial: the bootstrap could not find the extremum often enough")
     # What the residuals still hide (a fit bends into minutes-long noise): their time-averaging beta, taken at the
     # worst bin length up to half the window (whole-night residuals when given, else the window's own).
-    beta = _red_beta_max(pool, max(2, n), min_bins=4)
+    # Fable P3-2: only for the window's own (or short-block) residuals. A prayer-bead draw of whole-night stretches
+    # already carries the correlated noise into the spread, so multiplying by beta as well counted red noise twice
+    # (quoted errors ~3x the real scatter on nights of two cycles or more in the house simulation).
+    beta = 1.0 if prayer_bead else _red_beta_max(pool, max(2, n), min_bins=4)
     boot_err = float(np.std(boots, ddof=1)) * hw * beta
     return {"t": float(t_guess + x0 * hw), "err": float(math.hypot(boot_err, model_err)), "boot_err": boot_err,
             "model_err": float(model_err), "beta": float(beta), "degree": int(degree), "n": n}
@@ -13378,6 +13486,8 @@ def read_extremum_csv(path: str) -> list[dict]:
                     row[k] = float("nan") if not v else v
             else:
                 row[k] = v
+        if "type" in row:
+            row["type"] = str(row["type"]).strip().lower()   # Fable P3-13: a hand-edited 'Min ' is a minimum
         rows.append(row)
     return rows
 
@@ -13434,7 +13544,7 @@ def same_elements(p1: float, e1: float, p2: float, e2: float) -> bool:
         return False
 
 
-def extremum_row_oc(row: dict, period: float, epoch: float, system: str = "HJD") -> float | None:
+def extremum_row_oc(row: dict, period: float, epoch: float, system: str = "HJD", var_type=None) -> float | None:
     """2.4.0 (#65): a saved row's O−C in minutes against the given elements, as the Time of max/min window's O−C
     diagram works it out (BJD_TDB or HJD by the system, else the JD; half cycles for a minimum). None without a time."""
     def num(k):
@@ -13445,10 +13555,10 @@ def extremum_row_oc(row: dict, period: float, epoch: float, system: str = "HJD")
         t = num("jd_utc")
     if t is None or not period or not epoch:
         return None
-    return o_minus_c(t, period, epoch, half_cycles=str(row.get("type") or "") == "min")["oc_min"]
+    return o_minus_c(t, period, epoch, half_cycles=extremum_half_cycles(row.get("type"), var_type))["oc_min"]
 
 
-def extremum_times_lines(rows: list[dict], limit: int = 8, elements=None) -> list[str]:
+def extremum_times_lines(rows: list[dict], limit: int = 8, elements=None, var_type=None) -> list[str]:
     """2.3.3 (nit, 10 Nov): one short line per saved time of one star (oldest first; the last `limit`):
     'max  HJD 2461353.81255 ± 20.8 min   O−C −6.8 min   night JD2461353'.
     2.4.0 (#65): elements = (period, epoch, system): the O−C is worked out against them (as the O−C diagram is), and
@@ -13468,7 +13578,7 @@ def extremum_times_lines(rows: list[dict], limit: int = 8, elements=None) -> lis
         if num(r, "error_min") is not None:
             line += f" ± {num(r, 'error_min'):.1f} min"
         stored = num(r, "o_c_min")
-        now = extremum_row_oc(r, elements[0], elements[1], elements[2]) if elements else None
+        now = extremum_row_oc(r, elements[0], elements[1], elements[2], var_type) if elements else None
         if now is not None:
             line += f"   O−C {now:+.1f} min"
             if stored is not None and abs(stored - now) >= 0.05:
@@ -13597,7 +13707,7 @@ def save_extremum_row(path: str, row: dict) -> str:
 
 
 def rewrite_extremum_oc(path: str, star: str, period: float, epoch: float, system: str = "HJD",
-                        source: str = "typed") -> dict:
+                        source: str = "typed", var_type=None) -> dict:
     """2.4.0 fit-in F4 (nit, John 15 Nov): store the O−C of every saved time of `star` against one set of elements.
     The list and the O−C diagram already recompute against the elements in the boxes (#65); this writes the same
     numbers into the file (cycle, o_c_d, o_c_min, period_d, epoch, elements = '<source> <system>'), so the CSV read
@@ -13618,7 +13728,7 @@ def rewrite_extremum_oc(path: str, star: str, period: float, epoch: float, syste
             t = r.get("jd_utc")
         if not (isinstance(t, float) and math.isfinite(t)):
             continue
-        oc = o_minus_c(t, period, epoch, half_cycles=str(r.get("type") or "") == "min")
+        oc = o_minus_c(t, period, epoch, half_cycles=extremum_half_cycles(r.get("type"), var_type))
         r.update(cycle=float(oc["cycle"]), o_c_d=float(oc["oc_d"]), o_c_min=float(oc["oc_min"]),
                  period_d=float(period), epoch=float(epoch), elements=f"{source} {sysw}")
         changed += 1
@@ -13889,18 +13999,24 @@ def write_export(path: str, observations: list[Obs], values: list[float], setup:
     if binning:
         interval = None if binning == "night" else float(binning)
         bins = bin_points(observations, values, interval, setup.get("scint"))
-        offset = {}
+        # Fable P3-1: each bin gets its own light-time correction. The HJD/BJD - JD difference changes from night
+        # to night (up to +/-8.3 min over a year), so one series-wide median put most bins minutes off. The
+        # difference is smooth in time, so it is interpolated at each bin's own JD from the points' converted times.
+        corr_jd = corr_delta = None
         if setup.get("time") != "JD_UTC" and observations:
-            jd = np.array([o.jd for o in observations])
-            delta = np.asarray(times) - jd
-            offset = float(np.median(delta))
+            jd = np.array([o.jd for o in observations], dtype=float)
+            delta = np.asarray(times, dtype=float) - jd
+            ok = np.isfinite(jd) & np.isfinite(delta)
+            if ok.any():
+                order_ = np.argsort(jd[ok])
+                corr_jd, corr_delta = jd[ok][order_], delta[ok][order_]
         header = ["time", "flux" if as_flux else "mag", "err", "n", "night"]
         for b in bins:
             v, e = b["value"], b["err"]
             if as_flux:
                 f = 10 ** (-0.4 * (v - ref))
                 v, e = f, e * f / 1.085736
-            t = b["jd"] + (offset if isinstance(offset, float) else 0.0)
+            t = b["jd"] + (float(np.interp(b["jd"], corr_jd, corr_delta)) if corr_jd is not None else 0.0)
             rows.append([f"{t:.6f}", f"{v:.6f}" if as_flux else f"{v:.4f}", f"{e:.6f}" if as_flux else f"{e:.4f}",
                          str(b["n"]), b["night"]])
     else:

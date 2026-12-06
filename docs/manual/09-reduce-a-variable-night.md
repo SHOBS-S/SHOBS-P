@@ -184,8 +184,8 @@ Under the plots is the save area: the **Results** row. It has:
 
 - **Save series**: keeps this night (or the whole series) for later; see chapter 10.
 - **Save AAVSO report**: see chapter 15. The **Notes** box beside it holds the report's notes. **Open AAVSO WebObs…** opens the AAVSO's upload page. When VSX knows your star but has no AUID for it, an orange line under this row says **⚠ No AUID: WebObs will reject this report. …** (chapter 15).
-- **Save light-curve CSV**: every point, including flagged ones with their flag word. A long series can take a few seconds; the CSV is written in the background, the busy bar says, for example, **Saving the light-curve CSV (412 points)…**, and then the status bar says **✔ Saved …**.
-- **Export…**: a CSV for other programs, with a choice of time system (JD, HJD or BJD_TDB), magnitudes or flux, binning, and extra columns. After **Export…** the window itself says what it wrote, for example **Exported 245 rows to …\GSC_03308-00462_HJD_UTC_mag.csv** (from 2.3.3), or why it could not write (a file open in Excel, say).
+- **Save light-curve CSV**: every point, including flagged ones with their flag word. A long series can take a few seconds; the CSV is written in the background, on a long series the busy bar says, for example, **Saving the light-curve CSV (412 points, whole series)…**, and then the status bar says **✔ Saved …**.
+- **Export…**: a CSV for other programs, with a choice of time system (JD, HJD or BJD_TDB), magnitudes or flux, binning, and extra columns. With binning and HJD or BJD_TDB, each bin's time gets its own light-time correction (from 2.4.0; before, one series-wide correction put bins on a months-long series minutes off). After **Export…** the window itself says what it wrote, for example **Exported 245 rows to …\GSC_03308-00462_HJD_UTC_mag.csv** (from 2.3.3), or why it could not write (a file open in Excel, say).
 - **Save plot PNG**: the four plots with the summary boxes, notes and cautions above them (notes in gray, cautions in red).
 - **Save field image**: a picture of the reference frame as shot (not turned), with yellow **N** and **E** arrows showing where north and east lie, a scale bar, and the target, comps and check star marked with their apertures. (On an unsolved image the arrows are replaced by "Orientation unknown (the image is not solved)".) The AAVSO chart of the same field is fetched and saved beside it when the AAVSO's chart server answers, so you can compare the two. **Save AAVSO report** saves both by itself, next to the report: the field image comes with the report. After that the button reads **Field image saved ✓** and is grayed out (hover over it for the file's path), so a second, identical image is never made. If the image was saved but the chart server did not answer, the button reads **Fetch AAVSO chart** and fetches only the chart, beside the image. A new night, a new reduction, another series or a changed star marker makes it **Save field image** again.
 
@@ -193,9 +193,7 @@ Under the plots is the save area: the **Results** row. It has:
 
 If you set an **Output** folder on the Input page, these files go there without a dialog, and the report, CSV, plot and field image of one set of results share a number so they belong together. Without an Output folder, the save dialog opens in the folder you last saved to (this session) with the next free name already filled in. A name typed with a number after the extension (such as `…_SHOBS-P.txt.2`) is tidied to `…_SHOBS-P_2.txt`, and never overwrites a file. Chapter 22 lists every file SHOBS-P writes.
 
-To keep this night for later, press **Save series** (chapter 10). Nothing is written to disk until you save.
-
-> **Caution:** A single night that was never saved as a series closes without a question. If you want to keep it, press **Save series** before you close SHOBS-P. (A series file with unsaved changes, or an unsaved series of two or more nights, is offered a save when you close the window.)
+> **Caution:** Nothing is written to disk until you save. A single night that was never saved as a series closes without a question, so to keep it, press **Save series** (chapter 10) before you close SHOBS-P. (A series file with unsaved changes, or an unsaved series of two or more nights, is offered a save when you close the window.)
 
 ---
 

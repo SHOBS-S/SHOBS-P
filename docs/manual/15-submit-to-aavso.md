@@ -126,8 +126,9 @@ The first box on the **Results** row says what **Save AAVSO report** and **Save 
 - **Saving: whole series (8 nights)** with no night highlighted.
 
 While a night is highlighted you can open the box and choose the whole series instead; the choice holds until you
-highlight another night or none. After a save, the status line names what the file holds, for example **Saved
-AAVSO_SZ_Lyn_… to Reports. It holds the night 5–6 Oct 2026. …**
+highlight another night or none. After a save, the status line names what the file holds, together with the upload
+offer, for example **Saved AAVSO_SZ_Lyn_….txt (it holds the night 5–6 Oct 2026) — upload to AAVSO WebObs with Open
+AAVSO WebObs… on the Results row.**
 
 ![The Results row with the Saving box](img/15-results-row-scope.png)
 *The Saving box at the start of the Results row.*
@@ -167,22 +168,27 @@ If nothing is left, you see **No usable points to report for that choice: every 
 
 ## What is in the file
 
-The file begins with `#` header lines: `#TYPE=Extended`, `#OBSCODE=`, `#SOFTWARE=Shiloh Hill Observatory – Photometry (SHOBS-P) 2.3.0`, `#DELIM=,`, `#DATE=JD`, `#OBSTYPE=CCD`, and a line saying when SHOBS-P created it. Then one line per point:
+The file begins with `#` header lines: `#TYPE=Extended`, `#OBSCODE=`, `#SOFTWARE=Shiloh Hill Observatory - Photometry (SHOBS-P) 2.4.0` (the version you are running; the file is plain ASCII, so a plain hyphen), `#DELIM=,`, `#DATE=JD`, `#OBSTYPE=CCD`, and a line saying when SHOBS-P created it. Then one line per point:
 
 | Field | What SHOBS-P writes |
 |---|---|
 | NAME | The Star ID |
 | DATE | Julian Date (UTC) at mid-exposure |
-| MAG, MERR | The magnitude and its error (photon noise, scintillation, and any extra for dew/haze) |
+| MAG, MERR | The magnitude and its error (photon noise, scintillation, and any extra for dew/haze). A point with no error gets `na` (from 2.4.0; it used to be written `0.000`, a perfect measurement). |
 | FILT | The filter code, e.g. TG, V, CV, SI |
 | TRANS | `NO` (not transformed) |
 | MTYPE | `STD` |
-| CNAME, CMAG | One comp: its name and instrumental magnitude. Two or more: `ENSEMBLE` and `na` |
-| KNAME, KMAG | The check star's name and instrumental magnitude |
+| CNAME, CMAG | One comp: its name and instrumental magnitude. Two or more: `ENSEMBLE` and `na`. Decided night by night (from 2.4.0): a night left with fewer comps (one was off the frame or over the linear limit all night) is reported with its own set, and a night left with one comp is reported as a single-comp night. |
+| KNAME, KMAG | The check star's name and, with one comp, its instrumental magnitude; with an ensemble, its calculated magnitude (from 2.4.0, as AAVSO's format asks), the value the Output page plots for the check star. |
 | AMASS | The airmass, or `na` without a site and pointing |
 | GROUP | `na` |
 | CHART | The chart ID (`na` when the comps are not from an AAVSO chart) |
-| NOTES | Your note, then for an ensemble `ens` and the comps' names (each in full, up to 30 characters, from 2.4.0; longer names used to be cut at 15), then the night key (e.g. `night JD2461319`), then any flag words on a flagged point you chose to keep; for stacked points, `points are stacks of 40 frames (effective exposure 30 s)` |
+| NOTES | Your note, then for an ensemble `ens` and that night's comps' names (each in full), then the full name of a comp or check star whose CNAME / KNAME had to be shortened (`comp …`, `check …`), then the night key (e.g. `night JD2461319`), then any flag words on a flagged point you chose to keep; for stacked points, `points are stacks of 40 frames (effective exposure 30 s)` |
+
+**Names longer than 20 characters.** AAVSO allows 20 characters in CNAME and KNAME. From 2.4.0 SHOBS-P shortens a
+longer name in a way that still identifies the star: `Gaia DR3 929011703982360448` becomes `G929011703982360448`,
+`APASS J024816.7+504250` becomes `J024816.7+504250`, `2MASS J02481220+5052548` becomes `2M J02481220+5052548`. The full
+name goes in NOTES. AUIDs and TYC names fit as they are.
 
 For stacked points (chapter 8, "Stacking when comps are weak"), each line is one stack: its time is the mean of its
 frames' mid-times, and the NOTES give the stack size and its effective exposure (the sum of its frames'

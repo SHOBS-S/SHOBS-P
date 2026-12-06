@@ -148,7 +148,7 @@ A note travels with a night: in the night table's **Note** column, in the light-
 All of these are in the **Data** row at the top of the Output page's controls (from 2.4.0; **Save series** stays under the plots, in the **Results** row). When the series has a file, each of them saves the file straight away.
 
 - **Add series file…** merges another saved series into the one that is open, for example a night you saved on its own (greyed while a job runs, from 2.4.0). You see how many points and which nights will be added, with warnings if the comps or reduction differ. Series from Variables and Transits modes cannot be merged.
-- **Remove night…** removes the night chosen in the night table (click its row first; the button is greyed until one is chosen, from 2.4.0). The question names the night by its dates and key, for example `22–23 Oct 2026 (JD2461336)`, and its points; confirm. This cannot be undone, except from the backup copy described below.
+- **Remove night…** removes the night chosen in the night table (click its row first; the button is greyed until one is chosen, from 2.4.0). The question names the night by its dates and key, for example `22–23 Oct 2026 (JD2461336)`, and its points; confirm. This cannot be undone, except from the backup copy described below. The night's note goes with it. On a series of one night the button is greyed (it would leave an empty series file): use **Close series**, and delete the file if you no longer want it.
 - **Close series** sets the series aside. The next run is a single night again. The file on disk is not changed. A loaded series shows its own site and observer code on the Input page; from 2.4.0 closing it puts your own back (the Log says **Input page: your own latitude, longitude, observer code are back …**), so the next night is not reduced with the closed series' site. A box you typed over after loading is kept. Closing also empties the comp and check boxes the series filled that have no marker when the image in front of you is another field's (or there is none), so the next field does not start with the closed series' star names; the Log says which (2.4.0).
 
 In Transits mode, a series of one planet with two or more nights can be fitted together: **Fit the series' nights…** on the
@@ -205,7 +205,7 @@ There is only one `_prev`. The next session replaces it. For a long campaign, it
 
 There are two other copies, both made only on special occasions and never overwritten: `<name>_backup.cvseries` when an older series is updated to the 2.4.0 star format on Load (once: loading the same old file again makes no second copy), and again each time you press **Use new value** under **Series magnitudes…** (the next free name, `_backup2`, `_backup3`…). Load one like any series file.
 
-> **Caution:** A single night that was never saved as a series closes without a question, and its points are lost. If your series has a file, adding a night saves it for you; a new series must be saved with **Save series**.
+If your series has a file, adding a night saves it for you; a new series must be saved with **Save series** (a single unsaved night is lost when you close: see the caution at the end of chapter 9).
 
 ![The Output page with an eight-night series and one night highlighted](img/10-series-output.png)
 

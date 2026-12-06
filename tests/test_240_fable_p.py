@@ -1,4 +1,5 @@
 """2.4.0 Fable package review fixes (6 Dec 2026): SHOBS-P findings. One test class per finding id."""
+import math
 import os
 import sys
 import tempfile
@@ -619,3 +620,275 @@ class P2_9_SameTransitTwoObservers(unittest.TestCase):
         self.assertIn("same night as mine.csv", c["status"][1])
         self.assertIn("each with its own Tc", b["status"][1])
         _ = rng
+
+
+# ---- P3 (Variables mode) ------------------------------------------------------------------------------------------
+
+def _p3_obs(jd, mag, night, kmag=-8.2, check_std=11.234, merr=0.01, cmag=-9.1):
+    return core.Obs(jd=float(jd), mag=float(mag), merr=merr, cmag=cmag, kmag=kmag, airmass=1.1, path="f.fit",
+                    exptime=30.0, flux_var=1.0, flux_comp=1.0, night=night, filt="CV", check_std=check_std)
+
+
+class P3_1_BinnedExportOwnLightTime(unittest.TestCase):
+    def test_each_bin_has_its_own_bjd(self):
+        ra, dec, lat, lon = 55.9, 63.4, 35.3, -81.9
+        obs, vals = [], []
+        for night, start in (("A", 2461000.6), ("B", 2461240.6)):
+            for k in range(20):
+                obs.append(_p3_obs(start + k * 0.002, 12.0, night))
+                vals.append(12.0)
+        jd = np.array([o.jd for o in obs])
+        times = core.convert_times(jd, "BJD_TDB", ra, dec, lat, lon)
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "x.csv")
+            core.write_export(path, obs, vals, {"time": "BJD_TDB", "binning": "night", "columns": []}, {}, times, {})
+            rows = [ln.split(",") for ln in open(path) if ln[0].isdigit()]
+        bins = core.bin_points(obs, vals, None)
+        for b, row in zip(bins, rows):
+            want = float(core.convert_times(np.array([b["jd"]]), "BJD_TDB", ra, dec, lat, lon)[0])
+            self.assertLess(abs(float(row[0]) - want) * 86400.0, 1.0)   # under a second (was 3.7 min off)
+
+
+class P3_2_NoBetaOnPrayerBead(unittest.TestCase):
+    def test_whole_night_pool_is_not_multiplied(self):
+        rng = np.random.default_rng(3)
+        t = np.linspace(0, 0.25, 600)
+        m = 0.3 * (t - 0.125) ** 2 / 0.01
+        noise = np.convolve(rng.normal(0, 0.01, 2000), np.ones(20) / 4, mode="same")
+        r = core.poly_extremum(t, m + noise[:600], 0.125, 0.04, "min", n_boot=100, noise=noise)
+        self.assertEqual(r["beta"], 1.0)
+        r2 = core.poly_extremum(t, m + noise[:600], 0.125, 0.04, "min", n_boot=100)
+        self.assertGreaterEqual(r2["beta"], 1.0)   # the window's own residuals: beta as before
+
+
+class P3_4_5_6_14_AavsoReport(unittest.TestCase):
+    def _report(self, obs, comps=("AUID1", "AUID2"), check="Gaia DR3 929011703982360448", night_comps=None):
+        return core.aavso_report(obs, "JABA", "SZ Lyn", [core.Star(c, 0, 0) for c in comps],
+                                 core.Star(check, 0, 0), "X123", night_comps=night_comps)
+
+    @staticmethod
+    def _rows(text):
+        return [ln.split(",") for ln in text.splitlines() if not ln.startswith("#")]
+
+    def test_ensemble_kmag_is_calculated(self):
+        rows = self._rows(self._report([_p3_obs(2461000.6, 11.0, "A")]))
+        self.assertEqual(rows[0][7], "ENSEMBLE")
+        self.assertEqual(rows[0][10], "11.234")
+
+    def test_single_comp_kmag_is_instrumental(self):
+        rows = self._rows(self._report([_p3_obs(2461000.6, 11.0, "A")], comps=("AUID1",)))
+        self.assertEqual(rows[0][10], "-8.200")
+        self.assertEqual(rows[0][8], "-9.100")
+
+    def test_names_cut_to_20_identifiably(self):
+        self.assertEqual(core.aavso_star_field("Gaia DR3 929011703982360448"), "G929011703982360448")
+        self.assertEqual(core.aavso_star_field("APASS J024816.7+504250"), "J024816.7+504250")
+        self.assertEqual(core.aavso_star_field("2MASS J02481220+5052548"), "2M J02481220+5052548")
+        self.assertEqual(core.aavso_star_field("000-BCD-123"), "000-BCD-123")
+        rows = self._rows(self._report([_p3_obs(2461000.6, 11.0, "A")], comps=("APASS J024816.7+504250",)))
+        self.assertEqual(rows[0][7], "J024816.7+504250")
+        self.assertLessEqual(len(rows[0][9]), 20)
+        self.assertIn("check Gaia DR3 929011703982360448", rows[0][14])
+        self.assertIn("comp APASS J024816.7+504250", rows[0][14])
+
+    def test_per_night_comps(self):
+        obs = [_p3_obs(2461000.6, 11.0, "A"), _p3_obs(2461001.6, 11.0, "B"), _p3_obs(2461002.6, 11.0, "C")]
+        rows = self._rows(self._report(obs, comps=("C1", "C2", "C3"), check="K",
+                                       night_comps={"B": ["C1", "C2"], "C": ["C1"]}))
+        self.assertIn("ens C1 C2 C3", rows[0][14])
+        self.assertIn("ens C1 C2", rows[1][14])
+        self.assertNotIn("C3", rows[1][14])
+        self.assertEqual((rows[2][7], rows[2][8], rows[2][10]), ("C1", "-9.100", "-8.200"))   # a one-comp night
+
+    def test_merr_na(self):
+        o = _p3_obs(2461000.6, 11.0, "A", merr=float("nan"))
+        rows = self._rows(core.aavso_report([o], "JABA", "SZ Lyn", core.Star("C1", 0, 0), None, "X"))
+        self.assertEqual(rows[0][3], "na")
+
+
+class P3_10_PeriodRefinedWithError(unittest.TestCase):
+    def test_refined_peak_and_error(self):
+        rng = np.random.default_rng(2)
+        p_true = 0.0391
+        t = np.concatenate([2461000.6 + n * 3.1 + np.arange(0, 0.2, 0.001) for n in range(10)])
+        y = 0.2 * np.sin(2 * np.pi * t / p_true) + rng.normal(0, 0.01, t.size)
+        r = core.lomb_scargle(t, y, 0.02, 0.1)
+        self.assertTrue(math.isfinite(r["period_err_days"]))
+        self.assertLess(abs(r["period_days"] - p_true), 5 * r["period_err_days"] + 1e-7)
+
+
+class P3_13_HalfCycles(unittest.TestCase):
+    def test_rule(self):
+        self.assertTrue(core.extremum_half_cycles("min", "EA"))
+        self.assertTrue(core.extremum_half_cycles("min", ""))       # type not known: may be eclipsing
+        self.assertFalse(core.extremum_half_cycles("min", "DSCT"))
+        self.assertFalse(core.extremum_half_cycles("max", "EA"))
+        self.assertTrue(core.extremum_half_cycles(" Min ", None))
+
+    def test_type_normalised_on_read(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "t.csv")
+            with open(path, "w") as fh:
+                fh.write("star,type,hjd\nX, Min ,2461000.5\n")
+            self.assertEqual(core.read_extremum_csv(path)[0]["type"], "min")
+
+    def test_pulsator_minimum_whole_cycles(self):
+        row = {"type": "min", "hjd": 2461000.0 + 10.5 * 0.15}
+        self.assertAlmostEqual(core.extremum_row_oc(row, 0.15, 2461000.0, var_type="EA"), 0.0, places=6)
+        self.assertAlmostEqual(abs(core.extremum_row_oc(row, 0.15, 2461000.0, var_type="RRAB")), 0.075 * 1440, 3)
+
+
+class P3_15_SiteHeight(unittest.TestCase):
+    def test_height_is_a_parameter(self):
+        jd = np.array([2461000.5])
+        a = core.convert_times(jd, "BJD_TDB", 10.0, 20.0, 35.0, -80.0, height_m=0.0)[0]
+        b = core.convert_times(jd, "BJD_TDB", 10.0, 20.0, 35.0, -80.0, height_m=3000.0)[0]
+        self.assertLess(abs(a - b) * 86400, 1e-3)
+        self.assertEqual(core.convert_times(jd, "BJD_TDB", 10.0, 20.0, 35.0, -80.0)[0],
+                         core.convert_times(jd, "BJD_TDB", 10.0, 20.0, 35.0, -80.0,
+                                            height_m=core.DEFAULT_SITE_HEIGHT_M)[0])
+
+
+try:
+    import tkinter as _tk
+    _r = _tk.Tk()
+    _r.destroy()
+    _HAVE_TK = True
+except Exception:
+    _HAVE_TK = False
+
+
+@unittest.skipUnless(_HAVE_TK, "needs a display")
+class P3_GuiTimeOfMax(unittest.TestCase):
+    """P3-3 (Save writes what was measured), P3-7 (timed values said), P3-8 (Remove night), P3-11 (decimal comma)."""
+    @classmethod
+    def setUpClass(cls):
+        from unittest import mock
+        import clearv_app as ca
+        ca.ExtremumWindow.SYNC = True
+        cls.ca, cls.mock = ca, mock
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.p = mock.patch.object(ca, "SETTINGS_FILE", os.path.join(cls.tmp.name, "s.json"))
+        cls.p.start()
+        ca.LOG_FILE = os.path.join(cls.tmp.name, "p3.log")
+        cls.app = ca.App()
+        cls.app.withdraw()
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            cls.app.destroy()
+        except Exception:
+            pass
+        cls.p.stop()
+        cls.tmp.cleanup()
+
+    def _open(self, d, nights=1, start=2461358.60, span=0.25):
+        app = self.app
+        obs = []
+        rng = np.random.default_rng(4)
+        for n in range(nights):
+            t = start + n + np.arange(0, span, 60 / 86400.0)
+            m = 12 - 0.2 * np.cos(2 * np.pi * (t - 2461358.70) / 0.149) + rng.normal(0, 0.005, t.size)
+            obs += [core.Obs(jd=float(a), mag=float(b), merr=0.01, cmag=9.0, kmag=10.5, airmass=1.1,
+                             path=f"n{n}f{k:04d}.fit", exptime=30.0, flux_var=1.0, flux_comp=1.0,
+                             night=f"N{n + 1}", filt="CV") for k, (a, b) in enumerate(zip(t, m))]
+        app.observations = obs
+        app.mode_key = "variables"
+        app.star_id.set("P3 Test")
+        app.series_path = ""
+        app.catalog_period, app.catalog_epoch, app.catalog_var_type = None, None, "DSCT"
+        app.period = None
+        path = os.path.join(d, core.extremum_csv_name("P3 Test"))
+        app.extremum_csv, app.extremum_csv_star = path, "P3 Test"
+        return self.ca.ExtremumWindow(app), path
+
+    def _close(self, w):
+        w.win.destroy()
+        self.app.observations = []
+        self.app.extremum_csv = ""
+        self.app.star_id.set("")
+
+    def _measure(self, w):
+        with self.mock.patch.object(self.ca.messagebox, "showinfo"), \
+                self.mock.patch.object(self.ca.messagebox, "showerror"):
+            w.measure()
+
+    def test_comma_period(self):
+        with tempfile.TemporaryDirectory() as d:
+            w, _ = self._open(d)
+            try:
+                w.period.set("0,14906")
+                self.assertAlmostEqual(w._typed_period(), 0.14906)
+            finally:
+                self._close(w)
+
+    def test_save_keeps_measured_type_and_matching_oc(self):
+        with tempfile.TemporaryDirectory() as d:
+            w, path = self._open(d)
+            try:
+                w.kind.set("maximum")
+                w.period.set("0.149")
+                w.epoch.set("2461358.70")
+                self._measure(w)
+                self.assertTrue(w.results)
+                self.assertIn("timed on: check-star corrected", w.result_text.get())
+                w._kind_quiet = True
+                w.kind.set("minimum")            # switched after Measure
+                w.period.set("0.160")            # and other elements typed
+                w.epoch.set("2461300.00")
+                w.save()
+                row = core.read_extremum_csv(path)[0]
+                self.assertEqual(row["type"], "max")
+                t = row["hjd"] if math.isfinite(row["hjd"]) else row["jd_utc"]
+                want = core.o_minus_c(t, 0.160, 2461300.0)["oc_min"]
+                self.assertAlmostEqual(row["o_c_min"], want, delta=0.01)   # the CSV keeps 2 decimals
+                self.assertAlmostEqual(row["period_d"], 0.160)
+                self.assertIn("timed on:", row["note"])
+            finally:
+                self._close(w)
+
+    def test_empty_boxes_then_typed_elements_get_oc(self):
+        with tempfile.TemporaryDirectory() as d:
+            w, path = self._open(d, start=2461358.64, span=0.12)   # one maximum, mid-night
+            try:
+                w.period.set("")
+                w.epoch.set("")
+                self._measure(w)
+                self.assertTrue(w.results, w.result_text.get())
+                w.period.set("0.149")
+                w.epoch.set("2461358.70")
+                w.save()
+                row = core.read_extremum_csv(path)[0]
+                self.assertTrue(math.isfinite(row["o_c_min"]))
+                self.assertTrue(math.isfinite(row["cycle"]))
+            finally:
+                self._close(w)
+
+    def test_remove_night_greyed_on_one_night_and_note_goes(self):
+        app = self.app
+        with tempfile.TemporaryDirectory() as d:
+            w, _ = self._open(d, nights=1)
+            w.win.destroy()
+            app.highlight_night = "N1"
+            with self.mock.patch.object(app, "_picked_night", return_value="N1"):
+                self.assertIn("only night", app._remove_night_why())
+            _w2, _ = self._open(d, nights=2)
+            _w2.win.destroy()
+            app.night_notes = {"N1": "thin cloud", "N2": "ok"}
+            with self.mock.patch.object(app, "_picked_night", return_value="N1"), \
+                    self.mock.patch.object(self.ca, "ask_no", return_value=True):
+                self.assertEqual(app._remove_night_why(), "")
+                app.remove_night()
+            self.assertNotIn("N1", app.night_notes)
+            self.assertEqual({o.night for o in app.observations}, {"N2"})
+            app.observations, app.night_notes = [], {}
+
+
+@unittest.skipUnless(_HAVE_TK, "needs a display")
+class P3_9_StatusLineHolds(unittest.TestCase):
+    def test_offer_upload_keeps_scope(self):
+        import clearv_app as ca
+        src = open(ca.__file__, encoding="utf-8").read()
+        self.assertIn('holds=f"the {self._scope_words(scope)}")', src)
+        self.assertIn('(f" (it holds {holds})" if holds else "")', src)

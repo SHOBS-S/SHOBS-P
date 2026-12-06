@@ -72,7 +72,7 @@ See [15. Submit to AAVSO](15-submit-to-aavso.md).
 | `cycle`, `o_c_d`, `o_c_min`, `period_d`, `epoch`, `elements` | The O − C and the elements it was worked out against, with their source (`VSX HJD`, `saved HJD`, `typed HJD`). Blank when no elements were given. |
 | `n_points`, `window_min` | Points in the fit window (a whole number; until 2.4.0 a row read back and saved again became `16.00`), and its half-width in minutes. |
 | `kvw_jd`, `kvw_err`, `poly_jd`, `poly_err`, `fourier_jd`, `fourier_err` | Each method's own time (JD) and error (days). |
-| `time_note`, `note` | Notes on the time conversion, and the result's ⚠ warnings. |
+| `time_note`, `note` | Notes on the time conversion, and the result's ⚠ warnings; from 2.4.0 the note ends with *timed on: …* (which values the time was measured on, chapter 14). |
 | `noise_period_d`, `noise_period_source` | **New in 2.4.0.** The period the error's noise model used, and where it came from: `series` (the Output page's period), `times CSV`, `VSX`, `Period box`, or `none` when the time was measured without a period (its error may be 2–3 times too small). |
 | `noise_period_used_d` | **New in 2.4.0.** The period the noise model was really fitted at: `noise_period_d` after SHOBS-P fitted it to the night (a night of two cycles or more, chapter 14), or the same number when it was not fitted. Blank when there was no period. |
 

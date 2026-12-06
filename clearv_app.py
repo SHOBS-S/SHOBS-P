@@ -5063,13 +5063,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.log(f"Opened {url}", keep_status=True)   # 2.3.6 (m043/m044): the friendlier status line stays
         return True   # 2.2.18 (item 10): the upload buttons mark "sent" only after this
 
-    def offer_upload(self, path: str, button: str, url: str, where: str, note: str = "", page_button: bool = False):
+    def offer_upload(self, path: str, button: str, url: str, where: str, note: str = "", page_button: bool = False,
+                     holds: str = ""):
         """After a report save: the status line names the saved file and offers the upload page. note: a warning
         said first (2.2.20, item 4: "⚠ No AUID…"). page_button (2.3.2, item 3): the page's own Results row already
         has that button beside the Save button, so the status line only names it (no second button far lower right)."""
         if page_button:
-            text = (f"{note}   " if note else "") + (f"Saved {os.path.basename(path)} — upload to {where} with "
-                                                       f"{button} on the Results row.")
+            # Fable P3-9: what the file holds (night or whole series) stays on the line with the upload offer
+            text = (f"{note}   " if note else "") + (f"Saved {os.path.basename(path)}"
+                                                       + (f" (it holds {holds})" if holds else "")
+                                                       + f" — upload to {where} with {button} on the Results row.")
             text = self._series_note(text)
             self._status_offer = ("", "")
             self._status_link_tip = ""
@@ -25792,8 +25795,43 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         nights = sorted({o.night for o in usable})
         job.update(jd=jd, values=values, nights=point_nights, note=note, bins_note=bins_note, minutes=minutes,
                    range=rng, night_am=night_am, corrected=list(corrected), usable_nights=[o.night for o in usable],
-                   labels={n: self.night_label(n, short=True) for n in nights})
+                   labels={n: self.night_label(n, short=True) for n in nights},
+                   coords=self._period_coords())   # Fable P3-10: the search runs on HJD when these are known
         return job
+
+    def _period_coords(self):
+        """Fable P3-10: (ra_deg, dec_deg, lat, lon) for the period search's HJD, or None when any is missing."""
+        try:
+            ra = App._box_or_none(core.parse_ra_hours, self.ra_hours)
+            dec = App._box_or_none(core.parse_dec_deg, self.dec_deg)
+            lat, lon = float(self.lat.get()), float(self.lon.get())
+        except Exception:
+            return None
+        if ra is None or dec is None or not (math.isfinite(lat) and math.isfinite(lon)):
+            return None
+        return (ra * 15.0, dec, lat, lon)
+
+    @staticmethod
+    def _period_hjd(job: dict):
+        """Fable P3-10: (jd -> HJD shift function, or None). The light time changes smoothly, so it is worked out once
+        per point time and interpolated for bins and the epoch."""
+        coords = job.get("coords")
+        if not coords:
+            return None
+        try:
+            pj = np.asarray(job["point_jd"], dtype=float)
+            ok = np.isfinite(pj)
+            grid = np.unique(pj[ok])
+            if grid.size == 0:
+                return None
+            if grid.size > 400:   # the light time moves slowly: a coarse grid is exact to well under a second
+                grid = np.unique(np.concatenate([grid[::max(1, grid.size // 400)], grid[-1:]]))
+            delta = np.asarray(core.convert_times(grid, "HJD_UTC", *coords), dtype=float) - grid
+            if not np.isfinite(delta).all():
+                return None
+            return lambda t: np.asarray(t, dtype=float) + np.interp(np.asarray(t, dtype=float), grid, delta)
+        except Exception:
+            return None
 
     @staticmethod
     def _period_job(job: dict) -> dict:
@@ -25807,6 +25845,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return out
         lo, hi = rng
         jd, values, point_nights, minutes = job["jd"], job["values"], job["nights"], job["minutes"]
+        # Fable P3-10: searched (and checked) on HJD when RA/Dec and the site are known: over a season the light time
+        # moves by minutes, a sizeable part of a short period's cycle. The epoch is given back in JD (the Period
+        # box's 'Epoch JD …'), and the fold uses the same HJD (period['hjd']).
+        to_hjd = App._period_hjd(job)
+        if to_hjd is not None:
+            jd = to_hjd(jd)
+            job = dict(job, point_jd=to_hjd(job["point_jd"]))
+            out["note"] = out["note"] + ", HJD"
         try:
             period = core.lomb_scargle(jd, values, lo, hi)
         except Exception as exc:
@@ -25822,10 +25868,19 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 out["bins_note"] = App._bins_too_coarse(minutes, period["period_days"])
                 period = again
                 jd, values, point_nights = job["point_jd"], job["point_values"], job["point_nights"]
-                out["note"] = job["point_note"]
+                out["note"] = job["point_note"] + (", HJD" if to_hjd is not None else "")
         out["period"] = period
         if not period:
             return out
+        if to_hjd is not None:
+            # The epoch back in JD (the brightest point's own JD), the HJD one kept for the fold.
+            period["epoch_hjd"] = period["epoch_jd"]
+            try:   # the light time hardly changes in minutes, so the HJD epoch's own shift takes it back to JD
+                e = float(period["epoch_hjd"])
+                period["epoch_jd"] = e - (float(to_hjd(np.array([e]))[0]) - e)
+            except Exception:
+                pass
+            period["hjd"] = True
         # 2.2.3: sanity checks on the best period (one-day aliases; a period carried by one night alone).
         period["alias_text"] = core.period_alias_text(period["period_days"])
         fap = period.get("fap", float("nan"))
@@ -27420,7 +27475,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # until one is chosen (no number to type)
         self.remove_night_button = groups.add("data", ttk.Button(g, text="Remove night…", command=self.remove_night))
         self.night_notes_button = groups.add("data", ttk.Button(g, text="Night notes…", command=self.edit_night_note))
-        self.gate(self.remove_night_button, self._picked_night_why,
+        self.gate(self.remove_night_button, self._remove_night_why,
                   tip="Removes the night chosen in the night table from the series.")
         self.gate(self.night_notes_button, self._picked_night_why,
                   tip="A note for the night chosen in the night table (kept with the series, in the CSV and exports).")
@@ -27754,6 +27809,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if not self.observations:
             return self.NO_SERIES
         return "" if self._picked_night() is not None else self.PICK_NIGHT
+
+    def _remove_night_why(self) -> str:
+        """Fable P3-8: Remove night is greyed on a one-night series (it would save a series file with no points)."""
+        why = self._picked_night_why()
+        if why:
+            return why
+        if len({o.night for o in self.observations}) < 2:
+            return ("This is the series' only night: to start over, use Close series (and delete the series file "
+                    "if you no longer want it).")
+        return ""
 
     def transit_page_on_screen(self) -> bool:
         """2.2.17 (item 4): the Transit fit page is the page shown (Transits mode, Output step, not Variable View)."""
@@ -28307,6 +28372,19 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             u_jd = np.array([o.jd for o in usable])
             corrected = np.array(self._analysis_values(usable))
             phase = np.mod(u_jd - epoch, p) / p
+            if self.period.get("hjd") and self.period.get("epoch_hjd") is not None:
+                # Fable P3-10: folded on the same HJD the period was found on
+                coords = self._period_coords()
+                key = (coords, int(u_jd.size), float(u_jd.min()), float(u_jd.max()))
+                cached = getattr(self, "_fold_hjd_cache", None)
+                if cached and cached[0] == key:
+                    u_hjd = cached[1]
+                else:   # worked out once per series and position, not on every redraw
+                    to_hjd = App._period_hjd({"coords": coords, "point_jd": u_jd})
+                    u_hjd = to_hjd(u_jd) if to_hjd is not None else None
+                    self._fold_hjd_cache = (key, u_hjd)
+                if u_hjd is not None:
+                    phase = np.mod(u_hjd - float(self.period["epoch_hjd"]), p) / p
             for i, night in enumerate(nights):
                 mask = np.array([o.night == night for o in usable])
                 a_main = alpha_for(night, 0.25 if too_short else 1.0)
@@ -28376,7 +28454,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                           "Add nights")
             period_lines = [
                 "",   # the verdict row
-                ("Best    " if significant else "Peak    ") + f"{p:.5f} d ({p * 24:.2f} h)",
+                ("Best    " if significant else "Peak    ") + f"{p:.5f}"
+                + (f" ± {self.period['period_err_days']:.5f}" if math.isfinite(
+                    self.period.get("period_err_days", float("nan"))) and self.period["period_err_days"] >= 5e-6
+                   else (f" ± {self.period['period_err_days']:.1e}" if math.isfinite(
+                       self.period.get("period_err_days", float("nan"))) else ""))
+                + f" d ({p * 24:.2f} h)",   # Fable P3-10: the period's formal ±
                 # 2.4.0 fit-in F4 (nit): core.fap_text, so an underflowed FAP reads "< 1e-99", not "0.0e+00"
                 f"Power   {self.period['power']:.2f}" + (f"   FAP {core.fap_text(fap)}" if math.isfinite(fap) else "")
                 + (f" (points), {core.fap_text(night_fap, (self.period.get('night_fap') or {}).get('floor'), (self.period.get('night_fap') or {}).get('nights'))} counting nights ("
@@ -31271,7 +31354,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def remove_night(self):
         # 2.4.0 fit-in F2 (m570, m535, John 24 Nov): the night chosen in the night table (the button is greyed until
         # one is); the question below names it, so a wrong pick is one No away
-        why = self._picked_night_why()
+        why = self._remove_night_why()
         if why:
             self.status.set(why)
             return
@@ -31289,6 +31372,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.legacy_mixed.discard(night)
         self.color_cal.pop(night, None)
         self.night_bin.pop(night, None)
+        self.night_notes.pop(night, None)   # Fable P3-8: the note goes with its night
         self._refresh_period()
         self.draw_output()
         saved = ""
@@ -31512,7 +31596,26 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             filt=self._filter_code(),
             scint=self._scint_setup(),
             night_notes=self._report_night_notes(points),   # 2.3.6 run-through item 6: only the run night's rows
+            night_comps=self._report_night_comps(points, names, auid, given),   # Fable P3-6
         )
+
+    def _report_night_comps(self, points, names, auid, given) -> dict:
+        """Fable P3-6: {night: [report names of the comps that night stood on]}, for the nights reduced on fewer than
+        the series' set (a comp left out of the whole night, 2.4.0 fit-in F4). Nights on the full set are left out
+        (they use the series' set)."""
+        out = {}
+        for night in sorted({o.night for o in points if o.night}):
+            try:
+                use = list(self._night_info(night).get("night_use") or [])
+            except Exception:
+                use = []
+            if not use:
+                live = (getattr(self, "_run_night_use", None) or {}).get(night)
+                use = list(live or [])
+            use = [n for n in use if n in names] or []
+            if use and len(use) < len(names):
+                out[night] = [auid.get(n, given.get(n, n)) for n in use]
+        return out
 
     def _report_night_notes(self, points) -> dict:
         """2.4.0 step 8 (#89): the per-night NOTES of a report: the run's findings (2.3.6) and each night's trimmed
@@ -31610,7 +31713,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if warn:
             self.log(warn)
         self.offer_upload(path, "Open AAVSO WebObs…", core.AAVSO_WEBOBS_URL, "AAVSO WebObs",
-                          note=warn, page_button=True)   # 2.2.15 (item 8); 2.3.2 (item 3, John): Results row only
+                          note=warn, page_button=True,   # 2.2.15 (item 8); 2.3.2 (item 3, John): Results row only
+                          holds=f"the {self._scope_words(scope)}")   # Fable P3-9
         return True
 
     # ---- 2.3.1 (nit): <report stem>_settings.txt for Variables reports (Transits has had one since 2.2.19) ---------
@@ -33444,11 +33548,13 @@ class ExtremumWindow:
         self.hint = ttk.Label(
             top, style="Hint.TLabel", justify=LEFT,
             # 2.4.0 step 8 (#90): the two jobs of a period are told apart here.
+            # Fable P3-12: the floor is half the full spread of all three methods (step 9a), for a maximum too; β
+            # applies only when the error is measured from the fit window alone (P3-2).
             text="The extremum is timed with a local polynomial. Its error comes from 500 bootstrap refits with "
                  "stretches of the night's own noise (residuals about a Fourier series at the star's period, so noise "
-                 "that lasts minutes counts), times the residuals' red-noise factor β, and is never less than half "
-                 "the difference from the Fourier series (and, for a minimum, from Kwee & van Woerden 1956, which is "
-                 "also shown). The error finds its period itself: the series' own period from the Output page when "
+                 "that lasts minutes counts) and is never less than half the full spread of the three methods (the "
+                 "polynomial, Kwee & van Woerden 1956 and the Fourier series, also shown), for a maximum or a "
+                 "minimum. The error finds its period itself: the series' own period from the Output page when "
                  "it is a reliable one, else the period in the times CSV, else VSX's, else the Period box; the result "
                  "says which. The elements below are optional and do a different job: Period and Epoch together "
                  "predict where the extremum falls and give the O−C (VSX epochs are HJD). Saved times go into one "
@@ -33606,10 +33712,14 @@ class ExtremumWindow:
     def _typed_period(self):
         """2.4.0 step 8 (#90): the Period box alone (no epoch needed), or None."""
         try:
-            p = float(self.period.get())
+            p = float(self.period.get().strip().replace(",", "."))   # Fable P3-11: decimal comma, as _elements
         except ValueError:
             return None
         return p if math.isfinite(p) and p > 0 else None
+
+    def _var_type(self):
+        """The star's variable type from VSX (or '' when not known): Fable P3-13, half cycles only for eclipsing."""
+        return str(getattr(self.app, "catalog_var_type", "") or "")
 
     def _series_period(self):
         """2.4.0 step 8 (#90): (period, why_not). The series' own period from the Output page's period search (or
@@ -33740,8 +33850,37 @@ class ExtremumWindow:
     def _night_points(self):
         night = self.night_names.get(self.night.get())
         pts = [o for o in self.app._usable() if o.night == night]
-        vals = np.asarray(self.app._analysis_values(pts), dtype=float) if pts else np.array([])
+        vals = np.asarray(self._timing_values(pts)[0], dtype=float) if pts else np.array([])
         return night, pts, vals
+
+    def _timing_values(self, pts):
+        """Fable P3-7: the values a time of max/min is measured on, and those words for the result and the CSV note.
+        The check-star correction (when on) and Line up flip/re-center only (made safe for a variable in step 9a)
+        are used; Line up segments and Pier side as segments are NOT: each moves a side of a flip to a common median,
+        and on a star that changes within the night that puts a step into the light curve and can move the time."""
+        app = self.app
+        if not (self._box_on("norm_segments") or self._box_on("pier_segments")):
+            # the Output page's own values (check-star correction, and flip steps when that box is ticked)
+            return list(app._analysis_values(pts)), self._timing_words()
+        vals = list(app._zero_pointed(pts))
+        if self._box_on("align_flip"):
+            vals = core.align_steps(pts, vals, core.applied_steps(app._night_steps_for(pts, vals)))
+        return vals, self._timing_words()
+
+    def _box_on(self, name) -> bool:
+        try:
+            return bool(getattr(self.app, name).get())
+        except Exception:
+            return False
+
+    def _timing_words(self) -> str:
+        """Fable P3-7: which values the time is measured on, in words (the result text and the CSV note)."""
+        words = ["check-star corrected" if self._box_on("use_check_zp") else "plain magnitudes"]
+        if self._box_on("align_flip"):
+            words.append("flip/re-center steps lined up")
+        if self._box_on("norm_segments") or self._box_on("pier_segments"):
+            words.append("Line up segments / Pier side as segments not used for timing")
+        return ", ".join(words)
 
     def measure(self):
         """2.4.0 fit-in F1 (#116): the boxes are read here (Tk thread); the fits and time conversions, which took ~10 s
@@ -33785,7 +33924,8 @@ class ExtremumWindow:
         job = dict(night=night, kind=kind, kind_word=self.kind.get(), period=period, epoch=epoch, hw=hw, t=t,
                    vals=vals, guesses=guesses,
                    noise=(noise_p, noise_source, noise_why_not, noise_half), source_words=source_words,
-                   coords=(ra, dec, lat, lon), use_bjd=use_bjd)
+                   coords=(ra, dec, lat, lon), use_bjd=use_bjd, var_type=self._var_type(),
+                   values_words=self._timing_words())
         self._measuring = True
         try:
             self._measure_state()
@@ -33858,6 +33998,7 @@ class ExtremumWindow:
             # The period the error really used (None when there was none, or the noise model could not be fitted).
             r["noise_asked"], r["noise_source"], r["noise_why_not"] = noise_p, noise_source, noise_why_not
             r["noise_half"] = noise_half   # review S2
+            r["values_words"] = job.get("values_words") or ""   # Fable P3-7
             try:
                 r["times"] = core.extremum_times(r["t"], ra, dec, lat, lon)
             except Exception as exc:
@@ -33869,7 +34010,8 @@ class ExtremumWindow:
                 if not math.isfinite(t_sys):
                     t_sys = r["t"]   # no RA/Dec: JD against the elements (said in the text)
                 # A minimum may be a secondary eclipse (half a cycle).
-                r["oc"] = core.o_minus_c(t_sys, period, epoch, half_cycles=kind == "min")
+                r["oc"] = core.o_minus_c(t_sys, period, epoch,
+                                         half_cycles=core.extremum_half_cycles(kind, job.get("var_type")))
         return results, problems
 
     def _measure_done(self, job, out, tok):
@@ -33885,6 +34027,7 @@ class ExtremumWindow:
         night, kind, period, epoch = job["night"], job["kind"], job["period"], job["epoch"]
         self.results = results
         self.night_key = night
+        self.measured_job = {k: job.get(k) for k in ("kind", "use_bjd", "var_type", "values_words")}   # P3-3
         self.save_button.configure(state="normal" if results else "disabled")
         # Fable S1: the words are the job's (Type and system as they were when Measure was pressed)
         self.result_text.set(self._result_lines(results, problems, kind, period, epoch,
@@ -33922,6 +34065,8 @@ class ExtremumWindow:
                 lines.append(f"       O−C {oc['oc_d']:+.5f} d = {oc['oc_min']:+.1f} ± {err_min:.1f} min   cycle "
                              f"{oc['cycle']:g}   (C = {sys_word} {oc['calc']:.5f}; P {period:.8f}, E {epoch:.5f})")
             lines += ["       " + ln for ln in self._noise_lines(r)]
+            if r.get("values_words"):
+                lines.append(f"       timed on: {r['values_words']}")   # Fable P3-7
             for n in r.get("notes", []):
                 lines.append(f"       note: {n}")
             for w in r.get("warnings", []):
@@ -34045,7 +34190,7 @@ class ExtremumWindow:
         # as the O−C diagram has it (a row's own stored O−C is added when it differs).
         period, epoch = self._elements()
         elements = (period, epoch, self.system.get()) if period and epoch else None
-        lines = core.extremum_times_lines(rows, elements=elements)
+        lines = core.extremum_times_lines(rows, elements=elements, var_type=self._var_type())
         if lines:
             more = len(rows) - len(lines)
             head = (f"   O−C against P {period:.8f}, E {epoch:.5f} ({self.system.get()}), as in the diagram:"
@@ -34071,7 +34216,7 @@ class ExtremumWindow:
             path = core.beta_write_path(path)   # beta review S3
             self.csv_path = path   # re-review S5: the list and plot read the file just written
             got = core.rewrite_extremum_oc(path, self._star(), period, epoch, self.system.get(),
-                                           self._elements_source(period, epoch))
+                                           self._elements_source(period, epoch), var_type=self._var_type())
         except (OSError, ValueError) as exc:
             text = f"O−C not stored: {exc}."
             self.source.set(text)
@@ -34100,7 +34245,10 @@ class ExtremumWindow:
             messagebox.showerror(APP_TITLE, f"Could not make the beta copy of {path}: {exc}", parent=self.win)
             return
         period, epoch = self._elements()
-        kind = "max" if self.kind.get() == "maximum" else "min"
+        # Fable P3-3: the Type is the one measured (a later switch of the Type box does not relabel the time)
+        job = getattr(self, "measured_job", None) or {}
+        kind = (self.results[0].get("kind") if self.results else None) or job.get("kind") or (
+            "max" if self.kind.get() == "maximum" else "min")
         # 2.4.0 step 9a (John 1 Dec): one element set per star in the file. With elements in the boxes that differ
         # from the file's, ask: restate every saved time against these, or save this one on the file's (one set);
         # with no elements in the boxes, a file with one set gives this time's O−C on that set.
@@ -34138,12 +34286,15 @@ class ExtremumWindow:
             source = "saved"
         done = []
         for r in self.results:
-            tm, oc = r["times"], r.get("oc") or {}
-            if period and epoch and (differs or source == "saved"):
+            tm, oc = r["times"], {}
+            if period and epoch:
+                # Fable P3-3: one path. The O−C is always worked out again from the elements and system written in
+                # this row, so a row never holds an O−C from other elements (boxes changed after Measure, empty boxes
+                # at Measure, HJD/BJD switched) beside the elements it names.
                 t_ = tm["bjd_tdb" if system == "BJD" else "hjd"]
                 if not (isinstance(t_, float) and math.isfinite(t_)):
                     t_ = tm["jd_utc"]
-                oc = core.o_minus_c(t_, period, epoch, half_cycles=kind == "min")
+                oc = core.o_minus_c(t_, period, epoch, half_cycles=core.extremum_half_cycles(kind, self._var_type()))
             kvw, poly, fo = r.get("kvw") or {}, r["poly"], r.get("fourier") or {}
             row = {"star": self._star(), "type": kind, "hjd": tm["hjd"], "bjd_tdb": tm["bjd_tdb"],
                    "jd_utc": tm["jd_utc"], "error_d": r["err"], "error_min": r["err"] * 1440.0,
@@ -34155,7 +34306,8 @@ class ExtremumWindow:
                    "kvw_jd": kvw.get("t", float("nan")), "kvw_err": kvw.get("err", float("nan")),
                    "poly_jd": poly["t"], "poly_err": poly["err"], "fourier_jd": fo.get("t", float("nan")),
                    "fourier_err": fo.get("err", float("nan")), "time_note": tm.get("note", ""),
-                   "note": "; ".join(r.get("warnings", [])),
+                   "note": "; ".join(list(r.get("warnings", []))
+                                     + ([f"timed on: {r['values_words']}"] if r.get("values_words") else [])),
                    # 2.4.0 step 8 (#90): the period the error used and where it came from ('none': timed without).
                    "noise_period_d": r.get("noise_period") or float("nan"),
                    "noise_period_source": (r.get("noise_source") or "none") if r.get("noise_period") else "none",
@@ -34174,13 +34326,15 @@ class ExtremumWindow:
         self.app.extremum_csv, self.app.extremum_csv_star = path, self._star()
         if restate:
             try:
-                got = core.rewrite_extremum_oc(path, self._star(), period, epoch, system, source)
+                got = core.rewrite_extremum_oc(path, self._star(), period, epoch, system, source,
+                                               var_type=self._var_type())
                 self.app.log(f"O−C of all {got['rows']} saved times of {self._star()} restated against P "
                              f"{period:.8f}, E {epoch:.5f} ({system}); the file as it was is kept as "
                              f"{os.path.basename(got['backup'])}.", keep_status=True)
             except (OSError, ValueError) as exc:
                 self.app.log(f"\u26a0 O−C not restated: {exc}.", keep_status=True)
-        self.app.log(f"Time of {self.kind.get()} saved to {os.path.basename(path)} ({', '.join(done)}).")
+        self.app.log(f"Time of {'maximum' if kind == 'max' else 'minimum'} saved to {os.path.basename(path)} "
+                     f"({', '.join(done)}).")
         self.app.status.set(f"Saved to {path}")
         self._show_csv()
         self.draw()
@@ -34246,7 +34400,8 @@ class ExtremumWindow:
             if not (isinstance(tt, float) and math.isfinite(tt)):
                 continue
             if period and epoch:
-                oc = core.o_minus_c(tt, period, epoch, half_cycles=r.get("type") == "min")
+                oc = core.o_minus_c(tt, period, epoch,
+                                    half_cycles=core.extremum_half_cycles(r.get("type"), self._var_type()))
                 pts_oc.append((oc["cycle"], oc["oc_min"], r.get("error_min", float("nan")), r.get("type"), False))
             elif isinstance(r.get("cycle"), float) and math.isfinite(r["cycle"]):
                 pts_oc.append((r["cycle"], r.get("o_c_min", float("nan")), r.get("error_min", float("nan")),
@@ -34578,7 +34733,12 @@ class ExportWindow:
             dec = core.parse_dec_deg(app.dec_deg.get()) if app.dec_deg.get().strip() else None
             lat = float(app.lat.get()) if app.lat.get().strip() else None
             lon = float(app.lon.get()) if app.lon.get().strip() else None
-            times = core.convert_times(np.array([o.jd for o in points]), setup["time"], ra, dec, lat, lon)
+            try:   # Fable P3-15: the Elevation box when it holds a number
+                height = float(app.elevation.get())
+            except (AttributeError, TypeError, ValueError):
+                height = None
+            times = core.convert_times(np.array([o.jd for o in points]), setup["time"], ra, dec, lat, lon,
+                                       height_m=height)
         except Exception as exc:
             # 2.4.0 fit-in F4 (sheet sweep): says what to do
             messagebox.showerror(APP_TITLE, f"The times could not be converted to {setup['time']}: {exc}\n\nHJD and "

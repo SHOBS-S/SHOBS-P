@@ -54,11 +54,11 @@ The pier-side and line-up checkboxes from chapter 12 also affect the search.
 | Line | Meaning |
 |---|---|
 | **Period** | The verdict, in one line (from 2.4.0): **Reliable**, **⚠ Doubtful** with the reasons, or **None** with the reason. See "The verdict line" below. |
-| **Best** (or **Peak**) | The best period in days and hours. It reads **Peak** when the peak did not pass the significance tests below. |
+| **Best** (or **Peak**) | The best period in days, with its formal ± (from 2.4.0: from the peak's sinusoid amplitude, the scatter and the time span, Montgomery & O'Donoghue 1999; the peak is also refined between the search's grid points), and in hours. It reads **Peak** when the peak did not pass the significance tests below. The ± assumes one clean sinusoid; aliases and a second period are not in it. |
 | **Power** | The peak's height (0 to 1), and its **FAP**, false-alarm probability, worked out two ways: from the points, and counting nights |
-| **Basis** | Every point, or how many bins |
+| **Basis** | Every point, or how many bins; **, HJD** when the search ran on heliocentric times (from 2.4.0, whenever the target's RA/Dec and the site are known: over a season the light time moves by up to ±8 minutes, a sizeable part of a short period's cycle). The fold then uses the same HJD. |
 | **Alias** | The one-day alias of the best period (see below) |
-| **Epoch** | The time of the fold's zero phase |
+| **Epoch** | The time of the fold's zero phase: the JD (not HJD) of the single brightest point used, not a fitted time of maximum. Do not copy it into the Epoch box of chapter 14; time a maximum there instead. |
 | **Fold** | Whether the check-star correction is on |
 | **VSX** | The catalog period, when VSX has one. Also drawn as a green dashed line on the periodogram. |
 | **Saved** | The period of the star's saved times of maximum or minimum, when it has some (from 2.4.0). |

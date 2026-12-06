@@ -398,7 +398,7 @@ class TestExtremumFile(unittest.TestCase):
         part = src[i:i + 3000]
         self.assertIn('("restate", "Restate all against these elements")', part)
         self.assertIn('"Save on the file\'s elements', part)
-        self.assertIn("core.rewrite_extremum_oc(path, self._star(), period, epoch, system, source)", src)
+        self.assertIn("core.rewrite_extremum_oc(path, self._star(), period, epoch, system, source,", src)
 
     def test_error_floor_is_half_the_method_spread(self):
         # an asymmetric maximum (fast rise, slow fall): KvW reads away from the others. The old floor (half the

@@ -2764,6 +2764,13 @@
   {
    "section": "Output, Variables mode",
    "patterns": [
+    "This is the series' only night: to start over, use Close series (and delete the series file if you no longer want it)."
+   ],
+   "todo": "Use Close series; delete the file in your file manager if you no longer want it."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
     "Trim span …–… on … (N points) marked: Trim leaves it out."
    ],
    "todo": "Press Trim, or drag again."
@@ -2865,6 +2872,14 @@
     "Saving: whole series (8 nights)"
    ],
    "todo": "Open the box to choose the other. The status line after a save names what the file holds."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Saved AAVSO_….txt (it holds the night 5–6 Oct 2026) — upload to AAVSO WebObs with Open AAVSO WebObs… on the Results row.",
+    "(it holds the whole series (8 nights))"
+   ],
+   "todo": "Check the observer code, chart and comparison magnitude, then upload with Open AAVSO WebObs…"
   },
   {
    "section": "Output, Variables mode",
@@ -3107,6 +3122,22 @@
     "(timed without a period: ± may be 2-3× too small; measure again)"
    ],
    "todo": "Choose that night, Measure, Save to times CSV: the new row replaces it."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "timed on: check-star corrected, flip/re-center steps lined up",
+    "plain magnitudes",
+    "Line up segments / Pier side as segments not used for timing"
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "note: red noise: the bootstrap error was multiplied by beta …"
+   ],
+   "todo": "Nothing; for a better ± give SHOBS-P a period (see the ⚠ about no period above)."
   },
   {
    "section": "Output, Variables mode",
