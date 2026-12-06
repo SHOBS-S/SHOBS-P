@@ -46,7 +46,7 @@ def joanna_nights():
 
 class TestBoundTc(unittest.TestCase):
     def test_left_out_by_default(self):
-        a = mn.timing_analysis(joanna_nights(), EPH, None, P, bound={"09-SEP-2026"})
+        a = mn.timing_analysis(joanna_nights(), EPH, None, P, bound={1})
         self.assertEqual(list(a["in_eph"]), [True, False, True])
         self.assertEqual(a["own"]["eph"]["dof"], 0, "the updated ephemeris is the two measured nights only")
         flags = mn.outlier_flags(a)
@@ -61,7 +61,7 @@ class TestBoundTc(unittest.TestCase):
         self.assertEqual(a["combined"]["n_points"], 2)   # the measured nights (the prior T0, P come on top)
 
     def test_put_back(self):
-        a = mn.timing_analysis(joanna_nights(), EPH, None, P, bound={"09-SEP-2026"}, use_bound=True)
+        a = mn.timing_analysis(joanna_nights(), EPH, None, P, bound={1}, use_bound=True)
         self.assertTrue(all(a["in_eph"]))
         self.assertEqual(a["own"]["eph"]["dof"], 1)
         self.assertEqual(mn.outlier_flags(a)[1], mn.BOUND_FLAG)
@@ -76,16 +76,42 @@ class TestBoundTc(unittest.TestCase):
         nights = joanna_nights()
         nights[1]["tc"] = (nights[1]["tc"][0] + 0.2, 0.001)   # far off with a small error
         a = mn.timing_analysis(nights + [{"label": "X", "tc": (T0 + 1000 * P, 0.002), "index": 3}], EPH, None, P,
-                               bound={"09-SEP-2026"})
+                               bound={1})
         self.assertTrue(mn.outlier_flags(a)[2].startswith(mn.BOUND_FLAG))
 
-    def test_tc_bound_labels_reads_corner_flags(self):
+    def test_same_label_only_the_bound_one(self):
+        """Fable 9d: two nights can share a date label (one night in two filters): only the bound one is flagged."""
+        nights = joanna_nights()
+        nights.append({"label": "09-SEP-2026", "tc": (nights[1]["tc"][0] + 0.0005, 0.003), "index": 3})
+        a = mn.timing_analysis(nights, EPH, None, P, bound={1})
+        flags = mn.outlier_flags(a)
+        self.assertEqual(sum(1 for f in flags if f.startswith(mn.BOUND_FLAG)), 1)
+        self.assertEqual(int(np.sum(~a["in_eph"])), 1)
+
+    def test_one_measured_night_left(self):
+        """Fable 9d: two nights, one window-bound: no 'χ²ν nan' and no 'nights agree' for a single night."""
+        nights = [joanna_nights()[0], joanna_nights()[1]]
+        a = mn.timing_analysis(nights, EPH, None, P, bound={1})
+        words = " ".join(t for _l, t in a["statements"])
+        self.assertNotIn("nan", words)
+        self.assertIn("only measured night", words)
+        self.assertIsNone(a["own"])
+
+    def test_wrap_footer(self):
+        long = "Ephemeris used: " + "word " * 200
+        out = mn._wrap_footer(long, 150)
+        self.assertEqual(out.count("\n"), 2)
+        self.assertTrue(all(len(x) <= 150 for x in out.split("\n")))
+        self.assertTrue(out.endswith("…"))
+        self.assertNotIn("…", mn._wrap_footer("Ephemeris used: short", 150))
+
+    def test_tc_bound_nights_reads_corner_flags(self):
         fit = {"nights": joanna_nights()}
         flags = [{"name": "tc:1", "level": "warn"}, {"name": "b", "level": "info"}, {"name": "tc:0", "level": "info"}]
         with mock.patch.object(mn, "corner_result", return_value={"bound_flags": flags}):
-            self.assertEqual(mn.tc_bound_labels(fit), {"09-SEP-2026"})
+            self.assertEqual(mn.tc_bound_nights(fit), {1})
         with mock.patch.object(mn, "corner_result", side_effect=RuntimeError("x")):
-            self.assertEqual(mn.tc_bound_labels(fit), set())
+            self.assertEqual(mn.tc_bound_nights(fit), set())
 
 
 class TestFilesAndPlot(unittest.TestCase):
@@ -109,7 +135,8 @@ class TestFilesAndPlot(unittest.TestCase):
 
     def test_csv_flag_and_header(self):
         lab = self.fit["nights"][1]["label"]
-        a = mn.timing_analysis(self.fit["nights"], self.eph, None, PLANET["period"], bound={lab})
+        a = mn.timing_analysis(self.fit["nights"], self.eph, None, PLANET["period"],
+                               bound={self.fit["nights"][1]["index"]})
         p = os.path.join(self.dir, "t.csv")
         mn.write_timing_csv(p, self.fit, a)
         text = open(p, encoding="utf-8").read()
@@ -154,11 +181,14 @@ class TestFilesAndPlot(unittest.TestCase):
 
     def test_stale_banner(self):
         from matplotlib.figure import Figure
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
         a = mn.timing_analysis(self.fit["nights"], self.eph, None, PLANET["period"])
         fig = Figure(figsize=(11, 5.4), layout="constrained")
-        mn.draw(fig, self.fit, a, "x")
-        mn.stale_banner(fig)
+        FigureCanvasAgg(fig)
+        mn.draw(fig, self.fit, a, "x", stale=True)
         self.assertIn("OUT OF DATE", fig._suptitle.get_text())
+        mn.draw(fig, self.fit, a, "x")
+        self.assertIsNone(fig._suptitle)
 
     def test_fit_inputs_sig(self):
         n = [{"source": "a", "label": "1", "t": np.zeros(5), "use": True},
@@ -170,6 +200,16 @@ class TestFilesAndPlot(unittest.TestCase):
         n[1]["use"] = True
         self.assertNotEqual(s1, mn.fit_inputs_sig(n, "airmass", False))
         self.assertNotEqual(s1, mn.fit_inputs_sig(n, "auto", True))
+        # Fable 9d: new data under the same name and count, and a planet value the fit reads
+        n[0]["flux"] = np.ones(5)
+        s2 = mn.fit_inputs_sig(n, "auto", False)
+        n[0]["flux"] = np.ones(5) * 1.001
+        self.assertNotEqual(s2, mn.fit_inputs_sig(n, "auto", False))
+        pl = {"period": 1.0, "a_rs": 7.5, "t0": 5.0}
+        s3 = mn.fit_inputs_sig(n, "auto", False, pl)
+        self.assertNotEqual(s3, mn.fit_inputs_sig(n, "auto", False, dict(pl, a_rs=7.6)))
+        self.assertNotEqual(s3, mn.fit_inputs_sig(n, "auto", False, dict(pl, period=1.0001)))
+        self.assertEqual(s3, mn.fit_inputs_sig(n, "auto", False, dict(pl, t0=6.0)), "T0 only places the O − C")
 
 
 @unittest.skipUnless(HAVE_TK, "needs Tk")
@@ -219,6 +259,14 @@ class TestStaleWindow(unittest.TestCase):
         self.assertNotIn("disabled", w.save_csv_button.state())
         self.assertNotIn("disabled", w.corner_button.state())
         self.assertIn("disabled", w.use_bound_check.state(), "no night is window-bound in these data")
+        w.pop_out()
+        self.root.update()
+        pop = w._popouts[0]
+        self.assertNotIn("disabled", pop.save_button.state())
+        w.open_corner()
+        self.root.update()
+        cw = w._corner_windows[-1]
+        self.assertNotIn("disabled", cw.save_button.state())
         # leave a night out: the fit is out of date, its saves and the corner plot greyed
         first = w.tree.get_children()[0]
         w.tree.selection_set(first)
@@ -231,6 +279,10 @@ class TestStaleWindow(unittest.TestCase):
         self.assertIn("disabled", w.save_png_button.state())
         self.assertIn("disabled", w.corner_button.state())
         self.assertIn("OUT OF DATE", w.fig._suptitle.get_text())
+        self.assertIn("disabled", pop.save_button.state(), "the pop-out's save is greyed too")
+        self.assertIn("OUT OF DATE", pop.fig._suptitle.get_text())
+        self.assertIn("disabled", cw.save_button.state(), "an open corner plot of the old fit")
+        self.assertTrue(cw.stale_text.get().startswith("Out of date"))
         w.save_csv()      # the backstop: nothing written, the reason shown
         self.assertEqual(w.prog_text.get(), mn.STALE_SAVE)
         # put it back: the shown fit matches again
@@ -241,11 +293,21 @@ class TestStaleWindow(unittest.TestCase):
         self.assertNotIn("disabled", w.save_csv_button.state())
         self.assertNotIn("disabled", w.corner_button.state())
         self.assertIsNone(w.fig._suptitle)
+        self.assertNotIn("disabled", cw.save_button.state())
         # a detrend change is a change too; a refit clears it
         w.set_detrend("slope")
         self.root.update()
         self.assertTrue(w._stale)
         w.run_fit()
+        self.root.update()
+        self.assertIn("disabled", w.save_csv_button.state(), "greyed while the new fit runs")
+        # Fable 9d: changing back mid-run must not bring the old plots and saves back over "Fitting…"
+        w.set_detrend("auto")
+        self.root.update()
+        self.assertIn("disabled", w.save_csv_button.state())
+        self.assertIsNone(w.fig._suptitle)
+        w.set_detrend("slope")
+        self.root.update()
         self.assertTrue(self.pump(lambda: not w._running))
         self.assertFalse(w._stale)
         self.assertTrue(w.prog_text.get().startswith("✔"))

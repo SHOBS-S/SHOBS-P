@@ -124,16 +124,45 @@ STALE_FIT = "Out of date: the nights or fit options changed since this fit. Pres
 STALE_SAVE = "The results are out of date (the nights or fit options changed): press Fit nights first."
 
 
-def fit_inputs_sig(nights: list, detrend_key, per_filter: bool) -> tuple:
+# planet keys the joint fit reads that a lookup can change (T0 is not one: it only places the O − C)
+_FIT_PLANET_KEYS = ("period", "k", "a_rs", "b", "t14", "teff", "logg", "feh", "inc", "ecc", "omega")
+
+
+def _night_checksum(n: dict) -> tuple:
+    """2.4.0 step 9d (Fable): the night's data themselves (the same file name and point count can hold new data: a
+    refit on the Transit fit page, a file saved again)."""
+    def _f(key):
+        v = n.get(key)
+        if v is None:
+            return None
+        try:
+            a = np.asarray(v, dtype=float)
+            if not a.size:
+                return None
+            return (round(float(a[0]), 9), round(float(a[-1]), 9), round(float(np.nansum(a)), 9))
+        except Exception:
+            return None
+    return (_f("t"), _f("flux"), _f("err"))
+
+
+def fit_inputs_sig(nights: list, detrend_key, per_filter: bool, planet: dict | None = None) -> tuple:
     """2.4.0 step 9d (#127): what a joint fit depends on, to tell whether the shown fit still matches the window: the
-    nights in use (file, night, number of points), the detrend choice and depth-per-filter. The ephemerides are not
-    in it: changing them only re-reads the same fit (O − C), it never needs a refit."""
+    nights in use (file, night, number of points and a checksum of the data), the detrend choice, depth-per-filter
+    and the planet values the fit reads (a lookup that changes P or a/R*). The ephemeris T0s are not in it: changing
+    them only re-reads the same fit (O − C), it never needs a refit."""
     def _n(n):
         t = n.get("t")
         return 0 if t is None else len(t)
-    use = sorted((str(n.get("source", "")), str(n.get("label") or (night_label(n) if _n(n) else "")), _n(n))
-                 for n in nights if n.get("use"))
-    return (tuple(use), str(detrend_key), bool(per_filter))
+    use = sorted((str(n.get("source", "")), str(n.get("label") or (night_label(n) if _n(n) else "")), _n(n),
+                  _night_checksum(n)) for n in nights if n.get("use"))
+    pl = []
+    for key in _FIT_PLANET_KEYS:
+        v = (planet or {}).get(key)
+        try:
+            pl.append((key, None if v is None else round(float(v), 12)))
+        except (TypeError, ValueError):
+            pl.append((key, str(v)))
+    return (tuple(use), str(detrend_key), bool(per_filter), tuple(pl))
 
 
 def no_airmass_note(labels, mode: str | None = tc.DETREND_AUTO) -> str:
@@ -967,8 +996,9 @@ def timing_analysis(nights: list, eph_in: dict | None, eph_alt: dict | None = No
                     bound: set | None = None, use_bound: bool = False) -> dict:
     """Per-epoch timing table and the plain-words reading of it. nights: joint_fit's "nights" (tc = (value,
     sigma)). Epochs are counted from the input ephemeris's T0 (negative before it).
-    2.4.0 step 9d (#126, beta, Joanna): bound = the labels of nights whose Tc the joint fit's corner plot flags as set
-    by its allowed window, not the data (tc_bound_labels). Their error bar describes the window, so by default
+    2.4.0 step 9d (#126, beta, Joanna): bound = the indices (night["index"]) of nights whose Tc the joint fit's corner
+    plot flags as set by its allowed window, not the data (tc_bound_nights; by index, as two nights can share a date
+    label: one night in two filters). Their error bar describes the window, so by default
     (use_bound False) they are left out of the updated and comparison ephemerides and of the on-time/scatter
     reading; they stay in the table and the plots with a ⚠ flag. use_bound puts them back."""
     tcs = np.array([n["tc"][0] for n in nights])
@@ -976,7 +1006,7 @@ def timing_analysis(nights: list, eph_in: dict | None, eph_alt: dict | None = No
     order = np.argsort(tcs)
     tcs, sig = tcs[order], sig[order]
     labels = [nights[i]["label"] for i in order]
-    is_bound = np.array([lab in (bound or set()) for lab in labels], dtype=bool)
+    is_bound = np.array([nights[i].get("index", i) in (bound or set()) for i in order], dtype=bool)
     in_eph = np.ones(len(labels), dtype=bool) if use_bound else ~is_bound
     out = {"tc": tcs, "sig": sig, "labels": labels, "order": order, "input": None, "alt": None, "own": None,
            "combined": None, "statements": [], "bound": is_bound, "in_eph": in_eph, "use_bound": bool(use_bound)}
@@ -1055,25 +1085,30 @@ def timing_statements(a: dict) -> list:
         rchi_c = chi_c / (n - 1) if n > 1 else float("nan")
         name = f"the {'input' if key == 'input' else 'alternative'} ephemeris ({eph.get('source') or 'no source'})"
         eph_txt = (f"±{np.mean(epe):.1f} min" if eph.get("t0_err") is not None else "an unstated uncertainty")
-        agree = (f"the nights agree with each other (scatter about their mean χ²ν {rchi_c:.2f})" if n > 1 and
-                 rchi_c < 3 else f"the nights scatter about their mean more than their error bars (χ²ν {rchi_c:.1f})")
+        who = "the nights are" if n > 1 else "the one measured night is"
+        if n < 2:   # Fable 9d: one measured night left (the others window-bound): no scatter to speak of
+            agree = "it is the only measured night (no check of the scatter)"
+        else:
+            agree = (f"the nights agree with each other (scatter about their mean χ²ν {rchi_c:.2f})" if rchi_c < 3
+                     else f"the nights scatter about their mean more than their error bars (χ²ν {rchi_c:.1f})")
         if abs(m) <= 3 * sm:
             out.append(("ok", f"✔ On time against {name}: mean O − C {m:+.1f} ± {sm:.1f} min (fit errors only); "
                               f"{agree}."))
         elif eph.get("t0_err") is not None and abs(m) <= 2.0 * float(np.mean(epe)):
-            out.append(("info", f"Against {name} all {n} nights run {'late' if m > 0 else 'early'} by "
+            out.append(("info", f"Against {name} " + (f"all {n} nights run" if n > 1 else "the one measured night runs")
+                                + f" {'late' if m > 0 else 'early'} by "
                                 f"{m:+.1f} ± {sm:.1f} min on average (fit errors only), and {agree}. The offset is within "
                                 f"what that ephemeris can predict ({eph_txt} at these epochs): most likely the "
                                 "ephemeris, not the data."))   # 2.4.0 fit-in F4 (sheet row m662): two sentences
         elif eph.get("t0_err") is None:
-            out.append(("warn", f"⚠ Against {name} the nights are {'late' if m > 0 else 'early'} by {m:+.1f} ± "
+            out.append(("warn", f"⚠ Against {name} {who} {'late' if m > 0 else 'early'} by {m:+.1f} ± "
                                 f"{sm:.1f} min (fit errors only), and {agree}. That ephemeris states no uncertainty, "
                                 "so this cannot tell an out-of-date ephemeris from a timing problem. "
                                 + TIMING_COMPARE))   # 2.4.0 fit-in F4 (m663): the comparison to make, named
         else:
             # 2.4.0 fit-in F4 (m664): leads with the action
             out.append(("warn", "⚠ Check the time system of every night first (BJD_TDB, and the ephemeris in BJD_TDB "
-                                f"too): against {name} the nights are {'late' if m > 0 else 'early'} by {m:+.1f} ± "
+                                f"too): against {name} {who} {'late' if m > 0 else 'early'} by {m:+.1f} ± "
                                 f"{sm:.1f} min (fit errors only), more than that ephemeris's own uncertainty "
                                 f"({eph_txt} at these epochs). A real period change needs many more epochs to show."))
     own = a.get("own")
@@ -1132,19 +1167,20 @@ def outlier_flags(a: dict) -> list:
     return out
 
 
-def tc_bound_labels(fit: dict) -> set:
-    """2.4.0 step 9d (#126): the labels of the nights whose Tc the corner plot flags (⚠) as set by its allowed window,
-    not by the data (the same test as the corner plot: transit_posterior.prior_bound_flags on 'tc:j')."""
+def tc_bound_nights(fit: dict) -> set:
+    """2.4.0 step 9d (#126): the indices (night["index"]) of the nights whose Tc the corner plot flags (⚠) as set by
+    its allowed window, not by the data (the same test as the corner plot: transit_posterior.prior_bound_flags on
+    'tc:j', j = the night's index)."""
     try:
         flags = corner_result(fit).get("bound_flags") or []
     except Exception:
         return set()
-    by_index = {n["index"]: n.get("label") for n in fit.get("nights") or []}
+    known = {n.get("index") for n in fit.get("nights") or []}
     out = set()
     for f in flags:
         base, _sep, rest = str(f.get("name", "")).partition(":")
-        if base == "tc" and f.get("level", "warn") == "warn" and rest.isdigit() and by_index.get(int(rest)):
-            out.add(by_index[int(rest)])
+        if base == "tc" and f.get("level", "warn") == "warn" and rest.isdigit() and int(rest) in known:
+            out.add(int(rest))
     return out
 
 
@@ -1238,7 +1274,7 @@ def write_timing_csv(path: str, fit: dict, a: dict, meta: dict | None = None) ->
 OC_COLORS = {"input": "#1565c0", "alt": "#c2185b", "own": "#0b6e4f"}
 
 
-def draw(fig, fit: dict, a: dict, title: str = "") -> None:
+def draw(fig, fit: dict, a: dict, title: str = "", stale: bool = False) -> None:
     """O − C panels (one per ephemeris: input, alternative, the nights' own) on the left; the nights stacked with the
     joint model, and all nights folded and binned at the bottom, on the right. Sizes in points, so it reads at any
     display scaling.
@@ -1264,6 +1300,7 @@ def draw(fig, fit: dict, a: dict, title: str = "") -> None:
     flags = outlier_flags(a)
     ax0 = None
     handles = {}
+    titles = []   # 2.4.0 step 9d: (axes, title Text, full text) for _fit_titles
     for i, key in enumerate(panels):
         ax = fig.add_subplot(gs[i, 0], sharex=ax0)
         ax0 = ax0 or ax
@@ -1307,7 +1344,7 @@ def draw(fig, fit: dict, a: dict, title: str = "") -> None:
                                           label="Tc set by its window" + ("" if a.get("use_bound") else
                                                                           " (not in own fit)"))
         # short title (a long ephemeris source no longer runs off the panel; the full one is in the summary)
-        ax.set_title(_short(lab, oc_chars), fontsize=8.5, loc="left", pad=3)
+        titles.append((ax, ax.set_title(_short(lab, oc_chars), fontsize=8.5, loc="left", pad=3), lab))
         ax.set_ylabel("O − C (min)", fontsize=8.5)
         ax.tick_params(labelsize=7.5)
         ax.yaxis.set_major_locator(MaxNLocator(nbins=4, symmetric=True, prune="both"))
@@ -1386,39 +1423,38 @@ def draw(fig, fit: dict, a: dict, title: str = "") -> None:
     full = ((_short(title, 30) + " — ") if title else "") + head
     if len(full) > lc_chars:
         full = ((_short(title, lc_chars) + "\n") if title else "") + _short(head, lc_chars)
-    axl.set_title(full, fontsize=8.5, loc="left", pad=3)
+    titles.append((axl, axl.set_title(full, fontsize=8.5, loc="left", pad=3), None))
     # room on the right for the night labels (constrained layout keeps annotations outside the axes in view)
     try:
         fig.get_layout_engine().set(w_pad=0.04, h_pad=0.04)
     except Exception:
         pass
-    _fit_titles(fig)
+    if stale:
+        stale_banner(fig)   # 2.4.0 step 9d (#127): in the same layout pass
+    _fit_titles(fig, [(ax, t, full_) for ax, t, full_ in titles if full_ is not None])
 
 
-def _fit_titles(fig) -> None:
+def _fit_titles(fig, titles) -> None:
     """2.4.0 step 9d (beta, Joanna): the character-count estimate could still let a long O − C title (a long ephemeris
-    source) run past its panel into the light-curve title. Measure each left-aligned title against its own axes (after
-    the layout) and shorten it with '…' until it fits; the full source stays in the summary and the CSV."""
+    source) run past its panel into the light-curve title. Measure each (axes, title Text, full text) against its own
+    axes after the layout and shorten it with '…' until it fits; the full source stays in the summary and the CSV.
+    Needs a canvas that can measure (Agg, TkAgg); without one the estimate stands."""
+    if not titles:
+        return
     try:
-        fig.draw_without_rendering()
         renderer = fig.canvas.get_renderer()
+        fig.draw_without_rendering()
     except Exception:
         return
-    for ax in fig.axes:
-        t = getattr(ax, "_left_title", None)   # the Text set_title(loc="left") fills (keeps its 8.5 pt size)
-        if t is None:
-            continue
-        text = t.get_text()
-        if not text or "\n" in text:
-            continue
+    for ax, t, text in titles:
         room = ax.get_window_extent(renderer).width
         if room <= 0:
             continue
         n = len(text)
+        t.set_text(text if n <= 400 else _short(text, 400))
         while n > 12 and t.get_window_extent(renderer).width > room:
             n -= max(1, n // 20)
             t.set_text(_short(text, n))
-
 
 def lc_offset(fit: dict, nights: list) -> float:
     """2.2.20 (item 1): the vertical step between stacked nights: the widest night's own spread (its lowest to its
@@ -1747,6 +1783,9 @@ class MultiNightWindow:
         self.corner_button = ttk.Button(bottom, text="Corner plot…", command=self.open_corner)
         self.corner_button.pack(side=LEFT)
         self.corner_button.state(["disabled"])
+        # 2.4.0 step 9d (Fable): the same gate as the saves (the reason on hover: not fitted yet, or out of date)
+        tui._gate(app, self.corner_button, self._save_why, busy=False)
+        self._corner_windows = []
         ttk.Button(bottom, text="Close", command=self.close).pack(side=RIGHT)
         panes = ttk.PanedWindow(top, orient="vertical")
         panes.pack(fill=BOTH, expand=True, pady=(6, 0))
@@ -2312,25 +2351,32 @@ class MultiNightWindow:
         (they would have saved the old fit). Going back to exactly the fitted set clears the mark."""
         if not self.fit or self._fit_sig is None:
             return
-        stale = fit_inputs_sig(nights, self.detrend_key(), bool(self.per_filter.get())) != self._fit_sig
+        stale = fit_inputs_sig(nights, self.detrend_key(), bool(self.per_filter.get()), self.planet) != self._fit_sig
         changed = stale != self._stale
         self._stale = stale
-        if stale and not self._running:
+        if self._running:
+            # Fable 9d: mid-run, only remember it (the old plots must not come back over "Fitting…", nor the saves
+            # light up); _done checks again when the new fit lands
+            return
+        if stale:
             self.prog_text.set(STALE_FIT)
-        elif changed and not self._running:
+        elif changed:
             self.prog_text.set(f"✔ Fit up to date: {len(self.fit['nights'])} nights.")
         if changed:
             self._saves_state()
-            try:
-                self.corner_button.state(["disabled"] if stale else ["!disabled"])
-            except Exception:
-                pass
             self._draw()
+            for cw in list(getattr(self, "_corner_windows", [])):
+                try:
+                    cw.refresh_state()
+                except Exception:
+                    pass
 
     def _save_why(self) -> str:
         """2.4.0 step 9d (#127): why the saves are greyed ('' = live)."""
         if not self.fit:
             return FIT_NIGHTS_FIRST
+        if getattr(self, "_running", False):   # Fable 9d: a new fit is on its way (the old one may be replaced)
+            return "A fit is running: wait for it to finish."
         if getattr(self, "_stale", False):
             return STALE_SAVE
         return ""
@@ -2443,11 +2489,12 @@ class MultiNightWindow:
 
     def _start_fit_thread(self, use):
         self._running = True
+        self._saves_state()   # 2.4.0 step 9d (Fable): greyed while the new fit runs
         token = object()
         self._token = token
         steps = tui.MCMC_CHOICES.get(self.mcmc.get(), DEFAULT_STEPS)
         key, pf = self.detrend_key(), bool(self.per_filter.get())
-        self._pending_sig = fit_inputs_sig(use, key, pf)   # 2.4.0 step 9d (#127)
+        self._pending_sig = fit_inputs_sig(use, key, pf, self.planet)   # 2.4.0 step 9d (#127)
         filt = _majority_filter(use)
         planet = dict(self.planet, ld_band=filt)
         cancel = self.app._cancel
@@ -2513,6 +2560,10 @@ class MultiNightWindow:
         self.fit = fit
         self._fit_sig = getattr(self, "_pending_sig", None)   # 2.4.0 step 9d (#127)
         self._stale = False
+        try:
+            self.use_bound.set(False)   # Fable 9d: a new fit's window-bound nights start left out again
+        except Exception:
+            pass
         self._saves_state()
         self.prog_text.set(f"✔ Done: {len(fit['nights'])} nights, MCMC acceptance {fit['chain']['acceptance']:.2f}.")
         try:
@@ -2529,7 +2580,7 @@ class MultiNightWindow:
             return
         # 2.4.0 step 9d (#126): nights whose Tc is set by its window (worked out once per fit)
         if "tc_bound" not in self.fit:
-            self.fit["tc_bound"] = tc_bound_labels(self.fit)
+            self.fit["tc_bound"] = tc_bound_nights(self.fit)
         bound = self.fit["tc_bound"]
         self.analysis = timing_analysis(self.fit["nights"], self.eph_in(), self.eph_alt, self.fit["period"],
                                         bound=bound, use_bound=bool(self.use_bound.get()))
@@ -2597,9 +2648,7 @@ class MultiNightWindow:
     def _draw(self):
         if self.fig is None or not self.fit:
             return
-        draw(self.fig, self.fit, self.analysis, self.planet_name())
-        if getattr(self, "_stale", False):
-            stale_banner(self.fig)   # 2.4.0 step 9d (#127)
+        draw(self.fig, self.fit, self.analysis, self.planet_name(), stale=getattr(self, "_stale", False))
         try:
             self.canvas.draw_idle()
         except Exception:
@@ -2665,7 +2714,8 @@ class MultiNightWindow:
         except Exception as exc:
             messagebox.showerror("SHOBS-P", f"Could not make the corner plot: {exc}", parent=self.win)
             return
-        MultiCornerWindow(self.app, res, self._stem(), self.win)
+        cw = MultiCornerWindow(self.app, res, self._stem(), self.win, is_stale=lambda: getattr(self, "_stale", False))
+        self._corner_windows = [w for w in self._corner_windows if w.alive()] + [cw]
 
     # ---- files --------------------------------------------------------------------------------------------------
     def _stem(self) -> str:
@@ -2674,10 +2724,12 @@ class MultiNightWindow:
         return f"{tui._file_planet(self.planet_name())}_{first}_to_{last}_SHOBS-P_multinight"
 
     def _saves_state(self):
-        """The two saves follow the fit (greyed until the nights are fitted)."""
+        """The saves and Corner plot follow the fit (greyed until the nights are fitted, and while out of date)."""
         tui._refresh_gates(self.app)
         if getattr(self.app, "gates", None) is None:
-            for b_ in (self.save_csv_button, self.save_png_button):
+            buttons = [self.save_csv_button, self.save_png_button, self.corner_button]
+            buttons += [p.save_button for p in self._popouts if getattr(p, "save_button", None) is not None]
+            for b_ in buttons:
                 try:
                     b_.state(["!disabled"] if not self._save_why() else ["disabled"])
                 except Exception:
@@ -2718,7 +2770,8 @@ class MultiNightWindow:
             messagebox.showerror("SHOBS-P", f"Could not save the PNG: {exc}\n\n{tui.SAVE_ELSEWHERE}",
                                  parent=self.win)
             return
-        self._draw()
+        for pop in list(self._popouts):   # save_figure already redrew the window's own figure
+            pop.redraw()
         self.app.log(f"Multi-night plot PNG: {path}")
         self.app.saved_notice(path)
 
@@ -2783,7 +2836,12 @@ class PlotWindow:
         top.pack(fill=BOTH, expand=True)
         buttons = ttk.Frame(top, style="Card.TFrame")
         buttons.pack(fill=X, side="bottom", pady=(4, 0))
-        ttk.Button(buttons, text="Save plot PNG…", command=owner.save_png).pack(side=LEFT)
+        # Fable 9d: greyed like the main window's (not fitted yet, or out of date), the reason on hover
+        self.save_button = ttk.Button(buttons, text="Save plot PNG…", command=owner.save_png)
+        self.save_button.pack(side=LEFT)
+        tui._gate(owner.app, self.save_button, owner._save_why, busy=False)
+        if getattr(owner.app, "gates", None) is None:
+            self.save_button.state(["!disabled"] if not owner._save_why() else ["disabled"])
         ttk.Button(buttons, text="Close", command=self.close).pack(side=RIGHT)
         self.fig = Figure(figsize=(12, 6.5), dpi=100, facecolor="#ffffff", layout="constrained")
         self.canvas = FigureCanvasTkAgg(self.fig, master=top)
@@ -2807,9 +2865,7 @@ class PlotWindow:
         o = self.owner
         try:
             if o.fit and o.analysis:
-                draw(self.fig, o.fit, o.analysis, o.planet_name())
-                if getattr(o, "_stale", False):
-                    stale_banner(self.fig)   # 2.4.0 step 9d (#127)
+                draw(self.fig, o.fit, o.analysis, o.planet_name(), stale=getattr(o, "_stale", False))
             else:
                 self.fig.clear()
                 ax = self.fig.add_subplot(111)
@@ -2834,10 +2890,11 @@ class MultiCornerWindow:
     (transit_ui.CornerWindow): by default the shared shape (Rp/R*, a/R*, b) and each night's Tc; "Show all
     parameters" adds the baselines and limb darkening; ⚠ marks a parameter set by its allowed range."""
 
-    def __init__(self, app, result: dict, stem: str, parent=None):
+    def __init__(self, app, result: dict, stem: str, parent=None, is_stale=None):
         self.app = app
         self.result = result
         self.stem = stem
+        self.is_stale = is_stale or (lambda: False)   # 2.4.0 step 9d (Fable): the fit it shows went out of date
         win = Toplevel(parent or app)
         self.win = win
         name = (result.get("planet") or {}).get("name") or "transit"
@@ -2846,7 +2903,11 @@ class MultiCornerWindow:
         top.pack(fill=BOTH, expand=True)
         buttons = ttk.Frame(top, style="Card.TFrame")
         buttons.pack(fill=X, side="bottom", pady=(6, 0))
-        ttk.Button(buttons, text="Save PNG…", command=self.save).pack(side=LEFT)
+        self.save_button = ttk.Button(buttons, text="Save PNG…", command=self.save)
+        self.save_button.pack(side=LEFT)
+        self.stale_text = StringVar(value="")
+        ttk.Label(buttons, textvariable=self.stale_text, style="Card.TLabel", foreground="#8a5a00").pack(
+            side=LEFT, padx=(12, 0))
         self.show_all = BooleanVar(value=False)
         ttk.Checkbutton(buttons, text="Show all parameters (baselines, limb darkening)", variable=self.show_all,
                         command=self.redraw).pack(side=LEFT, padx=(12, 0))
@@ -2901,7 +2962,26 @@ class MultiCornerWindow:
         if self.body is not None:
             self.body.fit()
 
+    def alive(self) -> bool:
+        try:
+            return bool(self.win.winfo_exists())
+        except Exception:
+            return False
+
+    def refresh_state(self):
+        """2.4.0 step 9d (Fable): the joint fit behind this corner plot went out of date (the nights changed): say so
+        and grey Save PNG… (it would save the old fit's posterior); back again when the window matches the fit."""
+        stale = bool(self.is_stale())
+        self.stale_text.set("Out of date: the nights changed since this fit." if stale else "")
+        try:
+            self.save_button.state(["disabled"] if stale else ["!disabled"])
+        except Exception:
+            pass
+
     def save(self):
+        if self.is_stale():   # backstop: greyed while out of date
+            self.stale_text.set("Out of date: the nights changed since this fit. Fit nights first.")
+            return
         path = self.app.output_path(self.stem + "_corner.png", title="Save corner plot PNG", defaultextension=".png",
                                     filetypes=[("PNG", "*.png")], parent=self.win)
         if not path:
@@ -2916,7 +2996,7 @@ class MultiCornerWindow:
         self.app.saved_notice(path)
 
 
-def save_figure(fig, path: str, fit: dict, a: dict, name: str, version: str = "") -> None:
+def save_figure(fig, path: str, fit: dict, a: dict, name: str, version: str = "", stale: bool = False) -> None:
     """The plot at a fixed 13 × 6.5 in, 130 dpi, with a DTG stamp, whatever its size on screen."""
     old = fig.get_size_inches().copy()
     mark = eph_mark = None
@@ -2924,12 +3004,18 @@ def save_figure(fig, path: str, fit: dict, a: dict, name: str, version: str = ""
         # 2.4.0 step 9d (beta, Joanna): sized FIRST, then drawn, so the titles are fitted to the saved width (drawn
         # at the window's width and then shrunk, the O − C title ran into the light-curve title)
         fig.set_size_inches(13, 6.5, forward=False)
+        foot = _wrap_footer(ephemeris_used_line(a), 150)
+        n_lines = foot.count("\n") + 1
+        try:   # room at the bottom for the footer's lines (constrained layout does not count figure texts)
+            fig.get_layout_engine().set(rect=(0, 0.012 + 0.014 * n_lines, 1, 1 - (0.012 + 0.014 * n_lines)))
+        except Exception:
+            pass
         draw(fig, fit, a, name)
         mark = fig.text(0.995, 0.002, f"Created {core.dtg()} · SHOBS-P {version}", fontsize=6, color="#7a8a94",
                         ha="right", va="bottom")
         # 2.2.21 (#44): the ephemeris the O − C used, in the saved PNG too; 2.4.0 step 9d: never cut short (a long
         # source wraps onto a second line instead of ending in "…")
-        eph_mark = fig.text(0.005, 0.002, _wrap_footer(ephemeris_used_line(a), 150), fontsize=6, color="#7a8a94",
+        eph_mark = fig.text(0.005, 0.002, foot, fontsize=6, color="#7a8a94",
                             ha="left", va="bottom", linespacing=1.15)
         fig.savefig(path, dpi=130)
     finally:
@@ -2939,7 +3025,11 @@ def save_figure(fig, path: str, fit: dict, a: dict, name: str, version: str = ""
             eph_mark.remove()
         fig.set_size_inches(old, forward=False)
         try:
-            draw(fig, fit, a, name)   # back to the window's own size (titles refitted to it)
+            fig.get_layout_engine().set(rect=(0, 0, 1, 1))
+        except Exception:
+            pass
+        try:
+            draw(fig, fit, a, name, stale=stale)   # back to the window's own size (titles refitted to it)
         except Exception:
             pass
 
@@ -2950,15 +3040,15 @@ def stale_banner(fig) -> None:
     fig.suptitle("OUT OF DATE: the nights or fit options changed. Press Fit nights to update.", fontsize=10,
                  fontweight="bold", color="#8a5a00",
                  bbox=dict(boxstyle="round,pad=0.3", facecolor="#fff4d6", edgecolor="#c58a00", lw=1.0))
-    _fit_titles(fig)
 
 
-def _wrap_footer(text: str, width: int) -> str:
-    """2.4.0 step 9d: the saved plot's ephemeris line, wrapped (at most two lines) rather than cut with '…'."""
+def _wrap_footer(text: str, width: int, max_lines: int = 3) -> str:
+    """2.4.0 step 9d: the saved plot's ephemeris line, wrapped rather than cut with '…' (at most three lines of width
+    characters each; only a source longer than that is shortened, at the end of the last line)."""
     import textwrap
     lines = textwrap.wrap(text, width) or [""]
-    if len(lines) > 2:
-        lines = [lines[0], " ".join(lines[1:])]
+    if len(lines) > max_lines:
+        lines = lines[:max_lines - 1] + [_short(" ".join(lines[max_lines - 1:]), width)]
     return "\n".join(lines)
 
 

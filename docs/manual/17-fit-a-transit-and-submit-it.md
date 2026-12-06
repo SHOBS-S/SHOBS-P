@@ -869,11 +869,14 @@ comparison ephemerides: …"*. **Save plot PNG…** saves the plots, with the *"
 at the lower left (a long source runs onto a second line rather than being cut off).
 
 **After you change the nights** (**Leave out / put back**, **Remove**, a night added, the Transit fit page's night,
-the detrend choice or **A depth per filter**), the fit on screen no longer matches the table. From 2.4.0 the line
+the detrend choice, **A depth per filter**, a new fit on the Transit fit page while its night is included, or a
+lookup that changes the planet's period or shape), the fit on screen no longer matches the table. From 2.4.0 the line
 under the buttons says *"Out of date: the nights or fit options changed since this fit. Press Fit nights to update
 the results."*, the plots carry an *OUT OF DATE* banner across the top, and **Save timing CSV…**, **Save plot PNG…**
 and **Corner plot…** are grayed (the reason shows on hover) until **Fit nights** runs again, so old results are
-never saved by mistake. The old plots stay up for comparison. Changing back to exactly the fitted nights and options
+never saved by mistake (the plot pop-out's **Save plot PNG…** too, and an open corner plot window says *Out of
+date: the nights changed since this fit.* with its **Save PNG…** grayed). They are also grayed while a fit runs. The
+old plots stay up for comparison. Changing back to exactly the fitted nights and options
 makes the fit current again. A new ephemeris (input or alternative) is not a change of this kind: it only re-reads
 the same fit, so it never needs a new one.
 

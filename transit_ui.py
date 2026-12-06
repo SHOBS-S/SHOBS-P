@@ -2532,6 +2532,20 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                 self.app.log(text, keep_status=True)   # 2.2.21 review: keep the save line and upload offer
         result["_serial"] = next(_FIT_SERIAL)   # 2.2.17 review: names this fit for the numbered save set
         self.result = result
+        # 2.4.0 step 9d (Fable): an open Multi-night window that uses this page's night re-reads it (its fit goes out
+        # of date when the night changed)
+        mw = getattr(self, "_multinight", None)
+        if mw is not None:
+            try:
+                def _refresh(w=mw):
+                    try:
+                        if not getattr(w, "_closed", False) and w.win.winfo_exists():
+                            w.refresh_nights()
+                    except Exception:
+                        pass
+                self.app.after_idle(_refresh)
+            except Exception:
+                pass
         self._fit_signature = getattr(self, "_pending_signature", None)
         self._status_src = getattr(self, "_pending_status_src", None)   # 2.4.0 (#122): the frames this fit took
         self._fit_settings = getattr(self, "_pending_settings", None)   # 2.4.0 (#98)
