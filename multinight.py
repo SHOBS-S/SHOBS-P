@@ -120,12 +120,15 @@ NO_AIRMASS_STATUS = "no airmass in the file: baseline fitted against time"
 PER_FILTER_LABEL = "Depth and limb darkening per filter"
 FIT_NIGHTS_FIRST = "Fit the nights first (Fit nights)."
 # 2.4.0 step 9d (#127, beta, Joanna): the nights, detrending or depth-per-filter choice changed after the last fit
-STALE_FIT = "Out of date: the nights or fit options changed since this fit. Press Fit nights to update the results."
-STALE_SAVE = "The results are out of date (the nights or fit options changed): press Fit nights first."
+STALE_FIT = ("Out of date: the nights, the fit options or the planet's values changed since this fit. Press Fit nights "
+             "to update the results.")
+STALE_SAVE = "The results are out of date (the nights, fit options or planet's values changed): press Fit nights first."
 
 
-# planet keys the joint fit reads that a lookup can change (T0 is not one: it only places the O − C)
-_FIT_PLANET_KEYS = ("period", "k", "a_rs", "b", "t14", "teff", "logg", "feh", "inc", "ecc", "omega")
+# the planet keys the joint fit reads (joint_fit, transit_core.prepare_priors, lsq_fit's starting values, the limb-
+# darkening guess); T0 is not one (it only places the O − C and a starting guess). Fable 9d round 2: exactly these.
+_FIT_PLANET_KEYS = ("period", "k", "depth", "a_rs", "a_rs_err", "a_rs_derived", "b", "b_err", "b_assumed", "t14",
+                    "teff", "saved_priors")
 
 
 def _night_checksum(n: dict) -> tuple:
@@ -139,7 +142,8 @@ def _night_checksum(n: dict) -> tuple:
             a = np.asarray(v, dtype=float)
             if not a.size:
                 return None
-            return (round(float(a[0]), 9), round(float(a[-1]), 9), round(float(np.nansum(a)), 9))
+            a = np.nan_to_num(a.ravel(), nan=0.0, posinf=0.0, neginf=0.0)   # (Fable r2: NaN never equals itself)
+            return (round(float(a[0]), 9), round(float(a[-1]), 9), round(float(np.sum(a)), 9))
         except Exception:
             return None
     return (_f("t"), _f("flux"), _f("err"))
@@ -158,10 +162,13 @@ def fit_inputs_sig(nights: list, detrend_key, per_filter: bool, planet: dict | N
     pl = []
     for key in _FIT_PLANET_KEYS:
         v = (planet or {}).get(key)
+        if v is None or isinstance(v, bool):
+            pl.append((key, v))
+            continue
         try:
-            pl.append((key, None if v is None else round(float(v), 12)))
+            pl.append((key, round(float(v), 12)))
         except (TypeError, ValueError):
-            pl.append((key, str(v)))
+            pl.append((key, repr(sorted(v.items())) if isinstance(v, dict) else str(v)))
     return (tuple(use), str(detrend_key), bool(per_filter), tuple(pl))
 
 
@@ -2483,6 +2490,7 @@ class MultiNightWindow:
         except Exception:
             # 2.2.20 (review): nothing may leave the run lock or the busy bar stuck
             self._running = False
+            self._saves_state()
             self.busy.end(getattr(self, "_fit_tok", None))
             self.app._end_job()
             raise
@@ -2545,6 +2553,7 @@ class MultiNightWindow:
         self.app._end_job()
         if getattr(self, "_closed", False):
             return
+        self._saves_state()   # Fable r2: a canceled or failed refit gives the buttons back (the old fit stands)
         self.busy.end(getattr(self, "_fit_tok", None))
         if error is not None:
             if error[0] == "Canceled":
@@ -2734,6 +2743,12 @@ class MultiNightWindow:
                     b_.state(["!disabled"] if not self._save_why() else ["disabled"])
                 except Exception:
                     pass
+        for cw in list(getattr(self, "_corner_windows", [])):   # Fable r2: also after a cancel
+            try:
+                if cw.alive():
+                    cw.refresh_state()
+            except Exception:
+                pass
 
     def save_csv(self):
         if self._save_why():
@@ -3037,7 +3052,8 @@ def save_figure(fig, path: str, fit: dict, a: dict, name: str, version: str = ""
 def stale_banner(fig) -> None:
     """2.4.0 step 9d (#127): the old fit's plots stay up for comparison, marked out of date across the top."""
     # a suptitle, so the constrained layout makes room for it above the panel titles (never over them)
-    fig.suptitle("OUT OF DATE: the nights or fit options changed. Press Fit nights to update.", fontsize=10,
+    fig.suptitle("OUT OF DATE: the nights, fit options or planet's values changed. Press Fit nights to update.",
+                 fontsize=10,
                  fontweight="bold", color="#8a5a00",
                  bbox=dict(boxstyle="round,pad=0.3", facecolor="#fff4d6", edgecolor="#c58a00", lw=1.0))
 

@@ -210,6 +210,11 @@ class TestFilesAndPlot(unittest.TestCase):
         self.assertNotEqual(s3, mn.fit_inputs_sig(n, "auto", False, dict(pl, a_rs=7.6)))
         self.assertNotEqual(s3, mn.fit_inputs_sig(n, "auto", False, dict(pl, period=1.0001)))
         self.assertEqual(s3, mn.fit_inputs_sig(n, "auto", False, dict(pl, t0=6.0)), "T0 only places the O − C")
+        # Fable r2: values the fit never reads do not make it stale; ones it does (prior errors) do
+        self.assertEqual(s3, mn.fit_inputs_sig(n, "auto", False, dict(pl, logg=4.4, feh=0.1, inc=85.0)))
+        self.assertNotEqual(s3, mn.fit_inputs_sig(n, "auto", False, dict(pl, a_rs_err=0.2)))
+        n[0]["flux"] = np.array([np.nan, 1, 1, 1, 1.0])
+        self.assertEqual(mn.fit_inputs_sig(n, "auto", False), mn.fit_inputs_sig(n, "auto", False), "NaN-safe")
 
 
 @unittest.skipUnless(HAVE_TK, "needs Tk")

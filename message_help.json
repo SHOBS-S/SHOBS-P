@@ -3714,7 +3714,7 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "Out of date: the nights or fit options changed since this fit. Press Fit nights to update the results."
+    "Out of date: the nights, the fit options or the planet's values changed since this fit. Press Fit nights to update the results."
    ],
    "todo": "Press Fit nights. Or change back to the fitted nights and options."
   },
