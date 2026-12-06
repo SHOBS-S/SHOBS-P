@@ -329,7 +329,7 @@ class MultiNightExact(unittest.TestCase):
 
     def test_every_night_is_the_exact_model(self):
         """One shape for all nights, and one per filter (two groups, nights of unequal length): each night's model
-        in the likelihood is transit_core.occultation at that night's own times, to the last bit."""
+        in the likelihood is transit_core.occultation at that night's own times (to 1e-14: see below)."""
         for pf, fit in self.fits.items():
             prob = fit["problem"]
             self.assertEqual(len({d["group"] for d in prob.nights}), 2 if pf else 1)
@@ -341,12 +341,17 @@ class MultiNightExact(unittest.TestCase):
                     want = self._direct(prob, x, j)
                     got = prob.night_model(x, j, shape=shape, transit_only=True)
                     self.assertEqual(got.shape, d["t"].shape)
-                    np.testing.assert_array_equal(got, want)
-                    np.testing.assert_array_equal(prob.night_model(x, j, transit_only=True, exact=True), want)
-                    np.testing.assert_array_equal(prob.night_model(x, j), want * prob.baseline(x, j))
+                    # 2.4.0 (Fable P2-5 made the chain longer): to the last bit or one ulp. The group's nights are
+                    # one NumPy call, and NumPy's SIMD loops can round a value 1 ulp apart from a call on the night
+                    # alone (3e-16 on 9 of 90 points), so "the same model" is checked to 1e-14
+                    np.testing.assert_allclose(got, want, rtol=1e-14, atol=1e-15)
+                    np.testing.assert_allclose(prob.night_model(x, j, transit_only=True, exact=True), want,
+                                               rtol=1e-14, atol=1e-15)
+                    np.testing.assert_allclose(prob.night_model(x, j), want * prob.baseline(x, j), rtol=1e-14,
+                                               atol=1e-15)
                     other = d["t"][::3] + 1e-4
-                    np.testing.assert_array_equal(prob.night_model(x, j, t=other, transit_only=True),
-                                                  self._direct(prob, x, j, other))
+                    np.testing.assert_allclose(prob.night_model(x, j, t=other, transit_only=True),
+                                               self._direct(prob, x, j, other), rtol=1e-14, atol=1e-15)
 
     def test_likelihood_is_built_on_the_exact_model(self):
         for fit in self.fits.values():

@@ -76,6 +76,10 @@ on the Star ID."*
 - **The ephemeris.** SHOBS-P compares every published ephemeris for the planet and keeps the one with the smallest
   predicted uncertainty for tonight. The source line names it, for example *"most precise of 4 published
   ephemerides, ±3 min now"* (*"under 1 min now"* for a very precise one). This is the ephemeris your O − C is measured against later.
+  From 2.4.0 the line also says the T0's time system: *"T0 in BJD_TDB"*; *"T0's time standard not stated in the
+  Archive; taken as BJD_TDB"* (the Archive says only "BJD", as for most entries); or *"T0 published in UTC; 69.2 s
+  added for BJD_TDB"* for an older paper's HJD or BJD_UTC. A T0 in another system (TCB) is not used. Before 2.4.0 a
+  UTC T0 was taken as BJD_TDB, which put O − C about 1.1 min late.
 - **A star with several planets.** If you type a star (or the Star ID is a star) with more than one known planet,
   a window asks *"… has N known planets. Which one did you observe?"*. Click the planet. Planets that do not
   transit are marked **(does not transit)**. **Cancel** stops the lookup.
@@ -113,7 +117,7 @@ appear under the source line:
 - **ExoClock priority**, from ExoClock's planet list (downloaded once a day), for example *"ExoClock: HIGH priority
   (2 recent observations)"*. The priority is ALERT, HIGH, MEDIUM or LOW; ALERT and HIGH planets need timings most.
   If your telescope (**Telescope aperture (mm)** in the Optics box) is smaller than ExoClock asks for, the line adds
-  *"(needs ≥ 5″ telescope)"*. A planet ExoClock does not follow says *"Not on ExoClock's list"*. Click the line to
+  *"(needs ≥ 127 mm (5 in) telescope)"*. A planet ExoClock does not follow says *"Not on ExoClock's list"*. Click the line to
   open the planet's ExoClock page.
 
 When a service does not answer, SHOBS-P uses its last answer and says so, for example *"(from cache, fetched 12 Oct

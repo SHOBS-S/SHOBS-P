@@ -76,7 +76,12 @@ camera pixels per measured pixel)`.
 > so they are uploaded with your data. Round them in the Site box before saving if you
 > prefer not to publish your exact location; a few kilometers makes no difference to the BJD times.
 
-SHOBS-P adds to the NOTES line, automatically, anything a reader should know:
+SHOBS-P adds to the NOTES line, automatically, anything a reader should know. From 2.4.0 the most important items
+come first (the verdict and any caution, the flip time, times left in JD_UTC, the O − C, what the ERR column holds),
+and the long diagnostics (the reduction settings and gain, the two error terms, the robustness check, the time-curve
+depth) are in the settings file saved beside the report, with one pointer in NOTES: `SHOBS-P: settings and gain, the
+two error terms are in the settings file saved beside this report`. On a flip night with everything on, the one
+NOTES line had grown past 2,000 characters. The items:
 
 - the verdict, when it is not "detected" (for example `SHOBS-P verdict INCONCLUSIVE: …`),
 - "timing usable, depth unreliable", with the reason,
@@ -93,7 +98,7 @@ SHOBS-P adds to the NOTES line, automatically, anything a reader should know:
   or `SHOBS-P: meridian flip at BJD_TDB …; Flip step not needed: …, no step in this fit`. A later refit of the report
   (by SHOBS-P or another program) then uses the same flip time. `#DETREND_PARAMETERS` does not name the step: it
   lists data columns only (see "The detrend columns" above), and the step is in the NOTES,
-- one line of reduction settings, starting `SHOBS-P settings:` (aperture, comps, check, frames left out, trimmed
+- (before 2.4.0) one line of reduction settings, starting `SHOBS-P settings:` (aperture, comps, check, frames left out, trimmed
   frames, detrending, gain, calibration, and, for stacked points, `points are stacks of 40 frames (effective exposure
   30 s)`). The gain part says which gain was used: `Gain 0.255 e-/ADU (header EGAIN)`, `Gain measured from the
   night's sky, 39.3 e- per image unit` (2.4.0), `Gain as the sky measured it with this camera before, 0.26 e-/ADU,
@@ -103,7 +108,7 @@ SHOBS-P adds to the NOTES line, automatically, anything a reader should know:
   the red noise (raw reduced chi-square 1.31, red-noise beta 1.08)`, or `… not scaled …` when the scale is 1 (error
   bars are never scaled down). The ExoFOP package's `…_lightcurve.csv` says the same of its `rel_flux_err` in a `#`
   line under the Created line,
-- with a comp check, the result with both error terms (2.4.0): `SHOBS-P: depth 1.84 +/- 0.05 (stat) +/- 0.04 (comps)
+- (in the settings file from 2.4.0) with a comp check, the result with both error terms: `SHOBS-P: depth 1.84 +/- 0.05 (stat) +/- 0.04 (comps)
   %; Tc +/- 0.52 (stat) +/- 0.31 (comps) min (all comps 1.84 %; without each 1.80-1.88 %)`. The `#RESULTS` line keeps
   the statistical error alone,
 - a parameter limited by its prior range (chapter 17, "The corner plot").
@@ -218,7 +223,8 @@ ExoClock (exoclock.space) collects transit times to keep planets' ephemerides up
   spaces (as ExoClock spells it) and the UTC date of the first frame. A few header lines start with `#` (planet,
   time format, filter, exposure, observer code, number of frames). Then one line per frame with three columns: the
   time in **JD_UTC** at **mid-exposure**, the relative flux (divided by its median, not detrended; ExoClock fits its
-  own baseline) and its measurement error (ExoClock scales the errors itself). Only the frames the fit used are in
+  own baseline; from 2.4.0 a meridian-flip step the fit kept is taken out of the points after the flip, and a header
+  line says so) and its measurement error (ExoClock scales the errors itself). Only the frames the fit used are in
   it, as in the AAVSO report; flagged frames you put back with **Fit with flagged** are left out too.
 - `ExoClock_info.txt` (always this name, since each folder holds its own): what to pick on ExoClock's upload form for that file: **Planet** (for example `TOI-2046b`),
   **Time format** `JD_UTC`, **Time stamp** `Mid-exposure`, **Flux format** `Flux`, **Filter** (a color camera's `TG`
@@ -275,8 +281,12 @@ To open a report:
 1. On the Transit fit page, click **Open AAVSO exoplanet report (EXOTIC)…** and choose the `.txt` file.
 2. The old plot clears and the page says *"Report loaded. Set the detrend and press Fit transit …"* (a report without
    an ephemeris first has one looked up). Press **Fit transit**. A brown banner above the plot says what is being fitted, for
-   example *"Fitting EXOTIC report: WASP-12 b, 05-OCT-2026, 210 points from AAVSO_WASP-12b.txt. Your … photometry
+   example *"Fitting an EXOTIC 4.3.2 report: WASP-12 b, 05-OCT-2026, 210 points from AAVSO_WASP-12b.txt. Your … photometry
    is kept; choose its night above (or Close report) to go back."*
+   A report SHOBS-P wrote is refitted as its fit was made (from 2.4.0): with its own priors from `#PRIORS` (a/R*,
+   b and the limb darkening) and its measured errors (ERR divided by the S its NOTES give), so the refit can
+   reproduce the reported numbers; the page's note says so. Before, b was left free, the limb darkening came from a
+   default star, and the scaled errors were scaled again.
 3. When the fit is done, the table has a fourth column with the report's own values (headed with its software, for
    example **EXOTIC 4.3.2 report**), and the plot shows the report's model as a pink dashed line.
 
@@ -298,7 +308,7 @@ Things to know:
   report's times are JD_UTC: SHOBS-P is looking up its star's position to convert them to BJD_TDB…"* and then *"…
   SHOBS-P converted them to BJD_TDB at the position of its star, looked up from the planet (NASA Exoplanet
   Archive)."* **Fit transit** pressed meanwhile waits for it. Only when that lookup finds nothing are the times kept
-  as JD_UTC, and a warning says Tc may be off by up to 8 minutes, with no usable O − C; enter the star on the Input
+  as JD_UTC, and a warning says Tc may be off by up to about 9½ minutes, with no usable O − C; enter the star on the Input
   page and open the report again.
 - **What is not available.** **Comp health…**, **Use comps…**, **Refit with flagged frames** and the comp check
   need your own photometry, so they are off for a report.

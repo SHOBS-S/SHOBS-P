@@ -33,6 +33,8 @@ import transit_core as tc
 MIN_POINTS = 20
 OUTLIER_SIGMA = 3.0
 DEFAULT_STEPS = 1500
+MCMC_STEPS_PER_PARAM = 150   # 2.4.0 (Fable P2-5): the joint MCMC runs at least this many steps per free parameter
+MCMC_TAU_FACTOR = 50         # ... and says so when the chain is shorter than this many autocorrelation times
 
 
 def norm_name(name) -> str:
@@ -59,6 +61,8 @@ def to_bjd_tdb(t, date_type: str, radec=None, lat=None, lon=None):
     if not dt or dt.startswith("BJD"):
         return t, ""
     if dt.startswith("HJD"):
+        # Fable P2-12: 69.184 s is TT − UTC since 2017; before then it was 1–5 s less (fewer leap seconds), inside
+        # the "few seconds" the note gives
         return t + 69.184 / 86400.0, "HJD_UTC moved to BJD_TDB (+69.184 s; good to a few seconds)"
     if dt.startswith("JD"):
         if radec is None:
@@ -91,17 +95,25 @@ def _finish_night(n: dict) -> dict:
     err = np.asarray(n["err"], dtype=float)
     am = n.get("airmass")
     am = np.asarray(am, dtype=float) if am is not None else None
+    raw = n.get("err_raw")
+    raw = np.asarray(raw, dtype=float) if raw is not None and len(raw) == len(err) else None
     ok = np.isfinite(t) & np.isfinite(flux) & np.isfinite(err) & (err > 0)
+    if raw is not None:
+        ok &= np.isfinite(raw) & (raw > 0)
     t, flux, err = t[ok], flux[ok], err[ok]
+    raw = raw[ok] if raw is not None else None
     am = am[ok] if am is not None and len(am) == len(ok) else None
     if am is not None and not (np.isfinite(am).all() and np.ptp(am) > 1e-4):
         am = None
     order = np.argsort(t)
-    n.update(t=t[order], flux=flux[order], err=err[order], airmass=am[order] if am is not None else None)
+    n.update(t=t[order], flux=flux[order], err=err[order], airmass=am[order] if am is not None else None,
+             err_raw=raw[order] if raw is not None else None)
     if len(t):
         med = float(np.median(n["flux"]))
         if med > 0:
             n["flux"], n["err"] = n["flux"] / med, n["err"] / med
+            if n["err_raw"] is not None:
+                n["err_raw"] = n["err_raw"] / med
     n.setdefault("notes", [])
     # 2.2.20 (#45): no "info" note for a missing airmass any more: check_nights says it (⚠) when the other nights
     # have airmass, since only then does it change the fit.
@@ -228,9 +240,15 @@ def load_report(path: str, radec=None) -> dict:
         rplanet["t0"] = rplanet["t0"] + shift      # review (#18): the report's own T0 moves with its times
     single = rep["results"].get("Tc")
     flip = tc.report_flip_time(h)
+    # 2.4.0 (Fable P2-1): a SHOBS-P report's ERR is the measured error x S (its NOTES say S); step 1's detrend and
+    # flip-step choices are made on the measured errors, as the Transit fit page made them
+    err_raw = None
+    S = tc.report_error_scale(h)
+    if S:
+        err_raw = np.asarray(rep["err"], dtype=float) / S
     night = {"kind": "report", "path": path, "source": os.path.basename(path), "planet": h.get("EXOPLANET_NAME", ""),
              "host": h.get("STAR_NAME", ""), "filter": h.get("FILTER", "") or "CV", "obsdate": h.get("OBSDATE", ""),
-             "software": h.get("SOFTWARE", ""), "t": t, "flux": rep["flux"], "err": rep["err"],
+             "software": h.get("SOFTWARE", ""), "t": t, "flux": rep["flux"], "err": rep["err"], "err_raw": err_raw,
              "airmass": rep["airmass"], "t_flip": (flip + shift) if flip is not None else None,
              "single_tc": ((single[0] + shift, single[1]) if single and single[0] is not None else None),
              "time_note": note, "report_planet": rplanet, "notes": []}
@@ -264,7 +282,10 @@ def load_fit_csv(path: str, radec=None) -> dict:
     # 2.2.20 (#45): CSVs from 2.2.20 on carry airmass and the flip segment (older ones: neither)
     i_am = low.index("airmass") if "airmass" in low else None
     i_seg = low.index("segment") if "segment" in low else None
+    # 2.4.0 (Fable P2-1): the measured errors (rel_flux_err_raw, 2.3.x on) for step 1's choices
+    i_raw = low.index("rel_flux_err_raw") if "rel_flux_err_raw" in low else None
     t, f, e, a, after = [], [], [], [], []
+    raw_e = []
     for row in rows:
         if i_flag is not None and len(row) > i_flag and "trimmed" in row[i_flag]:
             continue
@@ -272,6 +293,8 @@ def load_fit_csv(path: str, radec=None) -> dict:
         if None in vals:
             continue
         t.append(vals[0]); f.append(vals[1]); e.append(vals[2])
+        rv = _float(row[i_raw]) if i_raw is not None and len(row) > i_raw else None
+        raw_e.append(rv if rv is not None else np.nan)
         av = _float(row[i_am]) if i_am is not None and len(row) > i_am else None
         a.append(av if av is not None else np.nan)
         after.append(i_seg is not None and len(row) > i_seg and row[i_seg].strip().lower() == "after flip")
@@ -306,8 +329,23 @@ def load_fit_csv(path: str, radec=None) -> dict:
         planet = planet or m.group("planet")
         filt = filt if filt and filt != "unknown" else m.group("filter")
         date = m.group("date").upper()
+    err_raw = None
+    if i_raw is not None and np.isfinite(raw_e).all():
+        err_raw = np.asarray(raw_e, dtype=float)
+    else:
+        for c in comments:
+            m_s = re.search(r"rel_flux_err_raw x S \(S = [^=]*= ([0-9.]+)", c)
+            if m_s:
+                try:
+                    S = float(m_s.group(1))
+                    if S > 0:
+                        err_raw = np.asarray(e, dtype=float) / S
+                except ValueError:
+                    pass
+                break
     night = {"kind": "csv", "path": path, "source": os.path.basename(path), "planet": planet, "host": "",
              "filter": filt or "", "obsdate": date, "software": "SHOBS-P", "t": t_new, "flux": f, "err": e,
+             "err_raw": err_raw,
              "airmass": am, "t_flip": t_flip, "single_tc": single, "single_from": "the CSV" if single else "",
              "time_note": note, "notes": []}
     if verdict == "none":
@@ -337,6 +375,7 @@ def night_from_result(result: dict, meta: dict | None = None, label: str = "curr
              "host": (r.get("planet") or {}).get("host", ""), "filter": meta.get("filter") or "",
              "obsdate": meta.get("obsdate", ""), "software": "SHOBS-P", "t": np.asarray(r["t"], dtype=float),
              "flux": np.asarray(r["flux"], dtype=float), "err": np.asarray(r.get("err_scaled", r["err"]), dtype=float),
+             "err_raw": np.asarray(r["err"], dtype=float),   # Fable P2-1: the measured errors, for step 1's choices
              # 2.3.0 (#8): the flip time also when the night's BIC test left the step out (the joint fit tests it again)
              "airmass": am, "t_flip": flip.get("t_flip") or (r.get("flip_test") or {}).get("t_flip"),
              "single_tc": tuple(r["summary"]["tc"]) if "tc" in (r.get("summary") or {}) else None, "time_note": "",
@@ -376,10 +415,16 @@ def check_nights(nights: list, planet_name: str, eph: dict | None = None, detren
             n["status"], n["use"] = ("bad", f"✖ only {len(n['t'])} points (needs {MIN_POINTS})"), False
             continue
         lo, hi = float(n["t"].min()), float(n["t"].max())
-        dup = next((k for k in kept if not (hi < k["t"].min() or lo > k["t"].max())), None)
+        # 2.4.0 (Fable P2-9): overlapping in time is the same night only when it is the same data (the same file,
+        # or the same points: a fit CSV and the report of one fit, a series night and its own file); a second
+        # observer's or a second filter's data of the same transit is fitted too, each with its own Tc
+        over = [k for k in kept if not (hi < k["t"].min() or lo > k["t"].max())]
+        dup = next((k for k in over if same_data(n, k)), None)
         if dup is not None:
             n["status"], n["use"] = ("off", f"same night as {dup['source']}, left out"), False
             continue
+        n["same_transit"] = (f"the same transit as {over[0]['source']} (other data: another observer or filter); "
+                             "both are fitted, each with its own Tc") if over else ""
         if eph and eph.get("t0") and eph.get("period"):
             chk = tc.transit_window_check(lo, hi, {"t0": eph["t0"], "t0_err": eph.get("t0_err"),
                                                    "period": eph["period"], "period_err": eph.get("period_err"),
@@ -392,10 +437,12 @@ def check_nights(nights: list, planet_name: str, eph: dict | None = None, detren
             n["status"], n["use"] = ("off", f"— left out: {why} (Leave out / put back includes it)" if why else
                                      "— left out by you"), False
             continue
-        if any(lvl == "info" for lvl, _t in n.get("notes", [])) or n.get("time_note"):
+        if any(lvl == "info" for lvl, _t in n.get("notes", [])) or n.get("time_note") or n.get("same_transit"):
             # 2.3.6 (#79 smaller bugs): brackets, so a night with a time note keeps its info notes too
             n["status"] = ("ok", "✔ ready (" + "; ".join(([n["time_note"]] if n.get("time_note") else [])
-                                                         + [t for lvl, t in n.get("notes", []) if lvl == "info"]) + ")")
+                                                         + [t for lvl, t in n.get("notes", []) if lvl == "info"]
+                                                         + ([n["same_transit"]] if n.get("same_transit") else []))
+                           + ")")
         kept.append(n)
     # review (#18): the filter most of the nights in use have (left-out nights do not count)
     # 2.2.20: a night whose filter is not known (an older fit CSV) neither votes nor counts as another filter
@@ -408,6 +455,22 @@ def check_nights(nights: list, planet_name: str, eph: dict | None = None, detren
             n["status"] = ("ok", _ready_with(n["status"][1], words))
     for n in mixed_airmass(kept, detrend_airmass):
         n["status"] = ("ok", _ready_with(n["status"][1], NO_AIRMASS_STATUS))
+
+
+def same_data(a: dict, b: dict) -> bool:
+    """2.4.0 (Fable P2-9): two nights hold the same data: the same file, or 90 % of the smaller one's points at the
+    other's times (within a quarter of the cadence). Overlap in time alone no longer counts as the same night."""
+    if a.get("path") and a.get("path") == b.get("path"):
+        return True
+    ta, tb = np.asarray(a.get("t"), dtype=float), np.asarray(b.get("t"), dtype=float)
+    if not len(ta) or not len(tb):
+        return False
+    if len(ta) > len(tb):
+        ta, tb = tb, ta   # the smaller set (a fit CSV without its trimmed rows) is matched into the other
+    cad = [float(np.median(np.diff(np.sort(x)))) for x in (ta, tb) if len(x) > 2]
+    tol = max(2.0 / 86400.0, 0.25 * min(cad)) if cad else 2.0 / 86400.0   # mid-exposure conventions differ a little
+    near = np.min(np.abs(ta[:, None] - tb[None, :]), axis=1) <= tol
+    return float(near.mean()) >= 0.9
 
 
 def _ready_with(status: str, words: str) -> str:
@@ -697,12 +760,12 @@ def joint_fit(nights: list, planet: dict, detrend_airmass: bool = True, detrend_
         am = n["airmass"] if n.get("airmass") is not None else np.full(len(n["t"]), np.nan)
         try:
             if detrend == tc.DETREND_AUTO:
-                s = tc.lsq_fit(n["t"], n["flux"], n["err"], am, planet, after_flip=after, detrend_auto=True)
+                s = tc.lsq_fit(n["t"], n["flux"], choice_err(n), am, planet, after_flip=after, detrend_auto=True)
             elif detrend is not None:
                 fa, ft, fq = night_detrend_flags(n, detrend)
-                s = tc.lsq_fit(n["t"], n["flux"], n["err"], am, planet, fa, ft, after_flip=after, detrend_curve=fq)
+                s = tc.lsq_fit(n["t"], n["flux"], choice_err(n), am, planet, fa, ft, after_flip=after, detrend_curve=fq)
             else:
-                s = tc.lsq_fit(n["t"], n["flux"], n["err"], am, planet, detrend_airmass, detrend_time,
+                s = tc.lsq_fit(n["t"], n["flux"], choice_err(n), am, planet, detrend_airmass, detrend_time,
                                after_flip=after)
         except RuntimeError:
             raise
@@ -717,7 +780,10 @@ def joint_fit(nights: list, planet: dict, detrend_airmass: bool = True, detrend_
             progress("prep", i + 1, len(use))
     # 2.3.0 (#8): each night's flip step is kept in the joint fit only when that night's own BIC test kept it (the
     # single-night rule, transit_core.flip_step_test); the nights handed in are not changed.
-    use = [dict(n, flip_step=bool((s.get("flip_test") or {}).get("kept"))) if s.get("flip_test") else n
+    # 2.4.0 (Fable P2-10): a night whose step test could not be made has no step (the single-night rule), never an
+    # untested one
+    use = [dict(n, flip_step=bool((s.get("flip_test") or {}).get("kept"))) if s.get("flip_test")
+           else dict(n, flip_step=False) if s.get("flip_gate_error") else n
            for n, s in zip(use, singles)]
     ks = [s["p"]["k"] for s in singles]
     start = {"a_rs": float(np.median([s["p"]["a_rs"] for s in singles])),
@@ -779,10 +845,21 @@ def joint_fit(nights: list, planet: dict, detrend_airmass: bool = True, detrend_
         + "; β " + ", ".join(f"{b:.2f}" for b in betas) + ")")
     x = _least_squares(prob, x)
     # 4. MCMC.
+    # 2.4.0 (Fable P2-5): the chain grows with the number of free parameters (at least MCMC_STEPS_PER_PARAM each):
+    # an 8-night fit (29 parameters) at 1,500 steps had R-hat 1.2 and error bars ~10 % low
+    asked = int(mcmc_steps)
+    mcmc_steps = max(asked, MCMC_STEPS_PER_PARAM * len(prob.free))
     n_burn = max(500, mcmc_steps // 3)
-    say(f"  MCMC: {max(2 * len(prob.free) + 2, 20)} walkers, {n_burn} burn-in + {mcmc_steps} steps…")
+    say(f"  MCMC: {max(2 * len(prob.free) + 2, 20)} walkers, {n_burn} burn-in + {mcmc_steps} steps…"
+        + (f" (raised from {asked:,}: at least {MCMC_STEPS_PER_PARAM} per free parameter, {len(prob.free)} here)"
+           if mcmc_steps > asked else ""))
     chain = tc.run_mcmc(prob, x, n_walkers=20, n_burn=n_burn, n_steps=mcmc_steps, seed=seed, progress=progress,
                         cancel=cancel)
+    tau = float(chain.get("tau", float("nan")))
+    mcmc_info = {"asked": asked, "steps": mcmc_steps, "tau": tau,
+                 "short": bool(math.isfinite(tau) and mcmc_steps < MCMC_TAU_FACTOR * tau)}
+    if math.isfinite(tau):
+        say(f"  MCMC autocorrelation time about {tau:.0f} steps ({mcmc_steps / tau:.0f} per chain)")
     flat = chain["flat"]
     summ = {}
     for i, nm in enumerate(prob.free):
@@ -837,7 +914,7 @@ def joint_fit(nights: list, planet: dict, detrend_airmass: bool = True, detrend_
             "detrend": ([nm for nm in ("airmass", "time", "time2") if any(nm in o["detrend"] for o in out_nights)]
                         if detrend is not None else
                         [nm for nm, on in (("airmass", detrend_airmass), ("time", detrend_time)) if on]),
-            "detrend_mode": detrend, "per_filter": per_filter}
+            "detrend_mode": detrend, "per_filter": per_filter, "mcmc": mcmc_info}
 
 
 def page_airmass_default(page) -> bool:
@@ -854,6 +931,14 @@ def page_airmass_default(page) -> bool:
         return True
 
 
+def choice_err(n: dict) -> np.ndarray:
+    """2.4.0 (Fable P2-1): the errors a night's own detrend and flip-step choices (BIC) are made on: the measured
+    errors when the night carries them (a SHOBS-P fit CSV, report or the page's night hand in errors already x S, and
+    the BIC on those inflated errors chose otherwise on 11 of 40 test nights), else its errors."""
+    raw = n.get("err_raw")
+    return raw if raw is not None and len(raw) == len(n["err"]) else n["err"]
+
+
 def quick_single_tc(n: dict, planet: dict, detrend_airmass: bool = True, detrend_time: bool = False,
                     detrend: str | None = None) -> tuple:
     """2.2.20 (#45): (Tc, sigma) of one night alone by least squares (transit_core.lsq_fit: Jacobian errors after the
@@ -862,12 +947,12 @@ def quick_single_tc(n: dict, planet: dict, detrend_airmass: bool = True, detrend
     after = (n["t"] >= n["t_flip"]) if n.get("t_flip") is not None else None
     am = n["airmass"] if n.get("airmass") is not None else np.full(len(n["t"]), np.nan)
     if detrend == tc.DETREND_AUTO:      # 2.4.0 fit-in F4: the window's detrend choice, as joint_fit's step 1
-        s = tc.lsq_fit(n["t"], n["flux"], n["err"], am, planet, after_flip=after, detrend_auto=True)
+        s = tc.lsq_fit(n["t"], n["flux"], choice_err(n), am, planet, after_flip=after, detrend_auto=True)
     elif detrend is not None:
         fa, ft, fq = night_detrend_flags(n, detrend)
-        s = tc.lsq_fit(n["t"], n["flux"], n["err"], am, planet, fa, ft, after_flip=after, detrend_curve=fq)
+        s = tc.lsq_fit(n["t"], n["flux"], choice_err(n), am, planet, fa, ft, after_flip=after, detrend_curve=fq)
     else:
-        s = tc.lsq_fit(n["t"], n["flux"], n["err"], am, planet, detrend_airmass, detrend_time, after_flip=after)
+        s = tc.lsq_fit(n["t"], n["flux"], choice_err(n), am, planet, detrend_airmass, detrend_time, after_flip=after)
     e = float(s["err"].get("tc", float("nan")))
     if not math.isfinite(e) or e <= 0:
         raise ValueError("no finite Tc error")
@@ -1211,7 +1296,8 @@ def lin_line(lin: dict) -> str:
 
 
 def write_timing_csv(path: str, fit: dict, a: dict, meta: dict | None = None) -> int:
-    """Per-epoch timings with the ephemerides in the header (ExoClock-ready: BJD_TDB mid-times with 1-sigma errors).
+    """Per-epoch timings with the ephemerides in the header (BJD_TDB mid-times with 1-sigma errors; not ExoClock's
+    upload file, which takes light curves: Fable P2-14).
     First line '# Created <DTG> by SHOBS-P' as every SHOBS-P CSV. Returns the number of rows."""
     meta = meta or {}
     pl = fit.get("planet") or {}
@@ -1503,15 +1589,24 @@ def _bin(x, y, width):
 
 
 # ---- The window (Transit fit page → Multi-night…) ---------------------------------------------------------------
-from tkinter import BOTH, END, LEFT, RIGHT, W, X, BooleanVar, StringVar, Text, Toplevel, filedialog, messagebox, ttk  # noqa: E402
-
+# 2.4.0 (Fable P2, seen in passing): the fit helper process (fit_process) runs joint_fit from this module but never
+# opens a window, so it does not load Tk, the Transit page or the Tk canvas for it (SHOBS_FIT_HELPER is set there).
+_IN_FIT_HELPER = os.environ.get("SHOBS_FIT_HELPER") == "1"
 import transit_posterior as tpost  # noqa: E402
-import transit_ui as tui  # noqa: E402
-from busy_bar import BusyBar  # noqa: E402   2.2.20: the one delay indicator
+if not _IN_FIT_HELPER:
+    from tkinter import BOTH, END, LEFT, RIGHT, W, X, BooleanVar, StringVar, Text, Toplevel, filedialog, messagebox, ttk  # noqa: E402,E501
+    import transit_ui as tui  # noqa: E402
+    from busy_bar import BusyBar  # noqa: E402   2.2.20: the one delay indicator
+else:   # pragma: no cover (helper process only)
+    BOTH = END = LEFT = RIGHT = W = X = BooleanVar = StringVar = Text = Toplevel = filedialog = messagebox = ttk = None
+    tui = BusyBar = None
 
 try:
-    from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
     from matplotlib.figure import Figure
+    if _IN_FIT_HELPER:
+        FigureCanvasTkAgg = None
+    else:
+        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 except ImportError:      # pragma: no cover
     FigureCanvasTkAgg = None
     Figure = None
@@ -1627,6 +1722,66 @@ def night_from_points(obs: list, radec, lat: float, lon: float, scint=None, plan
     return _finish_night(night)
 
 
+def fit_csv_cut_times(path: str, radec=None) -> np.ndarray:
+    """2.4.0 (Fable P2-7): the BJD_TDB times of a fit CSV's rows the Transit fit page left out (flag "trimmed …":
+    trimmed spans, single-point outliers), so a series night can leave out the same points."""
+    times, tcol = [], None
+    with open(path, encoding="utf-8-sig", errors="replace", newline="") as fh:
+        head = None
+        for row in csv.reader(fh):
+            if not row or row[0].lstrip().startswith("#") or not any(c.strip() for c in row):
+                continue
+            if head is None:
+                head = [c.strip().lower() for c in row]
+                tcol = row[0].strip().upper()
+                if "flag" not in head:
+                    return np.array([])
+                i_flag = head.index("flag")
+                continue
+            if len(row) > i_flag and "trimmed" in row[i_flag]:
+                v = _float(row[0])
+                if v is not None:
+                    times.append(v)
+    if not times:
+        return np.array([])
+    t = np.asarray(times, dtype=float)
+    if tcol in ("JD_UTC", "HJD_UTC") and radec is not None:
+        try:
+            t, _note = to_bjd_tdb(t, tcol, radec)
+        except Exception:
+            pass
+    return np.asarray(t, dtype=float)
+
+
+def apply_page_cuts(n: dict, spans=(), times=(), source: str = "") -> dict:
+    """2.4.0 (Fable P2-7): a series night without the points the Transit fit page left out of that night's fit
+    (trim spans [(from, to)] and single times, BJD_TDB; a time matches a point within 2 s), with a note saying so.
+    The joint fit used to put them back silently while the Single-night Tc came from the trimmed fit."""
+    t = np.asarray(n.get("t"), dtype=float)
+    if not len(t) or (not spans and not len(times)):
+        return n
+    keep = np.ones(t.shape, dtype=bool)
+    for lo, hi in spans or ():
+        keep &= ~((t >= float(lo)) & (t <= float(hi)))
+    tt = np.asarray(times, dtype=float)
+    if tt.size:
+        keep &= ~(np.min(np.abs(t[:, None] - tt[None, :]), axis=1) <= 2.0 / 86400.0)
+    cut = int((~keep).sum())
+    if not cut:
+        return n
+    out = dict(n)
+    for k in ("t", "flux", "err", "err_raw", "airmass"):
+        v = out.get(k)
+        if v is not None and len(v) == len(t):
+            out[k] = np.asarray(v)[keep]
+    out = _finish_night(out)
+    out["notes"] = list(out.get("notes") or []) + [
+        ("info", f"{cut} point{'s' if cut != 1 else ''} left out as on the Transit fit page (trim or outlier"
+                 + (f", from {source}" if source else "") + ")")]
+    out["page_cut"] = cut
+    return out
+
+
 def nights_from_series(app) -> tuple:
     """2.2.21 (#44): (nights, messages) for every night of the open Transits series. Each night comes from the
     series' own points (one reduction: same comps and apertures). Its Single-night Tc comes from the fit CSV (or
@@ -1670,6 +1825,24 @@ def nights_from_series(app) -> tuple:
         try:
             n = night_from_points(pts, radec, lat, lon, scint, planet, f"series: night of {label}")
             n["series_night"] = key
+            # 2.4.0 (Fable P2-7): the Transit fit page's trims and left-out points for this night: the page's own
+            # when it shows this night now, else the rows its saved fit CSV marks as trimmed
+            page = getattr(app, "transit_page", None)
+            try:
+                on_page = (page is not None and getattr(page, "report", None) is None
+                           and page.night.get() == key)
+            except Exception:
+                on_page = False
+            if on_page and (getattr(page, "_trims", None) or getattr(page, "_left_out", None)):
+                n = apply_page_cuts(n, list(page._trims or []),
+                                    [rec["t"] for rec in (page._left_out or []) if rec.get("t") is not None],
+                                    "the page now")
+            elif FIT_CSV_KEY in present:
+                try:
+                    n = apply_page_cuts(n, (), fit_csv_cut_times(present[FIT_CSV_KEY], radec),
+                                        os.path.basename(present[FIT_CSV_KEY]))
+                except Exception:
+                    pass
             for kind in (FIT_CSV_KEY, "exoplanet"):   # the single-night fit's Tc, for the Single-night Tc column
                 if kind in present:
                     try:
@@ -1713,7 +1886,7 @@ def _eph_from_planet(p: dict | None) -> dict | None:
 
 class MultiNightWindow:
     """Several nights of one planet: joint fit, timing per epoch, O − C against the input, a typed and the nights'
-    own ephemeris, plots and an ExoClock-ready timing CSV."""
+    own ephemeris, plots and a timing CSV (mid-times; not ExoClock's upload file)."""
 
     def __init__(self, app, page):
         self.app = app
@@ -3174,6 +3347,15 @@ def summary_lines(fit: dict, a: dict, looked_up: str | None = None) -> list:
             bits.append(f"joint Tc {d:+.0f} s from the single-night fit")
         if bits:
             notes.append(("info", f"{n['label']}: " + "; ".join(bits)))
+    mc = fit.get("mcmc") or {}
+    if mc.get("short"):
+        # 2.4.0 (Fable P2-5): a chain short for its autocorrelation time gives error bars that wobble
+        notes.insert(0, ("info", f"MCMC: {mc['steps']:,} steps, about {mc['steps'] / mc['tau']:.0f} times its "
+                                 f"autocorrelation time ({mc['tau']:.0f} steps; {MCMC_TAU_FACTOR} or more is steady): "
+                                 "the error bars may come out up to ~10 % low. Choose Thorough and fit again."))
+    elif mc.get("steps", 0) > mc.get("asked", 0):
+        notes.insert(0, ("info", f"MCMC: {mc['steps']:,} steps, not {mc['asked']:,}: at least "
+                                 f"{MCMC_STEPS_PER_PARAM} per free parameter, so the chain settles with many nights."))
     if notes:
         out.append(("head", "Nights"))
         out += notes

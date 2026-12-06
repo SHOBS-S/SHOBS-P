@@ -142,8 +142,11 @@ The notes beside the table add detail. The ones you will see most with a weak re
   information: a central transit, with b read as an upper limit.
 - **"Leaving out C2 makes the transit … deeper (…σ)…"**: one comparison star moves the result. Check it in
   **Comp health…** (the link in the note opens it).
-- **"The comp choice moves … by more than its statistical error (…). Treat the comp spread below as a systematic
-  error, or try other comps."**
+- **"The comp choice moves … by more than its statistical error (…). Check the comps (Use comps… on the Output page)
+  before reporting; the spread below is a diagnostic, not an error bar."** No single comp stands out (or, with two
+  comps, the two refits mirror each other), yet the result depends on which comps are used. Open **Comp health…**
+  and **Use comps…** and try another set; if the result settles, report that one. The spread shown beside the
+  result (the *(stat) ± (comps)* figure) says how much the comp choice moves it; it is not added to the error bar.
 
 ### Error-bar notes (χ²ν)
 

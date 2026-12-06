@@ -202,7 +202,7 @@ Under the verdict a single line sums up the noise, for example:
 
 The table under the plot has one row per quantity: **Tc (BJD_TDB)**, **O − C (min)**, **Rp/R\***, **Depth (%)**,
 **a/R\***, **Impact parameter b**, **Inclination (°)**, **Duration T14 (h)**, the limb-darkening coefficients, the
-**Airmass slope**, the flip step on a night with a meridian flip (see "A meridian flip in the night"), and the noise
+**Airmass slope** (with **Time slope (per day)** and **Time curve (per day²)** when those are fitted), the flip step on a night with a meridian flip (see "A meridian flip in the night"), and the noise
 figures. Its columns are:
 
 - **SHOBS-P (MCMC)**: the result, value ± uncertainty. This is what goes in the report.
@@ -552,8 +552,10 @@ clear that trim, the point is fitted again; if it is still an outlier it is name
 again. A left-out point is recorded in the
 report's NOTES (`SHOBS-P: left out of the fit as single-point outlier (the user's choice): …`), in the settings file
 (**Single points left out of the fit as outliers**) and in the fit CSV, as a row flagged `trimmed outlier`. The
-Multi-night window leaves that row out when it loads the fit CSV; nights it takes straight from the series are not
-changed by anything done on this page (as with a trim).
+Multi-night window leaves that row out when it loads the fit CSV. From 2.4.0 a night it takes straight from the
+series leaves out the same points too (trims and single points): the page's own when the page shows that night,
+else the rows its saved fit CSV marks `trimmed`. The night's status then says *"N points left out as on the Transit
+fit page (trim or outlier, from …)"*. Before, the joint fit put them back without a word.
 
 > **Caution:** Trim to remove bad data, not to make a result look better. Never trim the ingress, egress or the
 > bottom of the transit because they disagree with the model.
@@ -668,7 +670,10 @@ recent observations it has, and whether it asks for a bigger telescope than your
    `ExoClock_TOI-2046b_20261027_JABA_SHOBS-P`. In it are two files:
    - `ExoClock_<planet>_<YYYYMMDD>.txt`, for example `ExoClock_TOI-2046b_20261027.txt` (the planet without spaces,
      and the UTC date of the first frame). This is the file you upload. It has three columns: the time in JD_UTC at
-     mid-exposure, the relative flux (not detrended), and its error. Only the frames the fit used are in it.
+     mid-exposure, the relative flux (not detrended), and its error. Only the frames the fit used are in it. When
+     the fit kept a meridian-flip step, the step is taken out of the points after the flip (from 2.4.0; ExoClock's
+     own fit follows a smooth trend only), and a header line and `ExoClock_info.txt` say so: *"Meridian flip at
+     BJD_TDB …; the fitted step −14.4 ppt was taken out of the 40 points after it"*.
    - `ExoClock_info.txt`: what to pick on ExoClock's upload form for that file.
 
    A second save of the same night makes a new folder ending in `_2`; nothing is overwritten. (Before 2.4.0 the two
@@ -750,7 +755,10 @@ A Variables-mode series never offers **Fit the series' nights…**.
    the Transit fit page joins them when **Include the Transit fit page's night** is ticked. (It is unticked when
    the series' nights are loaded, since that night is one of them.)
 2. Check the list. The **Status** column says **✔ ready** for each usable night. A night of another planet or the same
-   night twice is left out with the reason in plain words (nothing is wrong; it just does not belong in this fit). A
+   night twice is left out with the reason in plain words (nothing is wrong; it just does not belong in this fit).
+   *The same night twice* means the same data (the same file, or the same frames, as a night's fit CSV and its report).
+   From 2.4.0 another observer's data of the same transit, or the same night in another filter, is fitted too, each
+   with its own Tc: its status reads *"✔ ready (the same transit as …; both are fitted, each with its own Tc)"*. A
    night with fewer than 20 points, or no transit predicted during the data, is left out with **✖** and the reason. A
    night in another filter than most, or one whose file has no airmass, is still **✔ ready**, with the fact in
    brackets (see *Nights in more than one filter* and *Nights with no airmass* below). **Leave out / put
@@ -769,7 +777,10 @@ A Variables-mode series never offers **Fit the series' nights…**.
    **Detrend** has the page's choices (from 2.4.0): **Auto (BIC)** (the default), **none**, **airmass**, **time
    slope**, **time curve (quadratic)**, **airmass + time slope** and **airmass + time curve (quadratic)**. With
    **Auto**, each night gets the baseline its own fit picks by the lowest BIC, exactly as the Transit fit page
-   picks it for that night alone, so one night can have airmass and the next a time curve. The time curve
+   picks it for that night alone, so one night can have airmass and the next a time curve. (From 2.4.0 this choice,
+   and the flip-step test, are made on each night's measured errors. A fit CSV, a SHOBS-P report and the page's night
+   hand in errors already scaled by their own fit; the choice made on those could differ from the page's.) A night
+   whose flip-step test could not be made gets no step, as on the page. The time curve
    (quadratic) is the most a night can get. Any other choice is used for every night. The Log and the Summary
    name each night's baseline, for example *"12-OCT-2026: baseline airmass (Auto: next airmass + time slope ΔBIC
    +4.3)"*. Before 2.4.0 the window had two boxes (airmass, time slope) that applied to all nights and no time
@@ -783,6 +794,14 @@ A Variables-mode series never offers **Fit the series' nights…**.
    The window's own busy bar, at the lower left, says what the fit is doing, for example *"Fitting 4 nights… MCMC
    burn-in 300 of 500"*. When it is done, the line under the fit options says *"✔ Done: 4 nights, MCMC acceptance
    0.31."*
+
+   **MCMC length (2.4.0).** A joint fit has many more free parameters than one night (each night has its own Tc and
+   baseline), and a chain that is short for them gives error bars that wobble. So the window runs at least 150 steps
+   per free parameter, whatever the menu says: 8 nights (about 29 parameters) run about 4,350 steps on **Quick**, and
+   the Summary says *"MCMC: 4,350 steps, not 1,500: at least 150 per free parameter …"*. After the fit SHOBS-P
+   measures how far apart the chain's samples must be to be independent (its autocorrelation time). When the chain is
+   under 50 times that, the Summary says *"MCMC: … steps, about … times its autocorrelation time (…): the error bars
+   may come out up to ~10 % low. Choose Thorough and fit again."*
 
 ### Nights with no airmass
 
@@ -863,7 +882,9 @@ The Summary also has one line, *"Ephemeris used: T0 … ± … BJD_TDB, P … ±
 input ephemeris the O − C was measured against.
 
 **Save timing CSV…** writes one row per epoch (mid-time in BJD_TDB with its error, the three O − C, the flag) with
-the ephemerides and their sources in its header lines, ready for ExoClock. Nights from a series add a line *"# Nights
+the ephemerides and their sources in its header lines: a table of mid-times to keep or share (BJD_TDB with
+1σ errors). It is not ExoClock's upload file: ExoClock takes light curves, one night at a time, from **Save for
+ExoClock…** on the Transit fit page. Nights from a series add a line *"# Nights
 from the series TOI-2046b.cvseries"*; a night left out of the ephemerides adds *"# Left out of the updated and
 comparison ephemerides: …"*. **Save plot PNG…** saves the plots, with the *"Ephemeris used: …"* line in small print
 at the lower left (a long source runs onto a second line rather than being cut off).

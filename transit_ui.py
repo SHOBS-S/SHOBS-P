@@ -169,7 +169,7 @@ JD_UTC_WHAT_TO_DO = ("Enter the star on the Input page (Look up, or type RA/Dec)
 JD_UTC_LOOKING = ("The report's times are JD_UTC: SHOBS-P is looking up its star's position to convert them to "
                   "BJD_TDB…")
 JD_UTC_NOT_CONVERTED = ("⚠ The report's times are JD_UTC, not BJD_TDB, and the star's position is not known: Tc is in "
-                        "JD_UTC, up to ±8 min from BJD_TDB, with no usable O − C. " + JD_UTC_WHAT_TO_DO)
+                        "JD_UTC, up to about 9½ min from BJD_TDB, with no usable O − C. " + JD_UTC_WHAT_TO_DO)
 
 
 # 2.4.0 fit-in F4 (m812): a report in a time system SHOBS-P does not convert (it converts HJD_UTC and JD_UTC)
@@ -1246,8 +1246,13 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                 else "press Fit transit when the current job ends")
         writer = report_software(h) or "the report"
         self.draw(placeholder=f"{name}, {self._report_date()}, {len(rep['t'])} points from {writer}: {what}")
+        extra = ""
+        if tc.report_error_scale(h) or (rep.get("planet") or {}).get("saved_priors"):
+            # 2.4.0 (Fable P2-2): say how a SHOBS-P report is refitted
+            extra = (" A SHOBS-P report is refitted with its own priors (b, a/R*, limb darkening) and its measured "
+                     "errors (ERR ÷ the S in its NOTES), so the refit can reproduce the reported numbers.")
         self._notes_text([("info", "Report loaded. Set the detrend and press Fit transit: SHOBS-P refits its light "
-                                   f"curve and lists the report's own results ({writer}) beside SHOBS-P's.")])
+                                   f"curve and lists the report's own results ({writer}) beside SHOBS-P's." + extra)])
         if need_pos:
             rep["time_note"] = JD_UTC_LOOKING
             self._show_source()
@@ -1392,7 +1397,13 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                 source = "the report's largest gap, marked as the flip by the user"
             if t_flip is not None:
                 self._data_extra.update(after_flip=t >= t_flip, flip_source=source)
-            return t, np.asarray(r["flux"]), np.asarray(r["err"]), am, meta
+            err = np.asarray(r["err"], dtype=float)
+            S = tc.report_error_scale(h)
+            if S:
+                # 2.4.0 (Fable P2-2): a SHOBS-P report's ERR is the measured error x S (its NOTES); the refit starts
+                # from the measured errors, so S and beta are not applied twice
+                err = err / S
+            return t, np.asarray(r["flux"]), err, am, meta
         night = self.night.get()
         obs = [o for o in app._usable() if o.night == night]
         if len(obs) < 20:
@@ -3339,7 +3350,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             return
         t = np.asarray(rep["t"], dtype=float)
         if dt.startswith("HJD"):
-            rep["t"] = t + 69.184 / 86400.0
+            rep["t"] = t + 69.184 / 86400.0   # TT − UTC since 2017 (1–5 s less before; Fable P2-12)
             _shift_report_times(rep, t)   # round 2: the report's own Tc and ephemeris move with the points
             rep["time_note"] = ("The report's times are HJD_UTC; SHOBS-P moved them to BJD_TDB (+69.184 s; good to a "
                                 "few seconds).")
@@ -3607,7 +3618,8 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
     def _time_map_for(self, t):
         """(BJD_TDB sorted, BJD_TDB − JD_UTC there, exact) for the clock times of the trim. Photometry: from each
         frame's JD and BJD. A report has BJD only: BJD − JD from the target's position when known (a few seconds),
-        else TDB − UTC alone (local times then good to about ±8 minutes)."""
+        else TDB − UTC alone (local times then good to about ±9½ minutes: BJD_TDB − JD_UTC runs from about −7 to
+        +9½ min)."""
         t = np.asarray(t, dtype=float)
         ok = np.isfinite(t)
         jd = (self._data_extra or {}).get("jd") if self.report is None else None
@@ -3731,7 +3743,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         where = "; ".join(f"{s_['clock']} local time{' (' + s_['utc'] + ')' if s_['utc'] else ''} (BJD_TDB {s_['first']:.5f}–{s_['last']:.5f}, {s_['n']} point"
                           f"{'s' if s_['n'] != 1 else ''})" for s_ in spans)
         n = int(cut.sum())
-        approx = "" if exact else " Local times are approximate (±8 min: the report's star position is not known)."
+        approx = "" if exact else " Local times are approximate (up to about 9½ min: the report's star position is not known)."
         fl_text = (f" ({n_flagged} {flag_label}-flagged frame{'s' if n_flagged != 1 else ''} there are left out too)"
                    if n_flagged else "")
         text = (f"Trimmed: {where}{fl_text}. These {n} points are left out of the fit, the verdict, the rms, the comp "
@@ -4030,68 +4042,60 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         def ascii_(text):
             return (text.replace("Δ", "d").replace("±", "+/-").replace("σ", "sigma").replace("°", " deg")
                     .replace("−", "-").replace("×", "x").replace("²", "^2").replace("–", "-").replace("→", "->"))
-        # 2.2.13: flagged frames put back, and the flip step (its time in a form a later fit can read back).
+        # 2.4.0 (Fable P2-15): the NOTES items are gathered with a rank and written most important first (the
+        # verdict, the flip time report_flip_time reads back, O − C, the error scale Multi-night reads back); the long
+        # diagnostics (robustness check, the two error terms, the time-curve depth, settings and gain) go to the
+        # settings file written beside the report, with one pointer here. A flip night with everything on had
+        # grown one #NOTES line past 2,000 characters.
+        items = []
+
+        def add(rank, text):
+            if text:
+                items.append((rank, len(items), text))
+        moved = []
         wf = (self.result or {}).get("with_flagged")
         if wf:
-            note = (f"SHOBS-P: fit INCLUDES {wf['n']} frames flagged {wf['label']} (error bars x{wf['factor']:g})")
-            meta["notes"] = (meta.get("notes", "") + " | " if meta.get("notes") else "") + note
+            add(4, f"SHOBS-P: fit INCLUDES {wf['n']} frames flagged {wf['label']} (error bars x{wf['factor']:g})")
         own = self._own_time_system()
         if own and self.result is not None:
             # 2.2.17 review: never a silent mis-time: the times stayed JD_UTC (m812: or another system, named).
-            meta["notes"] = ((meta.get("notes", "") + " | " if meta.get("notes") else "")
-                             + (f"SHOBS-P: times are {own} from the source report (not converted"
-                                + ("; star position unknown)" if own == "JD_UTC" else ")")))
+            add(1, f"SHOBS-P: times are {own} from the source report (not converted"
+                   + ("; star position unknown)" if own == "JD_UTC" else ")"))
         trim = (self.result or {}).get("trim")
         if trim:
-            # 2.2.17 (item 5): the trimmed span(s), ASCII, in the report's NOTES.
-            meta["notes"] = (meta.get("notes", "") + " | " if meta.get("notes") else "") + ascii_(trim["report_note"])
+            add(4, ascii_(trim["report_note"]))   # 2.2.17 (item 5): the trimmed span(s)
         left = (self.result or {}).get("left_out")
-        if left:   # 2.4.0 fit-in F3 (#117): points left out as single-point outliers, in the report's NOTES
-            meta["notes"] = (meta.get("notes", "") + " | " if meta.get("notes") else "") + ascii_(left["report_note"])
+        if left:   # 2.4.0 fit-in F3 (#117): points left out as single-point outliers
+            add(4, ascii_(left["report_note"]))
         o = tc.oc_summary(self.result or {})
         if o is not None and state != "none" and not own:
-            # 2.2.19 (#29): Tc against the ephemeris prediction, in the report's NOTES (ASCII).
-            meta["notes"] = ((meta.get("notes", "") + " | " if meta.get("notes") else "") + "SHOBS-P "
-                             + tc.oc_text(o, ascii_only=True))
-        cnote = tc.curve_depth_note(self.result or {}, ascii_only=True)   # 2.4.0 (John 19 Nov)
-        if cnote:
-            meta["notes"] = (meta.get("notes", "") + " | " if meta.get("notes") else "") + ascii_("SHOBS-P: " + cnote)
-        dnote = tc.detrend_report_note(self.result or {})   # 2.4.0 (#103)
-        if dnote:
-            meta["notes"] = (meta.get("notes", "") + " | " if meta.get("notes") else "") + ascii_(dnote)
+            add(2, "SHOBS-P " + tc.oc_text(o, ascii_only=True))   # 2.2.19 (#29): Tc against the prediction
+        if tc.curve_depth_note(self.result or {}, ascii_only=True):
+            moved.append("time-curve depth")   # 2.4.0 (John 19 Nov): in the settings file (Fit input detrend note)
+        add(5, ascii_(tc.detrend_report_note(self.result or {})))   # 2.4.0 (#103)
         enote = tc.err_scaled_note(self.result or {})
-        if enote:   # 2.4.0 fit-in F4 (nit): the report's ERR column is the scaled error; say so
-            meta["notes"] = (meta.get("notes", "") + " | " if meta.get("notes") else "") + ascii_("SHOBS-P: " + enote)
-        two = tc.two_term_text(self.result or {}, ascii_only=True)
-        if two:   # 2.4.0 fit-in F4 (#35, m755 m793): both error terms and the reference, in the report's NOTES
-            ref = tc.comp_reference_text((self.result or {}).get("comp_loo"), ascii_only=True)
-            meta["notes"] = ((meta.get("notes", "") + " | " if meta.get("notes") else "")
-                             + ascii_("SHOBS-P: " + two + (f" ({ref})" if ref else "")))
-        rob = (self.result or {}).get("robust")
-        if rob:   # 2.4.0 step 6b (#35): the robustness check, when it was run on this fit
-            meta["notes"] = ((meta.get("notes", "") + " | " if meta.get("notes") else "")
-                             + ascii_("SHOBS-P " + tc.robustness_text(rob, ascii_only=True)))
-        fnote = tc.flip_report_note(self.result or {})
-        if fnote:
-            meta["notes"] = (meta.get("notes", "") + " | " if meta.get("notes") else "") + ascii_(fnote)
-        snote = self.settings_note(meta, self.result or {})   # 2.2.19 (#39, #40): settings and gain, compact
-        if snote:
-            meta["notes"] = (meta.get("notes", "") + " | " if meta.get("notes") else "") + ascii_(snote)
+        if enote:   # 2.4.0 fit-in F4 (nit): the report's ERR column is the scaled error; Multi-night reads S back
+            add(3, ascii_("SHOBS-P: " + enote))
+        if tc.two_term_text(self.result or {}, ascii_only=True):
+            moved.append("the two error terms")   # 2.4.0 fit-in F4 (#35): in the settings file
+        if (self.result or {}).get("robust"):
+            moved.append("the robustness check")   # 2.4.0 step 6b (#35): in the settings file
+        add(1, ascii_(tc.flip_report_note(self.result or {})))
+        if self.settings_note(meta, self.result or {}):
+            moved.append("settings and gain")   # 2.2.19 (#39, #40): in the settings file
         for bf in [f for f in (self.result or {}).get("bound_flags") or [] if f.get("level", "warn") == "warn"]:
-            # 2.2.19 (#31): a parameter pinned by its allowed range is said in the report too (not b against 0).
-            meta["notes"] = (meta.get("notes", "") + " | " if meta.get("notes") else "") + ascii_("SHOBS-P: " + bf["text"])
+            add(5, ascii_("SHOBS-P: " + bf["text"]))   # 2.2.19 (#31): a parameter pinned by its allowed range
         if state == "detected" and v and v.get("size_caution"):   # 2.4.0 (#70)
-            meta["notes"] = ((meta.get("notes", "") + " | " if meta.get("notes") else "")
-                             + ascii_("SHOBS-P: detected; size caution: " + v["size_caution"]))
+            add(0, ascii_("SHOBS-P: detected; size caution: " + v["size_caution"]))
         if state == "detected" and v and v.get("depth_unreliable"):
-            note = ascii_("SHOBS-P: timing usable, depth unreliable: " + v["depth_unreliable"])
-            meta["notes"] = (meta.get("notes", "") + " | " if meta.get("notes") else "") + note
+            add(0, ascii_("SHOBS-P: timing usable, depth unreliable: " + v["depth_unreliable"]))
         if state != "detected":
             label = "INCONCLUSIVE" if state == "inconclusive" else "NO TRANSIT MEASURED"
-            note = f"SHOBS-P verdict {label}: " + v["reason"].replace("\n", " ")
-            # AAVSO report headers are plain text: keep them ASCII.
-            note = ascii_(note)
-            meta["notes"] = (meta.get("notes", "") + " | " if meta.get("notes") else "") + note
+            add(0, ascii_(f"SHOBS-P verdict {label}: " + v["reason"].replace("\n", " ")))
+        if moved:
+            add(9, "SHOBS-P: " + ", ".join(moved) + " are in the settings file saved beside this report")
+        parts = ([meta["notes"]] if meta.get("notes") else []) + [t for _r, _i, t in sorted(items)]
+        meta["notes"] = " | ".join(parts)
         return meta
 
     def save_png(self):

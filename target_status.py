@@ -283,7 +283,8 @@ def exoclock_text(entry: dict | None, feed_read: bool, aperture_mm=None, cache_n
     need = _f(entry.get("min_telescope_inches"))
     ap = _f(aperture_mm)
     if need and ap and ap / 25.4 < need - 1e-6:
-        words += f" (needs ≥ {_inches(need)}″ telescope)"
+        # 2.4.0 (Fable P2-14): ExoClock gives inches; the aperture box is in mm, and ″ is the arcsecond sign
+        words += f" (needs ≥ {need * 25.4:.0f} mm ({_inches(need)} in) telescope)"
     return "ExoClock: " + words + note
 
 

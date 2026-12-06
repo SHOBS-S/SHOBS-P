@@ -3813,7 +3813,7 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "The report's times are JD_UTC, not BJD_TDB, and the star's position is not known: Tc is in JD_UTC, up to ±8 min from BJD_TDB, with no usable O − C. Enter the star on the Input page (Look up, or type RA/Dec) and open the report again to have them converted."
+    "The report's times are JD_UTC, not BJD_TDB, and the star's position is not known: Tc is in JD_UTC, up to about 9½ min from BJD_TDB, with no usable O − C. Enter the star on the Input page (Look up, or type RA/Dec) and open the report again to have them converted."
    ],
    "todo": "Enter the star on the Input page and open the report again."
   },
@@ -4030,6 +4030,34 @@
     "Check the time system of every night first (BJD_TDB, and the ephemeris in BJD_TDB too): against the input ephemeris (…) the nights are late by +6.2 ± 0.8 min (fit errors only), more than that ephemeris's own uncertainty (±1.1 min at these epochs). A real period change needs many more epochs to show."
    ],
    "todo": "Check each night's time system and the PC clock of those nights, then the ephemeris's. If all are right, keep observing: a period change needs many more epochs."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "MCMC: 4,350 steps, not 1,500: at least 150 per free parameter, so the chain settles with many nights."
+   ],
+   "todo": "Nothing. The fit takes longer."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "MCMC: … steps, about … times its autocorrelation time (… steps; 50 or more is steady): the error bars may come out up to ~10 % low. Choose Thorough and fit again."
+   ],
+   "todo": "Choose Thorough and press Fit nights again."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "ready (the same transit as …; both are fitted, each with its own Tc)"
+   ],
+   "todo": "Nothing. Same night as …, left out now means the same data loaded twice."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "ready (N points left out as on the Transit fit page (trim or outlier, from …))"
+   ],
+   "todo": "Nothing. To use them, clear the trim on the Transit fit page (and save its fit CSV again)."
   },
   {
    "section": "Output, Transits mode",

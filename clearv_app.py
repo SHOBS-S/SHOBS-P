@@ -1043,12 +1043,15 @@ def exoclock_upload_text(jd_utc, flux, err, planet: str, meta: dict) -> str:
     head = [f"# ExoClock upload file written by SHOBS-P {meta.get('version', '')}",
             f"# Planet: {exoclock_planet(planet)}",
             "# Time format: JD_UTC (geocentric), Time stamp: Mid-exposure",
-            "# Flux format: Flux (relative flux, not detrended)",
+            "# Flux format: Flux (relative flux, not detrended"
+            + ("; the meridian-flip step taken out)" if meta.get("flip_line") else ")"),
             f"# Filter: {exoclock_filter(meta.get('filter', ''))}",
             f"# Exposure time (s): {meta.get('exposure', '')}",
             f"# Observer code: {meta.get('obscode', '')}",
-            f"# Frames: {len(jd)}",
-            "# Columns: JD_UTC rel_flux rel_flux_err"]
+            f"# Frames: {len(jd)}"]
+    if meta.get("flip_line"):   # 2.4.0 (Fable P2-8)
+        head.append(f"# {meta['flip_line']}")
+    head.append("# Columns: JD_UTC rel_flux rel_flux_err")
     rows = [f"{a:.6f} {b:.6f} {c:.6f}" for a, b, c in zip(jd, f, e)]
     return core.ascii_safe("\n".join(head + rows) + "\n")
 
@@ -1065,8 +1068,11 @@ def exoclock_info_text(planet: str, meta: dict, upload_name: str) -> str:
              "Flux format: Flux",
              f"Filter: {exoclock_filter(meta.get('filter', ''))}",
              f"Exposure time (seconds): {meta.get('exposure', '') or 'see your FITS headers (EXPTIME)'}",
-             "",
-             f"Upload page: {EXOCLOCK_UPLOAD_URL} (log in first)."]
+             ""]
+    if meta.get("flip_line"):   # 2.4.0 (Fable P2-8): what was done to the light curve
+        lines += [meta["flip_line"] + ", so ExoClock's fit (a smooth trend only) sees one baseline. Say so in the "
+                  "upload form's comments if there is room.", ""]
+    lines.append(f"Upload page: {EXOCLOCK_UPLOAD_URL} (log in first).")
     return core.ascii_safe("\n".join(lines) + "\n")
 
 
@@ -5374,6 +5380,25 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         err = np.asarray(r.get("err") if r.get("err") is not None else r.get("err_scaled"), float)
         flux = np.asarray(r["flux"], float)
         jd = np.asarray(jd, float)
+        # 2.4.0 (Fable P2-8): a meridian-flip step the fit kept is taken out of the after-flip points (ExoClock's own
+        # fit models a smooth trend only), and the file and ExoClock_info.txt say so
+        flip = r.get("flip") or {}
+        flip_line = ""
+        if flip.get("step") and flip.get("t_flip") is not None and np.shape(r.get("t")) == np.shape(flux):
+            st = float(flip["step"][0])
+            if math.isfinite(st) and abs(st) > 0:
+                after = np.asarray(r["t"], float) >= float(flip["t_flip"])
+                flux = np.where(after, flux / (1.0 + st), flux)
+                err = np.where(after, err / (1.0 + st), err)
+                try:
+                    t_utc = float(np.nanmin(jd[after])) if after.any() else float("nan")
+                except Exception:
+                    t_utc = float("nan")
+                flip_line = (f"Meridian flip at BJD_TDB {float(flip['t_flip']):.5f}"
+                             + (f" (first frame after it JD_UTC {t_utc:.5f})" if math.isfinite(t_utc) else "")
+                             + f"; the fitted step {st * 1000:+.1f} ppt was taken out of the {int(after.sum())} "
+                             "points after it")
+        meta = dict(meta, flip_line=flip_line)
         fl = r.get("flagged")
         if fl is not None and np.shape(fl) == np.shape(jd) and np.any(fl):
             keep = ~np.asarray(fl, bool)

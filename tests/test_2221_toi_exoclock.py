@@ -160,7 +160,7 @@ class TestExoClock(CacheDir):
         self.assertEqual(ts.exoclock_text(None, False), "")   # never "not on the list" when the feed was not read
         # aperture below the smallest telescope ExoClock asks for (356 mm = 14"; 100 mm = 3.9")
         self.assertEqual(ts.exoclock_text(FEED["WASP-12b"], True, aperture_mm=100),
-                         "ExoClock: LOW priority (31 recent observations) (needs ≥ 5″ telescope)")
+                         "ExoClock: LOW priority (31 recent observations) (needs ≥ 127 mm (5 in) telescope)")
         self.assertNotIn("needs", ts.exoclock_text(FEED["WASP-12b"], True, aperture_mm=356))
 
     def test_feed_downloaded_once_a_day(self):

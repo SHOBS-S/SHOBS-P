@@ -275,7 +275,14 @@ def call(func, *args, cancel=None, **kwargs):
         return here()
     callbacks = {k: v for k, v in kwargs.items() if callable(v)}
     plain = {k: v for k, v in kwargs.items() if k not in callbacks}
-    job = (where[0], where[1], args, plain, sorted(callbacks), cancel is not None)
+    # 2.4.0 (Fable P2-4): the site's time zone goes with each job (module state the helper does not otherwise have),
+    # so local times in a fit's notes are the site's, not the computer's
+    try:
+        import site_time as _st
+        zone = str(getattr(_st, "_NAME", "") or "")
+    except Exception:
+        zone = ""
+    job = (where[0], where[1], args, plain, sorted(callbacks), cancel is not None, zone)
     try:
         pickle.dumps(("job",) + job, protocol=pickle.HIGHEST_PROTOCOL)   # review nit: before any helper is taken
     except Exception as exc:
@@ -434,6 +441,7 @@ def _child_main() -> int:
         except Exception:
             jobs.put(("quit",))         # the window's process went away
 
+    os.environ["SHOBS_FIT_HELPER"] = "1"   # Fable P2 (passing): modules skip their window-only imports (multinight)
     try:
         # loaded now, before anything waits on the pipe (card 1), so the first fit does not wait for them either
         import numpy  # noqa: F401
@@ -447,7 +455,18 @@ def _child_main() -> int:
         msg = jobs.get()
         if msg[0] != "job":
             return 0
-        _k, mod, name, args, kwargs, cb_names, has_cancel, ev = msg
+        if len(msg) >= 9:
+            _k, mod, name, args, kwargs, cb_names, has_cancel, zone, ev = msg[:9]
+        else:   # a job without a zone (as sent before 2.4.0's Fable P2-4)
+            _k, mod, name, args, kwargs, cb_names, has_cancel, ev = msg
+            zone = None
+        if zone is not None:
+            try:   # 2.4.0 (Fable P2-4): the window's site zone for this job
+                import site_time
+                if zone != site_time._NAME:
+                    site_time.set_zone(zone)
+            except Exception:
+                pass
         kw = dict(kwargs)
         for cb in cb_names:
             # (review nit: keyword arguments too; a callback's return value is always None here)

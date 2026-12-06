@@ -440,7 +440,7 @@ class TransitProblem:
         for name, (mean, sigma) in self.priors.items():
             if name in self.free and sigma and sigma > 0:
                 pri.append((p[name] - mean) / sigma)
-        if self.ld_prior is not None and "q1" in self.free:
+        if self.ld_prior is not None and ("q1" in self.free or "q2" in self.free):   # Fable P2-11: as log_prior
             u1, u2 = kipping_to_u(p["q1"], p["q2"])
             m1, m2, s = self.ld_prior
             pri += [(u1 - m1) / s, (u2 - m2) / s]
@@ -701,7 +701,34 @@ def run_mcmc(problem: TransitProblem, x0, n_walkers: int = 0, n_burn: int = 1000
                 progress("step", step + 1 - n_burn, n_steps)
     flat = chain.reshape(-1, ndim)
     return {"flat": flat, "acceptance": accepted / float(n_steps * n_walkers), "walkers": n_walkers,
-            "steps": n_steps, "burn": n_burn}
+            "steps": n_steps, "burn": n_burn, "tau": autocorr_time(chain)}
+
+
+def autocorr_time(chain: np.ndarray, c: float = 5.0) -> float:
+    """2.4.0 (Fable P2-5): the chain's integrated autocorrelation time in steps (the largest over the free
+    parameters): the walker-averaged autocorrelation function of each parameter, summed up to Sokal's automatic
+    window (the first M with M >= c x tau), as emcee does. A chain shorter than about 50 tau has few independent
+    samples, so its error bars wobble (an 8-night joint fit at 1,500 steps came out ~10 % low). NaN when the chain
+    is too short to tell."""
+    chain = np.asarray(chain, dtype=float)
+    if chain.ndim != 3 or chain.shape[0] < 20:
+        return float("nan")
+    n = chain.shape[0]
+    taus = []
+    size = 1 << (2 * n - 1).bit_length()
+    for k in range(chain.shape[2]):
+        x = chain[:, :, k] - chain[:, :, k].mean(axis=0)
+        if not np.all(np.isfinite(x)) or float(np.max(np.abs(x))) == 0.0:
+            continue
+        f = np.fft.rfft(x, n=size, axis=0)
+        acf = np.fft.irfft(f * np.conjugate(f), axis=0)[:n]
+        acf = acf / np.where(acf[0] > 0, acf[0], 1.0)
+        rho = acf.mean(axis=1)
+        tau_m = 2.0 * np.cumsum(rho) - 1.0
+        m = np.arange(len(tau_m))
+        win = np.argmax(m >= c * tau_m) if np.any(m >= c * tau_m) else len(tau_m) - 1
+        taus.append(float(tau_m[win]))
+    return float(max(taus)) if taus else float("nan")
 
 
 def summarize(problem: TransitProblem, flat: np.ndarray) -> dict:
@@ -3251,7 +3278,11 @@ def lookup_nea(name: str) -> dict:
     if best is not None:
         period, period_err, t0, t0_err = best["period"], best["period_err"], best["t0"], best["t0_err"]
         refs[0] = best["reference"] or refs[0]
-        eph_note = ephemeris_note(best["n"], best["sigma_min"])
+        if not best.get("composite"):
+            eph_note = ephemeris_note(best["n"], best["sigma_min"])
+        tsw = time_system_words(best.get("time_system", ""))
+        if tsw:
+            eph_note += f"; {tsw}"   # Fable P2-6: the T0's time system, in the ephemeris source
     # 2.4.0 (#70): every published Rp/R* (the range a fit's depth is judged against) and the listed depths (shown)
     k_pub, depths_listed = published_rp_cached(pl_name)
     planet = {
@@ -3447,17 +3478,54 @@ def _predicted_sigma_days(period, period_err, t0, t0_err, when_jd) -> float:
     return math.hypot(abs(t0_err), abs(n) * abs(period_err))
 
 
+TT_MINUS_UTC_S = 69.184   # TT − UTC since 2017 (37 leap s + 32.184 s); for older dates it is 1–5 s less
+
+
+def time_system_kind(ref) -> tuple[str, float]:
+    """2.4.0 (Fable P2-6): (kind, days to add for BJD_TDB) for the Archive's pl_tsystemref of a published T0.
+    kind: "tdb" (BJD-TDB and its spellings, BJD-TT, HJD-TDB: within a few seconds), "utc" (BJD-UTC, HJD-UTC, HJD,
+    JD-UTC: TT_MINUS_UTC_S is added), "unstated" ("BJD" or nothing: taken as BJD_TDB, as most modern papers use),
+    "other" (TCB and the like: not used)."""
+    t = str(ref or "").strip().upper().replace("/", "-").replace("_", "-").replace(" ", "")
+    if t in ("", "BJD", "JD"):
+        return "unstated", 0.0
+    if "TCB" in t or "TCG" in t:
+        return "other", 0.0
+    if "TDB" in t or "TBD" in t or t.endswith("-TT"):
+        return "tdb", 0.0
+    if "UTC" in t or t == "HJD":
+        return "utc", TT_MINUS_UTC_S / 86400.0
+    return "other", 0.0
+
+
+def time_system_words(kind: str) -> str:
+    """The ephemeris source's words for its T0's time system (Fable P2-6)."""
+    return {"tdb": "T0 in BJD_TDB",
+            "unstated": "T0's time standard not stated in the Archive; taken as BJD_TDB",
+            "utc": f"T0 published in UTC; {TT_MINUS_UTC_S:.1f} s added for BJD_TDB"}.get(kind, "")
+
+
 def most_precise_ephemeris(pl_name: str, when_jd: float, composite=None) -> dict | None:
     """Of all published ephemerides for the planet (NASA Exoplanet Archive 'ps' table), the one whose predicted
     mid-transit time at when_jd has the smallest uncertainty. composite = (period, period_err, t0, t0_err, ref)
-    from the composite table, kept when nothing beats it. None when the composite one is best or none is usable."""
+    from the composite table, kept when nothing beats it. None when the composite one is best or none is usable.
+    2.4.0 (Fable P2-6): each T0's time system (pl_tsystemref) is read: a UTC one (HJD/BJD_UTC, ~69 s off) is moved
+    to BJD_TDB and said so; a TCB one is not used. The answer carries "time_system"; when the composite one is best
+    but was published in UTC, the moved one is returned ("composite": True), so no T0 is used 69 s off."""
     rows = _nea_query("select pl_orbper,pl_orbpererr1,pl_orbpererr2,pl_tranmid,pl_tranmiderr1,pl_tranmiderr2,"
-                      f"pl_refname from ps where pl_name = '{pl_name}'")
+                      f"pl_refname,pl_tsystemref from ps where pl_name = '{pl_name}'")
     cands = []
+    comp_kind = None
     for row in rows:
         period, t0 = _f(row.get("pl_orbper")), _f(row.get("pl_tranmid"))
         if not period or not t0 or t0 < 2.4e6:
             continue
+        kind, add = time_system_kind(row.get("pl_tsystemref"))
+        if composite is not None and composite[2] and abs(t0 - float(composite[2])) < 1e-7 and comp_kind is None:
+            comp_kind = (kind, add)
+        if kind == "other":
+            continue
+        t0 = t0 + add
         perrs = [abs(v) for v in (_f(row.get("pl_orbpererr1")), _f(row.get("pl_orbpererr2"))) if v is not None]
         terrs = [abs(v) for v in (_f(row.get("pl_tranmiderr1")), _f(row.get("pl_tranmiderr2"))) if v is not None]
         if not perrs or not terrs:
@@ -3467,18 +3535,32 @@ def most_precise_ephemeris(pl_name: str, when_jd: float, composite=None) -> dict
             continue
         sigma = _predicted_sigma_days(period, perr, t0, terr, when_jd)
         cands.append((sigma, {"period": period, "period_err": perr, "t0": t0, "t0_err": terr,
-                              "reference": _strip_tags(row.get("pl_refname", ""))}))
+                              "reference": _strip_tags(row.get("pl_refname", "")), "time_system": kind}))
     if not cands:
+        if comp_kind is not None and comp_kind[0] in ("utc", "tdb", "unstated") and composite is not None:
+            return _composite_moved(composite, comp_kind, when_jd, 1)
         return None
     cands.sort(key=lambda c: c[0])
     sigma, best = cands[0]
     if composite is not None:
         base = _predicted_sigma_days(composite[0], composite[1], composite[2], composite[3], when_jd)
         if base <= sigma * 1.05:
+            if comp_kind is not None and comp_kind[0] in ("utc", "tdb", "unstated"):
+                # the composite stays; its time system is said (and a UTC T0 moved)
+                return _composite_moved(composite, comp_kind, when_jd, len(cands))
             return None
     best["sigma_min"] = sigma * 1440
     best["n"] = len(cands)
     return best
+
+
+def _composite_moved(composite, kind_add, when_jd: float, n: int) -> dict:
+    """Fable P2-6: the composite table's ephemeris, its UTC T0 moved to BJD_TDB."""
+    period, perr, t0, terr, ref = composite
+    sigma = _predicted_sigma_days(period, perr, t0, terr, when_jd) if perr and terr else float("nan")
+    return {"period": period, "period_err": perr, "t0": float(t0) + kind_add[1], "t0_err": terr,
+            "reference": ref or "", "time_system": kind_add[0], "composite": True,
+            "sigma_min": sigma * 1440 if math.isfinite(sigma) else float("nan"), "n": n}
 
 
 def _kepler_name_for_koi(name: str) -> str | None:
@@ -3819,8 +3901,23 @@ def _parse_pm(text: str) -> dict:
     return out
 
 
+def report_error_scale(header: dict):
+    """2.4.0 (Fable P2-1, P2-2): S from a SHOBS-P report's NOTES ("ERR is each point's measured error x 1.734, …"),
+    or None (another program's report, or none given). ERR / S gives back the measured errors."""
+    if not str(header.get("SOFTWARE") or "").upper().startswith("SHOBS-P"):
+        return None
+    m = re.search(r"ERR is each point's measured error x\s*([0-9.]+)", str(header.get("NOTES") or ""))
+    try:
+        v = float(m.group(1).rstrip(".")) if m else None
+    except ValueError:
+        v = None
+    return v if v and math.isfinite(v) and v > 0 else None
+
+
 def planet_from_report(rep: dict) -> dict:
-    """Published-shape priors from a report's #PRIORS line (EXOTIC writes the values it used)."""
+    """Published-shape priors from a report's #PRIORS line (EXOTIC writes the values it used).
+    2.4.0 (Fable P2-2): a SHOBS-P report's own priors are its fit's shape and limb-darkening priors (b and u1/u2 as
+    well as a/R*), so a refit of it is made with them, as "Fit with saved priors" would."""
     pri = rep["priors"]
     h = rep["header"]
 
@@ -3837,6 +3934,21 @@ def planet_from_report(rep: dict) -> dict:
         planet["b"] = planet["a_rs"] * math.cos(math.radians(planet["inc"]))
         if e("inc"):
             planet["b_err"] = planet["a_rs"] * math.sin(math.radians(planet["inc"])) * math.radians(e("inc"))
+    if str(h.get("SOFTWARE") or "").upper().startswith("SHOBS-P"):
+        sp_priors = {}
+        if v("a/R*") is not None and e("a/R*"):
+            sp_priors["a_rs"] = (float(v("a/R*")), float(e("a/R*")))
+        if v("b") is not None and e("b"):
+            sp_priors["b"] = (float(v("b")), float(e("b")))
+            planet["b"] = float(v("b"))
+            planet["b_err"] = float(e("b"))
+        saved = {"file": "the report's #PRIORS line"}
+        if sp_priors:
+            saved["priors"] = sp_priors
+        if v("u1") is not None and v("u2") is not None and e("u1"):
+            saved["ld"] = (float(v("u1")), float(v("u2")), float(e("u1")))
+        if len(saved) > 1:
+            planet["saved_priors"] = saved
     for key in ("QC-XC",):
         if key in h:
             try:

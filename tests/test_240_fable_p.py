@@ -429,3 +429,193 @@ class P1c_PassingItems(unittest.TestCase):
             self.assertGreater(dec - dec2, 1000.0 * 10 / 3.6e6)
         finally:
             core.PM_EPOCH_YEAR = old
+
+
+_SHOBS_REPORT = """#TYPE=EXOPLANET
+#OBSCODE=JABA
+#SOFTWARE=SHOBS-P 2.4.0
+#DELIM=,
+#DATE_TYPE=BJD_TDB
+#OBSDATE=19-10-2026
+#STAR_NAME=HAT-P-32
+#EXOPLANET_NAME=HAT-P-32 b
+#NOTES=SHOBS-P: ERR is each point's measured error x 1.734, scaled to the scatter and the red noise (raw reduced chi-square 2.10, red-noise beta 1.20)
+#DETREND_PARAMETERS=
+#MEASUREMENT_TYPE=Rnflux
+#FILTER=CV
+#PRIORS=Period=2.150008000 +/- 0.000001000,Rp/R*=0.1508,a/R*=6.050 +/- 0.180,b=0.140 +/- 0.050,ecc=0,u1=0.420 +/- 0.100,u2=0.230 +/- 0.100
+#RESULTS=Tc=2461333.61000 +/- 0.00030,Rp/R*=0.1500 +/- 0.0020
+#DATE,DIFF,ERR
+2461333.50000,1.00000,0.003468
+2461333.51000,0.99900,0.003468
+2461333.52000,1.00100,0.003468
+"""
+
+
+class P2_1_2_ReportAndCsvErrors(unittest.TestCase):
+    def test_report_priors_and_scale(self):
+        import transit_core as tc
+        rep = tc.parse_exoplanet_report(_SHOBS_REPORT)
+        self.assertAlmostEqual(tc.report_error_scale(rep["header"]), 1.734)
+        pl = tc.planet_from_report(rep)
+        sp = pl["saved_priors"]
+        self.assertEqual(sp["priors"], {"a_rs": (6.05, 0.18), "b": (0.14, 0.05)})
+        self.assertEqual(sp["ld"], (0.42, 0.23, 0.1))
+        self.assertAlmostEqual(pl["b"], 0.14)
+        self.assertEqual(tc.prepare_priors(pl), {"a_rs": (6.05, 0.18), "b": (0.14, 0.05)})
+        other = tc.parse_exoplanet_report(_SHOBS_REPORT.replace("#SOFTWARE=SHOBS-P 2.4.0", "#SOFTWARE=EXOTIC 4.3"))
+        self.assertIsNone(tc.report_error_scale(other["header"]))
+        self.assertNotIn("saved_priors", tc.planet_from_report(other))
+
+    def test_multinight_report_err_raw(self):
+        import multinight as mn
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "r.txt")
+            with open(p, "w") as fh:
+                fh.write(_SHOBS_REPORT)
+            n = mn.load_report(p)
+        self.assertTrue(np.allclose(n["err_raw"] * 1.734, n["err"]))
+        self.assertIs(mn.choice_err(n), n["err_raw"])
+
+    def test_fit_csv_raw_column(self):
+        import multinight as mn
+        rows = ["BJD_TDB,rel_flux,rel_flux_err,model,residual,flag,airmass,segment,rel_flux_err_raw"]
+        for i in range(30):
+            rows.append(f"{2461333.5 + i * 0.005:.6f},1.0,0.004,1.0,0.0,,1.2,,0.002")
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "HAT-P-32b_CV_19OCT2026_transit_fit.csv")
+            with open(p, "w") as fh:
+                fh.write("\n".join(rows) + "\n")
+            n = mn.load_fit_csv(p)
+        self.assertTrue(np.allclose(n["err"] / n["err_raw"], 2.0))
+
+    def test_current_and_series_nights(self):
+        import multinight as mn
+        night = {"t": np.arange(5.0), "flux": np.ones(5), "err": np.full(5, 0.01)}
+        self.assertIs(mn.choice_err(night), night["err"])
+
+
+class P2_4_HelperSiteZone(unittest.TestCase):
+    def test_helper_uses_the_window_zone(self):
+        import fit_process
+        import site_time
+        import transit_core as tc
+        if not sys.platform.startswith("linux"):
+            self.skipTest("helper test on Linux")
+        old_enabled, old_zone = fit_process.ENABLED, site_time._NAME
+        try:
+            fit_process.ENABLED = True
+            fit_process.warm_up()
+            site_time.set_zone("Asia/Tokyo")
+            exc = {"t": np.array([0.01, 0.02]), "jd": np.array([2461333.20, 2461333.21]), "label": "cloud"}
+            here = tc.excluded_baseline_text(exc, 0.1, 0.2, True, False, 0, 30)
+            there = fit_process.call(tc.excluded_baseline_text, exc, 0.1, 0.2, True, False, 0, 30)
+            self.assertIn("UTC+9", here)
+            self.assertTrue(fit_process._all, "the call ran in a helper process")
+            self.assertEqual(there, here)
+        finally:
+            site_time.set_zone(old_zone)
+            fit_process.ENABLED = old_enabled
+            try:
+                fit_process.shutdown()
+            except Exception:
+                pass
+            fit_process._closed = False
+
+
+class P2_5_McmcLength(unittest.TestCase):
+    def test_autocorr_time_of_ar1(self):
+        import transit_core as tc
+        rng = np.random.default_rng(1)
+        n, w, phi = 6000, 16, 0.9
+        x = np.zeros((n, w, 1))
+        for i in range(1, n):
+            x[i] = phi * x[i - 1] + rng.normal(size=(w, 1))
+        tau = tc.autocorr_time(x)
+        self.assertAlmostEqual(tau, (1 + phi) / (1 - phi), delta=3.0)   # 19 for phi 0.9
+
+    def test_steps_scale_with_parameters(self):
+        import multinight as mn
+        self.assertGreaterEqual(mn.MCMC_STEPS_PER_PARAM * 29, 4000)
+
+
+class P2_6_EphemerisTimeSystem(unittest.TestCase):
+    def test_kinds(self):
+        import transit_core as tc
+        for ref, kind in (("BJD-TDB", "tdb"), ("BJD/TDB", "tdb"), ("BJD-TBD", "tdb"), ("BJD-TT", "tdb"),
+                          ("HJD-TDB", "tdb"), ("BJD", "unstated"), ("", "unstated"), (None, "unstated"),
+                          ("BJD-UTC", "utc"), ("UTC-BJD", "utc"), ("HJD-UTC", "utc"), ("HJD", "utc"),
+                          ("BJD-TCB", "other")):
+            self.assertEqual(tc.time_system_kind(ref)[0], kind, ref)
+
+    def test_utc_row_moved_and_said(self):
+        from unittest import mock
+        import transit_core as tc
+        rows = [{"pl_orbper": "3.0", "pl_orbpererr1": "1e-6", "pl_orbpererr2": "-1e-6", "pl_tranmid": "2455000.5",
+                 "pl_tranmiderr1": "1e-4", "pl_tranmiderr2": "-1e-4", "pl_refname": "Old 2010", "pl_tsystemref": "HJD-UTC"},
+                {"pl_orbper": "3.0", "pl_orbpererr1": "1e-5", "pl_orbpererr2": "-1e-5", "pl_tranmid": "2455003.5",
+                 "pl_tranmiderr1": "1e-3", "pl_tranmiderr2": "-1e-3", "pl_refname": "Other", "pl_tsystemref": "BJD-TCB"}]
+        with mock.patch.object(tc, "_nea_query", lambda *a, **k: rows):
+            best = tc.most_precise_ephemeris("X b", 2461000.0)
+        self.assertAlmostEqual((best["t0"] - 2455000.5) * 86400, 69.184, places=2)
+        self.assertEqual(best["time_system"], "utc")
+        self.assertEqual(best["n"], 1)   # the TCB one is not used
+        self.assertIn("69.2 s added", tc.time_system_words("utc"))
+
+
+class P2_7_SeriesNightCuts(unittest.TestCase):
+    def test_cuts_applied_and_said(self):
+        import multinight as mn
+        t = 2461333.5 + np.arange(50) * 0.002
+        n = mn._finish_night({"t": t, "flux": np.ones(50), "err": np.full(50, 0.002), "airmass": None,
+                              "notes": [], "series_night": "JD2461333"})
+        out = mn.apply_page_cuts(n, [(t[40], np.inf)], [t[5]], "x.csv")
+        self.assertEqual(len(out["t"]), 50 - 10 - 1)
+        self.assertEqual(out["page_cut"], 11)
+        self.assertIn("11 points left out as on the Transit fit page", out["notes"][-1][1])
+        self.assertEqual(out["series_night"], "JD2461333")
+
+    def test_fit_csv_cut_times(self):
+        import multinight as mn
+        rows = ["BJD_TDB,rel_flux,rel_flux_err,model,residual,flag",
+                "2461333.500000,1.0,0.002,1.0,0.0,",
+                "2461333.502000,1.0,,,,trimmed",
+                "2461333.504000,1.0,,,,trimmed outlier"]
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "a.csv")
+            with open(p, "w") as fh:
+                fh.write("\n".join(rows) + "\n")
+            self.assertEqual(list(np.round(mn.fit_csv_cut_times(p), 6)), [2461333.502, 2461333.504])
+
+
+class P2_8_ExoClockFlip(unittest.TestCase):
+    def test_header_and_info_say_the_step(self):
+        import clearv_app as ca
+        line = "Meridian flip at BJD_TDB 2461333.60000; the fitted step -14.4 ppt was taken out of the 40 points after it"
+        txt = ca.exoclock_upload_text([2461333.5, 2461333.6], [1.0, 0.99], [0.002, 0.002], "HAT-P-32 b",
+                                      {"flip_line": line})
+        self.assertIn("# " + line, txt)
+        self.assertIn("the meridian-flip step taken out", txt)
+        info = ca.exoclock_info_text("HAT-P-32 b", {"flip_line": line}, "x.txt")
+        self.assertIn(line, info)
+        plain = ca.exoclock_upload_text([2461333.5], [1.0], [0.002], "HAT-P-32 b", {})
+        self.assertNotIn("flip", plain)
+
+
+class P2_9_SameTransitTwoObservers(unittest.TestCase):
+    def test_other_data_kept_same_data_left_out(self):
+        import multinight as mn
+        rng = np.random.default_rng(4)
+        t1 = 2461333.5 + np.arange(120) * (60 / 86400)
+        t2 = 2461333.5 + 0.0003 + np.arange(80) * (90 / 86400)
+        mk = lambda t, src: {"t": t, "flux": np.ones(len(t)), "err": np.full(len(t), 0.002), "source": src,
+                             "planet": "X b", "notes": [], "airmass": None}
+        a, b = mk(t1, "mine.csv"), mk(t2, "theirs.txt")
+        c = mk(t1[10:], "mine report")   # the same frames, a few trimmed
+        nights = [a, b, c]
+        mn.check_nights(nights, "X b")
+        self.assertTrue(a["use"] and b["use"])
+        self.assertFalse(c["use"])
+        self.assertIn("same night as mine.csv", c["status"][1])
+        self.assertIn("each with its own Tc", b["status"][1])
+        _ = rng
