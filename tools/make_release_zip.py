@@ -72,7 +72,8 @@ your 2.3.6 release for submissions. The install steps below are for the release.
 """
 
 APP_PATTERNS = ("*.py", "*.sh", "*.command", "*.ps1", "*.bat", "requirements.txt",
-                "message_help.json")   # 2.4.0 (#102): the Findings panel's What to do words
+                "message_help.json",   # 2.4.0 (#102): the Findings panel's What to do words
+                "shared_manifest.json")   # Fable review D4: the shared files' hashes (the self-test reads it)
 
 
 def git_files(src: str, *extra: str) -> list[str] | None:

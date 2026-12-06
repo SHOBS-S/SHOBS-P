@@ -701,6 +701,8 @@ def flux_words(cam_id: str, meas: dict | None, setup: dict | None, g_flux, g_src
             text += (f" Read noise {rn_flux:.3g} e- ({sp.SOURCE_WORDS.get(rn_src, rn_src or 'source not given')}); "
                      f"the night's {what} is {rn_e:.3g} e-, " + ("about the same." if ok else _pct(rn_e, rn_flux) + "."))
         return text
+    if (setup or {}).get("source") == "FLUX":   # Fable review D12: the profile's gain is the one used
+        return f"{head}; used for the error bars (no EGAIN, and the night's sky could not be measured)."
     used = (setup or {}).get("e_per_adu")
     if used:
         return (f"{head}; the headers' EGAIN is {float(used):.3g} e-/ADU"

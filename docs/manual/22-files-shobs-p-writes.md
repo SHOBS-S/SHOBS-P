@@ -125,6 +125,11 @@ night notes, the watch list and the settings of each night. It is a text file (J
 every SHOBS app read; a strict JSON reader in another program must be told to accept it. SHOBS-P also reads such a
 value written as `null`.
 
+From 2.4.0 a series file starts with `"format": "shobs-p-series"` beside its `"version"` (the series format, now 1), so
+other SHOBS apps can tell a series from any other JSON file. A file with no `format` is an older series and reads as
+before. A series written by a newer SHOBS-P with a higher version is not opened: *"It is series format 2; this SHOBS-P
+reads up to format 1 (a newer SHOBS-P wrote it: update this one). The file was left as it is."*
+
 From 2.4.0 each point also carries `jump`: the number of its re-center segment in its night (chapter 12). 0 is
 the first position of the field, 1 the segment after the first re-center, and so on; frames that came back to an
 earlier position carry that segment's number again. Series saved by earlier versions have no such field and load
@@ -193,7 +198,7 @@ on hidden items (on a Mac, Cmd+Shift+period in Finder).
 
 | File | What it holds |
 |---|---|
-| `.shobs_p_settings.json` | Your remembered settings: mode, site, telescope, aperture, focal length, pixel size, mount, observer code, scintillation choice, linear limit, stretch, Blink speed, window places, Discovery's period range and watch stars, and similar. Not the folders. |
+| `.shobs_p_settings.json` | Your remembered settings: mode, site, telescope, aperture, focal length, pixel size, mount, observer code, scintillation choice, linear limit, stretch, Blink speed, window places, Discovery's period range and watch stars, and similar. Not the folders. From 2.4.0 it starts with `"format": "shobs-p-settings"` and `"format_version": 1` (SHOBS-SCHED and SHOBS-FLUX read your site and telescope from it), and it is written whole to a `.tmp` file first and then put in place, so another app never reads it half written. |
 | `.shobs_p.log` | Every line of the Log window, each with the date and time in front, and the full details of any error. From 2.4.0 a ⚠ line has `[WARN]` and a ✖ line `[ERROR]` after the time, so they are easy to search for. Past 5 MB it is renamed `.shobs_p.log.1` (one old file is kept) and a new log starts. |
 | `.shobs_p_cache\catalogs\` | Star catalogs fetched for your fields, kept for 30 days so solving the same field again is faster. |
 | `.shobs_p_cache\stacks\` | The stacks of the last **Stack** run (chapter 8): one 32-bit FITS file per stack, `stack_0001.fits` and on. Only the newest set is kept, because each stack is a full frame. Your Lights folder is never written to. |

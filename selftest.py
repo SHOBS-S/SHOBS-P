@@ -399,6 +399,8 @@ def main() -> None:
         check("shobs_profile.py is the version this SHOBS-P was built with",
               sp.SHOBS_PROFILE_VERSION == onsky_log.NEEDS_PROFILE_VERSION, sp.SHOBS_PROFILE_VERSION)
         check("shobs_profile.py checks itself", sp.self_check() == [], ", ".join(sp.self_check()))
+        import shared_check   # Fable review D4: shared files re-hashed against shared_manifest.json
+        check("shared files match shared_manifest.json", shared_check.check() == [], "; ".join(shared_check.check()))
         old_home = os.environ.get("SHOBS_DATA_HOME")
         tmp = tempfile.mkdtemp(prefix="shobs_p_onsky_")
         os.environ["SHOBS_DATA_HOME"] = tmp       # never the real ~/.shobs

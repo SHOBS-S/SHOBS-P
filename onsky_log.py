@@ -44,8 +44,8 @@ from datetime import datetime, timedelta, timezone
 import shobs_profile as sp
 
 # the shobs_profile.py this SHOBS-P was built against (its self-test checks the copy matches)
-NEEDS_PROFILE_VERSION = "1.1.0"
-FORMAT_VERSION = 2   # 2.3.0 (#55): + e_per_unit (per star) and measurement.e_per_unit_* / flat_applied
+NEEDS_PROFILE_VERSION = "1.2.0"   # Fable review D4/X-2: 1.2.0 (NewerFormatError, ONSKY_FORMAT_VERSION)
+FORMAT_VERSION = sp.ONSKY_FORMAT_VERSION   # = 2; 2.3.0 (#55): + e_per_unit (per star) and measurement.e_per_unit_* / flat_applied
 
 
 def _f(v, nd=None):
@@ -117,7 +117,7 @@ def electron_scale(noise: dict | None) -> dict:
         out["note"] = ("no camera gain known (no EGAIN in the headers and no usable sky estimate): 1 e-/ADU was "
                        "assumed for the error bars only, so the electrons per unit are not known")
         return out
-    if src not in ("EGAIN", "sky") or el is None:
+    if src not in ("EGAIN", "sky", "FLUX") or el is None:
         out["source"] = None
         out["note"] = ("the photon noise was not worked out in electrons for this run (pre-calibrated frames or an "
                        "error), so the electrons per unit are not known")
@@ -125,6 +125,8 @@ def electron_scale(noise: dict | None) -> dict:
     out["map"] = el
     out["median"] = _sig(noise.get("k_median"))
     out["note"] = ("from the header EGAIN" if src == "EGAIN" else
+                   "from the SHOBS-FLUX camera profile's bench gain (no EGAIN, and no measurement this night; "
+                   "SHOBS-P 2.4.0)" if src == "FLUX" else
                    "measured from the night's sky (no EGAIN): background model, source mask and neighbouring-frame "
                    "differences, with the read noise taken off (SHOBS-P 2.4.0)" if noise.get("sky_method") == "measured"
                    else "the gain the sky measured with this camera on earlier nights (no EGAIN, and no measurement "

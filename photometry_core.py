@@ -4050,7 +4050,7 @@ def measured_electrons(k: float, binning: int, pattern: str, mode: str, flat=Non
 def photon_noise_setup(header: dict | None, binning: int, pattern: str, mode: str, flat=None,
                        bias_removed: bool = True, precalibrated: bool = False, sky_k: float = float("nan"),
                        sky_level: float = float("nan"), sky_meas: dict | None = None,
-                       remembered: dict | None = None) -> dict:
+                       remembered: dict | None = None, flux_gain: dict | None = None) -> dict:
     """2.2.17 (item 8): how the photon noise is converted to electrons for a run. Returns {"electrons": number or map,
     "e_per_adu": EGAIN or None, "source": "EGAIN" / "sky" / "assumed", "note": the log line(s), "warning": '' or a
     caution, "k_median", "sky_k"}.
@@ -4071,7 +4071,12 @@ def photon_noise_setup(header: dict | None, binning: int, pattern: str, mode: st
     2.4.0 fit-in F4 (#79 item 8g): remembered = sky_gain.recall(header), the gain the sky measured on earlier nights
     with this camera ({"e_per_adu", "nights", "last"}). Without EGAIN and without a measurement tonight it is used
     in place of the one-frame lower limit and of the assumed 1 e-/ADU ("sky_method" "remembered"). m473: with EGAIN,
-    a measurement over MEAS_OVERRIDE (2x) off it takes EGAIN's place ("egain_ignored" = the header's value)."""
+    a measurement over MEAS_OVERRIDE (2x) off it takes EGAIN's place ("egain_ignored" = the header's value).
+    2.4.0 Fable review D12 / W-14 (John 6 Dec: after tonight's sky): flux_gain = {"e_per_adu", "camera_id", "source"},
+    the gain a SHOBS-FLUX camera profile measured on the bench for this camera, gain setting, offset and binning.
+    Without EGAIN and without a measurement tonight it is used before the remembered sky gain, the one-frame lower
+    limit and the assumed 1 e-/ADU ("source" "FLUX"). Not for pre-calibrated frames (their values may be rescaled).
+    Order: EGAIN, tonight's sky, SHOBS-FLUX, remembered sky gain, one-frame lower limit, 1 e-/ADU."""
     b = max(int(binning or 1), 1)
     meas = sky_meas if (sky_meas and sky_meas.get("ok") and bias_removed
                         and math.isfinite(float(sky_meas.get("k", float("nan")))) and sky_meas["k"] > 0) else None
@@ -4220,6 +4225,24 @@ def photon_noise_setup(header: dict | None, binning: int, pattern: str, mode: st
                 "note": f"Photon noise: {why}, so the gain is measured from the night's sky: {meas_words}. Method: "
                         f"{_sg.METHOD_WORDS if _sg else 'background model and source mask'}."
                         + (f" {ptc_words}" if ptc_words else "") + ll_note + ped_note}
+    # Fable review D12: the SHOBS-FLUX camera profile's bench gain, before the remembered sky gain
+    fx = flux_gain if (flux_gain and not precalibrated) else None
+    try:
+        fx_g = float(fx["e_per_adu"]) if fx else float("nan")
+    except (KeyError, TypeError, ValueError):
+        fx_g = float("nan")
+    if fx is not None and math.isfinite(fx_g) and fx_g > 0:
+        k = electrons_per_unit(fx_g, b, pattern, mode, flat)
+        at = float(np.nanmedian(k)) if np.ndim(k) else float(k)
+        why_not = str((sky_meas or {}).get("why") or "")
+        return {"electrons": k, "e_per_adu": fx_g, "source": "FLUX", "k_median": at, "sky_k": sky_k, "warning": "",
+                **extra, "flux_profile": str(fx.get("camera_id") or ""),
+                "note": f"Photon noise: {why}"
+                        + (f", and tonight's sky could not measure the gain ({why_not})" if why_not else
+                           ", and tonight's sky could not measure the gain")
+                        + f", so the SHOBS-FLUX camera profile's gain is used: {fx_g:.3g} e-/ADU (about {at:.3g} "
+                          f"electrons per image unit; profile {fx.get('camera_id') or 'for this camera'}"
+                        + (f", {fx['source']}" if fx.get("source") else "") + ")." + ped_note}
     # 2.4.0 fit-in F4 (#79 item 8g): the gain the sky measured on earlier nights with this camera, before the
     # one-frame lower limit and the assumed 1 e-/ADU (not for pre-calibrated frames: their values may be rescaled)
     rem = remembered if (remembered and not precalibrated) else None
@@ -10416,6 +10439,27 @@ def is_beta_series_file(path: str) -> bool:
     return f'"{BETA_SERIES_KEY}"' in head
 
 
+# Fable review D5 / W-9: the series file names its format, so another SHOBS app (SCHED's comps, DATA's catalogue, a
+# fifth app) can tell a series from any other JSON, and a file from a NEWER SHOBS-P is left alone with a plain sentence.
+# A file with no "format" key is an older series (format version 1).
+SERIES_FORMAT = "shobs-p-series"
+SERIES_FORMAT_VERSION = 1
+
+
+def series_format_problem(payload) -> str:
+    """'' when this SHOBS-P reads the payload's format; else the sentence to show (the file is left as it is)."""
+    if not isinstance(payload, dict):
+        return "it is not a SHOBS-P series file"
+    fmt = payload.get("format")
+    if fmt is not None and fmt != SERIES_FORMAT:
+        return f"it is not a SHOBS-P series file (it is a {fmt!r} file)"
+    ver = payload.get("version", 1)
+    if isinstance(ver, int) and not isinstance(ver, bool) and ver > SERIES_FORMAT_VERSION:
+        return (f"it is series format {ver}; this SHOBS-P reads up to format {SERIES_FORMAT_VERSION} "
+                "(a newer SHOBS-P wrote it: update this one). The file was left as it is.")
+    return ""
+
+
 def save_series(path: str, meta: dict, observations: list[Obs]) -> None:
     points = [obs_to_dict(obs) for obs in observations]
     if BETA_SERIES:
@@ -10424,12 +10468,13 @@ def save_series(path: str, meta: dict, observations: list[Obs]) -> None:
         # it (load_series). The beta key is written first, so is_beta_series_file finds it in the first bytes.
         # Re-review S1: the one release "point" has a text time, so 2.3.6 (float(raw["jd"])) says "Could not read"
         # and opens nothing, instead of opening an empty series and later saving over this file.
-        payload = {BETA_SERIES_KEY: BETA_SERIES_NOTE, "version": 1, "meta": {},
+        payload = {BETA_SERIES_KEY: BETA_SERIES_NOTE, "format": SERIES_FORMAT, "version": SERIES_FORMAT_VERSION, "meta": {},
                    "observations": [{"jd": "BETA series: open it with the SHOBS-P beta, not a release"}],
                    "beta_meta": meta, "beta_observations": points}
     else:
         payload = {
-            "version": 1,
+            "format": SERIES_FORMAT,
+            "version": SERIES_FORMAT_VERSION,
             "meta": meta,
             "observations": points,
         }
@@ -10445,6 +10490,9 @@ def save_series(path: str, meta: dict, observations: list[Obs]) -> None:
 def load_series(path: str) -> tuple[dict, list[Obs]]:
     with open(path, encoding="utf-8") as fh:
         payload = json.load(fh)
+    why = series_format_problem(payload)
+    if why:
+        raise ValueError(why[0].upper() + why[1:])
     if isinstance(payload, dict) and BETA_SERIES_KEY in payload:
         if not BETA_SERIES:
             raise ValueError(BETA_SERIES_NOTE)
@@ -15086,6 +15134,8 @@ def _setup_text(key: str, value) -> str:
     if key == "photon_noise" and isinstance(value, dict):   # 2.2.17 (item 8)
         if value.get("source") == "EGAIN" and value.get("e_per_adu"):
             return f"electrons via EGAIN {float(value['e_per_adu']):.3g} e-/ADU"
+        if value.get("source") == "FLUX" and value.get("e_per_adu"):   # Fable review D12
+            return f"electrons via the SHOBS-FLUX camera profile's gain {float(value['e_per_adu']):.3g} e-/ADU"
         return {"sky": "electrons from the sky's noise", "assumed": "1 e-/ADU assumed",
                 "old": "pre-2.2.17 model"}.get(value.get("source"), str(value.get("source")))
     return str(value)

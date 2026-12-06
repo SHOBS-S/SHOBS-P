@@ -333,6 +333,14 @@ log adds a plain note comparing the profile's bench gain and read noise with the
 camera profile zwo-asi2600mc-air__g100__o50__bin1: gain 0.25 e-/ADU (measured); the night's sky gives 0.26 e-/ADU,
 they agree (within 4 %)."*
 
+From 2.4.0 the profile's bench gain is also **used** when the headers give no EGAIN and the night's own sky cannot
+measure the gain: before the gain remembered from earlier nights and the one-frame lower limit. The order is EGAIN,
+then tonight's sky, then the SHOBS-FLUX camera profile, then the remembered sky gain, then the one-frame lower limit,
+then 1 e-/ADU. The log says *"… so the SHOBS-FLUX camera profile's gain is used: 0.25 e-/ADU (about 0.25 electrons per
+image unit; profile zwo-asi2600mc-air__g100__o50__bin1, measured)."*, and the settings file and transit report NOTES
+name it. Like every gain choice, it changes only the size of the error bars. Pre-calibrated frames never use it
+(their values may have been rescaled).
+
 If the measured gain comes out clearly under the one-frame lower limit (below), which should not happen, the line adds
 a plain note: *"Note: this is under the one-frame lower limit (…), which should not happen; …"*. The frames then
 change from one to the next by more than the sky's noise (thin clouds, a moving gradient, poor tracking). "Clearly"
@@ -375,8 +383,8 @@ against the read noise) then uses the remembered value, the median of the last n
 the median of 3 nights, the last 2026-11-14). It comes from the nights reduced before this one, so a rerun after
 other nights of this camera are reduced can give slightly different error bars."* That is the one case where the order
 you reduce nights in matters: a night that measures its own gain never uses the remembered value, and the settings
-file records which was used. Only a camera never measured before falls back on the one-frame lower limit, or on
-1 e-/ADU.
+file records which was used. A SHOBS-FLUX camera profile for the camera comes before the remembered value (above).
+Only a camera never measured before falls back on the one-frame lower limit, or on 1 e-/ADU.
 
 **When EGAIN is far off.** With EGAIN in the headers, the night's sky is still measured as a check. Up
 to 1.5 times apart nothing is said; between 1.5 and 2 times a ⚠ line says which way EGAIN looks wrong, and EGAIN is

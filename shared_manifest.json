@@ -1,0 +1,25 @@
+{
+  "format": "shobs-shared-manifest",
+  "format_version": 1,
+  "note": "Files SHOBS-P carries byte for byte from a SHOBS master (Fable review D4/X-1). The master moves to the SHOBS-SHARED repository when it exists; until then FLUX (profile, update) and DATA (data link). tests/test_shared_manifest.py and the self-test re-hash every file against this list: a hand edit here fails them; a new copy means a new line here.",
+  "files": [
+    {
+      "file": "shobs_update.py",
+      "master": "SHOBS-FLUX",
+      "version": null,
+      "sha256": "91b318bffda9ec1fc3302f36893975c20c83dfbdb6fede0c0649d4eb480ab71f"
+    },
+    {
+      "file": "shobs_profile.py",
+      "master": "SHOBS-FLUX",
+      "version": "1.2.0",
+      "sha256": "e41405b94bed1c5dcf2fb870155e5085f8500c73fdbb8eae2e706774604e94c9"
+    },
+    {
+      "file": "shobs_data_link.py",
+      "master": "SHOBS-DATA",
+      "version": "1.1.0",
+      "sha256": "427c741a848b4f2539264bba8e13f4411d4ef00d84fa5df9138af4e2e7e03ebc"
+    }
+  ]
+}

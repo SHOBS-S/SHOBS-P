@@ -18,3 +18,5 @@ whose page changed is a RESHOOT (house rule: never reuse an image of a changed p
 | img/07-calibrate-*.png | 7 | **Calibrate anyway (lights that look already calibrated)** tick box beside Build masters and calibrate (S-8) | RESHOOT |
 | img/08-photometry-page*.png (any Variables/Transits Photometry image) | 8 | orange shaded comp-safe band along the frame edges, and before the drift is read a dashed line at 3 × sky out (S-3) | RESHOOT |
 | any shot showing Suggest…, Comp health…, Watch stars…, Save field image, Fit, NEB check…, Fit nights or Corner plot greyed | various | these buttons now grey with a hover reason when they cannot work (S-2) | CHECK |
+| img/17-multinight-window.png | 17 | if the shot shows the window's busy bar: now house green, not pale beige (D10 / X-14) | CHECK |
+| any status-strip shot taken right after a job | various | the status words return to the left edge after the busy bar hides (D10 / X-15) | CHECK |

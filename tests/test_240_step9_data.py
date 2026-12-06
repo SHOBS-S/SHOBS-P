@@ -40,16 +40,19 @@ def _night(root, n=10, cloud=(3, 4, 5), checked=None, verdict="marginal"):
 
 # The link file's bytes (M6 review S11): a copy edited here without SHOBS-DATA fails this; a new master from SHOBS-DATA
 # means a new hash here (and in SHOBS-FLUX's test).
-LINK_SHA256 = "4f8b6a7a28ac3575e994918a0f0254512b57e81f9572c8d80da0fb3f5add0c2a"
+LINK_SHA256 = "427c741a848b4f2539264bba8e13f4411d4ef00d84fa5df9138af4e2e7e03ebc"   # 1.1.0 (Fable review D4)
 
 
 class TestLinkCopy(unittest.TestCase):
     def test_same_file_as_shobs_data(self):
         import hashlib
-        self.assertEqual(link.SHOBS_DATA_LINK_VERSION, "1.0.0")   # raise with a new copy from SHOBS-DATA
+        self.assertEqual(link.SHOBS_DATA_LINK_VERSION, "1.1.0")   # raise with a new copy from SHOBS-DATA
         here = open(os.path.join(HERE, "shobs_data_link.py"), "rb").read()
         self.assertEqual(hashlib.sha256(here).hexdigest(), LINK_SHA256)
-        master = os.path.join(os.path.dirname(HERE), "shobs-data", "shobs_data_link.py")
+        for sib in ("shobs-data", "SHOBS-DATA"):                     # Fable review X-1: either checkout name
+            master = os.path.join(os.path.dirname(HERE), sib, "shobs_data_link.py")
+            if os.path.exists(master):
+                break
         if os.path.exists(master):                                   # a SHOBS-DATA checkout beside this one
             self.assertEqual(here, open(master, "rb").read())
 

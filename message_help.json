@@ -113,6 +113,14 @@
   {
    "section": "Anywhere",
    "patterns": [
+    "Could not read …: It is series format 2; this SHOBS-P reads up to format 1 (a newer SHOBS-P wrote it: update this one). The file was left as it is.",
+    "… It is not a SHOBS-P series file …"
+   ],
+   "todo": "Update SHOBS-P (Credits page, Check for a new version), or pick the right file."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
     "Calibration failed: … was built by a SHOBS-P beta copy, so this release does not use it. Choose the raw frames' folder (or a master this release built) instead."
    ],
    "todo": "Choose the raw frames' folder; the release builds its own master."
@@ -4042,6 +4050,13 @@
     "Photon noise: the headers give no EGAIN …, and tonight's sky could not measure the gain (…), so the gain the sky measured with this camera before is used: … e-/ADU (…)."
    ],
    "todo": "Nothing. For a night that measures its own gain, put two darks at the lights' exposure in the Dark folder."
+  },
+  {
+   "section": "Notes: Photometry",
+   "patterns": [
+    "Photon noise: the headers give no EGAIN …, and tonight's sky could not measure the gain (…), so the SHOBS-FLUX camera profile's gain is used: … e-/ADU (…; profile …)."
+   ],
+   "todo": "Nothing."
   },
   {
    "section": "Notes: Photometry",

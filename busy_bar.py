@@ -39,6 +39,11 @@ class BusyBar(ttk.Frame):
         self.bar = ttk.Progressbar(self, mode="indeterminate", length=_px(parent, 110), style=bar_style)
         self.var = tk.StringVar(master=self)
         self.label = ttk.Label(self, textvariable=self.var, style=label_style)
+        # Fable review D10 / X-15 (as SHOBS-FLUX 1.1.0 and SHOBS-DATA): Tk keeps a frame at its last size when everything
+        # packed in it goes away, so the status words beside the bar stayed pushed right after a job; a 1-pixel spacer
+        # always stays packed
+        self._spacer = ttk.Frame(self, style=frame_style, width=1, height=1)
+        self._spacer.pack(side=tk.LEFT)
         self.jobs: dict[int, str] = {}           # token → words, oldest first
         self._next = 1
         self._show_job = None

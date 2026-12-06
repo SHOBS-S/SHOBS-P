@@ -5245,6 +5245,9 @@ def gain_note(pn: dict | None) -> str:
             return (f"Gain {pn['e_per_adu']:.3g} e-/ADU (header EGAIN) used as is; camera bin {cb}x{cb}, summed or "
                     "averaged not known (no sky estimate)")
         return f"Gain {pn['e_per_adu']:.3g} e-/ADU (header EGAIN)"
+    if src == "FLUX" and pn.get("e_per_adu"):   # Fable review D12: no EGAIN, no sky measurement tonight
+        return (f"Gain {float(pn['e_per_adu']):.3g} e-/ADU from the SHOBS-FLUX camera profile (bench measurement; no "
+                "EGAIN in the headers, and this night's sky could not measure it)")
     if src == "sky" and pn.get("k") and pn.get("sky_method") == "measured":
         # 2.4.0 (#104): measured from the night's sky (the NOTES keep the words before the first bracket)
         ig = pn.get("egain_ignored")   # 2.4.0 fit-in F4 (m473): EGAIN over 2x off the sky's measurement, not used

@@ -1,0 +1,46 @@
+"""Fable review D4 / X-1, X-2, X-3: shared files match shared_manifest.json; P carries profile 1.2.0 and link 1.1.0."""
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, HERE)
+
+import onsky_log  # noqa: E402
+import shared_check  # noqa: E402
+import shobs_data_link as link  # noqa: E402
+import shobs_profile as sp  # noqa: E402
+
+
+class TestSharedManifest(unittest.TestCase):
+    def test_every_shared_file_matches(self):
+        self.assertEqual(shared_check.check(), [])
+
+    def test_versions(self):
+        self.assertEqual(sp.SHOBS_PROFILE_VERSION, "1.2.0")
+        self.assertEqual(onsky_log.NEEDS_PROFILE_VERSION, sp.SHOBS_PROFILE_VERSION)
+        self.assertEqual(onsky_log.FORMAT_VERSION, sp.ONSKY_FORMAT_VERSION)
+        self.assertEqual(link.SHOBS_DATA_LINK_VERSION, "1.1.0")
+        self.assertTrue(issubclass(sp.NewerFormatError, sp.ProfileError))
+
+    def test_a_hand_edit_is_named(self):
+        with tempfile.TemporaryDirectory() as d:
+            for f in ("shared_manifest.json", "shobs_update.py", "shobs_profile.py", "shobs_data_link.py"):
+                shutil.copy(os.path.join(HERE, f), d)
+            with open(os.path.join(d, "shobs_profile.py"), "a", encoding="utf-8") as fh:
+                fh.write("\n# edited\n")
+            os.remove(os.path.join(d, "shobs_update.py"))
+            out = shared_check.check(d)
+            self.assertEqual(len(out), 2)
+            self.assertTrue(any("shobs_profile.py differs" in x for x in out))
+            self.assertTrue(any("shobs_update.py is missing" in x for x in out))
+
+    def test_no_manifest(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(len(shared_check.check(d)), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

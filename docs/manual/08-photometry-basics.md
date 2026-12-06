@@ -636,8 +636,9 @@ The log's **Photon noise** line says which gain was used and where it came from,
 headers give no EGAIN (camera gain in e-/ADU), so the gain is measured from the night's sky: 39.3 electrons per image
 unit (from 24 frame pairs, 38.9-39.4; …)."* It changes only the size of the error bars, never the magnitudes.
 
-- **When the night cannot measure it** (too few frames, clouds, a sky too faint against the read noise), the gain the
-  sky measured on earlier nights with the same camera is used, and the line says so. A camera never measured before
+- **When the night cannot measure it** (too few frames, clouds, a sky too faint against the read noise), a SHOBS-FLUX
+  camera profile's bench gain is used if there is one (below), else the gain the sky measured on earlier nights with
+  the same camera, and the line says so. A camera never measured before
   falls back on an estimate from one frame's sky (a lower limit: error bars on the safe, large side), or on
   1 e-/ADU.
 - **With EGAIN in the headers**, the night's sky is measured as a check. Between 1.5 and 2 times apart a ⚠ says which
@@ -645,7 +646,8 @@ unit (from 24 frame pairs, 38.9-39.4; …)."* It changes only the size of the er
 - **Stacks**: photometry on stacks measures the gain on the single frames that went into the stacks (a stack is
   their sum: the same gain).
 - **SHOBS-FLUX**: with a camera profile for this camera at the same gain setting, offset and binning, the log adds a
-  plain note comparing the profile's bench gain and read noise with the night's.
+  plain note comparing the profile's bench gain and read noise with the night's. With no EGAIN and no measurement
+  from tonight's sky, the profile's gain is the one used (before the remembered sky gain).
 
 How the measurement works, step by step, is in
 [27. How SHOBS-P chooses comps and measures the gain](27-how-comps-and-gain-are-chosen.md).

@@ -363,6 +363,8 @@ WATCH_STRAY_APERTURES = 2.0
 # Labels the field scan gives the marked stars (and the 2.2.4 and older names).
 MARKED_LABELS = ("Target", "Check", "Comp", "Comp 2") + tuple(f"Comp {i}" for i in range(1, MAX_COMPS + 1))
 SETTINGS_FILE = os.path.join(os.path.expanduser("~"), ".shobs_p_settings.json")
+SETTINGS_FORMAT = "shobs-p-settings"   # Fable review D5: written into the settings file (other SHOBS apps read it)
+SETTINGS_FORMAT_VERSION = 1
 LOG_FILE = os.path.join(os.path.expanduser("~"), ".shobs_p.log")
 # Beta review S6: a beta keeps its own settings and log. Its first start copies the release's settings (site,
 # telescope, folders), so testers need not type them again; after that the two never touch each other's file.
@@ -2845,6 +2847,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         style.configure("Status.Horizontal.TProgressbar", background=BUSY_GREEN,
                         troughcolor=mix_color(m["status"], "#ffffff", 0.18), bordercolor=m["status"],
                         lightcolor=BUSY_GREEN, darkcolor=BUSY_GREEN)
+        # Fable review D10 / X-14: a dialog's bar (the Multi-night window's, any BusyBar on a white card) is the same
+        # house green; before, its style was never set and the theme drew it pale beige, hard to see at all
+        style.configure("Card.Horizontal.TProgressbar", background=BUSY_GREEN, troughcolor="#e6edf2",
+                        bordercolor="#c9d3dc", lightcolor=BUSY_GREEN, darkcolor=BUSY_GREEN)
+        style.configure("Horizontal.TProgressbar", background=BUSY_GREEN, lightcolor=BUSY_GREEN, darkcolor=BUSY_GREEN)
 
     def _build(self):
         outer = ttk.Frame(self)
@@ -3379,13 +3386,21 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         try:
             with open(SETTINGS_FILE, encoding="utf-8") as fh:
                 data = json.load(fh)
-            return data if isinstance(data, dict) else {}
+            if not isinstance(data, dict):
+                return {}
+            data.pop("format", None)          # Fable review D5: the file's own format keys, not settings
+            data.pop("format_version", None)
+            return data
         except (OSError, ValueError):
             return {}
 
     def _save_settings(self):
         try:
-            text = json.dumps(self.settings, indent=2)   # 2.2.18 (review): a bad value never truncates the file
+            # Fable review D5 / W-9, X-9: the file names its format (SHOBS-SCHED and SHOBS-FLUX read it; older SHOBS-P
+            # versions ignore the two keys)
+            text = json.dumps({"format": SETTINGS_FORMAT, "format_version": SETTINGS_FORMAT_VERSION,
+                               **{k: v for k, v in self.settings.items() if k not in ("format", "format_version")}},
+                              indent=2)   # 2.2.18 (review): a bad value never truncates the file
         except (TypeError, ValueError):
             return
         try:
@@ -25239,7 +25254,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         try:
             setup = core.photon_noise_setup(header, binning, pattern, mode, flat, bias_removed, precalibrated, sky_k,
                                             sky_level, sky_meas=meas,
-                                            remembered=_sky_gain_recall(header))   # 2.4.0 fit-in F4 (8g)
+                                            remembered=_sky_gain_recall(header),   # 2.4.0 fit-in F4 (8g)
+                                            flux_gain=self._flux_bench_gain(header, pattern, mode))   # Fable D12
         except Exception as exc:
             setup = {"electrons": None, "source": "old", "note": f"Photon noise: gain not worked out ({exc}); "
                                                                   "the pre-2.2.17 error model is used."}
@@ -25247,7 +25263,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                            precalibrated=precalibrated)   # F4 (8g); review S3: never from pre-calibrated frames
         self._noise_model = {"source": setup.get("source", ""), "e_per_adu": setup.get("e_per_adu"),
                              "k": setup.get("k_median")}
-        for key_ in ("egain_ignored", "remembered"):   # 2.4.0 fit-in F4 (m473, 8g): for the settings file's Gain line
+        for key_ in ("egain_ignored", "remembered", "flux_profile"):   # 2.4.0 fit-in F4 (m473, 8g), Fable D12
             if setup.get(key_):
                 self._noise_model[key_] = setup[key_]
         if setup.get("sky_method"):   # 2.4.0 (#104): measured from the night's sky, or the one-frame lower limit
@@ -25381,6 +25397,28 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             meas["rn_e"] = sg.read_noise_e(meas["floor_var"] / n_sum, meas["k"], binning, pattern, mode)
         self._sky_gain_cache = (key, masters, meas)
         return meas
+
+    def _flux_bench_gain(self, header, pattern, mode) -> dict | None:
+        """Fable review D12 (John 6 Dec): the SHOBS-FLUX camera profile's measured gain for this camera, gain setting,
+        offset and binning (the channel's own on a colour camera when the bench measured one), for photon_noise_setup's
+        gain order after tonight's sky. None when there is no such profile or it has no gain."""
+        try:
+            if not header:
+                return None
+            import shobs_profile as sp
+            cam_id = sp.setup_key(header).get("camera_id")
+            prof = sp.find_camera_profile(cam_id) if cam_id else None
+            if not prof:
+                return None
+            channel = {"green": "G", "red": "R", "blue": "B"}.get(mode) if (pattern or "").upper() != core.MONO else None
+            g, rec = sp.camera_value(prof, "gain_e_per_adu", channel)
+            g = float(g)
+            if not (math.isfinite(g) and g > 0):
+                return None
+            src = (rec or {}).get("source", "")
+            return {"e_per_adu": g, "camera_id": cam_id, "source": sp.SOURCE_WORDS.get(src, src or "")}
+        except Exception:
+            return None
 
     def _flux_gain_check(self, header, setup, meas, binning, pattern, mode, flat) -> str:
         """2.4.0 (#104): the run's gain (and read noise) against a SHOBS-FLUX camera profile's bench values for this
