@@ -8,13 +8,14 @@ It takes about ten minutes, most of it waiting for downloads.
 - Windows 10 or 11, a Mac (macOS 12 Monterey or newer), or Linux. The Windows steps come first; Linux and the Mac have their own sections
   below.
 - An internet connection (for the install, and later for star and catalog lookups).
-- **Python 3.11 or newer.** Python from python.org is the simplest. Anaconda or Miniconda also works. On Windows
-  and Linux, Python 3.13 is the best choice; on the Mac, Python 3.14 (see below).
+- **Python 3.11 or newer.** Python from python.org is the simplest. Anaconda or Miniconda also works. On Linux,
+  Python 3.13 is the best choice; on Windows and the Mac, Python 3.14 (python.org makes no new 3.13 installers:
+  3.13.17 was the last).
 
 ## Install Python (Windows)
 
-1. Go to [python.org/downloads/windows](https://www.python.org/downloads/windows/) and download Python 3.13 for
-   Windows. (The very newest Python can be too new: some packages SHOBS-P needs may not have ready-made copies for it
+1. Go to [python.org/downloads/windows](https://www.python.org/downloads/windows/) and download Python 3.14 for
+   Windows (3.13.17, the last 3.13 with an installer, works too; a Python 3.13 you already have is used first). (The very newest Python can be too new: some packages SHOBS-P needs may not have ready-made copies for it
    yet. SHOBS-P then tries your next Python by itself, and says so.)
 2. Run the installer. On the first screen, tick **Add python.exe to PATH**. This matters: the SHOBS-P start files
    find Python this way.

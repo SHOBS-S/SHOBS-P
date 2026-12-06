@@ -134,7 +134,8 @@ class TestDriftReadFixes(unittest.TestCase):
         self._wait(app)
 
     def test_manual_timing_is_measured(self):
-        text = _src(os.path.join("docs", "manual", "08-photometry-basics.md"))
+        text = (_src(os.path.join("docs", "manual", "08-photometry-basics.md"))   # Fable review P1b-17: detail in ch 27
+                + _src(os.path.join("docs", "manual", "27-how-comps-and-gain-are-chosen.md")))
         self.assertNotIn("takes about a second", text)
         self.assertIn("about 7 seconds", text)
         body = _src().split("    def _suggest_comps(self", 1)[1].split("\n    def ", 1)[0]

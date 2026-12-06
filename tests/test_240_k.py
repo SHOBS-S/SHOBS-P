@@ -213,7 +213,8 @@ class TestMessageHelp(unittest.TestCase):
 
     def test_manual_words(self):
         ch23 = " ".join(_read("docs", "manual", "23-messages-explained.md").split())
-        ch8 = " ".join(_read("docs", "manual", "08-photometry-basics.md").split())
+        ch8 = " ".join((_read("docs", "manual", "08-photometry-basics.md")   # Fable review P1b-17: the detail
+                        + _read("docs", "manual", "27-how-comps-and-gain-are-chosen.md")).split())   # is in ch 27
         ch5 = " ".join(_read("docs", "manual", "05-input.md").split())
         self.assertIn("This check is then less certain.", ch23)
         self.assertIn("Pixel size set to 6.8 µm, the MicroObservatory camera's own pixel.", ch23)

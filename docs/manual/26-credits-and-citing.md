@@ -118,4 +118,4 @@ Bug reports, questions and ideas are welcome on the project's GitHub Issues page
 
 ---
 
-Previous: [25. Glossary](25-glossary.md) · Back to the [table of contents](README.md)
+Previous: [25. Glossary](25-glossary.md) · Next: [27. How SHOBS-P chooses comps and measures the gain](27-how-comps-and-gain-are-chosen.md)

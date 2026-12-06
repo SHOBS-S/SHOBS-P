@@ -431,8 +431,10 @@ class TestManual(unittest.TestCase):
         self.assertIn("Measuring the gain from the night's sky (… frame pairs)…", ch23)
         self.assertIn("under the one-frame lower limit", ch23)
         self.assertIn("the sky had structure the background model missed", ch23)
-        with open(os.path.join(HERE, "docs", "manual", "08-photometry-basics.md"), encoding="utf-8") as fh:
-            ch8 = " ".join(fh.read().split())
+        ch8 = ""
+        for ch_ in ("08-photometry-basics.md", "27-how-comps-and-gain-are-chosen.md"):   # Fable review P1b-17
+            with open(os.path.join(HERE, "docs", "manual", ch_), encoding="utf-8") as fh:
+                ch8 += " " + " ".join(fh.read().split())
         self.assertIn("at least twice the read noise", ch8)
         self.assertIn("neighbouring pixels", ch8)
         self.assertIn("more than 5 % larger", ch8)

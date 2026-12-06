@@ -736,7 +736,15 @@ def header_site_raw(header: dict):
                     continue
         return None
     lat = num("SITELAT", "LAT-OBS", "OBSLAT", "LATITUDE", "OBSGEO-B")
-    lon = num("SITELONG", "LONG-OBS", "OBSLON", "LONGITUD", "LONGITUDE", "OBSGEO-L")
+    lon = num(*SITE_LON_KEYS)
+    if lon is not None:
+        # Fable review P1b: east-positive unless the card's own comment says west (some programs write
+        # west-positive longitudes under these names, which would put the site on the other side of the world)
+        key = next((k for k in SITE_LON_KEYS if header.get(k) is not None), "")
+        note = str(header.get("_LONCOMMENT_" + key, "") or "").lower()
+        if (_re.search(r"\bwest\b|\bw\b|west-positive|positive west", note)
+                and not _re.search(r"\beast\b|\be\b|east-positive", note)):
+            lon = -lon
     elev = num("SITEELEV", "ALT-OBS", "OBSELEV", "ELEVATIO", "OBSGEO-H")
     if elev is None and is_unistellar(header):
         elev = num("ALTITUDE")   # Unistellar: "altitude in meters of observing site" (elsewhere often pointing altitude)
@@ -1468,6 +1476,37 @@ def master_summary(header: dict) -> str:
         pass
     parts = [f"from {when}" if when else "", f"({n} frames)" if n else ""]
     return " ".join(p for p in parts if p)
+
+
+def darks_at_exposure(paths: list[str], want: float | None, min_frames: int = 3) -> tuple[list[str], str]:
+    """Fable review P1b-3: one Dark folder that holds several exposures (how several capture programs save them).
+    (the darks to use, a plain note or ''). When their exposures differ by more than 3 %, the group nearest the
+    lights' exposure is used (the largest group when the lights' is unknown); a group under min_frames falls back to
+    the next nearest that has enough. Headers come from the header cache."""
+    groups: dict = {}
+    for p in paths:
+        try:
+            h = read_header(p)
+        except Exception:
+            return list(paths), ""
+        if not has_exptime(h):
+            return list(paths), ""
+        e = header_exptime(h)
+        key = next((k for k in groups if abs(e / k - 1.0) <= 0.03), e) if e > 0 else e
+        groups.setdefault(key, []).append(p)
+    if len(groups) <= 1:
+        return list(paths), ""
+    if want and want > 0:
+        order = sorted(groups, key=lambda k: (abs(math.log(max(k, 1e-6) / want)), -len(groups[k])))
+    else:
+        order = sorted(groups, key=lambda k: -len(groups[k]))
+    pick = next((k for k in order if len(groups[k]) >= min_frames), order[0])
+    rest = ", ".join(f"{len(groups[k])} at {k:g} s" for k in sorted(groups) if k != pick)
+    note = (f"The Dark folder holds darks of {len(groups)} exposures: the {len(groups[pick])} at {pick:g} s"
+            + (" (the lights' exposure)" if want and abs(pick / want - 1.0) <= 0.03 else
+               " (nearest the lights' exposure)" if want else " (the most frames)")
+            + f" make the master dark; the others ({rest}) are left out.")
+    return [p for p in paths if p in set(groups[pick])], note
 
 
 def prepare_masters(bias_paths: list[str], dark_paths: list[str], flat_paths: list[str], binning: int = 1,
@@ -3839,6 +3878,26 @@ def _sky_meas_brief(meas: dict | None) -> dict | None:
             "ptc_g": f(p.get("g")) if p.get("ok") else None, "ptc_g_err": f(p.get("g_err"), 2) if p.get("ok") else None}
 
 
+def measured_electrons(k: float, binning: int, pattern: str, mode: str, flat=None):
+    """Fable review P1b-1: the gain the night's sky measured (k electrons per image unit in the central window
+    sky_gain reads) as a map that follows the flat, as EGAIN and the remembered gain do: the stored values' gain is
+    k / the median of electrons_per_unit(1) over that same window, then the map is built from it. No flat: k."""
+    if flat is None:
+        return float(k)
+    try:
+        import sky_gain as _sg
+        unit = electrons_per_unit(1.0, binning, pattern, mode, flat)
+        if not np.ndim(unit):
+            return float(k)
+        y0, y1, x0, x1 = _sg.window(unit.shape, _sg.WINDOW_PX, 1)
+        u = float(np.nanmedian(unit[y0:y1, x0:x1]))
+        if not (math.isfinite(u) and u > 0):
+            return float(k)
+        return electrons_per_unit(float(k) / u, binning, pattern, mode, flat)
+    except Exception:
+        return float(k)
+
+
 def photon_noise_setup(header: dict | None, binning: int, pattern: str, mode: str, flat=None,
                        bias_removed: bool = True, precalibrated: bool = False, sky_k: float = float("nan"),
                        sky_level: float = float("nan"), sky_meas: dict | None = None,
@@ -3883,7 +3942,23 @@ def photon_noise_setup(header: dict | None, binning: int, pattern: str, mode: st
             k_hi = float(meas.get("k_hi", sky_k))
         except (TypeError, ValueError):
             k_hi = sky_k
-        if math.isfinite(k_hi) and k_hi < sky_ll:
+        # Fable review P1b-2: the one-frame figure is taken in the marked stars' sky rings (a few hundred pixels
+        # each, so ~7 % sampling error) at the stars' places on the flat; the measurement over the central window.
+        # They are compared with that allowance: 15 % for the sampling and the flat's own spread across the field.
+        tol = 1.15
+        if flat is not None:
+            try:
+                unit = electrons_per_unit(1.0, b, pattern, mode, flat)
+                if np.ndim(unit):
+                    import sky_gain as _sg2
+                    y0, y1, x0, x1 = _sg2.window(unit.shape, _sg2.WINDOW_PX, 1)
+                    mid = float(np.nanmedian(unit[y0:y1, x0:x1]))
+                    hi95 = float(np.nanpercentile(unit, 95))
+                    if mid > 0 and math.isfinite(hi95):
+                        tol *= max(1.0, hi95 / mid)
+            except Exception:
+                pass
+        if math.isfinite(k_hi) and k_hi * tol < sky_ll:
             ll_note = (f" Note: this is under the one-frame lower limit ({sky_ll:.3g}), which should not happen; the "
                        "frames may change from one to the next by more than the sky's noise (thin clouds, a moving "
                        "gradient, poor tracking).")
@@ -3947,7 +4022,8 @@ def photon_noise_setup(header: dict | None, binning: int, pattern: str, mode: st
                 why_ = ("EGAIN may be too small for the stored values, or the frames carry a pedestal"
                         if too_small else
                         "EGAIN may be per native ADU of 12/14-bit data stored as 16-bit, or for unsummed binning")
-                return {"electrons": float(sky_k), "e_per_adu": None, "source": "sky", "k_median": float(sky_k),
+                return {"electrons": measured_electrons(sky_k, b, pattern, mode, flat), "e_per_adu": None,
+                        "source": "sky", "k_median": float(sky_k),
                         "sky_k": sky_k, "warning": "", **extra, "egain_ignored": float(gain),
                         "camera_bin": cam_bin, "camera_bin_mode": binned,
                         "note": f"Photon noise: the header gives EGAIN {gain:.3g} e-/ADU (about {at:.3g} electrons "
@@ -3990,8 +4066,8 @@ def photon_noise_setup(header: dict | None, binning: int, pattern: str, mode: st
            else "the headers give no EGAIN (camera gain in e-/ADU)")
     if meas is not None:
         # 2.4.0 (#104): measured from the night's sky (Mike Fitzgerald's background model and source mask)
-        return {"electrons": float(sky_k), "e_per_adu": None, "source": "sky", "k_median": float(sky_k),
-                "sky_k": sky_k, "warning": "", **extra,
+        return {"electrons": measured_electrons(sky_k, b, pattern, mode, flat), "e_per_adu": None, "source": "sky",
+                "k_median": float(sky_k), "sky_k": sky_k, "warning": "", **extra,
                 "note": f"Photon noise: {why}, so the gain is measured from the night's sky: {meas_words}. Method: "
                         f"{_sg.METHOD_WORDS if _sg else 'background model and source mask'}."
                         + (f" {ptc_words}" if ptc_words else "") + ll_note + ped_note}
@@ -13597,12 +13673,24 @@ def forget_header(path: str) -> None:
         _header_cache().pop(_header_path_key(path), None)
 
 
+SITE_LON_KEYS = ("SITELONG", "LONG-OBS", "OBSLON", "LONGITUD", "LONGITUDE", "OBSGEO-L")
+
+
 def _plain_header(header: dict) -> dict:
     out = {}
     for key, value in header.items():
         if type(value).__name__ == "_HeaderCommentaryCards":
             value = str(value)
         out[key] = value
+    # Fable review P1b (seen in passing): a longitude card's comment can say west-positive; kept for header_site_raw
+    comments = getattr(header, "comments", None)
+    if comments is not None:
+        for key in SITE_LON_KEYS:
+            try:
+                if key in header and comments[key]:
+                    out["_LONCOMMENT_" + key] = str(comments[key])
+            except Exception:
+                pass
     return out
 
 

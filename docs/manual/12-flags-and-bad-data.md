@@ -27,7 +27,7 @@ The night table's **Flags** column counts them per night, for example `12 cloud,
 | `dew/haze?` | All stars faded together, smoothly, with a flat sky | See "Dew and haze" below. |
 | `in planet b transit` | The frame falls in a known planet's predicted transit | See "Planet transits" below. |
 | `trimmed` | You left the point out with **Trim** (from 2.4.0) | See "Trim a bad stretch" below. **Clear trim** puts the night's trimmed points back. |
-| `nocomp` | None of the comps chosen with **Use comps…** was measured on this frame (a frame missing only some of them is kept, from the comps present) | See chapter 11. |
+| `nocomp` | None of the comps chosen with **Use comps…** was measured on this frame. (From 2.4.0 a night has one comp set: a comp missing from any frame is left out of the whole night, so a frame is never measured with only part of the set; chapter 8.) | See chapter 11. |
 
 ## Cloud
 
@@ -233,7 +233,7 @@ Such a night, or one whose check star steps along with the target, is not saved 
 
 ## Stars near the frame edge
 
-After a run, SHOBS-P may warn that a comp or the check star sat **near the frame edge or a weak part of the flat**. Such stars can drift out of the good part of the image as the night goes on. The warning says how far in a star must be, for example "comes within 9 px of the frame edge (stars at least 66 px in are safe)". Choose other stars next time if you can. The warning shares one box with the frames skipped and the comps left out of some frames (chapter 8).
+After a run, SHOBS-P may warn that a comp or the check star sat **near the frame edge or a weak part of the flat**. Such stars can drift out of the good part of the image as the night goes on. The warning says how far in a star must be, for example "comes within 9 px of the frame edge (stars at least 66 px in are safe)". Choose other stars next time if you can. From 2.4.0 no box comes up after the run: the warning is a line in the Log and on the **Findings** list, beside the frames skipped and the comps left out of the night (chapter 8).
 
 When the **check star** leaves the frame in some frames, those frames have no check value. The line says which frames, and it names the spare nearest the check's brightness that stayed farther in all night, for example "check APASS J175240.3+373049 reaches the frame edge (stars at least 66 px in are safe): … The check star was off the frame in 19 frames (194-195, 197-213), which have no check value. A better check star stays farther in: TYC 2620-391-1 (V 12.20), 0.9 mag brighter than APASS J175240.3+373049, at least 194 px in all night (measured as a spare). Pick it as the check next time."
 

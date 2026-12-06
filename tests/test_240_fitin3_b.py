@@ -841,7 +841,7 @@ class TestManual(unittest.TestCase):
         for gone in ("in a box after the run", "in the same box after the run", "**Yes** clears the names",
                      "![A warning box after photometry]"):
             self.assertNotIn(gone, ch23, gone)
-        ch08 = read("08-photometry-basics.md")
+        ch08 = read("08-photometry-basics.md") + read("27-how-comps-and-gain-are-chosen.md")   # Fable P1b-17
         self.assertIn("No box comes up after the run", ch08)
         self.assertNotIn("A warning box after the run lists the same lines", ch08)
         self.assertIn("Not ready:", ch08)

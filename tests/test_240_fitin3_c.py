@@ -338,7 +338,7 @@ class TestSaving(Base):
         self.assertEqual(self.lines[-1], text)
         box.assert_called_once()
         self.assertEqual(box.call_args[0][1], text.lstrip("✖ "))
-        self.assertEqual(tail, " ✖ Series not saved: see the Log.")
+        self.assertTrue(tail.startswith(" ✖ Series not saved (") and tail.endswith(").") , tail)   # Fable P1-6
         with mock.patch.object(ca.messagebox, "showerror") as box:
             app.series_not_saved(exc, box=False)   # an automatic save: the Log only
         box.assert_not_called()
@@ -365,7 +365,7 @@ class TestSaving(Base):
             warn.assert_not_called()
             box.assert_called_once()
             self.assertIn("Series not saved (No space left on device)", box.call_args[0][1])
-            self.assertTrue(app.status.get().endswith("✖ Series not saved: see the Log."))
+            self.assertTrue(app.status.get().endswith("✖ Series not saved (No space left on device)."))   # P1-6
 
     def test_background_save_failure_one_sentence(self):
         app = self.app

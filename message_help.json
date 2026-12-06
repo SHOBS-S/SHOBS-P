@@ -15,7 +15,7 @@
     "Python 3.15.x: some packages SHOBS-P needs have no ready-made copy for it yet (they would have to be compiled, and SHOBS-P never compiles).",
     "Trying the next Python."
    ],
-   "todo": "Nothing, if another Python follows. Otherwise install Python 3.13 (Mac: 3.14)."
+   "todo": "Nothing, if another Python follows. Otherwise install Python 3.14 (Linux: 3.13)."
   },
   {
    "section": "Setting up (Windows, Linux, Mac)",
@@ -29,7 +29,7 @@
    "patterns": [
     "SHOBS-P could not find a Python it can use (each one tried is listed above, with the reason)."
    ],
-   "todo": "Windows: install Python 3.13 from python.org (tick Add python.exe to PATH). Mac: install Python 3.14 from python.org. Linux: install Python and its Tkinter package (the message names it)."
+   "todo": "Windows: install Python 3.14 from python.org (tick Add python.exe to PATH). Mac: install Python 3.14 from python.org. Linux: install Python and its Tkinter package (the message names it)."
   },
   {
    "section": "Setting up (Windows, Linux, Mac)",

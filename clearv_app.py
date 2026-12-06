@@ -3367,8 +3367,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         except (TypeError, ValueError):
             return
         try:
-            with open(SETTINGS_FILE, "w", encoding="utf-8") as fh:
+            # Fable review P1b (seen in passing): written whole to a .tmp first, then put in place, so a crash or
+            # power cut during the write never leaves the settings file cut short
+            tmp = SETTINGS_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
                 fh.write(text)
+            os.replace(tmp, SETTINGS_FILE)
         except OSError:
             pass
 
@@ -3597,7 +3601,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 master = None
             else:
                 frames, master = core.calibration_source(box)
-            heads += frames if (i == index == 0 or i in (1, 2)) else frames[:1]
+            heads += frames if (i == index == 0 or i in (1, 2, 4)) else frames[:1]   # Fable P1b-3: every dark
             if master:
                 heads.append(master)
         return heads
@@ -6010,9 +6014,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # Discovery has no target: only a field center, and only when the lights' headers do not say where they point.
         self.field_group = self._group(left, "Field center (only needed when the headers do not say)")
         fg = self.field_group
-        ttk.Label(fg, text="These lights have no plate solution or pointing in their FITS headers. Type roughly where "
-                           "the frame points (a few arcminutes off is fine) so the field can be solved.",
-                  style="Hint.TLabel", wraplength=560, justify=LEFT).grid(row=0, column=0, columnspan=3, sticky=W)
+        fg_hint = ttk.Label(fg, text="These lights have no plate solution or pointing in their FITS headers. Type roughly "
+                                     "where the frame points (a few arcminutes off is fine) so the field can be solved.",
+                            style="Hint.TLabel", wraplength=text_wrap_px(fg, 60), justify=LEFT)
+        fg_hint.grid(row=0, column=0, columnspan=3, sticky=W)
+        self._wrap_to(fg, fg_hint)   # Fable review P1b-7
         fra_box = self._field(fg, 1, "RA (hours)", self.ra_hours)
         ttk.Label(fg, textvariable=self.ra_sexa, style="Card.TLabel", width=17).grid(row=1, column=2, sticky=W, padx=(8, 0))
         fdec_box = self._field(fg, 2, "Dec (degrees)", self.dec_deg)
@@ -6064,16 +6070,19 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             e2 = ttk.Entry(pg, textvariable=var2, width=16)
             e2.grid(row=r, column=3, sticky="ew", pady=3)
             self._planet_entries += [(e1, var), (e2, var2)]
-        ttk.Label(pg, textvariable=self.planet_source, style="Hint.TLabel", wraplength=560, justify=LEFT).grid(
-            row=5, column=0, columnspan=4, sticky=W, pady=(4, 0))
+        self._pg_wrap = [ttk.Label(pg, textvariable=self.planet_source, style="Hint.TLabel",
+                                   wraplength=text_wrap_px(pg, 60), justify=LEFT)]
+        self._pg_wrap[0].grid(row=5, column=0, columnspan=4, sticky=W, pady=(4, 0))
         # 2.2.21 (#32, item 14): TOI status (a link to the target's ExoFOP-TESS page) and ExoClock priority.
         status_row = ttk.Frame(pg, style="Card.TFrame")
         status_row.grid(row=6, column=0, columnspan=4, sticky=W)
         self.toi_label_input = self._status_link_label(status_row, self.toi_text, "toi")
         self.exoclock_label_input = self._status_link_label(status_row, self.exoclock_text, "exoclock")
         self.report_note = StringVar(value="")
-        ttk.Label(pg, textvariable=self.report_note, style="Warn.TLabel", wraplength=560, justify=LEFT).grid(
-            row=7, column=0, columnspan=4, sticky=W, pady=(2, 0))
+        self._pg_wrap.append(ttk.Label(pg, textvariable=self.report_note, style="Warn.TLabel",
+                                       wraplength=text_wrap_px(pg, 60), justify=LEFT))
+        self._pg_wrap[-1].grid(row=7, column=0, columnspan=4, sticky=W, pady=(2, 0))
+        self._wrap_to(pg, *self._pg_wrap)   # Fable review P1b-7
         pg.columnconfigure(1, weight=1)
         pg.columnconfigure(3, weight=1)
         self.planet_group.pack(fill=X, pady=(10, 0))
@@ -6135,12 +6144,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             row=3, column=2, sticky=W, padx=(8, 0))
         # 2.4.0 fit-in F4 (m019, m002): what is missing in this box, said where the fix is (hidden when nothing is)
         self.site_hint_text = StringVar(value=getattr(self, "_site_hint_early", ""))
-        self.site_hint_label = ttk.Label(site, textvariable=self.site_hint_text, style="Hint.TLabel", wraplength=420,
+        self.site_hint_label = ttk.Label(site, textvariable=self.site_hint_text, style="Hint.TLabel",
+                                         wraplength=text_wrap_px(site, 45),
                                          justify=LEFT)
         self.site_hint_label.grid(row=4, column=0, columnspan=3, sticky=W, pady=(2, 0))
         if not self.site_hint_text.get():
             self.site_hint_label.grid_remove()
         site.columnconfigure(1, weight=1)
+        self._wrap_to(site, self.site_hint_label)   # Fable review P1b-7
         optics = self._group(right, "Optics")
         optics.pack(fill=X, pady=(10, 0))
         # 2.2.16 (item 5): the telescope's name (row 0; the header's TELESCOP is often the mount).
@@ -6170,9 +6181,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # 2.2.18 (item 8): mount type; the lights' headers can override it for their night (shown in the hint).
         ttk.Label(optics, text="Mount", style="Card.TLabel").grid(row=7, column=0, sticky=W, padx=(0, 10), pady=3)
         # Spans the entry and hint columns, so its width never pins the entry column (item 23's minimum sizes).
-        ttk.Combobox(optics, textvariable=self.mount_choice, values=tuple(core.MOUNT_LABELS.values()),
-                     width=max(len(v) for v in core.MOUNT_LABELS.values()) + 2, state="readonly").grid(
-            row=7, column=1, columnspan=2, sticky=W, pady=3)
+        # Fable review P1b-9 (house rule 9): two visible choices are radio buttons, not a drop-down
+        mount_row = ttk.Frame(optics, style="Card.TFrame")
+        mount_row.grid(row=7, column=1, columnspan=2, sticky=W, pady=3)
+        for i_, label_ in enumerate(core.MOUNT_LABELS.values()):
+            ttk.Radiobutton(mount_row, text=label_, value=label_, variable=self.mount_choice).pack(
+                side=LEFT, padx=(0 if i_ == 0 else 12, 0))
         ttk.Label(optics, text="Alt-az: no meridian flips; the field rotation is followed.", style="Hint.TLabel",
                   wraplength=text_wrap_px(optics, 55), justify=LEFT).grid(row=8, column=0, columnspan=3, sticky=W)
         ttk.Label(optics, textvariable=self.mount_hint, style="Hint.TLabel", wraplength=text_wrap_px(optics, 55),
@@ -6423,8 +6437,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     # ---- 2.2.21 (#32, item 14): TOI status and ExoClock priority at planet lookup -----------------------------------
     def _status_link_label(self, parent, var, which: str):
         """A hint line that opens its page when clicked (blue while it has a link); hidden while empty."""
-        lab = ttk.Label(parent, textvariable=var, style="Hint.TLabel", wraplength=560, justify=LEFT)
+        lab = ttk.Label(parent, textvariable=var, style="Hint.TLabel", wraplength=text_wrap_px(parent, 60), justify=LEFT)
         lab.bind("<Button-1>", lambda _e: self._open_target_status_link(which))
+        self._wrap_to(parent, lab)   # Fable review P1b-7
 
         def shown(*_):
             url = ((self.target_status or {}).get(which) or {}).get("url")
@@ -7078,6 +7093,18 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return False
 
     # ---- 2.4.0 fit-in F3 (area B): one calibration plan, for the Input page's line and Calibrate's Log --------------
+    def _wrap_to(self, holder, *labels, pad: int = 10, floor: int = 300):
+        """Fable review P1b-7: these labels wrap at their holder's own width as the window changes (scaled pad and
+        floor), not at a fixed pixel count that is cut off on a laptop screen or narrow on a wide one."""
+        def on_size(e):
+            w = max(int(e.width) - int(pad * ui_scale(self)), int(floor * ui_scale(self)))
+            for lab in labels:
+                try:
+                    lab.configure(wraplength=w)
+                except Exception:
+                    pass
+        holder.bind("<Configure>", on_size, add="+")
+
     @staticmethod
     def _plan_stamp(path: str):
         """A box's folder (or master file) and its modification time: the key the plan's header reads are cached on."""
@@ -7098,6 +7125,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return {"have": False, "exp": None, "holds_darkflats": False}
         cache = self.__dict__.setdefault("_plan_cache", {})
         key = self._plan_stamp(path)
+        if name == "dark":   # Fable review P1b-3: the darks picked depend on the lights' exposure
+            key = (key, self._plan_stamp(self.light_dir.get()))
+        keep = True
         hit = cache.get(name)
         if hit is not None and hit[0] == key:
             return hit[1]
@@ -7109,11 +7139,23 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 out["exp"] = self._header_exposure(core.read_header(first)) if first else None
             else:
                 out["exp"] = self._header_exposure(self._first_header(var))
+            if name == "dark":
+                # Fable review P1b-3: a folder of several exposures is planned at the one Calibrate will use (its
+                # headers are in the cache once the box was chosen; never read here on the window's thread)
+                frames, master = core.calibration_source(path)
+                if not master and len(frames) > 1:
+                    if core.headers_cached(frames):
+                        picked, _note = core.darks_at_exposure(frames, self._plan_box("light").get("exp"))
+                        if picked:
+                            out["exp"] = self._header_exposure(core.read_header(picked[0]))
+                    else:
+                        keep = False   # asked again once the headers are in
             if name == "bias":
                 out["holds_darkflats"] = self._bias_holds_dark_flats()
         except Exception:
             pass
-        cache[name] = (key, out)
+        if keep:
+            cache[name] = (key, out)
         return out
 
     def _calibration_plan(self) -> dict | None:
@@ -8349,7 +8391,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         (core.calibration_source, as Calibrate lists them). Any thread."""
         lights_dir, flat_dir, dflat_dir, bias_dir, dark_dir = folders
         heads = core.list_fits(lights_dir) if lights_dir and not os.path.isfile(lights_dir) else []
-        for box, first_only in ((flat_dir, False), (dflat_dir, False), (bias_dir, True), (dark_dir, True)):
+        # Fable review P1b-3: every dark (Calibrate picks the darks at the lights' exposure from a mixed folder)
+        for box, first_only in ((flat_dir, False), (dflat_dir, False), (bias_dir, True), (dark_dir, False)):
             if not box:
                 continue
             frames, master = core.calibration_source(box)
@@ -11067,14 +11110,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         card = ttk.Frame(page, style="Card.TFrame", padding=16)
         card.pack(fill=BOTH, expand=True)
         ttk.Label(card, text="Calibrate", font=(core.UI_FONT, 16, "bold"), style="Card.TLabel").pack(anchor=W)
-        ttk.Label(
+        cal_intro = ttk.Label(
             card,
             text="Master bias, bias-subtracted master dark scaled by exposure, normalized master flat. Each light is then "
                  "(light − bias − dark) / flat. The first light is then debayered with the channel below and shown on the "
                  "Photometry page; every light is calibrated and debayered the same way during the run.",
             style="Hint.TLabel",
-            wraplength=1100, justify=LEFT,
-        ).pack(anchor=W, pady=(2, 8))
+            wraplength=text_wrap_px(card, 110), justify=LEFT,
+        )
+        cal_intro.pack(anchor=W, pady=(2, 8))
+        self._wrap_to(card, cal_intro)   # Fable review P1b-7: the card's own width, not a fixed 1100 px
         cam = self._group(card, "Camera and channel")
         cam.pack(fill=X, pady=(0, 8))
         row = ttk.Frame(cam, style="Card.TFrame")
@@ -11107,14 +11152,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                   busy=True)
         self.filter_hint_label = ttk.Label(row, textvariable=self.filter_hint, style="Hint.TLabel", justify=LEFT)
         self.filter_hint_label.pack(side=LEFT, padx=(12, 0))
-        ttk.Label(
+        cam_hint = ttk.Label(
             cam,
             text="Green is the normal choice (AAVSO TG, V comps). Red (TR, R comps) suits a red dwarf; blue is TB; luminance "
                  "is clear, reported as CV. MONO is for monochrome cameras (MicroObservatory and others): no debayer, and "
                  "Channel becomes Filter (from the FITS FILTER keyword, or set it here). The pattern is read from the "
                  "FITS header when the camera writes it; without one, a raw flat with no color mask sets MONO.",
-            style="Hint.TLabel", wraplength=1100, justify=LEFT,
-        ).pack(anchor=W, pady=(6, 0))
+            style="Hint.TLabel", wraplength=text_wrap_px(cam, 110), justify=LEFT,
+        )
+        cam_hint.pack(anchor=W, pady=(6, 0))
+        self._wrap_to(cam, cam_hint)   # Fable review P1b-7
         cal_row = ttk.Frame(card, style="Card.TFrame")
         cal_row.pack(anchor=W)
         self.calibrate_button = ttk.Button(cal_row, text="Build masters and calibrate", style="Accent.TButton",
@@ -11201,8 +11248,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                "this run; the files stay where they are. No: the run goes on without them.)")
             if answers[key]:
                 out[kind] = [p for p in paths if p not in self.rejected]   # review: frames set aside in Blink stay out
-                self.log(f"Using the {len(paths)} {kind} frame{'s' if len(paths) != 1 else ''} found in the Lights "
-                         f"folder as {kind} frames for this run.")
+                n_use, n_rej = len(out[kind]), len(paths) - len(out[kind])   # Fable P1b: the count actually used
+                self.log(f"Using the {n_use} {kind} frame{'s' if n_use != 1 else ''} found in the Lights "
+                         f"folder as {kind} frames for this run"
+                         + (f" ({n_rej} rejected on the Blink page left out)." if n_rej else "."))
             else:
                 self.log(f"The {len(paths)} {kind} frame{'s' if len(paths) != 1 else ''} in the Lights folder "
                          f"{'are' if len(paths) != 1 else 'is'} not used (answered No); this run has no {kind}.")
@@ -11223,6 +11272,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
         light_exp = exposure(light_header)
         if dark:
+            dark, mixed = core.darks_at_exposure(dark, light_exp)   # Fable review P1b-3: one exposure per master
+            if mixed:
+                self.log(mixed)
             try:
                 dark_exp = exposure(core.read_header(dark[0]))
             except Exception:
@@ -11525,7 +11577,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self._leave_rgb_lights()
             self._read_mono_filter(first_header)
         try:
-            signs = core.precalibration_signs(lights[0], core.read_fits(lights[0])[1])
+            signs = core.precalibration_signs(lights[0], first_header)   # Fable P1b: the header read above
         except Exception:
             signs = []
         if rgb:
@@ -22781,13 +22833,29 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         cloud_fraction = self._cloud_fraction()
         ref_shape = self.preview.shape
 
+        # Fable review P1b (seen in passing): the limit is a RAW value and the preview is calibrated (bias and dark
+        # out), so the pedestal the calibration took off is added back before comparing, as the sky gain's cut does
+        ped = 0.0
+        try:
+            m_ = self.masters
+            if m_ is not None and getattr(m_, "bias", None) is not None:
+                ped += float(np.nanmedian(m_.bias))
+            if m_ is not None and getattr(m_, "dark", None) is not None and getattr(m_, "dark_exptime", 0) > 0:
+                exp_ = core.header_exptime(self.preview_header or {})
+                ped += float(np.nanmedian(m_.dark)) * exp_ / float(m_.dark_exptime)
+            if not math.isfinite(ped):
+                ped = 0.0
+        except Exception:
+            ped = 0.0
+
         def peak_ok(cx, cy):
-            """Below 80% of the raw saturation limit on the preview (a clipped core spoils a color or a comp)."""
+            """Below 80% of the raw saturation limit (a clipped core spoils a color or a comp): the preview's peak plus
+            the pedestal calibration took off."""
             y0, x0 = int(round(cy)), int(round(cx))
             r0 = int(math.ceil(radius))
             patch = self.preview[max(0, y0 - r0):y0 + r0 + 1, max(0, x0 - r0):x0 + r0 + 1]
             peak = float(np.nanmax(patch)) if patch.size and np.isfinite(patch).any() else float("nan")
-            return precalibrated or not math.isfinite(peak) or peak < 0.8 * sat_limit
+            return precalibrated or not math.isfinite(peak) or peak + ped < 0.8 * sat_limit
 
         # Color calibration: labeled chart stars with catalog colors, measured on a sample of frames.
         cal_stars = []

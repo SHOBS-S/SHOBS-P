@@ -146,5 +146,34 @@ class P1_13_Chapter23Rows(unittest.TestCase):
             self.assertTrue(findings.match_hint(text, hints), text)
 
 
+class P1b_1_MeasuredGainFollowsFlat(unittest.TestCase):
+    def test_map_from_flat(self):
+        flat = np.ones((40, 40), dtype=np.float32)
+        flat[:, :10] = 0.8   # a darker edge
+        k = core.measured_electrons(2.0, 1, core.MONO, "", flat)
+        self.assertEqual(np.shape(k), (40, 40))
+        self.assertAlmostEqual(float(np.median(k[15:25, 15:25])), 2.0, places=3)
+        self.assertAlmostEqual(float(k[20, 2]), 1.6, places=3)   # fewer electrons per unit where the flat was weak
+        self.assertEqual(core.measured_electrons(2.0, 1, core.MONO, "", None), 2.0)
+
+
+class P1b_3_MixedDarks(unittest.TestCase):
+    def test_lights_exposure_group(self):
+        with tempfile.TemporaryDirectory() as d:
+            paths = []
+            for i, e in enumerate([60, 60, 60, 120, 120, 120, 120]):
+                p = os.path.join(d, f"d{i}.fits")
+                _fits(p, np.zeros((4, 4)), {"EXPTIME": float(e)})
+                core.forget_header(p)
+                paths.append(p)
+            got, note = core.darks_at_exposure(paths, 60.0)
+            self.assertEqual(len(got), 3)
+            self.assertIn("the 3 at 60 s (the lights' exposure)", note)
+            got, note = core.darks_at_exposure(paths, None)
+            self.assertEqual(len(got), 4)
+            got, note = core.darks_at_exposure(paths[:3], 60.0)
+            self.assertEqual((len(got), note), (3, ""))
+
+
 if __name__ == "__main__":
     unittest.main()

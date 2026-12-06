@@ -679,7 +679,8 @@ def write_stack(path: str, img: np.ndarray, header: dict) -> None:
         if isinstance(v, str):
             v = "".join(ch if 32 <= ord(ch) < 127 else "?" for ch in v)[:68]
         try:
-            hdr[key] = v
+            note = header.get("_LONCOMMENT_" + key)   # Fable review P1b: a longitude keeps its east/west comment
+            hdr[key] = (v, str(note)[:40]) if note else v
         except Exception:
             continue
     hdr["COMMENT"] = "SHOBS-P stack: sigma-clipped mean x N of calibrated frames (sum scale), whole-pixel shifts"

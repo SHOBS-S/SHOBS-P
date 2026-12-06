@@ -13,7 +13,7 @@ From top to bottom:
 2. **MODE**: three buttons, **Variables**, **Transits** and **Discovery**. The active one has a ▶ in front of it.
 3. **STEPS**: five buttons, **1 Input**, **2 Blink**, **3 Calibrate**, **4 Photometry**, **5 Output**. The page you
    are on has a ● in front of it.
-4. At the bottom: **Text size**, **Credits and sources**, and the version number (for example **Version 2.3.0**).
+4. At the bottom: **Text size**, **Credits and sources**, and the version number (for example **Version 2.4.0**).
 
 **Text size** (from 2.4.0) makes all of SHOBS-P's text and layout smaller or larger: **90 %**, **100 %** (normal),
 **115 %**, **130 %** or **150 %**, on top of what your system's display scaling gives. It is saved with your settings, so
@@ -231,8 +231,8 @@ SHOBS-P tells you about problems in a few ways, from mild to serious:
 
 ![A caution in a message window, with the same text in the log and status line](img/23-edge-caution.png)
 
-While a job runs (calibration, photometry, a solve), the busy bar (above) says what it is doing and the cursor shows
-that the program is busy, but the window stays live. The buttons that would start a second job are greyed until it
+While a job runs (calibration, photometry, a solve), the busy bar (above) says what it is doing, and the window stays
+live (the pointer does not change). The buttons that would start a second job are greyed until it
 ends (2.4.0; before, pressing one popped up **Another step is still running. Wait for it to finish.**).
 
 ## The Credits page
@@ -268,7 +268,8 @@ SHOBS-P keeps a small settings file in your user folder (`C:\Users\<you>\.shobs_
 - whether the Photometry tips are shown, and where you last put the popped-out image window;
 - a monochrome **Filter** you picked by hand on the Calibrate page;
 - the Discovery period range and watch list (chapters 20 and 21);
-- header values you said **No** to (so SHOBS-P does not ask again);
+- for each other telescope whose frames you scanned, whether you chose **Use my own setup** for them (so SHOBS-P
+  does not ask again; chapter 5);
 - the folder you last used for series files;
 - the last answer from each online lookup and the star catalogs for your fields (see **Clear cached catalogs**
   above), so a lookup or a solve still works while a service is down.
@@ -288,10 +289,10 @@ To start over for another star without closing SHOBS-P, press **New reduction** 
 clears everything that belongs to the old star; your folders, site and optics stay.
 
 A new install starts with **Focal length (mm)** and **Pixel size (µm)** empty, like the Site boxes. While they are
-empty, the lights' FITS headers fill them in. When you have not saved a
-focal length, pixel size or mount of your own yet, the values your own lights' headers give are remembered as yours.
-The log says so, for example `Mount: … from the lights' headers (…), saved as yours (change it in the Optics box if
-that is wrong).` A value you typed is never replaced this way.
+empty, the lights' FITS headers fill them in for those frames, and the **Setup for these frames** box on the Input
+page says so. Nothing read from a header is saved as yours until you press **Save as my setup** in that box (from
+2.4.0), because the frames may come from someone else's telescope (chapter 4). A value you type is saved as always,
+and is never replaced by a header's.
 
 **Never stored anywhere unless you type it:** your site. SHOBS-P ships with the Site boxes empty, and it never saves
 a site read from somebody else's frames as yours without asking you first. A site you type that is more than 50 km

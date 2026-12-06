@@ -1,4 +1,4 @@
-# SHOBS-P User's Manual (version 2.3.6)
+# SHOBS-P User's Manual (version 2.4.0)
 
 > November 2026. Written for SHOBS-P 2.2.18, updated for 2.2.19 (Linux and Mac start files, New reduction,
 > defocused stars, the linear limit, the corner plot and multi-night transit timing, among others) and for 2.2.20
@@ -20,6 +20,8 @@ Create shortcut.command) and for 2.3.3 (damaged catalog answers turned away; the
 > Transit fit page and the WebObs offer), and on 2.3.3 for the pages 2.3.3 changed (the Credits page and the Time of
 > maximum / minimum window), and on 2.3.4 for the pages 2.3.4 changed (the Photometry page and its Stars panel,
 > the Comp health window, and the Also measure R and B setting).
+> 2.4.0 (December 2026) is described throughout, marked "(2.4.0)" or "from 2.4.0" where it changed something;
+> chapter 27 (how the comps are suggested and the gain measured) is new.
 > Each chapter is its own file in this folder; this page is the table of contents.
 
 ## Part 1 — Getting to know SHOBS-P
@@ -73,6 +75,7 @@ Create shortcut.command) and for 2.3.3 (damaged catalog answers turned away; the
 24. **[Troubleshooting](24-troubleshooting.md)** — the self-test, the log file, pip_log.txt, typical problems.
 25. **[Glossary](25-glossary.md)** — comp, check, ensemble, AUID, BJD_TDB, O − C, scintillation, superpixel, stack, dark flat, flip step, and more.
 26. **[Credits and how to cite SHOBS-P](26-credits-and-citing.md)** — the Copy button, DOI, CITATION.cff.
+27. **[How SHOBS-P chooses comps and measures the gain](27-how-comps-and-gain-are-chosen.md)** — the rules behind the suggested comps (S1–S4, CK): the catalog rules, the Gaia DR4 constancy check, close pairs, the comp survey of the night's frames, the meridian-flip set; and how the camera gain is measured from the night's sky.
 
 ---
 *Screenshots are from SHOBS-P 2.2.17–2.3.0 on Windows; every window that shows the version, and every page that 2.3.0 changed or added, was retaken on 2.3.0 (one exception: the No AUID shot in chapter 15 stays from 2.2.21, because its example star now has an AUID).*

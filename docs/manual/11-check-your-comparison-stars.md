@@ -1,6 +1,6 @@
 # 11. Check your comparison stars
 
-Every magnitude you report is measured against your comparison stars. If one of them is quietly variable, or sits on a dust shadow in the flat, it puts its own changes into your target's light curve. SHOBS-P gives you two tools to catch that and fix it without reducing any night again: **Comp health…** and **Use comps…**, both in the **Series** row of the Output page.
+Every magnitude you report is measured against your comparison stars. If one of them is quietly variable, or sits on a dust shadow in the flat, it puts its own changes into your target's light curve. SHOBS-P gives you two tools to catch that and fix it without reducing any night again: **Comp health…** and **Use comps…**, both in the **Comps** group of the Output page.
 
 ## Spare comps: measured just in case
 

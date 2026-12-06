@@ -46,13 +46,38 @@ def section(title: str) -> None:
     out("== " + title)
 
 
+def _scratch_home() -> str:
+    """Fable review P1b-6: everything the test window and the test lookups would write in the user's home folder
+    (settings, lookup and catalog caches, the colour record, the shared ~/.shobs folder) goes to a temporary folder,
+    so "it changes nothing" holds. Set before the program files are imported."""
+    import tempfile
+    d = tempfile.mkdtemp(prefix="shobs_p_selftest_")
+    os.environ["SHOBS_P_LOOKUP_CACHE_DIR"] = os.path.join(d, "lookups")
+    os.environ["SHOBS_DATA_HOME"] = os.path.join(d, ".shobs")
+    return d
+
+
+def _scratch_files(d: str, ca, core) -> None:
+    ca.SETTINGS_FILE = os.path.join(d, ".shobs_p_settings.json")
+    ca.EXPORT_SETUPS_FILE = os.path.join(d, ".shiloh_photometry_exports.json")
+    core.COLOR_CAL_FILE = os.path.join(d, ".shiloh_photometry_colorcal.json")
+    core.CATALOG_CACHE_DIR = os.path.join(d, "catalogs")
+    try:
+        import stack_core
+        stack_core.STACK_CACHE_DIR = os.path.join(d, "stacks")
+    except Exception:
+        pass
+
+
 def main() -> None:
+    scratch = _scratch_home()
     out(f"SHOBS-P self-test   {time.strftime('%Y-%m-%d %H:%M')}   Python {sys.version.split()[0]}   {HERE}")
     section("1  imports and version")
     import numpy as np
     import photometry_core as core
     import transit_core as tc
     import clearv_app as ca
+    _scratch_files(scratch, ca, core)
     out(f"  SHOBS-P {getattr(ca, 'APP_STAMP', ca.APP_VERSION)}   numpy {np.__version__}")   # beta N1
     try:
         import astropy

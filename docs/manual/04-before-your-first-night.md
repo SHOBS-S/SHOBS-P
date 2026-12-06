@@ -21,10 +21,10 @@ it, AAVSO reports show the airmass as `na`.
      narrow the list, then pick the zone.
 3. That's all. SHOBS-P remembers these values on this computer from now on.
 
-Every local time SHOBS-P shows (Blink, the Output page, the transit planning windows, the Trim boxes) is the
+Every local time SHOBS-P shows (Blink, the Output page, the Trim boxes) is the
 site's clock time in this zone, with that night's daylight saving, and is labeled with its offset from UTC, for
 example **Local time (UTC−4)** before the US change on 1 Nov 2026 and **Local time (UTC−5)** after it. Times you type
-(**After**, **End by**, Trim **from** and **to**) are read as the site's clock too. UTC, JD and BJD times in reports
+(Trim **from** and **to**) are read as the site's clock too. UTC, JD and BJD times in reports
 and files do not depend on the time zone.
 
 > **Tip:** If your capture program writes the site into the FITS headers (keywords such as `SITELAT` and `SITELONG`),

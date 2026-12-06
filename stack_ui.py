@@ -377,7 +377,7 @@ class StackMixin:
         # when it is not a number), and the box shows the N used
         try:
             n = int(float(self.stack_n.get().strip()))
-        except ValueError:
+        except (ValueError, OverflowError):   # Fable review P1b-8: "inf" / "1e999" too
             n = int((getattr(self, "_stack_sug", None) or {}).get("sug", {}).get("n") or 2)
         n = max(2, min(n, max(2, len(kept))))
         if self.stack_n.get().strip() != str(n):
@@ -578,10 +578,10 @@ class StackMixin:
         if not night_points:
             # 2.4.0 fit-in F4 (sheet sweep, m742): says what to do
             why = self._stack_skip_reason()   # (m742) the most common reason, in the box itself
-            messagebox.showerror(TITLE, "No stack produced a magnitude"
-                                        + (f": {why}" if why else " (no frame in any stack could be measured)")
-                                        + ". The points stay per frame.\n\n"
-                                          "Try a smaller Stack N, or carry on with the per-frame points.")
+            what = ("No stack produced a magnitude"
+                    + (f": {why}" if why else " (no frame in any stack could be measured)") + ". The points stay per frame.")
+            self.log("✖ " + what + " Try a smaller Stack N.")   # Fable review P1b-8: the Log is the full record
+            messagebox.showerror(TITLE, what + "\n\nTry a smaller Stack N, or carry on with the per-frame points.")
             return
         night = run["night"]
         filt = self._filter_code()
@@ -814,8 +814,8 @@ class StackMixin:
                                     "meta": run["summary"], "paths": list(run["paths"])}
         self.points_choice.set("stack")
         self._stack_ui_update()
-        self.log(f"Field scan on the stacks ({stack_core.stack_words(run['summary'])}). Points: Per frame (beside the "
-                 "View box) shows the per-frame scan again.")
+        self.log(f"Field scan on the stacks ({stack_core.stack_words(run['summary'])}). Points: Per frame (on the "
+                 "Stack row) shows the per-frame scan again.")   # Fable review P1b-8
 
     def _stack_test_paths(self):
         """The stacks, for Suggest…'s aperture test, while Points: Stacked is chosen; else None (the lights)."""

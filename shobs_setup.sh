@@ -415,7 +415,11 @@ install_packages() {
     start=$(wc -l < "$PIP_LOG" 2>/dev/null)
     start=$((${start:-0} + 1))
     # A newer pip knows more of the ready-made package names (e.g. for new macOS versions); a failure here is fine.
-    "$py" -m pip install --disable-pip-version-check --quiet --upgrade pip >> "$PIP_LOG" 2>&1
+    # Fable review P1b-5 (as setup_python.ps1, review S10): only when a new environment is set up, and never in a
+    # Python whose packages belong to Anaconda (conda owns that pip).
+    if [ "$IS_NEW" = 1 ] && [ "$as_user" != user ]; then
+        "$py" -m pip install --disable-pip-version-check --quiet --upgrade pip >> "$PIP_LOG" 2>&1
+    fi
     set -- -m pip install --disable-pip-version-check --only-binary=:all:
     [ "$as_user" = user ] && set -- "$@" --user
     set -- "$@" -r "$REQUIREMENTS"

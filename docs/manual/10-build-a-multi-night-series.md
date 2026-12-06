@@ -6,7 +6,7 @@ Most variable-star questions need more than one night: a period, a time of minim
 
 A series file keeps every point of every night, with its flags, plus the settings you used: the Star ID, comps and check star with their names and catalog magnitudes, the aperture sizes, the period search range, your night notes, which comps you chose with **Use comps…**, your answers about dew/haze and planet transits, and which nights you have already sent in a report (the **Sent** column, chapter 15). Each night also keeps its mount (alt-az nights have no pier sides) and, for color images that were already debayered, the channel measured.
 
-It does **not** keep star positions on the image, but it does keep each comp's and the check star's position on the sky. On every new night the solve places the target from its RA/Dec and, from 2.3.4, the series' comps and check star from their sky positions, so a series night is usually: calibrate, wait for the solve, **Run photometry**.
+It keeps each comp's and the check star's position on the sky, and with every point the pixel positions measured on that frame (so a loaded series' drift across the night can be read without opening a frame); it does **not** keep the markers you placed on an image. On every new night the solve places the target from its RA/Dec and, from 2.3.4, the series' comps and check star from their sky positions, so a series night is usually: calibrate, wait for the solve, **Run photometry**.
 
 ### One record per comp and check star
 
@@ -203,6 +203,8 @@ So `_prev` is always the series as it was *before this session*. To go back to i
 
 There is only one `_prev`. The next session replaces it. For a long campaign, it is worth keeping your own dated copies now and then.
 
+There are two other copies, both made only on special occasions and never overwritten: `<name>_backup.cvseries` when an older series is updated to the 2.4.0 star format on Load (once: loading the same old file again makes no second copy), and again each time you press **Use new value** under **Series magnitudes…** (the next free name, `_backup2`, `_backup3`…). Load one like any series file.
+
 > **Caution:** A single night that was never saved as a series closes without a question, and its points are lost. If your series has a file, adding a night saves it for you; a new series must be saved with **Save series**.
 
 ![The Output page with an eight-night series and one night highlighted](img/10-series-output.png)
@@ -210,5 +212,3 @@ There is only one `_prev`. The next session replaces it. For a long campaign, it
 ---
 
 Previous: [9. Reduce a variable-star night](09-reduce-a-variable-night.md) · Next: [11. Check your comparison stars](11-check-your-comparison-stars.md)
-
-There are two other copies, both made only on special occasions and never overwritten: `<name>_backup.cvseries` when an older series is updated to the 2.4.0 star format on Load (once: loading the same old file again makes no second copy), and again each time you press **Use new value** under **Series magnitudes…** (the next free name, `_backup2`, `_backup3`…). Load one like any series file.

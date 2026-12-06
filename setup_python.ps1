@@ -273,12 +273,50 @@ function Stop-NoPython {
     Write-Host ''
     Write-Host "$X SHOBS-P could not find a Python it can use (each one tried is listed above, with the reason)."
     Write-Host '  It needs Python 3.11 or newer with Tkinter (the window toolkit).'
-    Write-Host '  The simplest fix: install Python 3.13 from https://www.python.org/downloads/windows/'
+    Write-Host '  The simplest fix: install Python 3.14 from https://www.python.org/downloads/windows/'
     Write-Host '  (tick "Add python.exe to PATH"), then double-click "Create shortcuts.bat" again.'
-    exit 2
+    Exit-Setup 2
 }
 
 # Removes SHOBS-P's environment folder (rd copes with big folders better than Windows PowerShell 5.1).
+# 0. One setup at a time (Fable review P1b-4, as shobs_setup.sh): a second double-click while the first setup is still
+# downloading must not remove the environment under it. The lock folder holds the setup's process id, so a lock left
+# by a setup that was cut off (window closed, computer restarted) frees itself at once.
+$Lock = Join-Path $Home2 'setup.lock'
+$LockPid = Join-Path $Lock 'pid'
+function Remove-SetupLock {
+    Remove-Item -LiteralPath $LockPid -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $Lock -Force -ErrorAction SilentlyContinue
+}
+function Test-LockStale {
+    $p = ''
+    if (Test-Path -LiteralPath $LockPid) { $p = ([System.IO.File]::ReadAllText($LockPid)).Trim() }
+    if ($p -notmatch '^\d+$') {
+        # no number: being made this instant, or left by an older setup: stale after 2 minutes
+        $it = Get-Item -LiteralPath $Lock -ErrorAction SilentlyContinue
+        return (-not $it) -or ($it.LastWriteTime -lt (Get-Date).AddMinutes(-2))
+    }
+    return -not (Get-Process -Id ([int]$p) -ErrorAction SilentlyContinue)
+}
+function New-SetupLock {
+    try { New-Item -ItemType Directory -Path $Lock -ErrorAction Stop | Out-Null; return $true } catch { return $false }
+}
+if (-not (New-SetupLock)) {
+    if (Test-LockStale) { Remove-SetupLock }
+    if (-not (New-SetupLock)) {
+        Write-Host "$X SHOBS-P is being set up in another window."
+        Write-Host '  Wait for that window to finish, then start SHOBS-P again.'
+        exit 7
+    }
+}
+Write-Utf8 $LockPid "$PID"
+# released on every way out of the setup below (Exit-Setup) and before the job starts
+$script:LockHeld = $true
+function Exit-Setup([int]$Code) {
+    if ($script:LockHeld) { Remove-SetupLock; $script:LockHeld = $false }
+    exit $Code
+}
+
 function Remove-EnvDir {
     if (-not (Test-Path -LiteralPath $EnvDir)) { return $true }
     cmd /c rd /s /q "`"$EnvDir`"" 2>&1 | Out-Null
@@ -302,7 +340,7 @@ $pipUser = [bool]($py -and -not $py.StartsWith($EnvDir, [System.StringComparison
 if ($py -and ($Action -ne 'selftest' -or -not (Test-Python -Exe $py -Packages -Quiet))) {
     Write-Host 'Checking the Python packages SHOBS-P needs...'
     if (-not (Install-Packages $py $pipUser)) {
-        if ($script:PipWhy -eq 'network') { Write-PipWhy ''; exit 3 }
+        if ($script:PipWhy -eq 'network') { Write-PipWhy ''; Exit-Setup 3 }
         # e.g. a new SHOBS-P needs a package that has no ready-made copy for this Python: set up afresh, which
         # tries the other Pythons too.
         Write-Host "  The packages could not be updated with $py; setting SHOBS-P up afresh."
@@ -331,7 +369,7 @@ if (-not $py) {
         if (-not (Remove-EnvDir)) {
             Write-Host "$X The old SHOBS-P environment in $EnvDir could not be removed."
             Write-Host '  Close SHOBS-P if it is running, then try again.'
-            exit 5
+            Exit-Setup 5
         }
         $cand = $null
         $code = Invoke-Shown $base @('-m', 'venv', $EnvDir)
@@ -348,7 +386,7 @@ if (-not $py) {
         Write-Host 'Installing the Python packages SHOBS-P needs...'
         if (Install-Packages $cand $pipUser $true) { $py = $cand; break }
         Write-PipWhy $baseVer
-        if ($script:PipWhy -eq 'network') { [void](Remove-EnvDir); exit 3 }
+        if ($script:PipWhy -eq 'network') { [void](Remove-EnvDir); Exit-Setup 3 }
         if ($script:PipWhy -eq 'nobuild') { $noBuild += $baseVer }
         if ($i -lt $usable.Count - 1) { Write-Host '      Trying the next Python.' }
         if ($cand.StartsWith($EnvDir, [System.StringComparison]::OrdinalIgnoreCase)) { [void](Remove-EnvDir) }
@@ -357,15 +395,15 @@ if (-not $py) {
         Write-Host ''
         Write-Host "$X SHOBS-P could not set up its packages with any Python on this computer (each one is listed above)."
         if ($noBuild.Count) { Write-Host "  Python $($noBuild -join ', ') has no ready-made copies of some packages yet." }
-        Write-Host '  Install Python 3.13 from https://www.python.org/downloads/windows/ (tick "Add python.exe to PATH"),'
+        Write-Host '  Install Python 3.14 from https://www.python.org/downloads/windows/ (tick "Add python.exe to PATH"),'
         Write-Host '  then double-click "Create shortcuts.bat" again. Your other Pythons can stay.'
         Write-Host "  (pip's own words are in $PipLog)"
-        exit 3
+        Exit-Setup 3
     }
     if (-not (Test-Python -Exe $py -Packages)) {
         Write-Host "$X The packages were installed but do not all load (see the line above)."
         Write-Host "  Delete the folder $Home2 and double-click ""Create shortcuts.bat"" again."
-        exit 3
+        Exit-Setup 3
     }
     Write-Host "$OK SHOBS-P is set up with Python $baseVer."
 }
@@ -375,6 +413,7 @@ Write-Utf8 $Record $py
 
 # 4. The job.
 Set-Location -LiteralPath $AppDir
+if ($script:LockHeld) { Remove-SetupLock; $script:LockHeld = $false }   # the job never holds the setup lock
 switch ($Action) {
     'shortcuts' {
         $pyw = Join-Path (Split-Path -Parent $py) 'pythonw.exe'
