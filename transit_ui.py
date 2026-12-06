@@ -372,7 +372,9 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                                      pad=10)
         # 2.4.0 fit-in F2 (#79 item 6): greyed while a job runs. Not while a report's ephemeris is looked up: a press
         # then waits for it (m787).
-        _gate(app, self.fit_button, self._job_why, busy=False)
+        # Fable review S-2: also greyed with no planet (no "Enter the planet first" box after the press)
+        _gate(app, self.fit_button, lambda: self._job_why() or ("" if self.current_planet() else NO_PLANET_WHY),
+              busy=False)
         groups.add("fit", ttk.Button(g, text="Cancel", command=app.cancel_job))
         # 2.4.0 fit-in F4 (#93): fit again with the priors stored in a fit's settings file. While they are in use
         # the button reads "Fit with the current priors" and takes them off again.
@@ -419,8 +421,10 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         # ---- 6. More analysis
         g = groups.parent("analysis")
         # 2.3.0 (#52): Tonight's transits and the Transit planner are gone; the NEB check leads the row.
-        groups.add("analysis", ttk.Button(g, text="Nearby-binary (NEB) check…",
-                                          command=lambda: NebWindow(app, self)))
+        neb = groups.add("analysis", ttk.Button(g, text="Nearby-binary (NEB) check…",
+                                                command=lambda: NebWindow(app, self)))
+        # Fable review S-2: greyed until the image is solved (the check lists the labeled stars near the target)
+        _gate(app, neb, lambda: self._job_why() or ("" if app.chart_placed else NEB_NEEDS_SOLVE), busy=False)
         # 2.2.19 (#18): several nights of the planet fitted together; timing per epoch and an updated ephemeris.
         self.multinight_button = groups.add("analysis", ttk.Button(g, text="Multi-night…",
                                                                    command=self.open_multinight))
@@ -722,8 +726,9 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         """2.2.21 (#44): Fit the series' nights…: the Multi-night window with every night of the open Transits series."""
         import multinight
         if len(multinight.series_transit_nights(self.app)) < 2:
-            messagebox.showinfo("SHOBS-P", "Fit the series' nights… needs a Transits series with at least two nights. "
-                                           "Multi-night… (beside it) takes reports and fit CSVs instead.")
+            # Fable review S-2: the button is greyed with this reason; a backstop only
+            self.app.status.set("Fit the series' nights… needs a Transits series with at least two nights. "
+                                "Multi-night… (beside it) takes reports and fit CSVs instead.")
             return None
         win = self.open_multinight()
         win.load_series_nights()
@@ -1197,7 +1202,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
     def _report_start_dir(self):
         """Where the AAVSO report picker opens: the Output folder if it still exists, else SHOBS-DATA's library,
         else the picker's own default (combined 9b+data review N4: a stale Output path no longer skips the library)."""
-        out = self.app.output_dir.get().strip()
+        out = self.app.output_folder()   # Fable review S-9
         return out if out and os.path.isdir(out) else (data_link.library() or None)
 
     def open_report(self):
@@ -1791,9 +1796,8 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         self._update_airmass_box()   # 2.4.0 (#96): the box never says airmass when the data have none
         planet = self._with_saved_priors(self.current_planet())   # 2.4.0 fit-in F4 (#93)
         if not planet:
-            if not auto:
-                messagebox.showinfo("SHOBS-P", "Enter the planet on the Input page first (name, then Lookup), or open "
-                                               "an exoplanet report.")
+            if not auto:   # Fable review S-2: Fit is greyed with this reason; a backstop only
+                self.app.status.set(NO_PLANET_WHY)
             return
         try:
             self._data_extra = {}
@@ -3478,7 +3482,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         if path is None:
             beside = self._settings_beside_report()
             start = os.path.dirname(beside) if beside else (os.path.dirname((self.report or {}).get("path") or "")
-                                                            or self.app.output_dir.get().strip() or None)
+                                                            or self.app.output_folder() or None)
             path = filedialog.askopenfilename(
                 parent=self.app, title="Settings file of the fit whose priors to use", initialdir=start,
                 initialfile=os.path.basename(beside) if beside else None,
@@ -4966,6 +4970,8 @@ def without_flagged_words(previous, result) -> str:
     except Exception:
         return ""
 COMP_LINK = "→ Open Comp health…"
+NO_PLANET_WHY = "Enter the planet on the Input page first (name, then Lookup), or open an exoplanet report."
+NEB_NEEDS_SOLVE = "Solve the image first (Photometry page). The check lists the labeled stars near the target."
 _FIT_SERIAL = __import__("itertools").count(1)   # 2.2.17 review: one number per fit (id() can be reused)
 
 
@@ -5427,9 +5433,8 @@ class NebWindow:
                                             "Look up (or type RA and Dec), then open the NEB check again.\n\n"
                                             f"({exc})")
             return
-        if not app.chart_placed:
-            messagebox.showinfo("SHOBS-P", "Solve the image first (Photometry page). The check lists the "
-                                           "labeled stars near the target.")
+        if not app.chart_placed:   # Fable review S-2: the button is greyed with this reason; a backstop only
+            app.status.set(NEB_NEEDS_SOLVE)
             return
         self.depth = depth
         self.planet = planet

@@ -141,3 +141,28 @@ def _gaia_release_back_to_dr4():
     reset()
     yield
     reset()
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _a_saved_site():
+    """Fable review S-6 (John, 6 Dec 2026): Run photometry is greyed until the Site box has a latitude and longitude
+    (or Site unknown is ticked). A real user has a site saved; a test App starts from empty settings, so every App
+    made here gets one, as the user's saved site would fill it. Tests of the site rule clear the boxes themselves."""
+    try:
+        import clearv_app as ca
+    except Exception:
+        yield
+        return
+    orig = ca.App.__init__
+
+    def init(self, *a, **k):
+        orig(self, *a, **k)
+        try:
+            if not self.lat.get().strip() and not self.lon.get().strip():
+                self.lat.set("35.37")
+                self.lon.set("-81.96")
+        except Exception:
+            pass
+
+    with mock.patch.object(ca.App, "__init__", init):
+        yield

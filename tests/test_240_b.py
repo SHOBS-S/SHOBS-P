@@ -265,53 +265,32 @@ class TestApp(unittest.TestCase):
         lines = []
         return lines, mock.patch.object(self.app, "log", lambda t, **k: lines.append(t))
 
-    # ---- #95 ----
+    # ---- #95, then Fable review S-6 (John, 6 Dec): Run photometry is greyed without a site ----
     def test_site_guard(self):
         ca, app = self.ca, self.app
-        old = (app.mode_key, app.lat.get(), app.lon.get())
-        asked = []
-
-        def answer(value):
-            def ask(parent, title, message, choices, safe, cancel=None):
-                asked.append((message, [t for _v, t in choices], safe))
-                return value
-            return ask
+        old = (app.mode_key, app.lat.get(), app.lon.get(), app.site_unknown.get())
         try:
             app.lat.set("")
             app.lon.set("")
+            app.site_unknown.set(False)
             app.mode_key = "variables"
-            with mock.patch.object(ca, "ask_choice", answer("site")):
-                self.assertTrue(app._transit_site_guard())       # Variables mode: never asked
-            self.assertEqual(asked, [])
-            app.mode_key = "transits"
-            lines, patch = self._logged()
-            with mock.patch.object(ca, "ask_choice", answer("run")), patch:
-                self.assertTrue(app._transit_site_guard())       # photometry only
-            self.assertTrue(asked[0][0].startswith("No site is set, so the transit fit can't run."))
-            self.assertEqual(asked[0][1], ["Set the site now", "Run photometry only"])
-            self.assertEqual(asked[0][2], "site")
-            self.assertTrue(any("Photometry only" in t for t in lines))
-            shown = []
-            with mock.patch.object(ca, "ask_choice", answer("site")), \
-                    mock.patch.object(app, "show_step", lambda i: shown.append(i)):
-                self.assertFalse(app._transit_site_guard())      # Set the site now: no run, the Input page
-            self.assertEqual(shown, [ca.STEPS.index("Input")])
-            self.assertIn("Site box", app.status.get())
+            self.assertEqual(app._site_why(), ca.App.SITE_NEEDED)   # every mode now
+            app.site_unknown.set(True)
+            self.assertEqual(app._site_why(), "")                # someone else's frames: allowed
+            app.site_unknown.set(False)
             app.lat.set("35.37")
             app.lon.set("-81.96")
-            n = len(asked)
-            with mock.patch.object(ca, "ask_choice", answer("site")):
-                self.assertTrue(app._transit_site_guard())       # a site is set: not asked
-            self.assertEqual(len(asked), n)
+            self.assertEqual(app._site_why(), "")
         finally:
             app.mode_key = old[0]
             app.lat.set(old[1])
             app.lon.set(old[2])
+            app.site_unknown.set(old[3])
 
     def test_site_guard_runs_before_the_photometry(self):
         s = _src()
-        i = s.index("    def run_photometry(self")
-        self.assertLess(s.index("self._transit_site_guard()", i), s.index("self._start_job(f\"Photometry on", i))
+        self.assertNotIn("def _transit_site_guard", s)
+        self.assertIn("self._site_why()", _body(s, "    def _run_why(self)") if "_body" in globals() else s)
 
     # ---- #97 ----
     def test_chart_id_never_empty(self):

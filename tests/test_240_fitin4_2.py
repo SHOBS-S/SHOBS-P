@@ -879,6 +879,7 @@ class TestWindowsWithoutAWindow(unittest.TestCase):
         out = os.path.join(tempfile.mkdtemp(), "NGC 7790", "13Nov26", "Output")
         os.makedirs(out)
         v.app.output_dir = _Var(out)
+        v.app.output_folder = lambda: out   # Fable review S-9: the Output box, or its default beside Lights
         v.r = {}
         v.app.mode_key = "discovery"
         self.assertEqual(ca.ScanView._scan_stem(v), "NGC_7790_TG_SHOBS-P_scan")

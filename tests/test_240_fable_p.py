@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -1214,3 +1215,111 @@ class P4_SeenInPassing(unittest.TestCase):
         src = open(os.path.join(os.path.dirname(core.__file__), "clearv_app.py"), encoding="utf-8").read()
         self.assertNotIn('"field_scan_suspects.csv"', src)
         self.assertIn('self._scan_stem() + "_lightcurves.csv"', src)
+
+
+# ---- S: warnings as symptoms (SHOBS-P parts) ---------------------------------------------------------------------
+class S_Source(unittest.TestCase):
+    def setUp(self):
+        root = os.path.dirname(core.__file__)
+        self.src = open(os.path.join(root, "clearv_app.py"), encoding="utf-8").read()
+        self.tui = open(os.path.join(root, "transit_ui.py"), encoding="utf-8").read()
+        self.mn = open(os.path.join(root, "multinight.py"), encoding="utf-8").read()
+
+    def test_s2_boxes_gone(self):
+        for gone in ('"Calibrate first (Calibrate page); star sizes',
+                     'messagebox.showinfo(APP_TITLE, "There are no skipped frames',
+                     'messagebox.showinfo(APP_TITLE, "No watch stars yet',
+                     'messagebox.showinfo(APP_TITLE, "The health check needs at least two stars',
+                     'messagebox.showinfo(APP_TITLE, "SHOBS-P is working on something else',
+                     'messagebox.showinfo(APP_TITLE, "That night has too few usable points',
+                     'messagebox.showinfo(APP_TITLE, "The field image is drawn'):
+            self.assertNotIn(gone, self.src, gone)
+        self.assertNotIn('messagebox.showinfo("SHOBS-P", "Enter the planet', self.tui)
+        self.assertNotIn('messagebox.showinfo("SHOBS-P", "Solve the image first', self.tui)
+        self.assertNotIn('messagebox.showinfo("SHOBS-P", "A joint fit needs', self.mn)
+        self.assertIn("tui._gate(app, self.fit_button, self._fit_why)", self.mn)
+
+    def test_s4_promoted_and_s5(self):
+        self.assertIn("⚠ the cloud / transmission-loss check failed", self.src)
+        self.assertIn("⚠ Variable-star check: not made", self.src)
+        self.assertIn("⚠ Calibration not started", self.src)
+        self.assertNotIn("(see the log for why)", self.src)
+
+    def test_s8_questions(self):
+        self.assertNotIn("Skip bias, dark, and flat for this run? (Recommended)", self.src)
+        self.assertIn('if "Careful" not in warning and not already:', self.src)
+
+    def test_s13_flag_plain(self):
+        import multinight as mn
+        self.assertFalse(mn.BOUND_FLAG.startswith("⚠"))
+
+
+@unittest.skipUnless(_HAVE_TK, "needs a display")
+class S_InTheApp(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import clearv_app as ca
+        ca.LOG_FILE = os.path.join(tempfile.gettempdir(), "shobs_p_fable_s.log")
+        cls.ca = ca
+        cls.app = ca.App()
+        cls.app.set_mode("variables")
+        cls.app.update()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.app.destroy()
+
+    def test_run_why_names_the_stars(self):
+        app = self.app
+        app.lat.set("35.37")
+        app.lon.set("-81.96")
+        with mock.patch.object(app, "_masters_why", return_value=""), \
+                mock.patch.object(app, "_aperture_problems", return_value=[""]), \
+                mock.patch.object(app, "_comp_roles_marked", return_value=[]):
+            self.assertIn("Mark at least one comparison star", app._run_why())
+        with mock.patch.object(app, "_masters_why", return_value=""), \
+                mock.patch.object(app, "_aperture_problems", return_value=[""]), \
+                mock.patch.object(app, "_comp_roles_marked", return_value=["comp", "comp2"]):
+            app.comp_mag.set("10.1")
+            app.comp2_mag.set("")
+            self.assertIn("needs a catalog magnitude", app._run_why())
+            app.comp2_mag.set("10.4")
+            app.comp_name.set("A")
+            app.comp2_name.set("A")
+            self.assertIn("Two comps have the same name (A)", app._run_why())
+            app.comp2_name.set("B")
+            self.assertEqual(app._run_why(), "")
+            app.lat.set("")
+            self.assertEqual(app._run_why(), app.SITE_NEEDED)
+
+    def test_default_output_folder(self):
+        app = self.app
+        with tempfile.TemporaryDirectory() as d:
+            lights = os.path.join(d, "13Nov26", "Lights")
+            os.makedirs(lights)
+            app.output_dir.set("")
+            app.light_dir.set(lights)
+            self.assertEqual(app.output_folder(), os.path.join(d, "13Nov26", "Output"))
+            self.assertIn("beside Lights", app._counts["Output"].get())
+            app.output_dir.set(d)
+            self.assertEqual(app.output_folder(), d)
+            app.output_dir.set("")
+            app.light_dir.set("")
+
+    def test_watch_and_health_gates(self):
+        app = self.app
+        app.watch_list = []
+        self.assertIn("No watch stars yet", app._watch_why())
+        app.observations = []
+        self.assertTrue(app._comp_health_why())
+
+    def test_comp_safe_band_mask(self):
+        app = self.app
+        app.preview = np.zeros((200, 300), dtype=np.float32)
+        app.sky_out.set("15")
+        with mock.patch.object(app, "_series_drift", return_value={"regs": []}):
+            mask, known, step = app._comp_safe_mask(app.preview.shape)
+        self.assertFalse(known)
+        self.assertTrue(mask[0, 0])                                   # the corner: inside the band
+        self.assertFalse(mask[mask.shape[0] // 2, mask.shape[1] // 2])   # the middle: a comp is safe there
+        app.preview = None

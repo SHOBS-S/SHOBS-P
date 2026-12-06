@@ -70,8 +70,8 @@ def parse_chapter23(md_text: str) -> list[dict]:
     A pattern is one *italic* message in the first cell, "…" standing for names and numbers."""
     rows, section = [], ""
     for line in md_text.splitlines():
-        if line.startswith("## "):
-            section = line[3:].strip()
+        if line.startswith("## ") or line.startswith("### "):   # Fable review S-13: steps are ### under Part A / B
+            section = line.lstrip("#").strip()
             continue
         if not line.startswith("| ") or line.startswith("|---") or line.startswith("| Message"):
             continue

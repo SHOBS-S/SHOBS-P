@@ -157,15 +157,10 @@ class TestSource(unittest.TestCase):
         self.assertIn('safe="save"', body)
         self.assertIn('cancel="stop"', body)
 
-    def test_no_site_question_comes_after_the_other_checks(self):
+    def test_no_site_question_any_more(self):   # Fable review S-6: Run photometry is greyed instead
         body = _body(_src(), "    def run_photometry(self")
-        guard = body.index("self._transit_site_guard()")
-        self.assertEqual(body.count("self._transit_site_guard()"), 1)
-        for earlier in ("self._aperture_sane()", "self._markers_in_order()", "self._mode_guard(lights)",
-                        'sky_out = self._num_box(self.sky_out, "Sky out")', "Mark at least one comparison star",
-                        "messagebox.showerror(APP_TITLE, plain_error(exc))"):   # 9a: plain words
-            self.assertLess(body.index(earlier), guard, earlier)
-        self.assertLess(guard, body.index("mode = self.debayer_mode.get()"))      # still before the run starts
+        self.assertNotIn("_transit_site_guard", body)
+        self.assertIn("⚠ No site latitude/longitude on the Input page", body)   # the record of a run from code
 
     def test_load_series_hides_the_bar_behind_its_question(self):
         body = _body(_src(), "    def _load_series_file(self")

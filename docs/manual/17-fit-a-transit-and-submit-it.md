@@ -854,7 +854,7 @@ plain note when the scatter test passes (*"Night 5–6 Oct is more than 3σ from
 A night that caught only part of its transit (no egress, say) may not pin down its own mid-time at all: its Tc then
 spreads over the whole window the fit allows, and its error bar describes that window, not the data (the corner
 plot marks it with ⚠, *"set by its allowed range, not by the data"*). From 2.4.0 the timing table says so too: its
-**Flag** reads *⚠ Tc set by its window (left out of the updated ephemeris)*, and by default that night is **left
+**Flag** reads *Tc set by its window (left out of the updated ephemeris)*, and by default that night is **left
 out** of the nights' own updated ephemeris, the comparison ephemeris and the plain-words reading, with a note naming
 it (*"Night 09-SEP-2026: Tc set by its allowed window, not by the data (see the corner plot), so left out of the
 updated ephemeris and this reading. …"*). It stays in the joint shape fit, the table, the plots (a hollow ring on the

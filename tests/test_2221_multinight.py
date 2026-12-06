@@ -148,7 +148,8 @@ class TestSeriesInApp(unittest.TestCase):
         self.assertIn("disabled", tp.multinight_series_button.state())
         with mock.patch.object(self.ca.messagebox, "showinfo") as info:
             self.assertIsNone(tp.open_multinight_series())
-            self.assertIn("at least two nights", info.call_args[0][1])
+            info.assert_not_called()   # Fable review S-2: greyed with the reason; a press is a status line
+        self.assertIn("at least two nights", self.app.status.get())
 
     def test_variables_series_disabled(self):
         tp = self.app.transit_page

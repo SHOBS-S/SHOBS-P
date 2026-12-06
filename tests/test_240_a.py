@@ -87,6 +87,15 @@ class TestOutputPages(unittest.TestCase):
     def tearDownClass(cls):
         cls.app.destroy()
 
+    def setUp(self):
+        # Fable review S-2: Save field image is greyed with no frame on the Photometry page; these tests save one
+        self._old_preview = (self.app.preview, self.app.preview_is_debayered)
+        if self.app.preview is None:
+            self.app.preview, self.app.preview_is_debayered = np.zeros((20, 20), dtype=np.float32), True
+
+    def tearDown(self):
+        self.app.preview, self.app.preview_is_debayered = self._old_preview
+
     def pump(self, ms=200, until=None):
         end = time.monotonic() + ms / 1000.0
         while time.monotonic() < end:

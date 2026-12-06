@@ -228,9 +228,10 @@ different. Only when fewer than 3 flats match the lights' angle does it ask, as 
 stops so you can take or pick flats at the lights' angle; **Use all these flats** goes on.
 
 **The lights look already calibrated.** If the lights were calibrated by another program (file names with `cal` or
-PixInsight's `_c`, floating-point pixels, or calibration keywords in the header), SHOBS-P asks **Skip bias, dark, and
-flat for this run? (Recommended)**. Answer **Yes**; otherwise the bias and dark are taken out twice and the flat is
-divided in twice.
+PixInsight's `_c`, floating-point pixels, or calibration keywords in the header), SHOBS-P uses them as they are: the
+bias, dark and flat are skipped, so nothing is taken out twice or divided in twice, and the log says why (from 2.4.0;
+before, it asked each time, and the answer was always Yes). To calibrate them anyway, tick **Calibrate anyway** beside
+**Build masters and calibrate** and press it again.
 
 **Some files can't be read.** If a folder holds files SHOBS-P cannot read (RAW, TIFF, JPEG), it lists them, says which
 step would be lost (for example *no flat would be applied*), and asks **Calibrate anyway?** with **Stop** as the

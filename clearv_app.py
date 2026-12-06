@@ -2112,6 +2112,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # 2.2.4: the site starts blank for a new user and is remembered in the settings file on this PC once typed
         # (it is never written into the program files).
         self.lat = StringVar(value=str(self.settings.get("site_lat", "")))
+        # Fable review S-6 (John, 6 Dec): Run photometry needs the site, unless this is ticked (someone else's frames
+        # with no site known): then no airmass (AMASS na) and no scintillation term, said once as a plain note
+        self.site_unknown = BooleanVar(value=False)
         self.lon = StringVar(value=str(self.settings.get("site_lon", "")))
         self.pattern = StringVar(value="RGGB")
         self.debayer_mode = StringVar(value="green")
@@ -2417,6 +2420,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         for var in (self.bias_dir, self.dark_dir, self.darkflat_dir, self.flat_dir, self.light_dir):
             var.trace_add("write", lambda *_: self._folders_changed())
         self.light_dir.trace_add("write", lambda *_: self._clear_marks())
+        self.light_dir.trace_add("write", lambda *_: self._show_output_default())   # Fable review S-9
         self._update_filter_hint()
         # 2.2.2: the Output folder starts blank every launch, like the frame folders (no longer remembered).
         if "output_dir" in self.settings:
@@ -3562,7 +3566,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         clear.pack(side=LEFT, padx=(4, 0))
         self.gate(clear, None, busy=True)
         count = StringVar(value="" if key == "Output" else "0 files")
-        ttk.Label(row, textvariable=count, width=16, style="Card.TLabel").pack(side=LEFT, padx=(8, 0))
+        # Fable review S-9: the Output row's words can be longer (the default folder), so no fixed width there
+        ttk.Label(row, textvariable=count, style="Card.TLabel",
+                  **({} if key == "Output" else {"width": 16})).pack(side=LEFT, padx=(8, 0))
         self._counts[key] = count
 
     def _browse(self, variable, key):
@@ -4721,9 +4727,18 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 pass
         if not self.output_dir.get().strip():
             self._output_token = None
-            self._counts["Output"].set("")
+            self._show_output_default()   # S-9
             return
         self._output_job = self.after(self.OUTPUT_CHECK_MS, self._output_check)
+
+    def _show_output_default(self):
+        """Fable review S-9: with the Output box empty, the row says where results go (the default beside Lights)."""
+        if self.output_dir.get().strip() or "Output" not in getattr(self, "_counts", {}):
+            return
+        d = self.default_output_folder()
+        self._counts["Output"].set(("empty: results go to the Output folder beside Lights ("
+                                    + os.path.join(os.path.basename(os.path.dirname(d)) or os.path.dirname(d),
+                                                   "Output") + ")") if d else "")
 
     def _output_check(self, then=None):
         """Review S9: check the Output box's folder in the background; then(folder, usable) runs on the Tk thread
@@ -4765,8 +4780,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         folder = self.output_dir.get().strip()
         if not folder:
             self._output_token = None
-            self._counts["Output"].set("")
-            self.status.set("No output folder: each Save asks where to put the file.")
+            self._show_output_default()
+            d = self.default_output_folder()
+            self.status.set(f"No output folder typed: Save buttons write into {d}, beside the Lights folder." if d
+                            else "No output folder: each Save asks where to put the file.")
             return
         self.status.set(f"Save buttons now write into {folder} (never over an existing file).")
 
@@ -4951,8 +4968,20 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         else:
             self.__dict__.setdefault("_save_sets", {})[tag] = state
 
+    def default_output_folder(self) -> str:
+        """Fable review S-9 (John, 6 Dec): with the Output box empty, results go to an Output folder beside the
+        Lights folder (<night>\\Lights -> <night>\\Output, the layout SHOBS-DATA's library uses). '' without lights."""
+        lights = self.light_dir.get().strip()
+        if not lights:
+            return ""
+        return os.path.join(os.path.dirname(os.path.normpath(lights)), "Output")
+
+    def output_folder(self) -> str:
+        """The folder results go to: the Output box, else the default beside the Lights folder (S-9)."""
+        return self.output_dir.get().strip() or self.default_output_folder()
+
     def _out_folder(self) -> str:
-        folder = self.output_dir.get().strip()
+        folder = self.output_folder()
         if not folder:
             return ""
         try:
@@ -6191,6 +6220,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.site_hint_label.grid(row=4, column=0, columnspan=3, sticky=W, pady=(2, 0))
         if not self.site_hint_text.get():
             self.site_hint_label.grid_remove()
+        # Fable review S-6: the way to run without a site (someone else's frames)
+        ttk.Checkbutton(site, text="Site unknown (run without airmass: AAVSO rows say AMASS na)",
+                        variable=self.site_unknown).grid(row=5, column=0, columnspan=3, sticky=W, pady=(2, 0))
         site.columnconfigure(1, weight=1)
         self._wrap_to(site, self.site_hint_label)   # Fable review P1b-7
         optics = self._group(right, "Optics")
@@ -8864,7 +8896,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self._sensor_conflict = None   # 2.4.0 fit-in F3 (A2): set again below when the mask and MONO disagree
             if kind == "mono" and self.pattern.get() != core.MONO:
                 if self._pattern_user_set:
-                    self.log(f"{what[0].upper() + what[1:]} shows no color mask (its 2x2 pixel planes agree to "
+                    # Fable review S-4: a monochrome camera run with a Bayer pattern loses 3/4 of its pixels: ⚠
+                    self.log(f"⚠ {what[0].upper() + what[1:]} shows no color mask (its 2x2 pixel planes agree to "
                              f"{contrast * 100:.1f}%), so the camera looks monochrome{binned}, but the Bayer pattern "
                              "was set by hand; left as it is. If the camera is monochrome, set the pattern to MONO "
                              "(Calibrate page): a monochrome camera run with a Bayer pattern is reported as "
@@ -8924,7 +8957,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self._sensor_conflict_answered = folder
             self.log("Camera: monochrome (your answer). Bayer pattern left at MONO.", keep_status=True)
             return True
-        self.log("Calibration not started: pick the camera's Bayer pattern in the Camera box (Calibrate page), "
+        self.log("⚠ Calibration not started: pick the camera's Bayer pattern in the Camera box (Calibrate page), "
                  "MONO for a monochrome camera, then press Calibrate again.")
         return False
 
@@ -11228,6 +11261,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.rebuild_masters = BooleanVar(value=False)
         ttk.Checkbutton(cal_row, text="Rebuild masters (ignore saved ones)", variable=self.rebuild_masters).pack(
             side=LEFT, padx=(4, 8))
+        # Fable review S-8 (John, 6 Dec): lights that look already calibrated are used as they are, without a
+        # question; this is the way to calibrate them anyway
+        self.calibrate_anyway = BooleanVar(value=False)
+        ttk.Checkbutton(cal_row, text="Calibrate anyway (lights that look already calibrated)",
+                        variable=self.calibrate_anyway).pack(side=LEFT, padx=(0, 8))
         self.debayer_info = StringVar(value="No preview yet.")
         ttk.Label(cal_row, textvariable=self.debayer_info, style="Hint.TLabel").pack(side=LEFT, padx=(12, 0))
         self.log_box = Text(card, height=18, wrap="word", font=(core.MONO_FONT, 10), bg="#1e1e1e", fg="#dcdcdc",
@@ -11645,19 +11683,18 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         elif signs:
             reasons = "\n  • ".join(signs)
             if bias or dark or flat or any(files.values()):
-                skip = messagebox.askyesno(
-                    APP_TITLE,
-                    "These lights look already calibrated:\n  • " + reasons + "\n\n"
-                    "Calibrating them again subtracts the bias and dark twice and divides by the flat twice.\n\n"
-                    "Skip bias, dark, and flat for this run? (Recommended)\n"
-                    "The raw saturation level no longer applies (these values are not camera counts); saturation is "
-                    "judged from flat-topped star cores instead.",
-                )
-                if skip:
+                # Fable review S-8 (John, 6 Dec): no question (the answer was always "skip"); said in the plan line,
+                # with Calibrate anyway (beside the button) to do it the other way
+                if not self.calibrate_anyway.get():
                     bias, dark, flat, dflat = [], [], [], []
                     files = {"bias": None, "dark": None, "flat": None, "darkflat": None}
+                    self.log("These lights look already calibrated (" + reasons.replace("\n  • ", "; ")
+                             + "): bias, dark and flat are skipped, so nothing is subtracted or divided twice. "
+                               "Tick Calibrate anyway (beside the button) and calibrate again to apply them.")
                 else:
                     self.precalibrated = False
+                    self.log("These lights look already calibrated, but Calibrate anyway is ticked: bias, dark and "
+                             "flat are applied.")
         if flats_calibrated and (dflat or files.get("darkflat")):
             self.log("The dark flats are not used: the flats are already calibrated.")   # 2.3.0 (item 11)
             dflat, files["darkflat"] = [], None
@@ -12101,13 +12138,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # (_meas_col's <Configure>, below)   # 2.3.0 review   # wraps with the window, never wider than it
         for var in (self.radius, self.sky_in, self.sky_out, self.binning):
             var.trace_add("write", lambda *_a: self._update_aperture_state())
+        self.sky_out.trace_add("write", lambda *_a: self._band_redraw_soon())   # Fable review S-3
         # 2.3.0 (#50, item 10): frames the last run skipped (and why), comps left out of some frames, a flip on an
         # alt-az night; with 'Measure skipped frames' when Use comps dropped the comp that caused skips.
         self.skip_text = StringVar(value="")
         self.skip_line = ttk.Frame(card, style="Card.TFrame")
         self.skip_button = ttk.Button(self.skip_line, text="Measure skipped frames",
                                       command=self.measure_skipped_frames)
-        self.gate(self.skip_button, None, busy=True)   # 2.4.0 fit-in F2 (m003)
+        self.gate(self.skip_button, self._skip_button_why, busy=True)   # 2.4.0 fit-in F2 (m003); S-2
         self.skip_label = ttk.Label(self.skip_line, textvariable=self.skip_text, style="Warn.TLabel", justify=LEFT,
                                     wraplength=int(700 * ui_scale(self)))   # 2.3.0 review: scaled (high DPI)
         self.skip_label.pack(side=LEFT, fill=X, expand=True)
@@ -12147,7 +12185,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         ttk.Label(g, text="sky out", style="Card.TLabel").pack(side=LEFT, padx=(0, 2))
         self._aperture_entries["sky out"] = ttk.Entry(g, textvariable=self.sky_out, width=6)
         self._aperture_entries["sky out"].pack(side=LEFT)
-        ttk.Button(group(6), text="Suggest…", command=self.suggest_apertures).pack(side=LEFT)
+        suggest = ttk.Button(group(6), text="Suggest…", command=self.suggest_apertures)
+        suggest.pack(side=LEFT)
+        self.gate(suggest, lambda: "" if (self.preview is not None and self.preview_is_debayered) else
+                  self.SUGGEST_NEEDS)   # Fable review S-2
         g = group(14)
         ttk.Label(g, text="raw sat ADU", style="Card.TLabel").pack(side=LEFT, padx=(0, 2))
         ttk.Entry(g, textvariable=self.sat_limit, width=8).pack(side=LEFT)
@@ -13296,9 +13337,39 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return ""
         return f"The masters were built at bin {int(old)}: Calibrate again (or set Binning back to {int(old)})."
 
+    SITE_NEEDED = ("Fill in the Site box on the Input page (latitude and longitude), or tick Site unknown there "
+                   "(for someone else's frames).")
+
     def _run_why(self) -> str:
-        """Run photometry: masters built at the Binning box's bin (x064) and the aperture sizes in order."""
-        return self._masters_why() or self._aperture_problems()[0]
+        """Run photometry: masters built at the Binning box's bin (x064) and the aperture sizes in order.
+        Fable review S-2 / S-6 (John, 6 Dec): also the stars it needs (comps marked, each with a magnitude, no two
+        with one name) and the site, each said on hover instead of a box after the press."""
+        return (self._masters_why() or self._aperture_problems()[0] or self._site_why()
+                or self._stars_why())
+
+    def _site_why(self) -> str:
+        if self.site_unknown.get() or (self.lat.get().strip() and self.lon.get().strip()):
+            return ""
+        return self.SITE_NEEDED
+
+    def _stars_why(self) -> str:
+        """The first thing Run photometry would refuse about the marked stars ("" when they are ready)."""
+        roles = self._comp_roles_marked()
+        if not roles:
+            return "Mark at least one comparison star (Comps, then click the star)."
+        missing = [role_label(r) for r in roles if not getattr(self, f"{r}_mag").get().strip()]
+        if missing:
+            band = core.band_label(self._band())
+            if self.chart_placed:
+                return (f"{', '.join(missing)} {'has' if len(missing) == 1 else 'have'} no catalog {band}: type it in "
+                        "the box next to the name, or pick another star.")
+            return (f"{', '.join(missing)} need{'s' if len(missing) == 1 else ''} a catalog magnitude (click it once "
+                    "the image is solved, or type it).")
+        names = [getattr(self, f"{r}_name").get().strip() or f"comp{comp_number(r)}" for r in roles]
+        dupes = sorted({n for n in names if names.count(n) > 1})
+        if dupes:
+            return f"Two comps have the same name ({', '.join(dupes)}). Give each its own name."
+        return ""
 
     def _scan_why(self) -> str:
         """m348: Scan field needs the calibrated, debayered first frame (and masters), like photometry."""
@@ -13890,28 +13961,6 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.after(150, self.run_photometry)
         return False
 
-    def _transit_site_guard(self) -> bool:
-        """2.4.0 (#95): Transits mode with no site: the transit fit needs the site (BJD times), so ask before the
-        photometry, not after it (the run took two minutes and the fit was then refused). True = run the photometry
-        (the site is set, or the user chose photometry only); False = don't run (Set the site now: the Input page
-        is shown with the cursor in the Latitude box)."""
-        if self.mode_key != "transits":
-            return True
-        if self.lat.get().strip() and self.lon.get().strip():
-            return True
-        answer = ask_choice(
-            self, APP_TITLE,
-            "No site is set, so the transit fit can't run.\n\nThe fit times the transit in BJD, and that needs "
-            "your site's latitude and longitude (Input page, Site box). The photometry itself can run without "
-            "them; set the site afterwards and the fit will run on the same points.",
-            [("site", "Set the site now"), ("run", "Run photometry only")], safe="site")
-        if answer == "run":
-            self.log("Photometry only, as chosen: no site is set, so the transit fit can't run until the latitude "
-                     "and longitude are typed in the Site box (Input page).", keep_status=True)
-            return True
-        self.goto_site_box()
-        return False
-
     def goto_site_box(self):
         """2.4.0 (#95): show the Input page with the cursor in the first empty Site box (Latitude, else Longitude)."""
         try:
@@ -14261,10 +14310,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._seeing_cache = (key, value)
         return value
 
+    SUGGEST_NEEDS = "Calibrate first (Calibrate page): star sizes are measured on the calibrated, debayered image."
+
     def suggest_apertures(self):
         if self.preview is None or not self.preview_is_debayered:
-            messagebox.showinfo(APP_TITLE, "Calibrate first (Calibrate page); star sizes are measured on the calibrated, debayered image.")
-            return
+            return   # S-2: greyed with the reason on hover (a backstop only)
         img = self.preview
         # 2.2.8: the seeing comes from bright, unsaturated, isolated field stars. Faint or crowded marked stars gave
         # sizes 3x too big (CoRoT-1: 10.5 px for 2-3 px stars) and so apertures that swallowed neighbors.
@@ -14332,12 +14382,18 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 notes.append(f"{role}: {ring} faint star(s) in the sky ring; the sigma-clipped sky usually rejects them.")
         return notes
 
+    APERTURE_TEST_CALIBRATE = "Calibrate first; the test measures real frames."
+    APERTURE_TEST_NO_COMP = "Mark at least one comparison star; the test compares stars against it."
+    APERTURE_TEST_FEW_FIELD = ("The aperture test needs at least 3 bright, isolated, unsaturated stars on the frame, "
+                               "and this frame has fewer. Use the suggested sizes, or set the aperture to about 1.8 × "
+                               "the FWHM by hand.")
+
     def test_apertures(self, fwhm: float, window, frames: int = 30):
         """Measure 4 apertures on up to 30 (or 60) frames and report the check star's and target's scatter for each,
         with uncertainties and how often the lowest stays lowest when the frames are resampled."""
         lights = self._stack_test_paths() or self._lights()   # 2.3.0 (#54): the stacks with Points: Stacked
         if not lights or self.masters is None:
-            messagebox.showinfo(APP_TITLE, "Calibrate first; the test measures real frames.", parent=window.win)
+            self.status.set(self.APERTURE_TEST_CALIBRATE)   # S-2: greyed with this reason; a backstop only
             return
         # 2.2.5: the test uses the first two marked comps, whichever numbers they have.
         marked_comps = [getattr(self, f"{r}_xy") for r in self._comp_roles_marked()]
@@ -14349,15 +14405,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             # judged, one as the "target").
             field = self._aperture_test_field_stars(fwhm)
             if len(field) < 3:
-                messagebox.showinfo(APP_TITLE, "The aperture test needs at least 3 bright, isolated, unsaturated stars "
-                                               "on the frame, and this frame has fewer. Use the suggested sizes, or "
-                                               "set the aperture to about 1.8 × the FWHM by hand.", parent=window.win)
+                self.status.set(self.APERTURE_TEST_FEW_FIELD)   # S-2: greyed with this reason; a backstop only
                 return
             test_c1, test_c2, test_check = field[0], field[1], field[2]
             test_target = field[3] if len(field) > 3 else field[2]
         if test_c1 is None:
-            messagebox.showinfo(APP_TITLE, "Mark at least one comparison star; the test compares stars against it.",
-                                parent=window.win)
+            self.status.set(self.APERTURE_TEST_NO_COMP)   # S-2: greyed with this reason; a backstop only
             return
         spare = None
         if self.mode_key != "discovery" and test_check is None:
@@ -14693,6 +14746,71 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.progress_text.set(f"{p['label']} done in {self._clock(time.monotonic() - p['t0'])}. {text}".strip())
         self._prog = None
 
+    COMP_BAND_RGBA = (1.0, 0.45, 0.15, 0.30)   # S-3: the shaded band where a comp would be left out
+
+    def _comp_safe_mask(self, shape):
+        """Fable review S-3: (mask, drift known) on a coarse grid of the reference frame: True where a comp's sky ring
+        would run past the frame edge on some frame of the night (the one edge rule: such a comp is left out of the
+        whole night). From the night's measured drift when it is known, else this frame alone. None without a
+        sky-out radius. Cached until the frame, the sky ring or the drift changes."""
+        so = self._num(self.sky_out)
+        if not so or so <= 0:
+            return None
+        h, w = shape[:2]
+        try:   # never starts a read itself (a redraw from _drift_done must not start another read)
+            drift = self._series_drift(start=False)
+        except Exception:
+            drift = None
+        regs = [reg for _lab, reg in (drift or {}).get("regs") or []]
+        key = (shape[:2], float(so), id(drift), len(regs), getattr(self, "_preview_token", 0))
+        hit = getattr(self, "_comp_band_cache", None)
+        if hit is not None and hit[0] == key:
+            return hit[1]
+        step = max(4, int(max(h, w) / 240))
+        xs = np.arange(step / 2.0, w, step)
+        ys = np.arange(step / 2.0, h, step)
+        gx, gy = np.meshgrid(xs, ys)
+        pts = np.column_stack([gx.ravel(), gy.ravel()])
+        near, _where = core.edge_clearance(pts, (h, w), regs)
+        mask = (near < so).reshape(gy.shape)
+        out = (mask, bool(regs), step)
+        self._comp_band_cache = (key, out)
+        return out
+
+    def _band_redraw_soon(self):
+        """S-3: the band follows the sky-out box (one redraw after typing pauses)."""
+        job = getattr(self, "_band_job", None)
+        if job is not None:
+            try:
+                self.after_cancel(job)
+            except Exception:
+                pass
+        try:
+            self._band_job = self.after(400, lambda: (setattr(self, "_band_job", None), self.refresh_preview()))
+        except Exception:
+            self._band_job = None
+
+    def _draw_comp_safe_band(self, shape):
+        """Fable review S-3: shade the band where a comp or check star would be left out of the night (its sky ring
+        past the frame edge on some frame), so the boundary is seen before a click instead of learned one ⚠ at a
+        time; before the night's drift is known, a dashed line also marks the advised 3 × sky-out margin."""
+        if self.mode_key == "discovery":
+            return
+        got = self._comp_safe_mask(shape)
+        if got is None:
+            return
+        mask, known, _step = got
+        h, w = shape[:2]
+        rgba = np.zeros(mask.shape + (4,), dtype=float)
+        rgba[mask] = self.COMP_BAND_RGBA
+        self.photo_ax.imshow(rgba, origin="upper", extent=(-0.5, w - 0.5, h - 0.5, -0.5), interpolation="nearest",
+                             zorder=1.5)
+        if not known:
+            m = 3.0 * (self._num(self.sky_out) or 0.0)
+            if 0 < m < min(h, w) / 2:
+                self.photo_ax.plot([m, w - 1 - m, w - 1 - m, m, m], [m, m, h - 1 - m, h - 1 - m, m], ls="--",
+                                   lw=0.8, color="#ff9a5a", alpha=0.8, zorder=1.6)
+
     def refresh_preview(self):
         self._update_step_hint()   # 2.2.15 (GitHub #3)
         if self.photo_canvas is None or self.preview is None:
@@ -14723,6 +14841,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             cache = (img, token, dict(stretch), core.stretch_display(img, stretch))
             self._photo_disp = cache
         self.photo_ax.imshow(cache[3], cmap="gray", origin="upper", vmin=0.0, vmax=1.0, interpolation="nearest")
+        try:
+            self._draw_comp_safe_band(img.shape)   # Fable review S-3
+        except Exception:
+            traceback.print_exc()
         self._mark(self.target_xy, PICK_COLORS["target"], "T")
         for role in COMP_ROLES:
             self._mark(getattr(self, f"{role}_xy"), PICK_COLORS[role], f"C{comp_number(role)}")
@@ -17547,7 +17669,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.gate(add_star, lambda: "" if self.preview is not None and self.preview_is_debayered else (   # m284
             "Calibrate first (Calibrate page), so the star can be found on the image."), busy=False)
         ttk.Button(row, text="Remove selected", command=self._remove_selected_watch).pack(side=LEFT, padx=6)
-        ttk.Button(row, text="Watch light curves…", command=self.show_watch).pack(side=RIGHT)
+        wl = ttk.Button(row, text="Watch light curves…", command=self.show_watch)
+        wl.pack(side=RIGHT)
+        self.gate(wl, self._watch_why, busy=False)   # Fable review S-2
 
     def _use_suggested_plan(self):
         """2.4.0 step 9a (#120): what Use suggested comps would do now: [(role, name, x, y)] for the S stars and the
@@ -19708,8 +19832,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self._update_pick_label()
             self.update_star_panel()
             self.refresh_preview()
-        elif any(getattr(self, f"{r}_xy", None) is not None for r in COMP_ROLES + ("check",)):
-            self.update_star_panel()
+        else:
+            if any(getattr(self, f"{r}_xy", None) is not None for r in COMP_ROLES + ("check",)):
+                self.update_star_panel()
+            self.refresh_preview()   # Fable review S-3: the comp-safe band now follows the night's drift
 
     def _drift_progress(self, cache: dict, done: int, of: int):
         """Fable N2: the busy bar's words while the drift frames are read, frame by frame."""
@@ -21541,9 +21667,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         """2.4.0 step 7a (#92): <field>_<filter>_<date>_SHOBS-P_suspects.json in the Output folder the scan started
         with (the night's results; Fable S6: kept in result["suspects_where"]), '' with no Output folder. One file
         per night and filter: a new scan of the night replaces it."""
-        where = result.get("suspects_where") or {"folder": self.output_dir.get().strip(),
+        where = result.get("suspects_where") or {"folder": self.output_folder(),
                                                  "field": core.suspects_field_name(
-                                                     self.output_dir.get().strip(), (self.star_id.get() or "").strip()),
+                                                     self.output_folder(), (self.star_id.get() or "").strip()),
                                                  "filter": self._filter_code()}
         folder = str(where.get("folder") or "").strip()
         if not folder:
@@ -21672,7 +21798,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 pass
             why = exc.strerror or str(exc)
             result["suspects_error"] = why
-            self.log(f"  {os.path.basename(path)} not written ({why}): \"Suspect again\" will not see tonight's "
+            self.log(f"  ⚠ {os.path.basename(path)} not written ({why}): \"Suspect again\" will not see tonight's "
                      "suspects on another night.")
             return ""
         result["suspects_error"] = ""
@@ -21968,8 +22094,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         scan_floor_setup = self._scan_floor_setup()   # 2.4.0 fit-in F4 (#115): scintillation + flat-field floor
         # Fable S6: where the night's suspects file goes is fixed when the scan starts (a Star ID, filter or Output
         # folder changed afterwards does not move it); "points" says whether the scan was on frames or stacks
-        suspects_where = {"folder": self.output_dir.get().strip(),
-                          "field": core.suspects_field_name(self.output_dir.get().strip(),
+        suspects_where = {"folder": self.output_folder(),   # S-9: the default beside Lights when the box is empty
+                          "field": core.suspects_field_name(self.output_folder(),
                                                             (self.star_id.get() or "").strip()),   # 7b (7a nit a)
                           "filter": self._filter_code(), "points": "stacks" if stack_run else "frames"}
         if not self._start_job(f"Scanning {len(xy)} stars in {len(lights)} frames…"):
@@ -22370,7 +22496,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     except (ConnectionError, OSError, TimeoutError) as exc:
                         known = None
                         # 2.4.0 fit-in F4 (m368): the words of the 'VSX not reached' line, with what to do
-                        self.call_ui(self.log, f"  Variable-star check: not made ({exc}); the stars found are not "
+                        # Fable review S-4: one step from announcing a known variable as new: ⚠ (reaches Findings)
+                        self.call_ui(self.log, f"  ⚠ Variable-star check: not made ({exc}); the stars found are not "
                                                "checked against VSX or SIMBAD. Scan again later before reporting "
                                                "a new variable.")
                     if known is not None:
@@ -22915,8 +23042,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return
         # 2.4.0 (#95): Transits mode with no site is asked about before the run, not refused after it. Review: asked
         # after the checks above, so "Run photometry only" is never followed by one of their errors.
-        if only is None and stack_run is None and not self._transit_site_guard():
-            return
+        # Fable review S-6 (John, 6 Dec): no "No site is set" question here: Run photometry is greyed without a site
+        # (or Site unknown); a run that starts anyway (from code) keeps the "⚠ No site …" lines below as its record
         # 2.2.14 (GitHub #4): a check star is not usual in transit work, so Transits mode does not ask; the AAVSO
         # ensemble rule is about variable-star reports.
         if only is not None:
@@ -23147,7 +23274,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if not self._start_job(f"Photometry on {len(lights)} {'stacks' if stack_run else 'lights'}…"):
             self._restore_series_catalog()
             return
-        if no_site and self.mode_key == "transits":
+        if no_site and self.site_unknown.get():
+            # Fable review S-6: chosen, so one plain note (no ⚠ on every run)
+            self.log("Site unknown, as ticked on the Input page: no airmass (AAVSO rows say AMASS na) and no "
+                     "scintillation term in the error bars"
+                     + ("; the transit fit can't run without the site (its BJD times need it)."
+                        if self.mode_key == "transits" else "."))
+        elif no_site and self.mode_key == "transits":
             # 2.4.0 (#95): in Transits mode the line says what matters there first (the fit), then the rest
             self.log("⚠ No site latitude/longitude on the Input page, so the transit fit can't run on this night "
                      "(its BJD times need the site); there is also no airmass, and the error bars leave out "
@@ -24038,12 +24171,26 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                             "(the other nights stay).")
             saved_note = (f"\n\nNo also leaves {os.path.basename(self.series_path)} on disk untouched; use Save series "
                           "to keep the new one under a new name.") if self.series_path else ""
-            append = messagebox.askyesno(
-                default=messagebox.NO if "Careful" in warning else messagebox.YES, title=APP_TITLE, message=
-                f"Add these {len(night_points)} points as the night of "
-                f"{self.night_label(night, short=True, jd=night_points[0].jd)} ({night}) to the {len(self.observations)} points already in the series?\n\n"
-                f"Yes keeps every earlier night. No starts a new series with this night only.{saved_note}{warning}",
-            )
+            when = f"{self.night_label(night, short=True, jd=night_points[0].jd)} ({night})"
+            if "Careful" not in warning and not already:
+                # Fable review S-8 (John, 6 Dec): a new night with nothing to be careful about is added without a
+                # question (the answer was always Yes); New reduction / Close series start a new series instead
+                append = True
+                self._run_note(f"Added as the night of {when} to the series ({len(self.observations)} points "
+                               "before it). Remove night… on the Output page takes it out.")
+                if plan:
+                    self.log("One star, one name: " + "; ".join(self._same_star_words(plan))
+                             + ": the series' names" + ("" if plan.get("band_mismatch") else
+                                                        " and catalog magnitudes") + " are used for this night.")
+            else:
+                # the question only when there is something to weigh, and it leads with that
+                append = messagebox.askyesno(
+                    default=messagebox.NO if "Careful" in warning else messagebox.YES, title=APP_TITLE, message=
+                    warning.strip() + "\n\n"
+                    f"Add these {len(night_points)} points as the night of {when} to the {len(self.observations)} "
+                    "points already in the series?\n\n"
+                    f"Yes keeps every earlier night. No starts a new series with this night only.{saved_note}",
+                )
         replaced = False
         tonight_comps = None   # 2.2.19 (#34, review): set when the night is put into the series' comp layout
         self.highlight_night = None   # 2.2.15 review: a night added or replaced shows the whole series, unzoomed
@@ -24844,6 +24991,18 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         obs = [o for o in self.observations if math.isfinite(getattr(o, "jd", float("nan")))]
         return max(obs, key=lambda o: o.jd).night if obs else ""
 
+    def _skip_button_why(self) -> str:
+        """Fable review S-2: why Measure skipped frames cannot work ("" when it can)."""
+        def have():
+            night = self._latest_night()
+            return bool(night and self.recoverable_skips(night))
+        try:   # kept until the series or the comps in use change (gates run four times a second)
+            ok = gate.series_memo(self, "skip_button", have, vals=(tuple(self.active_comps or ()),
+                                                                     len(getattr(self, "night_bin", {}) or {})))
+        except Exception:
+            return ""
+        return "" if ok else "There are no skipped frames to measure with the comps in use."
+
     def measure_skipped_frames(self):
         """2.3.0 (#50): measure again only the frames the run skipped because of comps the Use comps choice no longer
         uses (with the comps in use, as Run photometry would), and put them into the night. Falls back to telling the
@@ -24852,8 +25011,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         recover = self.recoverable_skips(night) if night else {}
         paths = [p for v in recover.values() for p in v]
         if not paths:
-            messagebox.showinfo(APP_TITLE, "There are no skipped frames to measure with the comps in use.")
-            return
+            return   # S-2: greyed with the reason on hover (a backstop only)
         try:
             here = set(self._lights())
         except Exception:
@@ -24897,7 +25055,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         run_comps = list(self.comps_used)
         self.comps_used, self.check_used = list(prev_comps or run_comps), prev_check
         if not new_points:
-            self.log("Measure skipped frames: none of the frames produced a magnitude (see the log for why).")
+            # Fable review S-5: the reasons in the line itself, not "see the log"
+            by_why: dict = {}
+            for sk in list(getattr(self, "_run_skipped", None) or []):
+                w_ = core.skip_reason_word(sk.get("why", "")) or "no reason given"
+                by_why[w_] = by_why.get(w_, 0) + 1
+            reasons = "; ".join(f"{n} frame{'s' if n != 1 else ''}: {w_}"
+                                for w_, n in sorted(by_why.items(), key=lambda kv: -kv[1])[:5])
+            self.log("⚠ Measure skipped frames: none of the frames produced a magnitude"
+                     + (f" ({reasons})." if reasons else "."), level="warn")
             self._update_skip_line()
             return
         filt = self._filter_code()
@@ -25507,7 +25673,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self._loss_failed_logged.add(night)   # 2.2.14 review: once per night and session
                 # 2.4.0 fit-in F4 (m476): how many frames, and the setting that changes it
                 n_night = sum(1 for o in self.observations if o.night == night and "cloud" in str(o.flag or ""))
-                self.log(f"{self.label_nights(night)}: the cloud / transmission-loss check failed "
+                # Fable review S-4: an internal failure that changes which points are flagged reaches Findings (⚠)
+                self.log(f"{self.label_nights(night)}: ⚠ the cloud / transmission-loss check failed "
                          f"({failed[0].get('error', '')}), so every frame below the cloud limit is flagged cloud "
                          f"({n_night} frame{'s' if n_night != 1 else ''}). Cloud limit on the Output page changes "
                          "which frames those are.")
@@ -25693,7 +25860,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         elif self.series_path:
             path = os.path.join(os.path.dirname(self.series_path), core.extremum_csv_name(star))
         else:
-            folder = self.output_dir.get().strip()   # read only: never makes the folder (as _out_folder would)
+            folder = self.output_folder()   # read only: never makes the folder (as _out_folder would)
             path = os.path.join(folder, core.extremum_csv_name(star)) if folder else ""
         try:
             path = core.beta_read_path(path)   # re-review S5
@@ -27576,13 +27743,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         g = groups.parent("comps")
         # 2.4.0 fit-in F2 (m566, m547): greyed without a series (and during a job)
         self.gate(groups.add("comps", ttk.Button(g, text="Comp health…", command=self.show_comp_health)),
-                  self._series_why)
+                  self._comp_health_why)   # S-2: also greyed with fewer than two stars
         self.gate(groups.add("comps", ttk.Button(g, text="Use comps…", command=self.choose_comps)),
                   self._use_comps_why)
 
         # ---- 6. More analysis
         g = groups.parent("analysis")
-        groups.add("analysis", ttk.Button(g, text="Watch stars…", command=self.show_watch))
+        self.gate(groups.add("analysis", ttk.Button(g, text="Watch stars…", command=self.show_watch)),
+                  self._watch_why, busy=False)   # Fable review S-2
         # 2.2.14 (item 13): time of maximum / minimum with O-C, saved to a CSV that grows into an O-C diagram.
         self.gate(groups.add("analysis", ttk.Button(g, text="Time of max/min…", command=self.show_extremum)),
                   lambda: "" if self.observations else self.NO_LIGHT_CURVE)   # 2.4.0 fit-in F2 (m565)
@@ -27974,7 +28142,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self.log(f"  Saved the color term for nights without enough labeled stars ({core.COLOR_CAL_FILE}).")
             except OSError as exc:
                 # 2.4.0 fit-in F4 (m519): a plain note (tonight is unaffected) with what to do
-                self.log(f"  Could not save the color term for later nights ({exc}). Tonight's results are not "
+                self.log(f"  ⚠ Could not save the color term for later nights ({exc}). Tonight's results are not "
                          f"affected. Check that this file can be written: {core.COLOR_CAL_FILE}.")
 
     @staticmethod
@@ -30235,8 +30403,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if not d:
             return False
         if getattr(self, "busy", False):
-            messagebox.showinfo(APP_TITLE, "SHOBS-P is working on something else right now. Wait for it to finish, "
-                                           "then press Use new value again. Nothing was changed.")
+            # Fable review S-2: the button is greyed while a job runs (BUSY_REASON on hover); a backstop only
+            self.status.set("Another step is running. Use new value is available again when it finishes.")
             return False
         kept = ""
         if self.series_path and os.path.isfile(self.series_path):
@@ -30324,8 +30492,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             row.pack(anchor=W, pady=(2, 0))
             ttk.Button(row, text="Keep series value",
                        command=lambda r=role, f=frame: done(self.keep_series_v, r, f)).pack(side=LEFT)
-            ttk.Button(row, text="Use new value (re-calibrates every night)",
-                       command=lambda r=role, f=frame: done(self.use_new_series_v, r, f)).pack(side=LEFT, padx=6)
+            use_new = ttk.Button(row, text="Use new value (re-calibrates every night)",
+                                 command=lambda r=role, f=frame: done(self.use_new_series_v, r, f))
+            use_new.pack(side=LEFT, padx=6)
+            self.gate(use_new, None, busy=True)   # Fable review S-2: greyed while a job runs (BUSY_REASON on hover)
         ttk.Button(body, text="Close", command=win.destroy).pack(anchor="e", pady=(8, 0))
 
     def series_v_words(self) -> list:
@@ -30789,11 +30959,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.__dict__.setdefault("_watch_dropped_nights", {})[name] = left
         return out_obs, out_mag
 
+    def _watch_why(self) -> str:
+        return "" if self.watch_list else ("No watch stars yet. On the Photometry page pick Watch and click a star, "
+                                           "or use Watch in Comp health or the field scan.")
+
     def show_watch(self):
         if not self.watch_list:
-            messagebox.showinfo(APP_TITLE, "No watch stars yet. On the Photometry page pick Watch and click a star, "
-                                           "or use Watch in Comp health or the field scan.")
-            return
+            return   # S-2: greyed with the reason on hover (a backstop only)
         WatchWindow(self)
 
     def choose_comps(self, untick=None):
@@ -31291,6 +31463,26 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return   # 2.4.0 fit-in F2 (m565): greyed without a light curve
         ExtremumWindow(self)
 
+    HEALTH_TOO_FEW = ("The health check needs at least two stars (two comps, or a comp and a check star). Mark a "
+                      "second comp or a check star on the Photometry page and run photometry again.")
+
+    def _comp_health_why(self) -> str:
+        why = self._series_why()
+        if why:
+            return why
+        def count():
+            if not any(o.comp_insts for o in self.observations):
+                return -1
+            return (len(list(self.comps_used or [])) + (1 if (self.check_used or "") else 0)
+                    + len(list(self._spares_in_series() or [])))
+        n = gate.series_memo(self, "comp_health_n", count, vals=(tuple(self.comps_used or ()), self.check_used))
+        if n < 0:
+            return self.HEALTH_NO_PER_COMP
+        return self.HEALTH_TOO_FEW if n < 2 else ""
+
+    HEALTH_NO_PER_COMP = ("This series has no per-comp measurements yet. Older versions of SHOBS-P did not save them, "
+                          "so reduce the nights again to use the comp health check.")
+
     def show_comp_health(self):
         if not self.observations:
             return   # 2.4.0 fit-in F2 (m566): greyed without a series
@@ -31303,18 +31495,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                   night_sign=self._pier_night_sign(),
                                   linear_limit=self._linear_limit() or self._num(self.sat_limit, None),   # 2.2.19 (#16)
                                   limit_word="the linear limit" if self._linear_limit() else "the saturation level")
-        if result is None:
-            messagebox.showinfo(
-                APP_TITLE,
-                "This series has no per-comp measurements yet. Older versions of SHOBS-P did not save them, "
-                "so reduce the nights again to use the comp health check.",
-            )
+        if result is None:   # S-2: greyed with this reason; a backstop only
+            self.status.set(self.HEALTH_NO_PER_COMP)
             return
         if result.get("too_few"):
-            # 2.4.0 fit-in F4 (sheet sweep, m621): says what to do
-            messagebox.showinfo(APP_TITLE, "The health check needs at least two stars (two comps, or a comp and a "
-                                           "check star). Mark a second comp or a check star on the Photometry page "
-                                           "and run photometry again.")
+            # 2.4.0 fit-in F4 (sheet sweep, m621); S-2: the button is greyed with this reason; a backstop only
+            self.status.set(self.HEALTH_TOO_FEW)
             return
         result["positions"] = self._star_positions(result)
         result["zero_point"] = self._zero_point_check()   # 2.2.14 (item 10)
@@ -32094,9 +32280,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if info is None:
             if report_path:
                 self.log("Field image not saved with the report: no calibrated frame on the Photometry page.")
-            else:
-                messagebox.showinfo(APP_TITLE, "The field image is drawn from the Photometry page's frame: calibrate "
-                                               "the lights (and mark the stars) first.")
+            else:   # S-2: the button is greyed with this reason; a backstop only
+                self.status.set(self.FIELD_NO_FRAME)
             return ""
         path, chart_path = self._field_paths(report_path)
         if not path:
@@ -32224,8 +32409,20 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if not hasattr(self, "_field_buttons"):
             self._field_buttons = []
         self._field_buttons.append((button, text))
-        self._add_tooltip(button, lambda: self.field_image_state()[1])
+        # Fable review S-2: greyed (with the reason on hover) when saved already or when there is no frame to draw
+        self.gate(button, self._field_button_why, busy=False, tip=lambda: self.field_image_state()[1])
         self.update_field_buttons()
+
+    FIELD_NO_FRAME = ("The field image is drawn from the Photometry page's frame: calibrate the lights (and mark the "
+                      "stars) first.")
+
+    def _field_button_why(self) -> str:
+        state, why = self.field_image_state()
+        if state == "saved":
+            return why
+        if state == "save" and (self.preview is None or not self.preview_is_debayered):
+            return self.FIELD_NO_FRAME
+        return ""
 
     def update_field_buttons(self):
         try:
@@ -32235,9 +32432,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         for button, text in getattr(self, "_field_buttons", []):
             try:
                 button.configure(text={"saved": self.FIELD_SAVED_TEXT, "chart": self.FIELD_CHART_TEXT}.get(state, text))
-                button.state(["disabled"] if state == "saved" else ["!disabled"])
             except Exception:
                 pass
+        try:
+            self.gates.refresh()   # S-2: the gate sets greyed / live (saved, or no frame)
+        except Exception:
+            pass
         for box in (getattr(self, "out_saves", None),):
             if box is not None:
                 box.flow()
@@ -33407,8 +33607,22 @@ class SuggestWindow:
         test30.pack(side=LEFT, padx=8)
         test60 = ttk.Button(nav, text="60 frames (slower, surer)", command=lambda: app.test_apertures(fwhm, self, 60))
         test60.pack(side=LEFT)
-        for b in (test30, test60):   # 2.4.0 fit-in F2 (#79 item 6, m003): greyed while a job runs
-            app.gate(b, None, busy=True)
+        # Fable review S-2: the test's own needs, worked out once for Discovery's field stars (the frame is fixed)
+        few_field = False
+        if app.mode_key == "discovery":
+            try:
+                few_field = len(app._aperture_test_field_stars(fwhm)) < 3
+            except Exception:
+                few_field = False
+
+        def test_why():
+            if app.masters is None:
+                return app.APERTURE_TEST_CALIBRATE
+            if app.mode_key == "discovery":
+                return app.APERTURE_TEST_FEW_FIELD if few_field else ""
+            return "" if app._comp_roles_marked() else app.APERTURE_TEST_NO_COMP
+        for b in (test30, test60):   # 2.4.0 fit-in F2 (#79 item 6, m003): greyed while a job runs; S-2 its needs
+            app.gate(b, test_why, busy=True)
         ttk.Button(nav, text="Close", command=win.destroy).pack(side=RIGHT)
         self.body.fit()
         fit_to_content(win)
@@ -33623,7 +33837,7 @@ class ExtremumWindow:
         # window is open. Measure: one gate for its state (greyed while it measures and during a job).
         app.gate(self.vsx_button, lambda: "" if self._star() != "target"
                  else "Type the star's name in Star ID on the Input page first.", busy=False)
-        app.gate(self.measure_button, lambda: "Measuring…" if getattr(self, "_measuring", False) else "")
+        app.gate(self.measure_button, self._measure_why)   # Fable review S-2: also greyed on a too-short night
         # 2.3.3 (nit, 10 Nov): the saved times' own elements in one click. 2.4.0 (#65): the window now also opens
         # with them (see below), so this button puts them back after other values were typed or looked up.
         self.saved_button = ttk.Button(form, text="Elements from saved times", command=self._prefill_from_csv)
@@ -33868,6 +34082,19 @@ class ExtremumWindow:
         self.source.set(("VSX " + (found.get("var_type") or "")).strip() + missing)
 
     # -- measuring ------------------------------------------------------------------------
+    TOO_FEW_NIGHT = "That night has too few usable points (12 or more needed)."
+
+    def _measure_why(self) -> str:
+        if getattr(self, "_measuring", False):
+            return "Measuring…"
+        try:
+            night = self.night_names.get(self.night.get())
+            n = gate.series_memo(self.app, f"extremum_n_{night}",
+                                 lambda: sum(1 for o in self.app._usable() if o.night == night))
+        except Exception:
+            return ""
+        return self.TOO_FEW_NIGHT if n < 12 else ""
+
     def _night_points(self):
         night = self.night_names.get(self.night.get())
         pts = [o for o in self.app._usable() if o.night == night]
@@ -33911,8 +34138,7 @@ class ExtremumWindow:
             return
         night, pts, vals = self._night_points()
         if len(pts) < 12:
-            messagebox.showinfo(APP_TITLE, "That night has too few usable points (12 or more needed).", parent=self.win)
-            return
+            return   # S-2: greyed with this reason on hover (a backstop only)
         kind = "max" if self.kind.get() == "maximum" else "min"
         period, epoch = self._elements()
         try:   # 2.4.0 fit-in F4 (nit): an unreadable Epoch is said, never ignored
@@ -35150,7 +35376,10 @@ class ScanView:
         level = r.get("chi2_limit")
         limits = scan_limits_text(r)   # 2.4.0 fit-in F3 (area K): first, so it is not buried in the header
         self.header_text.set(
-            (f"Limits of this scan: {limits}. " if limits else "")
+            # Fable review S-4: the table says itself when its stars were not checked against VSX/SIMBAD
+            ("⚠ Not checked against VSX or SIMBAD (they did not answer during the scan): scan again before reporting "
+             "a new variable. " if r.get("radec") and r.get("vsx") is None else "")
+            + (f"Limits of this scan: {limits}. " if limits else "")
             + f"{len(r['labels'])} stars, {r['frames']} frames. Magnitudes are {self._cal_text}. "
             f"{n} suspect(s)" + (f" ({n_hand} added by hand)" if n_hand else "")
             + f": stars that scatter at least {r.get('excess_limit', 3.0):g}x more than stars of the same brightness"
@@ -35178,8 +35407,8 @@ class ScanView:
     def _known_changed(self):
         """2.2.19 (#14): the known-variable matches arrived after the page was drawn (App._scan_known_refresh)."""
         self.n_known = sum(1 for i in self.r["candidates"] if self._is_known(i))
-        if self.r.get("vsx") is not None and getattr(self, "hide_box", None) is not None:
-            self.hide_box.state(["!disabled"])
+        self._update_check_buttons()   # P4-9: Hide known variables is gated (re-checked here at once)
+        self._update_header()          # S-4: the "not checked against VSX" words go once the check has filled it
         self._hide_changed()
 
     def _hide_changed(self):
@@ -35655,7 +35884,17 @@ class ScanView:
     def _why_outside(self) -> str:
         if not self.r.get("radec"):
             return "This scan has no sky positions (the field was not solved), so the surveys cannot be asked."
-        return self._why_selected()
+        why = self._why_selected()
+        if why:
+            return why
+        try:   # Fable review S-2: a second press for the same star waits (no "running already" box)
+            ra, dec = self.r["radec"][self.selected]
+            key = (str(self.r["labels"][self.selected]), round(float(ra), 5), round(float(dec), 5))
+            if key in (getattr(self.app, "_outside_running", None) or set()):
+                return "Outside data for this star is running; the answer comes in a message box."
+        except Exception:
+            pass
+        return ""
 
     def _why_watch(self) -> str:
         why = self._why_selected()
@@ -35796,7 +36035,7 @@ class ScanView:
         # the surveys' light curves are searched over the scan's own period range
         if not self.app.outside_check(label, ra, dec, period, period_range=r.get("period_range"),
                                       parent=self.win, period_source=source):
-            messagebox.showinfo(APP_TITLE, f"The outside-data check for {label} is running already.", parent=self.win)
+            self.app.status.set(f"The outside-data check for {label} is running already.")   # S-2: greyed; backstop
 
     def add_suspect(self):
         """2.4.0 step 7a (#92): the stars picked on the plot (or the selected star) join tonight's Suspects "by hand",
@@ -35880,7 +36119,7 @@ class ScanView:
             # (the last variable or planet host) no longer names the scan's files. They take the field folder's
             # name, as the night's suspects file does (core.suspects_field_name), else "field".
             field = core.suspects_field_name(str((self.r.get("suspects_where") or {}).get("folder")
-                                                 or app.output_dir.get()).strip(), "")
+                                                 or app.output_folder()).strip(), "")
         jds = self._scan_jds()
         date = ""
         if jds:

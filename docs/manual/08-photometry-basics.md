@@ -218,6 +218,7 @@ The legend at the left of the image (one entry per line) lists only the marks dr
 | Thick blue ring with **CK** (2.4.0) | the suggested check star |
 | Small light-blue diamond | a spare comparison star SHOBS-P picked |
 | Cyan diamond with **W** | a watch star |
+| Orange shaded band along the frame's edges (Variables and Transits, from 2.4.0) | where a comparison or check star would be left out of the night: its sky ring runs past the frame edge on some frame. It follows the night's drift once Calibrate has read it (wider on the side the field drifts toward) and the **sky out** box. Before the drift is known, an orange dashed line also marks the advised margin, 3 × the sky-out radius in from the edge. Pick comps inside it and the edge notes below never come up. |
 
 Hold the pointer over any star to see a small box with its name, catalog magnitudes, color and pixel position, and
 a warning if it is a known variable.
@@ -591,7 +592,9 @@ work out color terms. It makes the run slower; leave it off unless you need colo
 
 1. Check the step strip says **Ready: Run photometry.**
 2. Press **Run photometry**. It is greyed (2.4.0) until the masters are built (Calibrate page), while the aperture
-   boxes are not in order (see below) and while a job runs; hover over it to see which.
+   boxes are not in order (see below), until the Site box has a latitude and longitude (or **Site unknown** is ticked,
+   chapter 5), until at least one comp is marked and every comp has a magnitude and its own name, and while a job
+   runs; hover over it to see the first thing missing.
 3. Answer any questions (below).
 4. Watch the busy bar at the bottom of the window. It says **Photometry on 300 lights…**, then counts the frames
    with the time left, for example **Photometry… 120 of 300, about 3:15 left**. The log shows one line per frame with

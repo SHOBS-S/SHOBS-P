@@ -132,7 +132,10 @@ The **Output** row chooses where every Save button writes: reports, light curves
 - **With an Output folder**, each Save writes straight into it, without a dialog. Files already there are never
   overwritten: a new copy gets `_2`, `_3` and so on. The status bar says **Save buttons now write into …** when you
   choose it.
-- **Without one**, every Save asks where to put the file.
+- **Without one** (from 2.4.0), results go to an **Output** folder beside the Lights folder: for lights in
+  `…\13Nov26\Lights` that is `…\13Nov26\Output`, made the first time something is saved (the layout SHOBS-DATA's
+  library uses). The row says **empty: results go to the Output folder beside Lights (…)**. With no Lights folder
+  either, every Save asks where to put the file.
 - **A folder that cannot be used** (2.4.0): SHOBS-P checks the folder when you choose it, or a moment after you
   stop typing, without creating anything. A network folder (`\\server\share`, or a mapped network drive) is not
   checked then (a drive that is offline could keep the window waiting): the row says **checked when you save**. When
@@ -291,6 +294,12 @@ headers for the frames at hand. What you type is remembered as yours. What a hea
 it is used for these frames, and saved only when you press **Save as my setup** in the **Setup for these frames** box
 (see "Setup for these frames" below). Before 2.4.0 a focal length, pixel size or mount read from your lights' headers
 was saved as yours without asking.
+
+**Latitude and longitude are needed for Run photometry** (from 2.4.0): without them the button is greyed, and
+hovering over it says *Fill in the Site box on the Input page (latitude and longitude), or tick Site unknown there*.
+They give the airmass, the scintillation part of the error bars and a transit's BJD times. For someone else's frames
+whose site you do not know, tick **Site unknown** under the Site box: the run then goes ahead without airmass (AAVSO
+rows say AMASS na, the error bars leave out scintillation, and a transit fit cannot run), and the log says so once.
 
 **Time zone** (in the Site box) is the site's time zone, for example `America/New_York`. Every local time in
 SHOBS-P uses it, labeled like **Local time (UTC−5)**. Type part of a name (`Phoenix`, `Warsaw`) to narrow the list,

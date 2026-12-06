@@ -1233,7 +1233,7 @@ def timing_statements(a: dict) -> list:
     return out
 
 
-BOUND_FLAG = "⚠ Tc set by its window"
+BOUND_FLAG = "Tc set by its window"   # Fable review S-13 (John, 6 Dec): information, handled automatically: no ⚠
 BOUND_LEFT_OUT = " (left out of the updated ephemeris)"
 
 
@@ -2080,7 +2080,7 @@ class MultiNightWindow:
         self.fit_button.pack(side=LEFT, padx=10)
         # 2.4.0 fit-in F2 (#79 item 6): greyed while a job runs (this fit or one in the main window). A press while
         # the planet is being looked up waits for it (m681).
-        tui._gate(app, self.fit_button, lambda: "The nights are being fitted." if self._running else "")
+        tui._gate(app, self.fit_button, self._fit_why)   # Fable review S-2: also its own needs, said on hover
         ttk.Button(opts, text="Cancel", command=self.cancel).pack(side=LEFT)
         # 2.2.20 (busy bar): the result line only (✔ / ✖ / counts); the delay itself shows in the busy bar below
         self.prog_text = StringVar(value="")
@@ -2351,7 +2351,7 @@ class MultiNightWindow:
             if d and os.path.isdir(d):
                 return d
         try:
-            out = self.app.output_dir.get().strip()
+            out = self.app.output_folder()   # Fable review S-9: the default beside Lights too
         except Exception:
             out = ""
         if out and os.path.isdir(out):
@@ -2551,6 +2551,20 @@ class MultiNightWindow:
                 except Exception:
                     pass
 
+    TWO_NIGHTS = "A joint fit needs at least two usable nights of the same planet (see the Status column)."
+    NO_PERIOD = "The planet's period is not known yet: press Look up first."
+
+    def _fit_why(self) -> str:
+        """Fable review S-2: why Fit nights cannot work ('' = live). The table's own Status column decides."""
+        if self._running:
+            return "The nights are being fitted."
+        if sum(1 for n in (getattr(self, "_shown", None) or []) if n.get("use")) < 2:
+            return self.TWO_NIGHTS
+        planet = getattr(self, "planet", None)
+        if (not planet or not planet.get("period")) and not getattr(self, "_lookup_running", False):
+            return self.NO_PERIOD
+        return ""
+
     def _save_why(self) -> str:
         """2.4.0 step 9d (#127): why the saves are greyed ('' = live)."""
         if not self.fit:
@@ -2642,9 +2656,8 @@ class MultiNightWindow:
         check_nights(nights, self.planet_name(), self.eph_in(), bool(self.detrend_airmass.get()),
                      bool(self.per_filter.get()))
         use = [n for n in nights if n.get("use")]
-        if len(use) < 2:
-            messagebox.showinfo("SHOBS-P", "A joint fit needs at least two usable nights of the same planet "
-                                           "(see the Status column).", parent=self.win)
+        if len(use) < 2:   # S-2: greyed with this reason; a backstop only
+            self.prog_text.set(self.TWO_NIGHTS)
             return
         if not self.planet or not self.planet.get("period"):
             if getattr(self, "_lookup_running", False):
@@ -2652,8 +2665,7 @@ class MultiNightWindow:
                 self._fit_after_lookup = self.planet_name() or True   # review S3: tied to this planet
                 self.prog_text.set("Fit nights: waiting for the ephemeris…")
                 return
-            messagebox.showinfo("SHOBS-P", "The planet's period is not known yet: press Look up first.",
-                                parent=self.win)
+            self.prog_text.set(self.NO_PERIOD)   # S-2: greyed with this reason; a backstop only
             return
         # 2.2.20 (busy bar): only this window's own bar shows (bar=False skips the main window's)
         if not self.app._start_job("Multi-night transit fit…", bar=False):
@@ -2887,9 +2899,8 @@ class MultiNightWindow:
         if getattr(self, "_stale", False):   # 2.4.0 step 9d (#127): backstop, the button is greyed
             self.prog_text.set(STALE_SAVE)
             return
-        if not self.fit or (self.fit.get("chain") or {}).get("flat") is None:
-            messagebox.showinfo("SHOBS-P", "Fit the nights first: the corner plot shows that fit's MCMC samples.",
-                                parent=self.win)
+        if not self.fit or (self.fit.get("chain") or {}).get("flat") is None:   # S-2: greyed; a backstop only
+            self.prog_text.set("Fit the nights first: the corner plot shows that fit's MCMC samples.")
             return
         try:
             res = corner_result(self.fit, self.planet_name())

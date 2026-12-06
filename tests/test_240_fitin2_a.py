@@ -88,6 +88,9 @@ class TestApp(unittest.TestCase):
     # ---- m003: the busy lock -------------------------------------------------------------------------------------
     def test_busy_lock_greys_and_releases(self):
         app = self.app
+        sw = mock.patch.object(app, "_stars_why", return_value="")   # Fable review S-2: the stars' own gate
+        sw.start()
+        self.addCleanup(sw.stop)
         app.masters = object()   # Run photometry's own condition met
         app.radius.set(6.0)
         app.sky_in.set(10.0)
@@ -256,6 +259,9 @@ class TestApp(unittest.TestCase):
 
     def test_x070_aperture_boxes(self):
         app = self.app
+        sw = mock.patch.object(app, "_stars_why", return_value="")   # Fable review S-2: the stars' own gate
+        sw.start()
+        self.addCleanup(sw.stop)
         app.masters = object()
         try:
             app.radius.set(9.0)

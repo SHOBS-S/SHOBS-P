@@ -109,6 +109,9 @@ class TestTransitPage(Base):
 
     def test_job_buttons_greyed_during_a_job(self):
         app, tp = self.app, self.app.transit_page
+        cp = mock.patch.object(tp, "current_planet", return_value={"name": "TOI-2046 b"})   # S-2: Fit needs a planet
+        cp.start()
+        self.addCleanup(cp.stop)
         app.gates.refresh()
         self.assertFalse(disabled(tp.fit_button))
         app.busy = True
@@ -134,6 +137,7 @@ class TestTransitPage(Base):
         box.assert_not_called()
         self.assertEqual(app.status.get(), tui.EPH_WAIT)
         self.assertIs(tp._fit_queued["report"], rep)
+        app.gates.refresh()   # Fable review S-2: the gate (planet from the report) is re-checked on its timer
         self.assertFalse(disabled(tp.fit_button), "not greyed: the press is kept")
         with mock.patch.object(tp, "fit") as fit, mock.patch.object(tp, "_fill_table"), \
                 mock.patch.object(tp, "draw"):
@@ -320,11 +324,14 @@ class TestMultiNight(Base):
                 start.assert_called_once()
                 self.assertEqual(w._lookup_outcome, "no_t0")
             self.app._end_job()
-            # after a failed lookup the message stays (the one case it is still needed)
+            # after a failed lookup: Fit nights is greyed with the reason (Fable review S-2); a press says it plainly
             w.planet = dict(planet)
+            w._lookup_running = 0
+            self.assertEqual(w._fit_why() if w._shown else w.NO_PERIOD, w.NO_PERIOD)
             with mock.patch.object(mn, "check_nights"), mock.patch.object(mn.messagebox, "showinfo") as box:
                 w.run_fit()
-            box.assert_called_once()
+            box.assert_not_called()
+            self.assertEqual(w.prog_text.get(), w.NO_PERIOD)
         finally:
             w._running = False
             w.close()

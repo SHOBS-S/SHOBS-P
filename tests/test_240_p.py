@@ -234,8 +234,8 @@ class TestSeriesShouldFixes(M.AppCase):
                 self.assertFalse(app.use_new_series_v("comp"))
         finally:
             app.busy = False
-        self.assertEqual(len(said), 1)
-        self.assertIn("Nothing was changed", said[0])
+        self.assertEqual(len(said), 0)   # Fable review S-2: no box; the button is greyed while a job runs
+        self.assertIn("Another step is running", app.status.get())
         self.assertEqual(_numbers(app.observations), before)
         self.assertIn("comp", app._v_disagree, "the question is still open")
         self.assertFalse(os.path.exists(os.path.join(self.dir, "HD_219134_backup2.cvseries")))

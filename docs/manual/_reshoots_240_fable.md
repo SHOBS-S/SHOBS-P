@@ -14,3 +14,7 @@ whose page changed is a RESHOOT (house rule: never reuse an image of a changed p
 | img/21-check-neighbors.png | 21 | no **Comps and check** group; map legend without "grey: comps, check" (P4-7); note reads *No measured star inside the aperture plus sky ring* and names a blended neighbor (P4-4); **Save to suspects file** greyed with a hover reason for a non-suspect (P4-9) | RESHOOT |
 | img/21-outside-data.png (if shot) | 21 | the box: ✖ on a survey's line when it answered unreadably; half/twice-period support line; sky-coverage sentence (P4-2, P4-16, P4-17) | RESHOOT |
 | img/20-discovery-photometry*.png (any shot showing **Known variables in the field…**) | 20 | button greyed with a hover reason until the field check has marked variables (P4-9) | CHECK |
+| img/05-input-page.png | 5 | **Site unknown** tick box under the Site box (S-6); Output row says *empty: results go to the Output folder beside Lights (…)* when the box is empty (S-9) | RESHOOT |
+| img/07-calibrate-*.png | 7 | **Calibrate anyway (lights that look already calibrated)** tick box beside Build masters and calibrate (S-8) | RESHOOT |
+| img/08-photometry-page*.png (any Variables/Transits Photometry image) | 8 | orange shaded comp-safe band along the frame edges, and before the drift is read a dashed line at 3 × sky out (S-3) | RESHOOT |
+| any shot showing Suggest…, Comp health…, Watch stars…, Save field image, Fit, NEB check…, Fit nights or Corner plot greyed | various | these buttons now grey with a hover reason when they cannot work (S-2) | CHECK |

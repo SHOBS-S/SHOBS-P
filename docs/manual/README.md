@@ -71,7 +71,7 @@ Create shortcut.command) and for 2.3.3 (damaged catalog answers turned away; the
 ## Part 6 — Reference
 
 22. **[Files SHOBS-P writes](22-files-shobs-p-writes.md)** — names, folders, the "Created" line, series files.
-23. **[Messages explained](23-messages-explained.md)** — common warnings and cautions, what they mean, what to do.
+23. **[Messages explained](23-messages-explained.md)** — Part A: the warnings, questions and greyed-button notes that need you, what they mean, what to do; Part B (appendix): the plain notes in the log.
 24. **[Troubleshooting](24-troubleshooting.md)** — the self-test, the log file, pip_log.txt, typical problems.
 25. **[Glossary](25-glossary.md)** — comp, check, ensemble, AUID, BJD_TDB, O − C, scintillation, superpixel, stack, dark flat, flip step, and more.
 26. **[Credits and how to cite SHOBS-P](26-credits-and-citing.md)** — the Copy button, DOI, CITATION.cff.

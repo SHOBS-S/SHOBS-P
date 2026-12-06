@@ -320,6 +320,10 @@ class TestInApp(unittest.TestCase):
         app.preview, app.preview_is_debayered = np.zeros((40, 40)), True
         app.chart_placed = [(1, 1, {})]
         app.target_xy, app.comp_xy, app.check_xy = (10, 10), (20, 20), (30, 30)
+        app.comp_mag.set("10.0")              # Fable review S-2: Run photometry also needs each comp's magnitude
+        app.comp_name.set("C1")
+        app.lat.set(app.lat.get() or "35.37")   # S-6: and the site
+        app.lon.set(app.lon.get() or "-81.96")
         app.masters, app.masters_binning = core.Masters(), 1
         app.binning.set(1)
         app.radius.set(4.0)

@@ -68,9 +68,14 @@ The order matters: load first, reduce second.
    A name with no saved position (a series from before 2.2.3) is found by its name in tonight's catalogs instead, and the line says so; if that fails too, it asks you to press **Enter** in its box or click the star. A comp or check that is *not* one of the series' stars and is off tonight's frame is still cleared, with **⚠ Not on this frame, so taken out of tonight's comps (not measured): …**. Clicking a star that the series already knows puts it back into its own row, whatever tonight's catalogs call it. If the series has a **Use comps…** choice, the comp rows show the comps in use; the series' other comps are found after the solve and still measured on every frame as spares, so a later **Use comps…** can bring them back (chapter 11).
 6. Use the same aperture sizes as the other nights.
 7. Press **Run photometry**.
-8. When asked **Add these N points as the night of … to the M points already in the series?**, answer **Yes**.
+8. The night is added to the series. From 2.4.0 a new night with nothing to be careful about is added without a
+   question: the status bar says **Added as the night of … to the series (… points before it). Remove night… on the
+   Output page takes it out.** SHOBS-P asks **Add these N points as the night of … to the M points already in the
+   series?** only when there is something to weigh, and then shows that first: a **Careful:** line (other comps,
+   filter, equipment or observer, or a night reduced differently) or a night that is already in the series. Read it,
+   then answer **Yes** to add the night or **No** to start a new series with this night only.
 
-**Yes** adds the night and keeps every earlier night. Because the series file is open, SHOBS-P saves it at once (the status bar says **Auto-saved to …**). The one exception is a night with a large meridian-flip step that looks like an aperture problem: SHOBS-P asks before saving it (chapter 9, "After the run"), and if you answer **No**, the file is left as it was until you press **Save series**.
+Adding the night keeps every earlier night. Because the series file is open, SHOBS-P saves it at once (the status bar says **Auto-saved to …**). The one exception is a night with a large meridian-flip step that looks like an aperture problem: SHOBS-P asks before saving it (chapter 9, "After the run"), and if you answer **No**, the file is left as it was until you press **Save series**.
 
 **A series last saved by another SHOBS-P version (2.4.0).** SHOBS-P 2.4.0 never writes a series last saved by an older (or newer) version by itself: a run, a
 stack change, planet-transit flags or a report note leave it as it is on disk, and the status bar says **Not
