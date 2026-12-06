@@ -132,6 +132,42 @@
   {
    "section": "Anywhere",
    "patterns": [
+    "This is a 2.4.0 beta: submission files are switched off. Use SHOBS-P 2.3.6 for anything you submit to AAVSO, Exoplanet Watch, ExoFOP or ExoClock."
+   ],
+   "todo": "Use the released version for anything you submit."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
+    "Beta: … is a release series, so this beta never writes into it. Changes are saved as …_BETA.cvseries beside it.",
+    "… saved as …_BETA.cvseries instead."
+   ],
+   "todo": "Nothing. Keep using the release's own series file for submissions."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
+    "Could not read …: Made by a SHOBS-P beta copy: not for submission. Only a beta opens this file; measure the nights again in a released SHOBS-P to report them."
+   ],
+   "todo": "Open the release's own series, or measure those nights again in the release."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
+    "Calibration failed: … was built by a SHOBS-P beta copy, so this release does not use it. Choose the raw frames' folder (or a master this release built) instead."
+   ],
+   "todo": "Choose the raw frames' folder; the release builds its own master."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
+    "… has a beta copy, …_BETA.cvseries, with this beta's earlier work on it. Open the beta copy?"
+   ],
+   "todo": "Yes opens the beta copy; No starts a fresh copy under a new …_BETA name (the earlier one is kept)."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
     "Another step is running. This is available again when it finishes."
    ],
    "todo": "Wait, or press Cancel / Cancel run."
@@ -139,8 +175,7 @@
   {
    "section": "Anywhere",
    "patterns": [
-    "(Calibrate) or",
-    "(Photometry):"
+    "Nothing is running."
    ],
    "todo": "Nothing. The button wakes up when a job starts."
   },
@@ -202,6 +237,21 @@
     "Planet lookup failed"
    ],
    "todo": "Check the spelling and press Look up again, or type the values."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
+    "The Site boxes are empty or not a number: the site is not saved as yours until it is filled in.",
+    "The Elevation box is …"
+   ],
+   "todo": "Fill in latitude, longitude and elevation if these are your own frames."
+  },
+  {
+   "section": "Anywhere",
+   "patterns": [
+    "This computer's time zone (…) is not in the list: pick the site's zone above (only local clock times need it)."
+   ],
+   "todo": "Pick the site's zone in the Time zone box. The line goes when a zone is picked."
   },
   {
    "section": "Anywhere",
@@ -567,8 +617,8 @@
   {
    "section": "Input",
    "patterns": [
-    "Setup for these frames",
-    "(2.4.0; before, the question"
+    "site …, …, … m; focal length … mm, pixel … µm. From the lights' headers (…), N km from your site. In use for these frames only: nothing is saved as yours.",
+    "Use the site and optics in these frames for them?"
    ],
    "todo": "Nothing for someone else's frames. Save as my setup if they are your own (first night, or you moved). Use my own setup to use your saved site and optics for them after all. See 5. Input."
   },
@@ -590,22 +640,23 @@
   {
    "section": "Input",
    "patterns": [
-    "Setup for these frames"
+    "Your own setup: …. From the lights' headers, not saved as yours: focal length 2098; … mount."
    ],
    "todo": "Save as my setup to keep them (SHOBS-SCHED reads them too); or type your own value in the box."
   },
   {
    "section": "Input",
    "patterns": [
-    "Setup for these frames",
-    "(2.4.0; before, the question"
+    "… The lights' headers differ: Latitude yours …, header …; ….",
+    "Use the header values?"
    ],
    "todo": "Nothing if yours are right. Use the header values puts the header's in the boxes for these frames; Save as my setup then keeps them."
   },
   {
    "section": "Input",
    "patterns": [
-    "Setup for these frames"
+    "These lights were taken at latitude …, longitude … (…), N km from your site. Your own setup is in use for them, as you chose: ….",
+    "Lights from another site (…): your own site and optics are in use for them, as you chose. …"
    ],
    "todo": "Use the frames' setup to go back to the header's site and optics."
   },
@@ -626,7 +677,7 @@
   {
    "section": "Input",
    "patterns": [
-    "Setup for these frames"
+    "… The site was typed over the lights' header's (the header says …, …; …); the rest is from the headers. In use for these frames only: nothing is saved as yours."
    ],
    "todo": "Nothing. Use my own setup goes to your saved site; scanning another Lights folder starts from that folder's header again."
   },
@@ -640,14 +691,14 @@
   {
    "section": "Input",
    "patterns": [
-    "Setup for these frames"
+    "… The Latitude or Longitude box is empty: type the frames' site, or press Scan folders to put the header's back."
    ],
    "todo": "Type the site, or press Scan folders."
   },
   {
    "section": "Input",
    "patterns": [
-    "Setup for these frames"
+    "The Site and Optics boxes hold the loaded series' values: …. Scan folders brings back the setup for the lights in the Lights box."
    ],
    "todo": "Nothing to work on the series. Press Scan folders before measuring the lights in the Lights row."
   },
@@ -675,7 +726,8 @@
   {
    "section": "Input",
    "patterns": [
-    "Save as my setup"
+    "This is MicroObservatory's telescope, not yours: its setup is used for these frames only.",
+    "Fill in the Latitude and Longitude boxes first."
    ],
    "todo": "Nothing for MicroObservatory frames; else fill in the Site boxes."
   },
@@ -703,7 +755,7 @@
   {
    "section": "Input",
    "patterns": [
-    "Color images"
+    "These N lights are color images that other software has already debayered (three channels: red, green and blue). … Which channel should be measured?"
    ],
    "todo": "Usually Green (TG). They are measured without a debayer or calibration; change the channel later in the Filter box (Calibrate page)."
   },
@@ -1000,16 +1052,14 @@
   {
    "section": "Photometry",
    "patterns": [
-    "The series' comps in use include …, but no comp box holds it (it was cleared, or moved off the frame). …",
-    "Leave it out"
+    "The series' comps in use include …, but no comp box holds it (it was cleared, or moved off the frame). …"
    ],
    "todo": "Leave it out (the default: Enter): every night is re-derived with the other comps, as Use comps… does; save the series to keep it. Keep it (also Escape): the series stays as saved and the star goes back into the comp box."
   },
   {
    "section": "Photometry",
    "patterns": [
-    "… is in the series' comps in use, but you cleared its comp box. …",
-    "Leave it out"
+    "… is in the series' comps in use, but you cleared its comp box. …"
    ],
    "todo": "Leave it out (the default: Enter): every night is re-derived with the other comps, as Use comps… does, then the series is saved. Keep it (also Escape): the series is saved as it is, the star stays in the comps in use. See 10. Build a multi-night series."
   },
@@ -1283,14 +1333,16 @@
    "section": "Photometry",
    "patterns": [
     "Calibrate first (Calibrate page): the solve uses the calibrated image.",
-    "Run photometry"
+    "Build masters and calibrate first (Calibrate page).",
+    "Calibrate first (Calibrate page), so the star can be found on the image."
    ],
    "todo": "Calibrate."
   },
   {
    "section": "Photometry",
    "patterns": [
-    "Run photometry"
+    "The aperture sizes must be in order: Aperture r < sky in < sky out (now 9, 8, 15 px).",
+    "sky in is not a number. Type a number in that box."
    ],
    "todo": "Fix the red box."
   },
@@ -1323,8 +1375,7 @@
   {
    "section": "Photometry",
    "patterns": [
-    "Comp 2 and the check star are the same star (Comp 2: …). The check star tests the comps, so it can't also be one of them. …",
-    "Run photometry"
+    "Comp 2 and the check star are the same star (Comp 2: …). The check star tests the comps, so it can't also be one of them. …"
    ],
    "todo": "Clear one of the two (✕ in the Stars panel, or right-click its marker) and pick another star. Run photometry refuses until then."
   },
@@ -1346,7 +1397,7 @@
   {
    "section": "Photometry",
    "patterns": [
-    "1 Not solved"
+    "Not solved: no lock (h of n catalog stars matched)."
    ],
    "todo": "Press Solve again for the full diagnosis. Check the Optics box (focal length, pixel size, binning) and the RA/Dec. You can still click stars and type magnitudes."
   },
@@ -1638,9 +1689,7 @@
   {
    "section": "Photometry",
    "patterns": [
-    "No site is set, so the transit fit can't run.",
-    "Set the site now",
-    "Run photometry only"
+    "No site is set, so the transit fit can't run."
    ],
    "todo": "Set the site now shows the Site box; type the site and run again. Run photometry only measures the night; the fit runs once the site is set."
   },
@@ -2135,7 +2184,8 @@
   {
    "section": "Photometry",
    "patterns": [
-    "Flip/re-center step"
+    "re-center +0.050 ⚠",
+    "re-center +0.004, flip +0.012"
    ],
    "todo": "Nothing for a small step. For a ⚠ one, line it up as above, or check the flat. On a star that changes within the night the step is partly the star."
   },
@@ -2223,7 +2273,7 @@
    "section": "Photometry",
    "patterns": [
     "N frames were skipped because of …, which is no longer a comp: Measure skipped frames measures them with the comps in use.",
-    "also on the status line:"
+    "… N skipped frames can be measured now:"
    ],
    "todo": "Press Measure skipped frames (at the right of the line, or beside the status line). On a stacked night it switches to Points: Per frame and drops the stacks first."
   },
@@ -2292,6 +2342,14 @@
     "… No N gives that many with these frames: scan the frames one by one."
    ],
    "todo": "Type the N the message names in Stack N and press Stack again."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Run photometry first (Scan field in Discovery): the Stack step uses that run's frames.",
+    "Calibrate first (Calibrate page): the stacks are made of calibrated frames."
+   ],
+   "todo": "Run photometry first (or calibrate)."
   },
   {
    "section": "Photometry",
@@ -2417,8 +2475,7 @@
   {
    "section": "Photometry",
    "patterns": [
-    "Chart ID in this report: …",
-    "Save with this chart ID"
+    "Chart ID in this report: …"
    ],
    "todo": "Go on, or Edit… to type the ID of the AAVSO chart you used (chapter 15)."
   },
@@ -2577,7 +2634,50 @@
   {
    "section": "Output, Variables mode",
    "patterns": [
-    "Remove night…"
+    "Type a From and/or To time (the site's local time, HHMM or HH:MM, or a full JD), or drag across the light curve."
+   ],
+   "todo": "Drag across the bad stretch on the light curve, or type the times."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Trim: '…' is not clear. Type a clock time as HHMM or HH:MM (for example 2300 or 23:00), or a full JD (for example 2461329.699)."
+   ],
+   "todo": "Type a clock time with four digits or a colon (0045, 00:45), or the whole JD (2461329.699 or 61329.699). Or drag across the light curve."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "No points of … fall between From and To: nothing to trim."
+   ],
+   "todo": "Check the times, and that the right night is chosen."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "The points of … between From and To are trimmed already."
+   ],
+   "todo": "Nothing to do."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "That trim would leave N usable points on …; a night needs at least 20. To drop the whole night, use Remove night."
+   ],
+   "todo": "Trim less, or use Remove night… if the whole night is bad."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "That trim would leave N usable points on … with Points: Stacked; a night needs at least 20 either way. To drop the whole night, use Remove night.",
+    "… with Points: Per frame …"
+   ],
+   "todo": "Trim less, or use Remove night… if the whole night is bad."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Choose the night in the night table first (click its row)."
    ],
    "todo": "Click the night's row, then press the button again."
   },
@@ -2636,9 +2736,8 @@
   {
    "section": "Output, Variables mode",
    "patterns": [
-    "Save AAVSO report",
-    "), and a red",
-    "Observer code"
+    "WebObs needs an observer code (Input page)",
+    "a check star (more than one comp)"
    ],
    "todo": "Fill the box (or mark a check star and run again); the line and the red go away."
   },
@@ -2722,7 +2821,7 @@
   {
    "section": "Output, Variables mode",
    "patterns": [
-    "Refit period"
+    "Need at least 8 usable points."
    ],
    "todo": "Loosen the cloud limit (Apply), untick Leave flagged points out, or add a night."
   },
@@ -2940,7 +3039,9 @@
   {
    "section": "Output, Variables mode",
    "patterns": [
-    "Elements from VSX"
+    "VSX DSCT: VSX gives a period but no epoch (type an epoch for the O−C; the error uses the period)",
+    "VSX gives an epoch but no period …",
+    "VSX gives no period or epoch …"
    ],
    "todo": "For an O − C, type the missing value (this night's own Tmax is a good first epoch). The error needs nothing more."
   },
@@ -2950,8 +3051,7 @@
     "Range   searched 0.02–28 d: widened from 0.02–20 d to cover VSX 22.1 d",
     "… the saved times' … d",
     "Period search 0.02–28 d: widened from …",
-    "row, a ⚠ line",
-    "Search … d instead"
+    "The search (…) cannot find …"
    ],
    "todo": "Nothing. To search another range, type it in the boxes; a range that leaves the known period out is widened again."
   },
@@ -3138,8 +3238,7 @@
    "patterns": [
     "N nights have frames in a predicted planet transit. Which night do you want to look at?",
     "N nights have transmission loss … Which night do you want to look at?",
-    "Choose this night",
-    "(2.4.0; before: a box"
+    "Click one in the night table first, then … again."
    ],
    "todo": "Choose the night and press Choose this night; the usual question for that night follows."
   },
@@ -3174,7 +3273,7 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "✓ Transit detected … ⚠ Size: depth … % is …σ deeper (shallower) than … (Rp/R\\"
+    "✓ Transit detected … ⚠ Size: depth … % is …σ deeper (shallower) than … (Rp/R*)² …: check the comps, dilution by a neighbour, and the detrend"
    ],
    "todo": "See 18. Inconclusive or none: check the comps, a neighbour in the aperture, another Detrend."
   },
@@ -3314,7 +3413,7 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "The free shape ran away AND the fit with the published shape has Rp/R\\"
+    "The free shape ran away AND the fit with the published shape has Rp/R* …, …× the published …: the transit model is absorbing structure in the light curve …"
    ],
    "todo": "Treat depth and Tc as suspect: check the comps, the residuals, high-airmass frames and clouds."
   },
@@ -3393,7 +3492,7 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "Trim and refit"
+    "That trim would leave N points; a transit fit needs at least 20."
    ],
    "todo": "Trim less."
   },
@@ -3443,15 +3542,14 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "goes to … . The light curve does not hold the published shape. First look at Comp health, then trim a cloudy end."
+    "Shape: a/R* = … is …σ from the published … ± …; left free, Rp/R* goes to … . The light curve does not hold the published shape. First look at Comp health, then trim a cloudy end."
    ],
    "todo": "Open Comp health…; trim a cloudy end; see 18. Inconclusive or none."
   },
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "Shape: left free, Rp/R\\",
-    "…); the reported values lean on the published a/R\\"
+    "Shape: left free, Rp/R* goes to … (b …, a/R* …); the reported values lean on the published a/R* and b."
    ],
    "todo": "Nothing."
   },
@@ -3549,6 +3647,13 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
+    "ExoFOP-TESS is for TESS targets (TOIs and TIC stars) only, and uploading needs an ExoFOP account (log in first). The upload steps and the data tag are in the user's manual, chapter 19 (Reports), under \"To upload it\"."
+   ],
+   "todo": "Follow chapter 19's steps."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
     "… the catalog entry has no period: type the period in the Planet boxes on the Input page"
    ],
    "todo": "Type the period (days) in the Planet boxes on the Input page."
@@ -3593,7 +3698,7 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "This fit used the priors saved in …_settings.txt (period, T0, a/R\\"
+    "This fit used the priors saved in …_settings.txt (period, T0, a/R*, b, limb darkening), not today's looked-up values. “Fit with the current priors” fits with today's."
    ],
    "todo": "Nothing; press Fit with the current priors to go back."
   },
@@ -3672,14 +3777,15 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "Flip step (ppt)"
+    "… (ΔBIC …, kept)",
+    "not needed (ΔBIC …; test step … ppt)"
    ],
    "todo": "With a kept step, also read Depth without step (%) and Step–depth correlation."
   },
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "Save corner plot…"
+    "Fit a transit first: the corner plot shows that fit's MCMC samples."
    ],
    "todo": "Press Fit transit first."
   },
@@ -3764,7 +3870,7 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "Nights in 2 filters (CV, SR): each filter gets its own depth and limb darkening; a/R\\"
+    "Nights in 2 filters (CV, SR): each filter gets its own depth and limb darkening; a/R*, b and the timing are shared. Untick “Depth and limb darkening per filter” for one depth for all."
    ],
    "todo": "Nothing; untick the box for one depth for all (the note then ends … one depth and one limb darkening, as chosen.)."
   },
@@ -3793,8 +3899,7 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "Save timing CSV…",
-    "Save plot PNG…"
+    "Fit the nights first (Fit nights)."
    ],
    "todo": "Press Fit nights."
   },
@@ -3865,10 +3970,7 @@
    "section": "Discovery mode",
    "patterns": [
     "Check the scan settings: Detection threshold (σ) is not a number. Type a number in that box.",
-    "Suspect at (× normal)",
-    "or at (χ²ν × normal)",
-    "Faintest magnitude",
-    "; 2.4.0, before"
+    "Check the scan settings (threshold, suspect levels, faintest magnitude)."
    ],
    "todo": "Fix that box and press Scan field again."
   },
@@ -3883,7 +3985,7 @@
   {
    "section": "Discovery mode",
    "patterns": [
-    "buttons before a scan:"
+    "Scan the field first (Scan field on the Photometry page)."
    ],
    "todo": "Press Scan field on the Photometry page."
   },
@@ -4060,8 +4162,7 @@
   {
    "section": "Discovery mode",
    "patterns": [
-    "ZTF: IRSA did not answer (certificate problem: this computer could not check the site's security certificate …)",
-    "Outside data…"
+    "ZTF: IRSA did not answer (certificate problem: this computer could not check the site's security certificate …)"
    ],
    "todo": "Check the PC's date and time, and whether a company or antivirus program inspects secure web traffic. Then press Outside data… again. Usually the second list fixes it on its own: SHOBS-P tries it whenever Windows' check fails."
   },
@@ -4131,8 +4232,7 @@
   {
    "section": "Discovery mode",
    "patterns": [
-    "VSX not reached",
-    "(the table's VSX column), and"
+    "… already known (SIMBAD; VSX not reached)"
    ],
    "todo": "Solve again and scan again later."
   },
@@ -4161,8 +4261,7 @@
    "section": "Discovery mode",
    "patterns": [
     "Searched over a wider range to cover the VSX period: V1 0.9 d (0.02–1.1 d).",
-    "VSX period outside the search (…)",
-    "Search … d instead"
+    "VSX period outside the search (…)"
    ],
    "todo": "Nothing."
   },

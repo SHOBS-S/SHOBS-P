@@ -491,12 +491,14 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         self.save_aavso_button = _rbutton(text="Save AAVSO exoplanet report…", command=self.save_aavso,
                                           style="Accent.TButton")
         # 2.2.15 (items 8, 9): the upload pages, beside the saves they are for.
-        _rbutton(text="Open AAVSO Exoplanet Database…", command=self.open_aavso_exoplanet)
+        _gate(app, _rbutton(text="Open AAVSO Exoplanet Database…", command=self.open_aavso_exoplanet),
+              lambda: getattr(app, "beta_why", ""), busy=False)   # beta review S1
         self.save_package_button = _rbutton(text="Save ExoFOP package…", command=self.save_package)
         _rbutton(text="Open ExoFOP…", command=self.open_exofop)
         # 2.2.20 (#47): ExoClock's upload file (+ its _info.txt) and its upload page (App.save_exoclock).
         self.save_exoclock_button = _rbutton(text="Save for ExoClock…", command=app.save_exoclock)
-        _rbutton(text="Go to ExoClock…", command=app.open_exoclock)
+        _gate(app, _rbutton(text="Go to ExoClock…", command=app.open_exoclock),
+              lambda: getattr(app, "beta_why", ""), busy=False)   # beta review S1
         # 2.2.18 (item 18): with a fit shown, the fit CSV (time, flux, error, model, residual) is saved with it.
         self.save_csv_button = _rbutton(text="Save light-curve CSV…", command=self.save_csv)
         # 2.2.7: the plot as shown, with the verdict and results above it; works for report fits too.
@@ -504,9 +506,9 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         # 2.3.0 (John): the corner plot window (it has its own Save PNG…), moved here from the tools row and named
         # like the other Save… buttons.
         self.corner_button = _rbutton(text="Save corner plot…", command=self.open_corner)
-        for button in (self.save_aavso_button, self.save_package_button, self.save_exoclock_button,
-                       self.save_png_button):
-            _gate(app, button, self._save_why, busy=False)
+        for button in (self.save_aavso_button, self.save_package_button, self.save_exoclock_button):
+            _gate(app, button, self._submit_why, busy=False)   # 2.4.0 beta: never in a beta
+        _gate(app, self.save_png_button, self._save_why, busy=False)
         _gate(app, self.save_csv_button, self._save_csv_why, busy=False)
         _gate(app, self.corner_button, self._corner_why, busy=False)
         # 2.2.19 (#28): the frame with the target and comps marked, beside the AAVSO chart (after Save plot PNG…).
@@ -4372,6 +4374,8 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         fig.savefig(path, dpi=130, facecolor="#ffffff")
 
     def save_aavso(self):
+        if self._beta_stop():
+            return
         if not self.result:
             return   # 2.4.0 fit-in F2 (m838): greyed until a fit is shown
         if self._still_checking("AAVSO exoplanet report"):
@@ -4538,6 +4542,21 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             return COMP_CHECK_RUNNING
         return ""
 
+    def _submit_why(self) -> str:
+        """2.4.0 beta: the three submission saves (AAVSO exoplanet report, ExoFOP package, ExoClock) are greyed in a
+        beta copy, whatever else holds; otherwise the same reasons as the other saves."""
+        return getattr(self.app, "beta_why", "") or self._save_why()
+
+    def _beta_stop(self) -> bool:
+        """2.4.0 beta: True (said on the status line) in a beta copy. A backstop: the buttons are greyed."""
+        why = getattr(self.app, "beta_why", "")
+        if why:
+            try:
+                self.app.status.set(why)
+            except Exception:
+                pass
+        return bool(why)
+
     def _save_csv_why(self) -> str:
         """Save light-curve CSV: this session's photometry (the magnitude CSV), or a fit (the fit CSV)."""
         if (self.app.observations and self.report is None) or self.result:
@@ -4550,6 +4569,8 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         return ""
 
     def save_package(self):
+        if self._beta_stop():
+            return
         if not self.result:
             return   # 2.4.0 fit-in F2 (m845): greyed until a fit is shown
         if self._still_checking("ExoFOP package"):
@@ -4844,7 +4865,7 @@ def _remove_tree(path: str, tries: int = 5) -> bool:
     return not os.path.exists(path)
 
 
-_CREATED_LINE = re.compile(r"^#?\s*Created\s+\d{6}Z [A-Z]{3} \d{2}( by SHOBS-P)?\s*$")
+_CREATED_LINE = re.compile(r"^#?\s*Created\s+\d{6}Z [A-Z]{3} \d{2}( by SHOBS-P.*)?\s*$")   # 2.4.0 beta: + its stamp
 
 
 def package_fingerprint(files, png_print=None) -> str:

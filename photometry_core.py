@@ -29,9 +29,13 @@ def dtg(when=None) -> str:
     return now.strftime("%d%H%MZ ") + now.strftime("%b %y").upper()
 
 
+BETA_STAMP = ""   # 2.4.0 beta: set by clearv_app in a beta copy ("2.4.0 BETA - not for submission")
+BETA_SERIES = False   # beta review M1: True in a beta copy (set by clearv_app): series, masters, times files
+
+
 def created_line() -> str:
-    """The comment line that stamps a written file (CSV, AAVSO reports)."""
-    return f"# Created {dtg()} by SHOBS-P"
+    """The comment line that stamps a written file (CSV, AAVSO reports). In a beta copy it names the beta."""
+    return f"# Created {dtg()} by SHOBS-P" + (f" {BETA_STAMP}" if BETA_STAMP else "")
 
 
 def wheel_units(delta) -> int:
@@ -1083,6 +1087,8 @@ _COPY_KEYS = ("GAIN", "OFFSET", "EGAIN", "CCD-TEMP", "SET-TEMP", "BAYERPAT", "IN
 def _master_cards(kind: str, binning: int, paths: list[str], headers: list[dict], version: str, extra: dict) -> dict:
     first = headers[0] if headers else {}
     cards = {"SHOBSP": (str(version), "built by SHOBS-P (Shiloh Hill Observatory - Photometry)"),
+             # re-review N8: a beta's masters say so; a release refuses them (prepare_masters' load)
+             **({"SHOBSBET": (True, "built by a SHOBS-P beta copy: not for submission")} if BETA_SERIES else {}),
              "MASTTYPE": (kind.upper(), "SHOBS-P master type"),
              "IMAGETYP": ("Master Dark Flat" if kind == "darkflat" else f"Master {kind.title()}", ""),
              "SHBIN": (int(binning), "binning applied when stacking"),
@@ -1313,6 +1319,9 @@ def find_saved_master(paths: list[str], kind: str, binning: int, depends: dict, 
         return None, f"saved master unreadable ({exc})"
     if master_stamp(header) != kind.upper():
         return None, "saved file is not a SHOBS-P master"
+    if bool(header.get("SHOBSBET")) != bool(BETA_SERIES):
+        # check 3 N2: a beta's master found where a release looks (or the other way round) is rebuilt, not refused
+        return None, "built by a beta copy" if header.get("SHOBSBET") else "built by a release (this is a beta)"
     try:
         if int(header.get("SHBIN", -1)) != int(binning):
             return None, "built with another binning"
@@ -1413,6 +1422,10 @@ def prepare_masters(bias_paths: list[str], dark_paths: list[str], flat_paths: li
         return "dark flat" if kind == "darkflat" else kind   # 2.3.0 (item 11)
 
     def load(kind, path, header, how):
+        if header.get("SHOBSBET") and not BETA_SERIES:
+            # re-review N8: a master a beta copy built is not used by a release (picked by hand from its folder)
+            raise ValueError(f"{os.path.basename(path)} was built by a SHOBS-P beta copy, so this release does not "
+                             "use it. Choose the raw frames' folder (or a master this release built) instead.")
         data, _h = read_fits(path)
         masters.headers[kind] = header
         summary = master_summary(header)
@@ -9875,12 +9888,38 @@ def _float_or_nan(value) -> float:
         return float("nan")
 
 
+BETA_SERIES_KEY = "shobs_p_beta"
+BETA_SERIES_NOTE = ("Made by a SHOBS-P beta copy: not for submission. Only a beta opens this file; measure the nights "
+                    "again in a released SHOBS-P to report them.")
+
+
+def is_beta_series_file(path: str) -> bool:
+    """Beta review M1: True when the file is a series written by a beta copy (its points are under beta keys)."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            head = fh.read(4096)
+    except OSError:
+        return False
+    return f'"{BETA_SERIES_KEY}"' in head
+
+
 def save_series(path: str, meta: dict, observations: list[Obs]) -> None:
-    payload = {
-        "version": 1,
-        "meta": meta,
-        "observations": [obs_to_dict(obs) for obs in observations],
-    }
+    points = [obs_to_dict(obs) for obs in observations]
+    if BETA_SERIES:
+        # Beta review M1: a beta series keeps its meta and points under beta keys, with empty release keys, so the
+        # 2.3.6 release (which has no version check) finds no points and no comps in it, and a later release refuses
+        # it (load_series). The beta key is written first, so is_beta_series_file finds it in the first bytes.
+        # Re-review S1: the one release "point" has a text time, so 2.3.6 (float(raw["jd"])) says "Could not read"
+        # and opens nothing, instead of opening an empty series and later saving over this file.
+        payload = {BETA_SERIES_KEY: BETA_SERIES_NOTE, "version": 1, "meta": {},
+                   "observations": [{"jd": "BETA series: open it with the SHOBS-P beta, not a release"}],
+                   "beta_meta": meta, "beta_observations": points}
+    else:
+        payload = {
+            "version": 1,
+            "meta": meta,
+            "observations": points,
+        }
     tmp = path + ".tmp"
     # 9b regression (John 2 Dec, a 1.4 s pause saving a 7,000-point series to W:): the text is made in memory and
     # written in one go (json.dump wrote it in thousands of small pieces, each a trip to the drive)
@@ -9893,6 +9932,10 @@ def save_series(path: str, meta: dict, observations: list[Obs]) -> None:
 def load_series(path: str) -> tuple[dict, list[Obs]]:
     with open(path, encoding="utf-8") as fh:
         payload = json.load(fh)
+    if isinstance(payload, dict) and BETA_SERIES_KEY in payload:
+        if not BETA_SERIES:
+            raise ValueError(BETA_SERIES_NOTE)
+        payload = {"meta": payload.get("beta_meta") or {}, "observations": payload.get("beta_observations") or []}
     observations = [obs_from_dict(raw) for raw in payload.get("observations", [])]
     observations.sort(key=lambda obs: obs.jd)
     return payload.get("meta", {}), observations
@@ -11526,7 +11569,8 @@ def color_fit_text(name: str, fit: dict | None) -> str:
     return text
 
 
-def load_color_calibration(path: str = COLOR_CAL_FILE) -> dict | None:
+def load_color_calibration(path: str | None = None) -> dict | None:
+    path = path or COLOR_CAL_FILE   # beta review M1: read at call time (a beta has its own file)
     try:
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
@@ -11556,7 +11600,8 @@ def saved_color_for(saved: dict | None, camera: str = "", pattern: str = "", bin
     return saved, ""
 
 
-def save_color_calibration(cal: dict, path: str = COLOR_CAL_FILE) -> None:
+def save_color_calibration(cal: dict, path: str | None = None) -> None:
+    path = path or COLOR_CAL_FILE
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(cal, fh, indent=2)
@@ -13028,7 +13073,7 @@ def _write_extremum_rows(path: str, rows: list, capped_row=None) -> None:
     with AsciiWriter(path) as fh:
         fh.write((created or created_line()) + "\n")
         if created:
-            fh.write(f"# Updated {dtg()} by SHOBS-P\n")
+            fh.write(f"# Updated {dtg()} by SHOBS-P" + (f" {BETA_STAMP}" if BETA_STAMP else "") + "\n")
         for ln in notes:
             fh.write(ln + "\n")
         fh.write(",".join(columns) + "\n")
@@ -13043,6 +13088,34 @@ def _extremum_key_t(r: dict) -> float:
         if isinstance(v, float) and math.isfinite(v):
             return v
     return float("nan")
+
+
+def beta_write_path(path: str) -> str:
+    """Beta review S3: where a beta writes a running file (times CSV) it would otherwise update in place. A release
+    file is never written by a beta: its copy X_BETA.csv beside it is (made from the release file the first time),
+    so beta-measured rows never sit unmarked in the file the release reads. Outside a beta: path itself."""
+    if not BETA_SERIES or not path:
+        return path
+    stem, ext = os.path.splitext(path)
+    if stem.upper().endswith("_BETA"):
+        return path
+    beta = f"{stem}_BETA{ext}"
+    if os.path.isfile(path) and not os.path.exists(beta):
+        import shutil
+        shutil.copy2(path, beta)
+    return beta
+
+
+def beta_read_path(path: str) -> str:
+    """Re-review S5: in a beta, the file a running file is read from: its _BETA copy once that exists (the beta's
+    own saved times are there), else the release file. Outside a beta: path itself."""
+    if not BETA_SERIES or not path:
+        return path
+    stem, ext = os.path.splitext(path)
+    if stem.upper().endswith("_BETA"):
+        return path
+    beta = f"{stem}_BETA{ext}"
+    return beta if os.path.isfile(beta) else path
 
 
 def save_extremum_row(path: str, row: dict) -> str:

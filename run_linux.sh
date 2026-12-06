@@ -35,6 +35,7 @@ if [ "$action" = selftest ]; then
 fi
 if [ "$code" -ne 0 ]; then
     [ "$code" = 8 ] && exit "$code"   # 2.3.5: no screen: the ✖ hint above is the last thing on the screen
+    [ "$action" = desktop ] && [ "$code" = 6 ] && exit "$code"   # beta N6: a beta copy said why above
     case "$action" in
         run) echo 'SHOBS-P did not start, or stopped with an error. Copy the message above.' ;;
         desktop) echo 'The menu icon could not be made. Copy the message above.' ;;

@@ -53,7 +53,7 @@ def main() -> None:
     import photometry_core as core
     import transit_core as tc
     import clearv_app as ca
-    out(f"  SHOBS-P {ca.APP_VERSION}   numpy {np.__version__}")
+    out(f"  SHOBS-P {getattr(ca, 'APP_STAMP', ca.APP_VERSION)}   numpy {np.__version__}")   # beta N1
     try:
         import astropy
         import photutils
@@ -146,7 +146,7 @@ def main() -> None:
         m1 = core.prepare_masters(frames["bias"], frames["dark"], frames["flat"], 1, logs.append, version=ca.APP_VERSION)
         sub = [os.path.join(v, core.MASTER_DIR) for v in folders.values()]
         saved = sorted(f for d in sub if os.path.isdir(d) for f in os.listdir(d) if f.startswith(core.MASTER_PREFIX))
-        check("three masters written in the 'SHOBS-P masters' subfolders (2.2.13)", len(saved) == 3, ", ".join(saved))
+        check(f"three masters written in the '{core.MASTER_DIR}' subfolders (2.2.13)", len(saved) == 3, ", ".join(saved))
         frames = {k: core.calibration_source(v)[0] for k, v in folders.items()}
         check("saved masters are not counted as frames", all(len(v) == 4 for v in frames.values()))
         logs.clear()

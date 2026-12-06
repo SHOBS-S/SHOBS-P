@@ -545,5 +545,11 @@ def _smooth(h):
 def save_corner(result: dict, path: str, dpi: int = 110, shape_only: bool = False) -> str:
     """Write the corner plot to path (PNG) and return it (all fitted parameters unless shape_only)."""
     fig = corner_figure(result, shape_only=shape_only)
+    try:   # beta review N2: a beta's corner plots say so too
+        import photometry_core as _core
+        if _core.BETA_STAMP:
+            fig.text(0.99, 0.995, f"SHOBS-P {_core.BETA_STAMP}", ha="right", va="top", fontsize=8, color="#b3261e")
+    except Exception:
+        pass
     fig.savefig(path, dpi=dpi, facecolor="#ffffff")
     return path

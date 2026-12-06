@@ -244,6 +244,36 @@ kept.
 Your settings (site, telescope, and so on) are kept in your user folder (your home folder), not in the SHOBS-P folder, so an
 update does not lose them. Chapter 3 lists what is remembered.
 
+## A beta copy (testers)
+
+Before a version is released, a few testers may get a **beta copy**. You can tell one by the file
+`BETA - NOT FOR SUBMISSION.txt` in its folder, by the window title (*… 2.4.0 BETA, NOT FOR SUBMISSION*) and by the
+version at the bottom of the side bar (*Version 2.4.0 BETA - not for submission*).
+
+- **Nothing made with a beta goes to a data repository** (AAVSO WebObs, the AAVSO Exoplanet Database / Exoplanet
+  Watch, a VSX submission, ExoFOP, ExoClock). In a beta the submission saves are greyed: **Save AAVSO report** and
+  **Open AAVSO WebObs…** on the Variables Output page, and **Save AAVSO exoplanet report…**, **Open AAVSO Exoplanet
+  Database…**, **Save ExoFOP package…**, **Save for ExoClock…** and **Go to ExoClock…** on the Transit fit page.
+  Hovering over one says why. The reports, CSVs, settings files and plots a beta writes say
+  *BETA - not for submission*.
+- **Keep the release installed** and use it for anything you submit. A beta unzips into its own folder
+  (`clearv_photometry_beta`), so it never replaces the release.
+- **Start the beta from its folder**: `run_windows.bat` on Windows, **Start SHOBS-P.command** on a Mac,
+  `./run_linux.sh` on Linux. A beta makes no Desktop, Start menu or applications-menu icon (its zip has no
+  **Create shortcuts.bat** or **Create shortcut.command**, and `./run_linux.sh --desktop` says no), so your SHOBS-P
+  icon keeps starting the release. Run one version at a time.
+- **A beta keeps its own files.** Its first start copies the release's settings (site, telescope, folders); after
+  that it keeps its own settings, its own log (`.shobs_p_beta.log` in your home folder: send that one with a bug
+  report), its own colour term and its own calibration masters (in `SHOBS-P masters (beta)` folders).
+- **A beta never changes your series or times files.** It can open a release series, but its changes (a night
+  added, comps changed, Save series) go to `NAME_BETA.cvseries` beside it (`NAME_BETA2.cvseries` and so on when that
+  name is taken), in a form only a beta opens: a release says it cannot read it, so nothing the beta measured
+  reaches a release report. When you open the release series again later, the beta offers its newest beta copy. A release series
+  opened in the beta just to look shows as not saved (its beta copy is not on disk yet), so **Close series** or
+  **Load series** offers to save it: say **No** if you only looked. Never point the release at a
+  `SHOBS-P masters (beta)` folder or a `…_BETA` file. Times of maximum or minimum go to
+  `NAME_BETA.csv` beside your times CSV (a copy of it, the first time). A beta copy is not cited: cite the release.
+
 ## When something goes wrong
 
 - If something fails inside the program, a box says **Something went wrong:** with the error and what to do (run the step again; if it happens again,

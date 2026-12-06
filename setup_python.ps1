@@ -23,6 +23,12 @@ $AppDir = (Resolve-Path -LiteralPath $AppDir).Path
 $Check = Join-Path $AppDir 'shobs_check_python.py'
 $Requirements = Join-Path $AppDir 'requirements.txt'
 
+# 2.4.0 beta: a beta copy never makes shortcuts, so it cannot take over the SHOBS-P icon of the release you submit with.
+if ($Action -eq 'shortcuts' -and (Test-Path -LiteralPath (Join-Path $AppDir 'BETA - NOT FOR SUBMISSION.txt'))) {
+    Write-Host 'This is a SHOBS-P beta copy: it makes no shortcuts, so your SHOBS-P icon stays on the release.'
+    Write-Host 'Start the beta with run_windows.bat in this folder.'
+    exit 6
+}
 if ($Action -eq 'shortcuts' -and $ProfileName -ne 'SHOBS-P') {
     Write-Host 'Shortcuts are only made for the normal setup (without -ProfileName), so a test cannot replace them.'
     exit 6

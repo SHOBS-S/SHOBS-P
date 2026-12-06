@@ -32,6 +32,12 @@ if [ ! -f "$APP_DIR/shobs_setup.sh" ] || [ ! -f "$APP_DIR/clearv_app.py" ]; then
     echo 'This file must stay in the SHOBS-P folder (beside "Start SHOBS-P.command").'
     finish 1
 fi
+# 2.4.0 beta: a beta copy makes no app, so it cannot take over the SHOBS-P app of the release you submit with.
+if [ -f "$APP_DIR/BETA - NOT FOR SUBMISSION.txt" ]; then
+    echo 'This is a SHOBS-P beta copy: it makes no app, so your SHOBS-P app stays on the release.'
+    echo 'Start the beta by double-clicking "Start SHOBS-P.command" in this folder.'
+    finish 6
+fi
 case "$APP_DIR" in
     *"'"*|*'"'*|*\\*)
         echo "The SHOBS-P folder's path has a ' or \" or \\ in it, which the app cannot use. Rename or move the folder and run this again."

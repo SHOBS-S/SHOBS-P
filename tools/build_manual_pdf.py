@@ -4,7 +4,11 @@ pandoc (Markdown -> HTML) for each chapter, one HTML book with a title page and
 contents, then headless Chromium (Playwright) prints it to a Letter PDF with
 page numbers. Same method as the SHOBS-SCHED manual.
 
-    python tools/build_manual_pdf.py [output.pdf]
+    python tools/build_manual_pdf.py [output.pdf] [--beta]
+
+--beta (2.4.0 beta, John 28 Nov 2026): the edition for testers of a beta copy: the title page and every footer say
+"BETA - not for submission", and the title page says the screenshots are from 2.3.x (one reshoot session comes
+before the release) and that the text is right where a picture and the screen differ.
 """
 import datetime
 import html
@@ -124,7 +128,16 @@ def contents(chapters):
     return "\n".join(out)
 
 
-def build(pdf_out):
+BETA_NOTE = ('<div class="beta"><b>Beta edition, not for submission.</b> This manual goes with a beta copy of '
+             'SHOBS-P %s for testers. Nothing made with the beta goes to a data repository (AAVSO, Exoplanet '
+             'Watch, ExoFOP, ExoClock): use the release for that (chapter 2, <i>A beta copy</i>).<br><br>'
+             '<b>Screenshots are from 2.3.x.</b> They are retaken once, before the release. Where a picture and the '
+             'screen differ, the text is right.</div>')
+BETA_CSS = (".beta { margin: 28px auto 0; max-width: 5.6in; border: 2px solid #b3261e; padding: 10px 14px; "
+            "color: #1d1d1f; font-size: 10.5pt; text-align: left; }")
+
+
+def build(pdf_out, beta=False):
     chapters = chapter_files()
     names = {p.name for p in chapters}
     today = datetime.date.today()
@@ -132,21 +145,22 @@ def build(pdf_out):
         '<section class="title"><h1>%s</h1>' % TITLE,
         '<div class="sub">Shiloh Hill Observatory Photometry, version %s</div>' % VERSION,
         '<div class="tag">Variable stars, exoplanet transits and field scans, from your frames to AAVSO and ExoFOP.</div>',
-        '<div class="date">%s, %d %s %d</div></section>' % (EDITION,
-            today.day, today.strftime("%B"), today.year),
+        '<div class="date">%s, %d %s %d</div>' % (EDITION + (" (BETA - not for submission)" if beta else ""),
+            today.day, today.strftime("%B"), today.year)
+        + ((BETA_NOTE % VERSION) if beta else "") + "</section>",
         contents(chapters),
     ]
     for p in chapters:
         parts.append('<section class="chapter" id="%s">%s</section>'
                      % (slug(p), fix_links(to_html(p), names)))
     doc = ('<!doctype html><html><head><meta charset="utf-8"><title>%s</title>'
-           '<style>%s</style></head><body>%s</body></html>') % (TITLE, CSS, "\n".join(parts))
+           '<style>%s</style></head><body>%s</body></html>') % (TITLE, CSS + (BETA_CSS if beta else ""), "\n".join(parts))
     html_path = pathlib.Path(pdf_out).with_suffix(".html")
     html_path.write_text(doc, encoding="utf-8")
 
     from playwright.sync_api import sync_playwright
     footer = ('<div style="width:100%;font-size:7pt;color:#777;text-align:center;'
-              'font-family:DejaVu Sans,sans-serif;">' + TITLE + ' ' + VERSION +
+              'font-family:DejaVu Sans,sans-serif;">' + TITLE + ' ' + VERSION + (' BETA - not for submission' if beta else '') +
               ' · <span class="pageNumber"></span> / <span class="totalPages"></span></div>')
     with sync_playwright() as pw:
         b = pw.chromium.launch()
@@ -160,4 +174,7 @@ def build(pdf_out):
 
 
 if __name__ == "__main__":
-    build(sys.argv[1] if len(sys.argv) > 1 else str(ROOT / ("SHOBS-P Users Manual %s.pdf" % VERSION)))
+    args = [a for a in sys.argv[1:] if a != "--beta"]
+    beta = "--beta" in sys.argv[1:]
+    default = "SHOBS-P Users Manual %s%s.pdf" % (VERSION, " beta" if beta else "")
+    build(args[0] if args else str(ROOT / default), beta=beta)
