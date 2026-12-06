@@ -1694,6 +1694,29 @@ def camera_words(sig: dict | None) -> str:
     return ", ".join(parts)
 
 
+def flux_bench_gain(header, pattern, mode) -> dict | None:
+    """Fable review D12 (John 6 Dec): the SHOBS-FLUX camera profile's measured gain for this camera, gain setting,
+    offset and binning (the channel's own on a color camera when the bench measured one), for photon_noise_setup's
+    gain order after tonight's sky. None when there is no such profile or it has no gain."""
+    try:
+        if not header:
+            return None
+        import shobs_profile as sp
+        cam_id = sp.setup_key(header).get("camera_id")
+        prof, _why = flux_camera_profile(cam_id)   # Fable review X-10 (the check note says why)
+        if not prof:
+            return None
+        channel = {"green": "G", "red": "R", "blue": "B"}.get(mode) if (pattern or "").upper() != core.MONO else None
+        g, rec = sp.camera_value(prof, "gain_e_per_adu", channel)
+        g = float(g)
+        if not (math.isfinite(g) and g > 0):
+            return None
+        src = (rec or {}).get("source", "")
+        return {"e_per_adu": g, "camera_id": cam_id, "source": sp.SOURCE_WORDS.get(src, src or "")}
+    except Exception:
+        return None
+
+
 def flux_camera_profile(cam_id: str):
     """Fable review X-10: the SHOBS-FLUX camera profile for cam_id as (profile or None, why): why is "" when found,
     "none" when there is no such file, "newer" when a newer SHOBS-FLUX wrote it (the file is fine: update SHOBS-P),
@@ -25294,7 +25317,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             setup = core.photon_noise_setup(header, binning, pattern, mode, flat, bias_removed, precalibrated, sky_k,
                                             sky_level, sky_meas=meas,
                                             remembered=_sky_gain_recall(header),   # 2.4.0 fit-in F4 (8g)
-                                            flux_gain=self._flux_bench_gain(header, pattern, mode))   # Fable D12
+                                            flux_gain=flux_bench_gain(header, pattern, mode))   # Fable D12
         except Exception as exc:
             setup = {"electrons": None, "source": "old", "note": f"Photon noise: gain not worked out ({exc}); "
                                                                   "the pre-2.2.17 error model is used."}
@@ -25436,28 +25459,6 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             meas["rn_e"] = sg.read_noise_e(meas["floor_var"] / n_sum, meas["k"], binning, pattern, mode)
         self._sky_gain_cache = (key, masters, meas)
         return meas
-
-    def _flux_bench_gain(self, header, pattern, mode) -> dict | None:
-        """Fable review D12 (John 6 Dec): the SHOBS-FLUX camera profile's measured gain for this camera, gain setting,
-        offset and binning (the channel's own on a color camera when the bench measured one), for photon_noise_setup's
-        gain order after tonight's sky. None when there is no such profile or it has no gain."""
-        try:
-            if not header:
-                return None
-            import shobs_profile as sp
-            cam_id = sp.setup_key(header).get("camera_id")
-            prof, _why = flux_camera_profile(cam_id)   # Fable review X-10 (the check note says why)
-            if not prof:
-                return None
-            channel = {"green": "G", "red": "R", "blue": "B"}.get(mode) if (pattern or "").upper() != core.MONO else None
-            g, rec = sp.camera_value(prof, "gain_e_per_adu", channel)
-            g = float(g)
-            if not (math.isfinite(g) and g > 0):
-                return None
-            src = (rec or {}).get("source", "")
-            return {"e_per_adu": g, "camera_id": cam_id, "source": sp.SOURCE_WORDS.get(src, src or "")}
-        except Exception:
-            return None
 
     def _flux_gain_check(self, header, setup, meas, binning, pattern, mode, flat) -> str:
         """2.4.0 (#104): the run's gain (and read noise) against a SHOBS-FLUX camera profile's bench values for this

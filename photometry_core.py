@@ -1403,7 +1403,7 @@ def find_saved_master(paths: list[str], kind: str, binning: int, depends: dict, 
     sensor = str(header.get("SHSENSOR", "") or "")
     if int(binning) >= 2 and sensor != sensor_stamp():
         # Fable review P1-2: at Binning 2+ a MONO and a colour binning give the same shape with different pixels
-        return None, (f"built for a {'monochrome' if sensor == 'MONO' else 'colour'} sensor" if sensor
+        return None, (f"built for a {'monochrome' if sensor == 'MONO' else 'color'} sensor" if sensor
                       else "made before the sensor type was stamped (rebuilt once)")
     if str(header.get("FPRINT", "")) != frames_fingerprint(paths):
         return None, "the raw frames changed"

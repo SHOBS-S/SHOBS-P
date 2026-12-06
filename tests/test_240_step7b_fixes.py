@@ -54,7 +54,7 @@ class TestStep7bFixes(unittest.TestCase):
                                 str(style.lookup(name, "background")), name)
             self.assertNotEqual(str(style.lookup(name, "foreground", ["disabled"])),
                                 str(style.lookup(name, "foreground")), name)
-        self.assertEqual(str(style.lookup("Accent.TButton", "background", ["disabled", "active"])), "#d9cbbd")
+        self.assertEqual(str(style.lookup("Accent.TButton", "background", ["disabled", "active"])), "#b9c9ba")   # Fable review X-17: house green greyed
 
     def test_every_button_darkens_when_pressed_in_every_mode(self):
         style = self.ca.ttk.Style(self.app)

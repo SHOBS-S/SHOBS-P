@@ -247,7 +247,7 @@ class TestMarkersRecentred(unittest.TestCase):
         app.target_xy = (24.75, 24.75)
         app._rescale_marks((60, 80), (120, 160))
         self.assertEqual(app.logged, ["Binning changed: 1 marker moved to the same star on the new image (x2) and "
-                                      "re-centred."])
+                                      "re-centered."])
 
 
 class TestApertureRefit(unittest.TestCase):
