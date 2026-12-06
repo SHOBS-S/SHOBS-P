@@ -513,7 +513,7 @@ def free_depth_step(lc, b_rows, a_rows, plan: dict, min_side: int = FLIP_MIN_SID
     left out, up to three times. lc: per-row curve (the target minus a set, mag, with the predicted transit already
     taken out by target_diffs: the depth term then fits what is left of it). Without frames in transit the depth
     term is dropped (a baseline-only step, as step 6b). WASP-49 b 19 Nov: on survey-like samples of ~80 of the real
-    frames (stars centred as the run centres them) this gave about +6.2 +/- 1.4 ppt against the fit's +6.4 +/- 0.9;
+    frames (stars centered as the run centers them) this gave about +6.2 +/- 1.4 ppt against the fit's +6.4 +/- 0.9;
     step 6b's baseline-only mean on uncentred stars gave 4.6 +/- 1.4 on such samples (+1.1 in the app). Returns (step after minus before in mag, 1-sigma error), NaNs
     with fewer than min_side usable rows a side or when the step cannot be told from the depth."""
     nan = float("nan")
@@ -784,14 +784,14 @@ def noisiest_pick(scatter_of: dict, noisy, n_frames=None, spares: dict | None = 
       - beside the OTHER picks (the way Comp health judges it): ref = their median scatter; needs 3 picks measured
         (Comp health does not judge a pair);
       - beside the SPARES (Fable r2 S1, John 4 Dec): ref = spare_reference(`spares`) ({name: scatter} of the stars
-        that pass every other test but were not picked), so a set filled mostly with faint stars of the right colour
+        that pass every other test but were not picked), so a set filled mostly with faint stars of the right color
         (where each looks normal beside the others) is still caught when steadier stars are there.
     skip: names never returned (already kept on purpose); own_only: names judged by the other-picks rule alone
     (a loaded series' comps: the record, never pushed out by spares).
     n_frames: the frames the scatters were measured on (noise_margin); None = Comp health's rule exactly.
     Returns (name, scatter, ref, n spares or 0) for the worst such pick (highest scatter / ref), or None.
-    _suggest_comps leaves it out, refills the slots from the colour tiers and asks again, so noise is judged before
-    colour: on WASP-43 b (MOBS, B-V 1.33) the tight-colour tier held two faint, well colour-matched stars at half
+    _suggest_comps leaves it out, refills the slots from the color tiers and asks again, so noise is judged before
+    color: on WASP-43 b (MOBS, B-V 1.33) the tight-color tier held two faint, well color-matched stars at half
     the target's SNR that filled S3/S4 ahead of steadier, bluer stars, and Comp health then called both SUSPECT."""
     def fin(d):
         return {n: float(v) for n, v in (d or {}).items() if v is not None and math.isfinite(float(v))}

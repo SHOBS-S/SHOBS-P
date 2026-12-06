@@ -180,7 +180,7 @@ class StackMixin:
                 pass
 
     def _stack_why(self) -> str:
-        """2.4.0 fit-in F2 (m725, m728): why Stack is greyed ("" when it can work; the busy lock is the gate's)."""
+        """2.4.0 fit-in F2 (m725, m728): why Stack is grayed ("" when it can work; the busy lock is the gate's)."""
         if not self._stack_source_live():
             return "Run photometry first (Scan field in Discovery): the Stack step uses that run's frames."
         if self.masters is None:

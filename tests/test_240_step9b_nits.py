@@ -203,7 +203,7 @@ class TestWithApp(unittest.TestCase):
             app.preview, app._preview_token = old[0], old[1]
 
     def test_folder_boxes_greyed_while_a_job_runs(self):
-        """Review S3: the Frames rows (box, Browse, Master file…, ✕) are greyed while a job holds the run lock, and
+        """Review S3: the Frames rows (box, Browse, Master file…, ✕) are grayed while a job holds the run lock, and
         dropping the image bumps the image token."""
         app = self.app
         entries = list(app._folder_entries)

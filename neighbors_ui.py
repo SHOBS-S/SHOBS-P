@@ -295,7 +295,7 @@ class NeighborsWindow:
 
     def _save_block(self) -> str:
         """2.4.0 Fable review P4-9 / P4-18 (a): why Save to suspects file cannot work now ('' when it can); the
-        button is greyed and hovering says this."""
+        button is grayed and hovering says this."""
         r = self.scan
         last = getattr(self.app, "last_scan", None)
         if last is not None and last is not r:

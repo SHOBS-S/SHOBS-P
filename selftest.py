@@ -48,7 +48,7 @@ def section(title: str) -> None:
 
 def _scratch_home() -> str:
     """Fable review P1b-6: everything the test window and the test lookups would write in the user's home folder
-    (settings, lookup and catalog caches, the colour record, the shared ~/.shobs folder) goes to a temporary folder,
+    (settings, lookup and catalog caches, the color record, the shared ~/.shobs folder) goes to a temporary folder,
     so "it changes nothing" holds. Set before the program files are imported."""
     import tempfile
     d = tempfile.mkdtemp(prefix="shobs_p_selftest_")
@@ -68,6 +68,32 @@ def _scratch_files(d: str, ca, core) -> None:
     except Exception:
         pass
 
+
+
+def _downloads() -> str:
+    """Fable review X-5 (as SHOBS-SCHED): the user's Downloads folder, Windows' Downloads known folder even when it was
+    moved to another drive; else ~/Downloads, else the home folder."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            import uuid
+            from ctypes import wintypes
+
+            class GUID(ctypes.Structure):
+                _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD),
+                            ("Data4", ctypes.c_ubyte * 8)]
+            u = uuid.UUID("{374DE290-123F-4565-9164-39C4925E467B}")      # FOLDERID_Downloads
+            g = GUID(u.fields[0], u.fields[1], u.fields[2], (ctypes.c_ubyte * 8).from_buffer_copy(u.bytes[8:]))
+            buf = ctypes.c_wchar_p()
+            if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(g), 0, None, ctypes.byref(buf)) == 0:
+                path = buf.value
+                ctypes.windll.ole32.CoTaskMemFree(buf)
+                if path and os.path.isdir(path):
+                    return path
+        except Exception:
+            pass
+    p = os.path.join(os.path.expanduser("~"), "Downloads")
+    return p if os.path.isdir(p) else os.path.expanduser("~")
 
 def main() -> None:
     scratch = _scratch_home()
@@ -148,7 +174,7 @@ def main() -> None:
     res["vsx"] = None
     check("suspect with no sky positions is unchecked", core.scan_candidate_kind(res, 1)[0] == "unchecked")
 
-    section("2c 2.2.8: masters saved and reused (real Astropy FITS), star size, centring")
+    section("2c 2.2.8: masters saved and reused (real Astropy FITS), star size, centering")
     import tempfile
     tmp = tempfile.mkdtemp(prefix="shobsp_selftest_")
     try:
@@ -550,7 +576,7 @@ if __name__ == "__main__":
     out("RESULT: " + ("ALL PASSED" if not FAILS else f"{len(FAILS)} FAILED: " + "; ".join(FAILS)))
     text = LOG.getvalue()
     for path in (os.path.join(HERE, "selftest_log.txt"),
-                 os.path.join(os.path.expanduser("~"), "Downloads", "SHOBS-P_selftest_log.txt")):
+                 os.path.join(_downloads(), "SHOBS-P_selftest_log.txt")):   # Fable review X-5
         try:
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write(text)

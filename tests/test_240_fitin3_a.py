@@ -2,7 +2,7 @@
 A1 the "Setup for these frames" strip (no questions, nothing saved silently; RESULTS-CHANGING for far-site frames),
 A2 a color mask under MONO stops Calibrate, B the calibration-plan line, #113 Save for ExoClock… writes its own
 folder, the merges m036 m075 m094 m146 m150, and the F2 leftovers F2-a (no such folder), F2-b (UI watch and modal
-boxes), F2-f (tooltip follows the widget), F2-g (Cancel greyed), F2-h (Scan folders under the busy lock)."""
+boxes), F2-f (tooltip follows the widget), F2-g (Cancel grayed), F2-h (Scan folders under the busy lock)."""
 import os
 import shutil
 import sys

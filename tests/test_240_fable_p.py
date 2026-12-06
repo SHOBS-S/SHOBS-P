@@ -72,7 +72,7 @@ class P1_2_SensorStamp(unittest.TestCase):
             core._SENSOR["mono"] = True
             found, why = core.find_saved_master(paths, "dark", 2, {}, 10.0)
             self.assertIsNone(found)
-            self.assertIn("colour sensor", why)
+            self.assertIn("color sensor", why)
 
 
 class P1_3_NightKey(unittest.TestCase):
@@ -182,7 +182,7 @@ if __name__ == "__main__":
 
 
 def _tan_field(dec0, n=400, w=1600, h=1100, scale=1.06, angle=23.0, seed=4):
-    """Stars put on a frame by an exact tangent-plane projection (rotated, scale arcsec/px), the field centred on
+    """Stars put on a frame by an exact tangent-plane projection (rotated, scale arcsec/px), the field centered on
     (ra0, dec0). Returns catalog stars and their true pixel positions."""
     rng = np.random.default_rng(seed)
     ra0 = 330.0

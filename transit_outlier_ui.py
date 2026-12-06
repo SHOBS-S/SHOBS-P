@@ -50,7 +50,7 @@ def _ascii(text: str) -> str:
 class OutlierMixin:
     # ---- the two buttons ---------------------------------------------------------------------------------------
     def _build_outlier_buttons(self, g, groups) -> None:
-        """Both in the Points group, shown only while they have something to do; greyed during a fit or check."""
+        """Both in the Points group, shown only while they have something to do; grayed during a fit or check."""
         import transit_ui as tui
         self._left_out = []        # [{"t": BJD_TDB, "label": words, "pct": % from the fit, "nsigma": robust sigmas}]
         self._left_out_gen = None  # the series the left-out points belong to

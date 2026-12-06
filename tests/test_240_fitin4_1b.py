@@ -1,5 +1,5 @@
 """2.4.0 fit-in F4, package F4-1 (b): late catalog answers applied in the background (#79 item 8a), a 180° turn
-between frames = a meridian flip (8d), markers re-centred after a binning change (8b, m249 m248) and at Run (m378)."""
+between frames = a meridian flip (8d), markers re-centered after a binning change (8b, m249 m248) and at Run (m378)."""
 import math
 import os
 import sys
@@ -194,7 +194,7 @@ class TestMarkersRecentred(unittest.TestCase):
         ask.assert_not_called()
         self.assertEqual(left, [])
         self.assertLess(math.hypot(app.target_xy[0] - 50.0, app.target_xy[1] - 50.0), 0.6)
-        line = [t for t in app.logged if "re-centred on its star before the run" in t]
+        line = [t for t in app.logged if "re-centered on its star before the run" in t]
         self.assertEqual(len(line), 1, app.logged)
         self.assertFalse(line[0].startswith("⚠"))
 

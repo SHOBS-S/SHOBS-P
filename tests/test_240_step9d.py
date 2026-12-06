@@ -1,7 +1,7 @@
 """2.4.0 step 9d (beta feedback, Joanna, WASP-50 b Multi-night):
 #126 a Tc set by its allowed window (the corner plot's flag) gets a flag in the timing table/CSV and is left out of the
 updated and comparison ephemerides by default (a tick puts it back);
-#127 after the nights change, the old fit is marked out of date and its saves are greyed until Fit nights runs again;
+#127 after the nights change, the old fit is marked out of date and its saves are grayed until Fit nights runs again;
 nit: the saved PNG's O − C title never runs into the light-curve title, and the footer's ephemeris source is never cut."""
 import os
 import shutil
@@ -254,7 +254,7 @@ class TestStaleWindow(unittest.TestCase):
         w = mn.MultiNightWindow(self.app, page)
         w.add_files(paths)
         self.root.update()
-        self.assertIn("disabled", w.use_bound_check.state(), "greyed until a fit has a window-bound night")
+        self.assertIn("disabled", w.use_bound_check.state(), "grayed until a fit has a window-bound night")
         w.mcmc.set("Quick (1,500 steps)")
         w.run_fit()
         self.assertTrue(self.pump(lambda: not w._running))
@@ -284,7 +284,7 @@ class TestStaleWindow(unittest.TestCase):
         self.assertIn("disabled", w.save_png_button.state())
         self.assertIn("disabled", w.corner_button.state())
         self.assertIn("OUT OF DATE", w.fig._suptitle.get_text())
-        self.assertIn("disabled", pop.save_button.state(), "the pop-out's save is greyed too")
+        self.assertIn("disabled", pop.save_button.state(), "the pop-out's save is grayed too")
         self.assertIn("OUT OF DATE", pop.fig._suptitle.get_text())
         self.assertIn("disabled", cw.save_button.state(), "an open corner plot of the old fit")
         self.assertTrue(cw.stale_text.get().startswith("Out of date"))
@@ -305,7 +305,7 @@ class TestStaleWindow(unittest.TestCase):
         self.assertTrue(w._stale)
         w.run_fit()
         self.root.update()
-        self.assertIn("disabled", w.save_csv_button.state(), "greyed while the new fit runs")
+        self.assertIn("disabled", w.save_csv_button.state(), "grayed while the new fit runs")
         # Fable 9d: changing back mid-run must not bring the old plots and saves back over "Fitting…"
         w.set_detrend("auto")
         self.root.update()

@@ -2702,7 +2702,7 @@ TRIM_AIRMASS_DEFAULT = 3.0   # 2.4.0 (#63): frames past this airmass are offered
 
 def high_airmass_spans(t, airmass, limit: float = TRIM_AIRMASS_DEFAULT, tc=None, t14=None) -> dict | None:
     """2.4.0 (#63): the points past `limit` airmass, as trim spans, and what trimming them leaves.
-    In very thick air a red star against bluer comps picks up colour-extinction curvature a linear airmass term
+    In very thick air a red star against bluer comps picks up color-extinction curvature a linear airmass term
     cannot follow (WASP-43 b MOBs: 1.37 to 4.03 at 14° altitude, the after-transit baseline mostly past 3).
     Returns None when no point is past the limit, else {"n", "max_airmass", "limit", "where" ('at the start' /
     'at the end' / 'at both ends' / 'inside the night'), "spans": [(BJD from, to)] (open, ±inf, at an end; between
@@ -4556,7 +4556,7 @@ def report_flip_time(header: dict) -> float | None:
 def flip_from_gap(t, min_gap_min: float = FLIP_GAP_MIN_MIN) -> float | None:
     """2.2.13: for a report the user says has a meridian flip (no flip segment in the data): the middle of the
     largest gap, if it is at least min_gap_min minutes and 5 cadences long; else None. Never used on its own:
-    a gap can be clouds or a re-centring, so only the user's say-so makes it a flip."""
+    a gap can be clouds or a re-centering, so only the user's say-so makes it a flip."""
     t = np.sort(np.asarray(t, dtype=float)[np.isfinite(np.asarray(t, dtype=float))])
     if t.size < 12:
         return None

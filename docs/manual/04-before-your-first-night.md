@@ -109,7 +109,7 @@ page). SHOBS-P remembers it between sessions, and it is also saved in every seri
 SHOBS-P needs to know the color pattern of your sensor (the "Bayer pattern": RGGB, BGGR, GRBG or GBRG).
 
 - Most capture programs write it into the FITS header (`BAYERPAT`). SHOBS-P reads it when you press **Scan folders**
-  and the status bar says, for example, **Bayer pattern from header: RGGB**.
+  and the status line says, for example, **Bayer pattern from header: RGGB**.
 - If your headers don't say, choose it on the **Calibrate** page under **Bayer pattern**. Your camera's manual or your
   capture program's settings give it.
 

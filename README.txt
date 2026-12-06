@@ -105,7 +105,7 @@ New in 2.3.6 (messages, from the 14 Nov 2026 message review [79]; screen and fil
 number is the same as in 2.3.5; S = shared by every mode, T = Transits)
 - S  One vocabulary for messages: ⚠ = something to look at or act on, ✖ = it did not work, ✔ = done, no sign =
      a plain note. Routine notes (darks, dark flats, comps fainter or brighter than the target, weak comps, a
-     changed aperture, a few skipped frames) are plain, in the plain colour; the "Note:", "Careful:" and
+     changed aperture, a few skipped frames) are plain, in the plain color; the "Note:", "Careful:" and
      "Warning:" prefixes are gone from the Log. Chapter 23 of the manual lists every message and its sign.
 - S  Job summary: calibrate, solve, target search, aperture test, field scan, photometry and stack end with one
      summary line when they logged a ⚠ or ✖ (a clean job adds nothing).
@@ -171,12 +171,12 @@ issue numbers in brackets)
      meridian flip. When that frame is across the flip, the log and the step line say the image is turned 180
      degrees from before and the markers moved with their stars. A Binning change in the same Calibrate is
      handled too.
-- S  Tighter suggested comps (S1-S4): colour first (B-V within 0.3 of the target, counted twice as much as
+- S  Tighter suggested comps (S1-S4): color first (B-V within 0.3 of the target, counted twice as much as
      brightness; up to 0.6 only fills in, and says so), the target's measured B-V when the series has it, raw peak
      under 75% of the linear limit, well inside the frame (3 x the sky-out radius from the edges). Each S-line
      says why the star was picked.
 - S  A comp or check click a few pixels off a bright star, next to a much fainter catalog star you cannot see,
-     now centres on and names the bright star (it could take the faint star's name and magnitude).
+     now centers on and names the bright star (it could take the faint star's name and magnitude).
 - S  The Stars panel's x buttons and V magnitude header stay visible when the panel is narrow.
 - V  Comp health puts each star on its own zero point and picks the reference stars night by night [75]: a star
      missing from part of one night no longer fakes a night offset (as much as 0.05 mag) in all the others.
@@ -287,7 +287,7 @@ mode, T = Transits, V = Variables)
      stay in), and a survey that finds half or twice our period is named as support. A drifting star (no period)
      is compared with no verdict. The busy bar says which survey is being asked; ZTF, TESS QLP and ATLAS are on
      the Credits page.
-- D  Field scan page: buttons that cannot work are greyed and hovering says why (no "do X first" messages).
+- D  Field scan page: buttons that cannot work are grayed and hovering says why (no "do X first" messages).
 - D  Suspect again: each night's suspects are kept in a file beside the night's results; a star that was a suspect
      on other nights of the same field says "Suspect again (N nights)".
 - D  Field scan page: the buttons sit in labelled groups (Marks, Suspects, Checks, Results). Checks holds two
@@ -1312,7 +1312,7 @@ History
        comp-choice check on the main fit's frames (#88); self-test result and Windows setup (#83).
 2.3.4  UI only (numbers as 2.3.0): series comps/check placed after the solve; markers follow a new
        reference frame after a Blink reject (#74); Comp health zero points (#75); fit CSV error columns (#73);
-       tighter suggested comps (colour, linear limit, edge); Stars panel clear buttons always visible.
+       tighter suggested comps (color, linear limit, edge); Stars panel clear buttons always visible.
 2.3.3  Damaged catalog answers rejected (APASS); new-version check; Export window feedback;
        Rejected frames listed once each; elevation note; Time of max/min starts from saved times.
 2.3.2  UI only (numbers as 2.3.0): typed site for other frames not saved as yours; fit waits for Fit transit;
@@ -1329,7 +1329,7 @@ History
 2.2.20 One busy bar; field image as shot; New reduction notes (#46); Mac/Linux Python choice (#33); IDIA mirrors; no-AUID
        warning; ExoClock (#47); Multi-night plots, corner plot and airmass in the fit CSV (#45).
 2.2.19.1 On-sky log for SHOBS-FLUX (one JSON file per reduction in .shobs\onsky); shared shobs_profile.py.
-2.2.19 Donut (defocused) centring (#30); comp/check after a flip and reference from the first kept frame (#24);
+2.2.19 Donut (defocused) centering (#30); comp/check after a flip and reference from the first kept frame (#24);
        target not on the first frame (#9); linear limit (#16); New reduction and the next star's state (#20);
        calibration frames in the Lights folder (#38); comps follow Use comps (#34); S1 rings and dashed sequence
        rings (#15); small images at 125 % (#10); VSP on apps.aavso.org with retries (#11); field image (#28);
@@ -1372,7 +1372,7 @@ History
        frames, then restored); Unistellar headers and stacked solve; scintillation note; equipment/observer
        warning; View box; mode switch keeps the page; no-predicted-transit check; Results rows; Field scan saves.
 2.2.8  Calibration masters saved beside their frames and reused; star size from bright isolated stars;
-       nearest-star centring; same star under two catalog names when adding a night and in comp health; plain
+       nearest-star centering; same star under two catalog names when adding a night and in comp health; plain
        'No significant period'; report note follows the camera; MicroObservatory elevation; scrolling star panel;
        comp-noise warning (Transits).
 2.2.7  Night names; hidden-flip detection; Transit PNG; report handling (auto fit, banner, closes on new data);
@@ -1518,7 +1518,7 @@ ExoFOP (TESS)
 
 VizieR (CDS)
   Used for: Access to APASS, Tycho-2, Gaia DR3, and VSX.
-  "This research has made use of the VizieR catalogue access tool, CDS, Strasbourg Astronomical Observatory, France (DOI : 10.26093/cds/vizier)." Ochsenbein, F. et al. 2000, A&AS 143, 23.
+  "This research has made use of the VizieR catalog access tool, CDS, Strasbourg Astronomical Observatory, France (DOI : 10.26093/cds/vizier)." Ochsenbein, F. et al. 2000, A&AS 143, 23.
   https://vizier.cds.unistra.fr
 
 METHODS
@@ -1537,7 +1537,7 @@ Gaia G, BP-RP to SDSS g, r, i, z
   https://gea.esac.esa.int/archive/documentation/GDR3/Data_processing/chap_cu5pho/cu5pho_sec_photSystem/cu5pho_ssec_photRelations.html
 
 Gaia DR3 synthetic SDSS photometry
-  Used for: Sloan magnitudes of Gaia stars (Gaia Synthetic Photometry Catalogue).
+  Used for: Sloan magnitudes of Gaia stars (Gaia Synthetic Photometry Catalog).
   Gaia Collaboration, Montegriffo, P. et al. 2023, A&A 674, A33.
 
 SDSS to primed Sloan system
@@ -1550,7 +1550,7 @@ Sloan limb darkening
 
 Tycho BT, VT to Johnson B, V
   Used for: Johnson magnitudes for Tycho-2 stars.
-  ESA 1997, The Hipparcos and Tycho Catalogues, ESA SP-1200.
+  ESA 1997, The Hipparcos and Tycho Catalogs, ESA SP-1200.
 
 HJD and BJD_TDB
   Used for: Heliocentric and barycentric times in exports (computed with Astropy).

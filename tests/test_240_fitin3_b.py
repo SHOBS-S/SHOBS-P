@@ -3,7 +3,7 @@
 Merges (#79 "one fact, one message"): m220 x148 m477 m202 m311 m314 m379 x079 m275 m558 m230 m285 m286 m471 x144
 x149 x203 x063 m740 x237 x140 x169 x189 m353. Areas: E (one verdict per comp slot, John's call 8), F (one end-of-run
 summary, call 2: no box, the Findings panel opens by itself), K (scan limits in the scan summary). F2 leftovers:
-F2-d (the step strip never says Ready while Run is greyed), F2-e (one Back on the Field scan page)."""
+F2-d (the step strip never says Ready while Run is grayed), F2-e (one Back on the Field scan page)."""
 import os
 import sys
 import tempfile

@@ -206,7 +206,7 @@ UNTICK_TIP = ("Opens Use comps… with this comp unticked: leaving it out moves 
 
 
 def _gate(app, widget, why=None, tip=None, busy=True):
-    """2.4.0 fit-in F2 (#79 item 6): App.gate (grey until it can work, the reason on hover); a stand-in app without
+    """2.4.0 fit-in F2 (#79 item 6): App.gate (gray until it can work, the reason on hover); a stand-in app without
     gates (tests) leaves the widget as it is."""
     g = getattr(app, "gate", None)
     if callable(g) and getattr(app, "gates", None) is not None:
@@ -1007,7 +1007,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                     pass
 
     def _show_stale(self):
-        """The Fit button's words and the grey of the shown fit's result lines (the table rows are tagged in
+        """The Fit button's words and the gray of the shown fit's result lines (the table rows are tagged in
         _fill_table). Never starts a fit."""
         stale = self.fit_is_stale()
         self._stale_shown = stale
@@ -2204,7 +2204,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         return ""
 
     def _job_why(self) -> str:
-        """2.4.0 fit-in F2 (#79 item 6): why a Transit fit page job button is greyed now ('' = free): the comp check,
+        """2.4.0 fit-in F2 (#79 item 6): why a Transit fit page job button is grayed now ('' = free): the comp check,
         or another job holding the run lock."""
         if getattr(self, "_checking", False):
             return COMP_CHECK_RUNNING
@@ -3842,7 +3842,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
 
     def _trim_plan(self, t=None, tmap=None):
         """2.4.0 fit-in F2 (#79 item 6): the From–To span as Trim and refit would take it: (reason, plan). reason is
-        '' when it can be trimmed, else the plain words why not (the button's greyed tooltip; the same rules as
+        '' when it can be trimmed, else the plain words why not (the button's grayed tooltip; the same rules as
         before, when they were boxes). plan = {lo, hi, swapped, inside, trims, kept} when it can."""
         a, b = self.trim_from.get().strip(), self.trim_to.get().strip()
         if not a and not b:
@@ -3884,7 +3884,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
 
     def trim_and_refit(self):
         """Add the From–To span (an empty From = from the start, an empty To = to the end) to the trimmed spans and
-        refit the same data (no new reduction; the same comps). 2.4.0 fit-in F2: the button is greyed with the
+        refit the same data (no new reduction; the same comps). 2.4.0 fit-in F2: the button is grayed with the
         reason while the span cannot be trimmed, so the refusals below are a status line (Enter in a box)."""
         if self._fitting or getattr(self, "_checking", False) or self.app.busy:
             self.app.status.set("Wait for the current fit or check to end, then Trim and refit.")
@@ -4527,7 +4527,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
 
     def _still_checking(self, what: str) -> bool:
         """2.2.16 (item 6, review): files written while the comp check runs would miss its comp-choice line and
-        cautions. 2.4.0 fit-in F2 (m844, John 24 Nov): the save buttons are greyed while it runs, so this is only a
+        cautions. 2.4.0 fit-in F2 (m844, John 24 Nov): the save buttons are grayed while it runs, so this is only a
         backstop: a status line, no box, no queued save."""
         if not getattr(self, "_checking", False):
             return False
@@ -4551,12 +4551,12 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         return ""
 
     def _submit_why(self) -> str:
-        """2.4.0 beta: the three submission saves (AAVSO exoplanet report, ExoFOP package, ExoClock) are greyed in a
+        """2.4.0 beta: the three submission saves (AAVSO exoplanet report, ExoFOP package, ExoClock) are grayed in a
         beta copy, whatever else holds; otherwise the same reasons as the other saves."""
         return getattr(self.app, "beta_why", "") or self._save_why()
 
     def _beta_stop(self) -> bool:
-        """2.4.0 beta: True (said on the status line) in a beta copy. A backstop: the buttons are greyed."""
+        """2.4.0 beta: True (said on the status line) in a beta copy. A backstop: the buttons are grayed."""
         why = getattr(self.app, "beta_why", "")
         if why:
             try:

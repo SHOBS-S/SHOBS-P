@@ -169,7 +169,7 @@ if __name__ == "__main__":
 
 class SheetSweep(unittest.TestCase):
     """The sheet's wording rows of this package (house rule: an error says what to do; a button that cannot work
-    yet is greyed with the reason on hover, not answered with a box)."""
+    yet is grayed with the reason on hover, not answered with a box)."""
 
     def test_fit_errors_say_what_to_do(self):
         import transit_core as tc

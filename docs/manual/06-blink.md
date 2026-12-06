@@ -66,7 +66,7 @@ A rejected frame's title over the picture turns red: **REJECTED — Frame 222 �
 1. Stop on the bad frame (pause with **Blink**, or use **Previous** / **Next**).
 2. Press **Reject**.
 
-The status bar confirms it, for example **Rejected frame 222 (21:53:12): Light_SZ Lyn_120s_0222.fit.** Pressing
+The status line confirms it, for example **Rejected frame 222 (21:53:12): Light_SZ Lyn_120s_0222.fit.** Pressing
 **Reject** again on a frame that is already rejected changes nothing; it only reminds you that **Keep** brings it back.
 
 What makes a frame worth rejecting:
@@ -98,7 +98,7 @@ Don't reject frames just because the star looks a little fainter; that may be th
 
 There are two ways:
 
-- **The frame is on screen:** press **Keep**. The status bar says **Kept frame 222 (…): … is used again.**
+- **The frame is on screen:** press **Keep**. The status line says **Kept frame 222 (…): … is used again.**
 - **From the list:** the line **Rejected frames (3): 63, 64, 65** lists every rejected frame by number. On the right,
   pick a number in the **Rejected frame** box, then:
   - **Show** jumps to that frame so you can look at it again;

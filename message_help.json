@@ -449,7 +449,7 @@
   {
    "section": "Input",
    "patterns": [
-    "The camera binned these frames (XBINNING=2) by mixing the red, green and blue pixels: the colour channels are identical … Capture unbinned and set Binning here instead; for these frames use them as unfiltered (CV) data."
+    "The camera binned these frames (XBINNING=2) by mixing the red, green and blue pixels: the color channels are identical … Capture unbinned and set Binning here instead; for these frames use them as unfiltered (CV) data."
    ],
    "todo": "Capture unbinned next time and set Binning in SHOBS-P. Do not use B-V or V-R from these frames."
   },
@@ -535,7 +535,7 @@
    "patterns": [
     "These lights come from …, another telescope than the last frames you measured (…). The Telescope aperture box still says … mm from those frames. Type this telescope's aperture in mm …, or press OK if … mm is right."
    ],
-   "todo": "Type the aperture and press OK (or just OK when the value shown is right). Cancel leaves it to the Telescope aperture (mm) box: the status bar and the log then say These lights are from …: type its aperture in the Optics box (Input page); it still says … mm from the last frames."
+   "todo": "Type the aperture and press OK (or just OK when the value shown is right). Cancel leaves it to the Telescope aperture (mm) box: the status line and the log then say These lights are from …: type its aperture in the Optics box (Input page); it still says … mm from the last frames."
   },
   {
    "section": "Input",
@@ -774,7 +774,7 @@
   {
    "section": "Photometry",
    "patterns": [
-    "No check star suggested: no other star tonight is steady, near the target in brightness and colour, isolated, inside the frame edge all night and below the linear limit with room to spare. …"
+    "No check star suggested: no other star tonight is steady, near the target in brightness and color, isolated, inside the frame edge all night and below the linear limit with room to spare. …"
    ],
    "todo": "Pick a check star by hand, or leave Check empty."
   },
@@ -1345,14 +1345,14 @@
     "Left out by the comp survey: … (noisy: scatters … mmag tonight, over … × the other suggested comps' … mmag)",
     "Left out by the comp survey: … (noisy: scatters … mmag tonight, over … × the steadier spare stars' … mmag (…))"
    ],
-   "todo": "Nothing. Steadier stars are suggested instead, even from the wider colour band."
+   "todo": "Nothing. Steadier stars are suggested instead, even from the wider color band."
   },
   {
    "section": "Photometry",
    "patterns": [
-    "S3 = … : … mag brighter than the target, B−V … (target …) — the stars nearer in colour are noisy tonight, so the steadiest of any colour, …"
+    "S3 = … : … mag brighter than the target, B−V … (target …) — the stars nearer in color are noisy tonight, so the steadiest of any color, …"
    ],
-   "todo": "Nothing. On a long night watch the check star for a slow trend with airmass (a comp of another colour dims differently)."
+   "todo": "Nothing. On a long night watch the check star for a slow trend with airmass (a comp of another color dims differently)."
   },
   {
    "section": "Photometry",
@@ -1371,7 +1371,7 @@
   {
    "section": "Photometry",
    "patterns": [
-    "…; only … comp candidate(s) pass(es) every test (frame edge, linear limit, colour, own flip step within ±10 ppt), so the steadiest of the others is (are) used too: … (own step … ppt)",
+    "…; only … comp candidate(s) pass(es) every test (frame edge, linear limit, color, own flip step within ±10 ppt), so the steadiest of the others is (are) used too: … (own step … ppt)",
     "…; no comp candidate passes every test …"
    ],
    "todo": "Check the transit fit's flip step and the Robustness check before reporting."
@@ -3397,7 +3397,7 @@
    "patterns": [
     "The lights' header gives latitude 0, longitude 0: not a real site, so it is not used. The Site boxes are used for these frames."
    ],
-   "todo": "Nothing has to be done here: with the Site boxes empty, Run photometry is greyed until you fill them in or tick Site unknown (2.4.0)."
+   "todo": "Nothing has to be done here: with the Site boxes empty, Run photometry is grayed until you fill them in or tick Site unknown (2.4.0)."
   },
   {
    "section": "Notes: Input",
@@ -3659,7 +3659,7 @@
    "patterns": [
     "Comp 1 at (x, y): the star reads about V …, but the only catalog star near it is … too faint to be this star. No name or magnitude was taken from it; …"
    ],
-   "todo": "Nothing has to be done in the Log: the status line says it, and Run photometry stays grey until the comp has a magnitude. Type the star's name and magnitude in its row, or pick another star."
+   "todo": "Nothing has to be done in the Log: the status line says it, and Run photometry stays gray until the comp has a magnitude. Type the star's name and magnitude in its row, or pick another star."
   },
   {
    "section": "Notes: Photometry",
@@ -3671,17 +3671,17 @@
   {
    "section": "Notes: Photometry",
    "patterns": [
-    "Comp 2 marker re-centred on its star before the run: moved 4.2 px, from (…) to (…)."
+    "Comp 2 marker re-centered on its star before the run: moved 4.2 px, from (…) to (…)."
    ],
    "todo": "Nothing."
   },
   {
    "section": "Notes: Photometry",
    "patterns": [
-    "Binning changed: 3 markers moved to the same stars on the new image (x2) and re-centred.",
+    "Binning changed: 3 markers moved to the same stars on the new image (x2) and re-centered.",
     "No star was found under Comp 2 on the new image …"
    ],
-   "todo": "Nothing. For a marker with no star under it, Run photometry re-centres it or asks."
+   "todo": "Nothing. For a marker with no star under it, Run photometry re-centers it or asks."
   },
   {
    "section": "Notes: Photometry",

@@ -1,4 +1,4 @@
-"""2.4.0 fit-in F2 (#79 item 6): the grey-out helper."""
+"""2.4.0 fit-in F2 (#79 item 6): the gray-out helper."""
 import os
 import sys
 import unittest

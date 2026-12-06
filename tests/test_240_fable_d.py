@@ -146,3 +146,41 @@ class TestD12FluxBenchGain(unittest.TestCase):
         self.assertIn("SHOBS-FLUX", transit_ui.gain_note({"source": "FLUX", "e_per_adu": 0.5, "k": 0.5}))
         words = sky_gain.flux_words("cam", None, {"source": "FLUX", "e_per_adu": 0.5}, 0.5, "measured", None, "", 1.0)
         self.assertIn("used for the error bars", words)
+
+
+class TestX10FluxProfileWhy(unittest.TestCase):
+    def test_newer_and_damaged_are_named(self):
+        import clearv_app as ca
+        import shobs_profile as sp
+        with tempfile.TemporaryDirectory() as d:
+            old = os.environ.get("SHOBS_DATA_HOME")
+            os.environ["SHOBS_DATA_HOME"] = d
+            try:
+                cid = "zwo-x__g100__o50__bin1"
+                self.assertEqual(ca.flux_camera_profile(cid), (None, "none"))
+                path = sp.profile_path("cameras", cid, make=True)
+                json.dump({"format": sp.CAMERA_FORMAT, "format_version": 99}, open(path, "w"))
+                self.assertEqual(ca.flux_camera_profile(cid), (None, "newer"))
+                open(path, "w").write("{half")
+                self.assertEqual(ca.flux_camera_profile(cid), (None, "damaged"))
+                self.assertIn("newer SHOBS-FLUX", ca.FLUX_PROFILE_WHY["newer"])
+            finally:
+                if old is None:
+                    os.environ.pop("SHOBS_DATA_HOME", None)
+                else:
+                    os.environ["SHOBS_DATA_HOME"] = old
+
+
+class TestX6CheckPython(unittest.TestCase):
+    def test_font_cache_and_tk_backend_step(self):
+        src = open(os.path.join(HERE, "shobs_check_python.py"), encoding="utf-8").read()
+        self.assertIn("matplotlib.backends.backend_tkagg", src)
+        self.assertIn("matplotlib.font_manager", src)
+
+
+class TestX17ActionGreen(unittest.TestCase):
+    def test_accent_is_house_green(self):
+        import clearv_app as ca
+        self.assertEqual(ca.ACTION_GREEN, "#2e7d32")
+        src = open(os.path.join(HERE, "clearv_app.py"), encoding="utf-8").read()
+        self.assertNotIn('style.configure("Accent.TButton", padding=(12, 6), background="#c47a2c"', src)

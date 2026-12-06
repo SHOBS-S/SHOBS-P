@@ -4,7 +4,7 @@ A bad stretch that trips no flag (trailed frames, a short burst of cirrus) is le
 curve, or typing From / To, and pressing Trim, as on the Transit fit page. What is different here:
 
 - Trim works on ONE night at a time (John, 23 Nov 2026). A night must be chosen in the night table, even in a
-  one-night series; with no night chosen every Trim control is greyed and the drag does nothing. A span trims only that
+  one-night series; with no night chosen every Trim control is grayed and the drag does nothing. A span trims only that
   night's points, even when it runs past the night. There is no whole-series trim.
 - A trim belongs to its night inside the series and is saved with it: the night's setup holds
   "trims": [[JD from, JD to], ...] and each trimmed point carries the flag word "trim" (core.TRIM_FLAG). The flag is
@@ -253,7 +253,7 @@ class TrimMixin:
 
     # ---- state: live only with one night chosen -----------------------------------------------------------------
     def update_trim_state(self):
-        """Grey or wake every Trim control (called on every redraw of the Output page, so it follows the night
+        """Gray or wake every Trim control (called on every redraw of the Output page, so it follows the night
         table's choice, Load, Close and Remove night)."""
         if getattr(self, "trim_button", None) is None:
             return
@@ -326,7 +326,7 @@ class TrimMixin:
 
     def _trim_plan(self):
         """2.4.0 fit-in F2 (#79 item 6): the From–To span as Trim would take it: (reason, plan). reason is '' when it
-        can be trimmed, else the plain words why not; Trim is greyed with them as its tooltip, and the hint shows
+        can be trimmed, else the plain words why not; Trim is grayed with them as its tooltip, and the hint shows
         them while a box holds text (they were boxes before). plan = {night, label, pts, jds, lo, hi, swapped, new}."""
         night = self._trim_night()
         if night is None:
@@ -413,7 +413,7 @@ class TrimMixin:
 
     def trim_points(self):
         """Add the From–To span (an empty From = from the night's start, an empty To = to its end) to the chosen
-        night's trims, refit the period and save the series. 2.4.0 fit-in F2 (#79 item 6): Trim is greyed with the
+        night's trims, refit the period and save the series. 2.4.0 fit-in F2 (#79 item 6): Trim is grayed with the
         reason while the span cannot be trimmed, so a refusal here (Enter in a box) is a status line, not a box."""
         night = self._trim_night()
         if night is None:

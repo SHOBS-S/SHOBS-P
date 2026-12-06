@@ -32,7 +32,7 @@ rows you filled in), calibrates the first light so you can see it, and then move
 You normally do not need **Next: Photometry**: a successful calibration takes you there.
 
 To stop a calibration, press **Cancel**. SHOBS-P stops after the current frame, and any masters you had before are
-left unchanged. **Cancel** is greyed while nothing is running (from 2.4.0; hovering says *Nothing is running.*), and
+left unchanged. **Cancel** is grayed while nothing is running (from 2.4.0; hovering says *Nothing is running.*), and
 so is **Cancel run** on the Photometry page.
 
 ## What happens
@@ -72,9 +72,9 @@ rebuilt and replaced.
 - **Rebuild masters (ignore saved ones)**: tick this to force a fresh stack, for example if you replaced some frames
   and are not sure SHOBS-P noticed.
 - **Binning**: masters are made for one binning. If you change **Binning** on the Input page, calibrate again; the
-  masters for the other binning stay on disk for later. From 2.4.0 the status bar says so at once (*Binning changed
+  masters for the other binning stay on disk for later. From 2.4.0 the status line says so at once (*Binning changed
   from 1 to 2: the masters were built at bin 1. Calibrate again to rebuild them at bin 2, or set Binning back to
-  1.*), and **Run photometry**, **Scan field** and **Stack** are greyed until you calibrate again or set **Binning**
+  1.*), and **Run photometry**, **Scan field** and **Stack** are grayed until you calibrate again or set **Binning**
   back (the masters in use are kept, marked with their bin).
 - **One master file**: on the Input page, **Master file…** points a row at one master SHOBS-P built earlier, instead
   of a folder of frames.
@@ -171,8 +171,8 @@ estimate is a lower limit, so a camera that averaged could, on a faint sky, look
 
 To measure another color of a color camera, choose it in **Channel** and press **Apply channel to the preview**. The
 image is split again with the new color and you go back to the Photometry page. Nothing is recalibrated, so this is
-quick. The image is solved again, because it is a new picture. **Apply channel to the preview** is greyed until the
-frames are calibrated (2.4.0), and **Build masters and calibrate** is greyed while a job runs.
+quick. The image is solved again, because it is a new picture. **Apply channel to the preview** is grayed until the
+frames are calibrated (2.4.0), and **Build masters and calibrate** is grayed while a job runs.
 
 ## Already-debayered color images
 
@@ -184,8 +184,8 @@ The **Filter** box chooses the channel: **Green imaging (TG)**, **Red imaging (T
 **Clear / L (CV)** (luminance). From 2.4.0 the box lists only these four while such lights are loaded. Pick another
 one and press **Build masters and calibrate** again to see it in the preview; when the comps' band changed with it
 (for example to or from a Sloan band), that calibration solves the image again by itself so the comps get magnitudes
-in the new band. While a step is running the **Filter** box is greyed (the channel cannot change under a running
-step). The **Bayer pattern** box is greyed and shows **MONO** for these lights, because a pattern would debayer them a
+in the new band. While a step is running the **Filter** box is grayed (the channel cannot change under a running
+step). The **Bayer pattern** box is grayed and shows **MONO** for these lights, because a pattern would debayer them a
 second time; hover over it to see why.
 
 ## Questions you may be asked

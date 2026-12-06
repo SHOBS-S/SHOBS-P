@@ -1,6 +1,6 @@
 """2.4.0 step 1 (Output pages): #98 the controls in function groups (same groups and order on the Transit fit and
 Variables Output pages, save area under the plot, one green button up top, the "refit needed" cue, the period
-flash), #96 Detrend airmass greyed out when the data have no airmass, #101 Save field image after a saved report
+flash), #96 Detrend airmass grayed out when the data have no airmass, #101 Save field image after a saved report
 makes no duplicate."""
 import os
 import sys

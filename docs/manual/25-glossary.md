@@ -194,6 +194,18 @@ airmass and is larger for small telescopes. SHOBS-P includes it in the error bar
 **Series** — A file (`.cvseries`) holding several nights of one star in one mode, with every setting needed to add
 more nights. See [10. Build a multi-night series](10-build-a-multi-night-series.md).
 
+**SHOBS data folder** — The folder `.shobs` in your user folder (on Windows `C:\Users\<you>\.shobs`, on Linux and
+the Mac `~/.shobs`), shared by the SHOBS apps: SHOBS-FLUX's camera profiles, SHOBS-DATA's settings, SHOBS-P's on-sky
+logs and remembered sky gains (chapter 22).
+
+**SHOBS-DATA quality check** — SHOBS-DATA's verdict on a night's lights (worth reducing, marginal, not worth reducing,
+mostly from cloud), kept beside the night's frames. SHOBS-P shows it on the Input page as a plain note and can leave
+the cloud-hit frames out (chapter 5). SHOBS-P works fully without it.
+
+**SHOBS-FLUX camera profile** — SHOBS-FLUX's measured values for one camera at one gain setting, offset and binning
+(gain, read noise, saturation, linear limit). SHOBS-P reads its linear limit and saturation, and its gain when the
+headers give no EGAIN and the night's sky cannot measure it (chapter 27). SHOBS-P only reads profiles.
+
 **Spare comp** — A catalog star near the comps' brightness that SHOBS-P measures on every frame, so you can swap it in
 later with **Use comps…** without reducing again.
 
@@ -229,7 +241,8 @@ turn very fast in azimuth and the field rotation gets extreme, so frames there c
 folders of an alt-az night that went above 85°, the log says so (chapter 16).
 
 **Zero point** — The offset that turns instrumental magnitudes into catalog magnitudes, measured from comparison
-stars or, in a field scan, from all the catalog stars in the field.
+stars or, in a field scan, from all the catalog stars in the field. (SHOBS-SCHED and SHOBS-FLUX use "zero point" for something
+else: the magnitude of a star that gives 1 e⁻/s.)
 
 ---
 

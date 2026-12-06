@@ -535,7 +535,7 @@ class TestSuggestCore(unittest.TestCase):
 
 @unittest.skipUnless(HAVE_TK, "needs a display")
 class TestSuggestedCompRules(unittest.TestCase):
-    """2.3.4 (medium feature): the colour gate 0.3 (colour weighted above brightness), the linear-limit gate, the
+    """2.3.4 (medium feature): the color gate 0.3 (color weighted above brightness), the linear-limit gate, the
     bigger edge margin, the measured target B-V, and S-lines that say why."""
 
     @classmethod

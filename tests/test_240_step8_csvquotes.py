@@ -9,7 +9,7 @@ import photometry_core as core
 
 HEAD = ("star,type,hjd,bjd_tdb,jd_utc,error_d,error_min,method,cycle,o_c_d,o_c_min,period_d,epoch,elements,night,"
         "n_points,window_min,kvw_jd,kvw_err,poly_jd,poly_err,fourier_jd,fourier_err,time_note,note")
-LONG = ("remeasured 14 Nov 2026 on series _16.3 (r 16.3 px, colour-matched comps); this time and error are as sent "
+LONG = ("remeasured 14 Nov 2026 on series _16.3 (r 16.3 px, color-matched comps); this time and error are as sent "
         "to Campaign #938 (Saragrace confirmed 16 Nov); fit details not recorded")
 
 

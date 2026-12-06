@@ -1,6 +1,6 @@
 """2.4.0 beta (John 28 Nov 2026): a beta copy for testers. The marker file beside clearv_app.py turns it on:
 every written file and the window say 'beta, not for submission', the submission saves (AAVSO, ExoFOP, ExoClock)
-are greyed with a reason, and a beta never makes shortcuts. tools/make_release_zip.py --beta builds one."""
+are grayed with a reason, and a beta never makes shortcuts. tools/make_release_zip.py --beta builds one."""
 import glob
 import os
 import shutil
@@ -260,7 +260,7 @@ class TestWriterCallSites(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("DISPLAY"), "needs a display (xvfb-run)")
 class TestBetaApp(unittest.TestCase):
-    """Review S7: the real App built in a beta copy (own HOME): the submission buttons are greyed with the reason,
+    """Review S7: the real App built in a beta copy (own HOME): the submission buttons are grayed with the reason,
     the release settings are copied once, and the beta's files are its own."""
 
     def test_app_in_a_beta_copy(self):

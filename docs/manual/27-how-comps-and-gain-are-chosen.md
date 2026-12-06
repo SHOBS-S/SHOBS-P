@@ -19,10 +19,10 @@ A star is suggested only when it is:
   names the stars of about the target's brightness it left out: *Left out as not isolated: … (a star 0.5 mag fainter
   2.8″ away adds light in its aperture).* Not applied to an established series (its comps are the record).
 - **Brightness:** within 1 mag of the target (for a faint target, 0.5 to 2 mag brighter, about 1 mag brighter best).
-- **Colour first:** within 0.3 in B−V of the target, and colour counts twice as much as brightness when they are
-  ranked. The target's colour is its **measured** B−V when the loaded series has nights with **Also measure R and B**,
+- **Color first:** within 0.3 in B−V of the target, and color counts twice as much as brightness when they are
+  ranked. The target's color is its **measured** B−V when the loaded series has nights with **Also measure R and B**,
   otherwise the catalog's (the line says which). When too few stars pass, stars up to 0.6 apart fill in, and their line
-  says **the closest color left here (no more within 0.3)**. A star with no colour in the catalogs only fills in (when the target's colour is known), and its line says so.
+  says **the closest color left here (no more within 0.3)**. A star with no color in the catalogs only fills in (when the target's color is known), and its line says so.
 - **Linear:** with a **linear ADU** set, the star's brightest raw pixel must stay under 90 % of it on every frame the
   comp survey read, the night's sharpest included (below). Before the survey is back (or with no survey: one light,
   no masters), the frame on the page alone is checked, at 75 %, so the sharpest frames have room.
@@ -63,8 +63,8 @@ Gaia DR4 star on a new night (with the catalog answer, at the same time) and sor
   or no class, with a spread under 20 mmag. These are used only when the stars DR4 calls constant run short; their
   S line ends with a plain note, for example *Gaia DR4: variable, solar-like (starspots), G spread 8 mmag (too few
   stars Gaia calls constant are left)*. (Most of them vary by only a few mmag over years; on one night they usually
-  behave, and the survey still measures them tonight like every other star.) They come after every colour band of
-  the constant stars, but before the *any colour* fill of noisy nights (above), which only takes constant stars
+  behave, and the survey still measures them tonight like every other star.) They come after every color band of
+  the constant stars, but before the *any color* fill of noisy nights (above), which only takes constant stars
   first too.
 - **Constant:** everything else, including stars DR4 does not cover (the faint stars from DR3, or a night that used
   DR3), which are judged as before.
@@ -139,32 +139,32 @@ otherwise):
   than 5 mmag. (A star a little noisier than that is ranked lower instead.)
 - not **noisy beside the other suggested comps**: judged the way **Comp health** judges
   *SUSPECT: noisier than the others tonight*: each suggested comp's scatter against the median of the other suggested
-  comps'. A comp over 10 mmag **and** over 1.5 × that is left out, whatever its colour, and its slot is filled again
-  (from any colour band), until none is noisy. It is also judged against the **spare** stars (the steady stars of about
-  the target's brightness that were not picked, of any colour, as Comp health measures them; the steadier quarter of
+  comps'. A comp over 10 mmag **and** over 1.5 × that is left out, whatever its color, and its slot is filled again
+  (from any color band), until none is noisy. It is also judged against the **spare** stars (the steady stars of about
+  the target's brightness that were not picked, of any color, as Comp health measures them; the steadier quarter of
   them, with four or more), so a set filled mostly with faint
   stars, each looking normal beside the others, still gives way to steadier stars. A loaded series' comps are judged
-  only beside the other comps (they are the record). When the noise test empties slots and the colour bands have
-  nothing steady left, the slots are filled from the steadiest stars of **any colour**, reaching 0.3 mag further on
-  the bright side; their S line says *the stars nearer in colour are noisy tonight, so the steadiest of any colour*,
-  and the comp box notes the colour difference without a ⚠. On a night where nothing is noisy, a star outside the
-  colour bands is still never suggested. (On a very red target, B−V 1.33, every star within 0.6 in colour may be faint,
-  while the steady stars nearby are bluer.) Because the spare stars include the brighter ones, a comp fainter than the target that scatters over 10 mmag usually gives way to a steadier star, whatever its colour: on such fields noise, not colour, decides the faint half of the window. On a meridian-flip night the set finally chosen for its flip step is
+  only beside the other comps (they are the record). When the noise test empties slots and the color bands have
+  nothing steady left, the slots are filled from the steadiest stars of **any color**, reaching 0.3 mag further on
+  the bright side; their S line says *the stars nearer in color are noisy tonight, so the steadiest of any color*,
+  and the comp box notes the color difference without a ⚠. On a night where nothing is noisy, a star outside the
+  color bands is still never suggested. (On a very red target, B−V 1.33, every star within 0.6 in color may be faint,
+  while the steady stars nearby are bluer.) Because the spare stars include the brighter ones, a comp fainter than the target that scatters over 10 mmag usually gives way to a steadier star, whatever its color: on such fields noise, not color, decides the faint half of the window. On a meridian-flip night the set finally chosen for its flip step is
   judged again the same way. The 3 × test above compares a star with stars of its own brightness,
   so a faint star (photon noise twice the target's) passed it; this one compares it with the comps it would sit
   beside. When leaving one more out would leave fewer than three comps, it stays, and the suggestions line says so
   (*… is noisy, but kept: without it fewer than three would be left*). (On one
-  MicroObservatory night: two faint, well colour-matched stars filled S3 and S4 at half the target's SNR,
-  and Comp health then called both SUSPECT; with them left out, a brighter, steadier star from the wider colour band
+  MicroObservatory night: two faint, well color-matched stars filled S3 and S4 at half the target's SNR,
+  and Comp health then called both SUSPECT; with them left out, a brighter, steadier star from the wider color band
   takes their place.) The survey reads fewer frames than the run, so its comparison allows for that (on 16 frames a comp must be about 1.8 × the others, not 1.5 ×, before it is left out), and Comp health can still, rarely, disagree.
 
-The edge, brightness and colour rules above still apply first, except that noise is judged **before** colour: the
-colour bands (within 0.3, then 0.6) only order the steady stars, so a well colour-matched but noisy star does not take
+The edge, brightness and color rules above still apply first, except that noise is judged **before** color: the
+color bands (within 0.3, then 0.6) only order the steady stars, so a well color-matched but noisy star does not take
 a slot from a steadier one. For a faint target, a narrow brightness window emptied by this test does not open the
-fainter stars; the next colour band fills in.
+fainter stars; the next color band fills in.
 
 **How the rest are ranked.** By the night's own scatter first (each star against the other candidates, with clouds
-and airmass cancelling as they do in the run), then by the brightness and colour rules above. On a night with a
+and airmass cancelling as they do in the run), then by the brightness and color rules above. On a night with a
 meridian flip, stars nearer the target rank a little higher: after the flip every star lands on the opposite side of
 the sensor, so a flat or optics error that does not cancel shows up as a step, and it grows away from the center.
 
@@ -177,8 +177,8 @@ best-ranked survivors) on **every frame it read away from ingress and egress**, 
 too, using the ephemeris and shape from the Input page. "Away from ingress and egress" means more than 10 minutes
 (plus 3 × the ephemeris uncertainty) from them, where a small timing error changes the predicted dip fast; a typed T0
 has no uncertainty, so 30 minutes more, and without the target's RA and Dec another 10 minutes (the frame times can
-then be up to 8 minutes off BJD). Each star is centred on its own light in every frame read,
-as the run centres it (first on the reference frame, then on each frame from there). Through those frames it fits
+then be up to 8 minutes off BJD). Each star is centered on its own light in every frame read,
+as the run centers it (first on the reference frame, then on each frame from there). Through those frames it fits
 a level, the step at the flip and the transit's depth (the
 depth is fitted, not taken from the catalog, as the fit fits it), so the number is a forecast of the step the fit
 will find. It keeps the set with the lowest step for the target plus its own noise, so a set has to earn a smaller
@@ -193,7 +193,7 @@ Expect the two to agree within the forecast's ±; the forecast's ± is larger, a
 Why measure the target and not the comps: on one transit night the four comps on their own stepped −63, −2, +26 and
 +66 ppt at the flip and cancelled in the set, leaving the target +6.4 ppt, while three stars that agreed with each
 other to 3 mmag gave the target a step of −26.5 mmag. Only the target's own step, measured the way the fit measures it,
-tells which set is right. The stars are centred as the run centres them (a few tenths of a pixel moves the step by
+tells which set is right. The stars are centered as the run centers them (a few tenths of a pixel moves the step by
 about 1.5 ppt when the comps' own steps are that large) and the step is fitted with a free depth on every frame read
 away from ingress and egress; on that night it gave +6.2 ppt against the fit's +6.4.
 
@@ -231,10 +231,10 @@ sides))*. Without this, the set could be two stars that jump the opposite way an
 but the result then rests on both of them. On one night the comps' own steps ran smoothly across the
 frame from −59 ppt at one edge to +63 ppt at the other, and a set of one from each end moved the depth from 1.3 % to
 over 3 % and Tc by about 55 minutes when either was left out. Stars in the target's own part of the frame stay under
-10 ppt. When that, with the other tests (frame edge, linear limit, colour), would leave fewer than three comps, the
+10 ppt. When that, with the other tests (frame edge, linear limit, color), would leave fewer than three comps, the
 steadiest of the stars that jump (smallest own step first, then the steadiest tonight) are let back, one at a time,
 until there are three (or none is left), and the S line says so: *…; only 2 comp candidates pass every test (frame
-edge, linear limit, colour, own flip step within ±10 ppt), so the steadiest of the others is used too: TYC … (own step
+edge, linear limit, color, own flip step within ±10 ppt), so the steadiest of the others is used too: TYC … (own step
 +12.4 ppt)* (or *no comp candidate passes every test …*). A star let back only ever adds to the comps that passed; it
 never pushes one of them out. With a series loaded nothing is let back: the series' comps are its record (a
 campaign such as HD 219134 keeps the comps its first night chose), so the let-back is there to start a new series off
@@ -350,7 +350,7 @@ whole range more than 15 % under the limit, and more again when the flat changes
 
 **It follows the flat.** The measurement gives the electrons per image unit in the central part of the frame. With a
 master flat that number changes across the field (after the flat, an image unit in a vignetted corner holds fewer
-electrons than one in the bright centre), so SHOBS-P turns the measurement into the camera's gain and works out each star's value
+electrons than one in the bright center), so SHOBS-P turns the measurement into the camera's gain and works out each star's value
 at its own place, as it does with EGAIN.
 
 **Stacks.** A stack holds the sum of its frames, so each image unit of a stack holds as many electrons as an image unit

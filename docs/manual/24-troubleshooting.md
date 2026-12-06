@@ -125,7 +125,7 @@ message above."*
 | Problem | Fix |
 |---|---|
 | *"A package SHOBS-P needs (astropy) is missing, so … cannot be done. Run Create shortcuts.bat (Mac/Linux: the start file) again; it repairs the packages."* | The astropy package is not installed in SHOBS-P's environment (a setup that was cut short, or a damaged install). Run **Create shortcuts.bat** again (Windows), or start SHOBS-P again with **Start SHOBS-P.command** / `run_linux.sh` (Mac, Linux): the start file checks the packages and installs what is missing. (2.4.0; before, *astropy is required. Install with: pip install astropy*.) |
-| A button is greyed and nothing happens when you click it. | From 2.4.0 a button is greyed until it can work (for example **Run photometry** before Calibrate, or anything that starts a job while one runs). Hover over it: a note says why and what to do. |
+| A button is grayed and nothing happens when you click it. | From 2.4.0 a button is grayed until it can work (for example **Run photometry** before Calibrate, or anything that starts a job while one runs). Hover over it: a note says why and what to do. |
 | The Output row says **cannot be used**. | The folder cannot be written to (read-only, a file of that name, a drive that is not connected). Choose another folder; until then each Save asks where to put the file. (**checked when you save**: a network folder; the first Save tells you if it cannot be used.) |
 | Frames from another site show local times in your own time zone. | Pick the site's zone in the **Time zone** box (Input page, Site). SHOBS-P sets it from the site's latitude and longitude (tzfpy); an install set up before 2.4.0 may lack that package (run the setup again), and then the log asks you to check the box. |
 | The folders are empty every time you start. | That is by design: folders are not remembered. Your site, optics and observer code are. |
@@ -178,7 +178,7 @@ always wins and replaces the kept one.
 
 **A damaged catalog copy.** On 10 Nov 2026, with CDS down, the CfA mirror's copy of APASS sent impossible magnitudes
 (every star V 0–2, B 999999), and SHOBS-P 2.3.2 and older used and saved them: comps and the check got V values near
-0.6, colours far off, and comp suggestions said "very red" for nearly every star. From 2.3.3 such an answer is never
+0.6, colors far off, and comp suggestions said "very red" for nearly every star. From 2.3.3 such an answer is never
 used or saved; the log says so in one line and the next mirror (CDS, CfA, then Cape Town) is asked, and a copy saved
 earlier from a damaged answer is asked again. If you reduced a night on 10 Nov 2026 with CDS down, redo the comp step
 (catalog magnitudes, comp suggestions and the AAVSO report's comp magnitudes); transit depths and times use only

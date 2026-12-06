@@ -257,7 +257,7 @@ ERROR_FG = "#b00020"
 
 
 class FindingsWindow:
-    """One per app. Lists the findings: icon + words (never colour alone), when and which step, what to do. Each entry
+    """One per app. Lists the findings: icon + words (never color alone), when and which step, what to do. Each entry
     has ✓ Done; the bottom row has Clear all, Show log, Close. Updates itself while open."""
 
     def __init__(self, app, store: FindingsList, on_show_log=None, title: str = "Findings", font: str = "Segoe UI"):

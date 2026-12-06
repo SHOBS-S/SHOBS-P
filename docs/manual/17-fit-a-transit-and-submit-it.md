@@ -129,11 +129,11 @@ strip; the page has no progress bar of its own.
 - **Analysis** row: **Nearby-binary (NEB) check…**, **Multi-night…**, **Fit the series' nights…** and
   **Robustness check** (all below). **Fit the series' nights…** is grayed unless a Transits series with two or more
   nights is open; **Robustness check** is grayed until there is a fit on the page.
-- From 2.4.0 a button that cannot work yet is greyed, and hovering over it says why. While a fit, the comp check or
+- From 2.4.0 a button that cannot work yet is grayed, and hovering over it says why. While a fit, the comp check or
   another step runs (the busy bar), **Fit transit**, **Trim and refit**, **Clear trim**, **Comp health…**, **Use
-  comps…**, **Multi-night…**, **Fit the series' nights…**, **Robustness check** and the report buttons are greyed until
+  comps…**, **Multi-night…**, **Fit the series' nights…**, **Robustness check** and the report buttons are grayed until
   it ends. **Fit transit** pressed on an opened report while its ephemeris is still being looked up is not lost: the
-  status bar says *"Fit transit: waiting for the ephemeris…"* and the fit starts as soon as the ephemeris is in.
+  status line says *"Fit transit: waiting for the ephemeris…"* and the fit starts as soon as the ephemeris is in.
   Changed your mind? **Cancel** calls it off (*"Fit transit called off (it was waiting for the ephemeris; …)"*), and
   so do **Close report**, opening another report and a change of planet: a waiting fit only ever runs on the report
   and planet it was pressed for.
@@ -147,9 +147,9 @@ strip; the page has no progress bar of its own.
   package…**, **Open ExoFOP…**, **Save for ExoClock…**, **Go to ExoClock…**, **Save light-curve CSV…**, **Save plot
   PNG…**, **Save corner plot…** and **Save field image…**, with **Variable View  ▶** at the right. After **Save AAVSO
   exoplanet report…** has saved the field image with the report, **Save field image…** reads **Field image saved ✓**
-  and is greyed out (or **Fetch AAVSO chart** when only the chart is missing; chapter 19). The saves are greyed until
+  and is grayed out (or **Fetch AAVSO chart** when only the chart is missing; chapter 19). The saves are grayed until
   there is a fit to save (**Save light-curve CSV…** also works with this session's photometry and no fit), and the
-  AAVSO report, ExoFOP package, ExoClock file and plot PNG are greyed for the few seconds the comp check runs, so their
+  AAVSO report, ExoFOP package, ExoClock file and plot PNG are grayed for the few seconds the comp check runs, so their
   files carry its result (from 2.4.0).
 - Under the Results row, once the planet is looked up: the planet's **TESS TOI status** and **ExoClock priority**
   (chapter 16), for example *"TOI-2046.01 · CP (confirmed) — AAVSO / Exoplanet Watch is the right home"* and
@@ -477,7 +477,7 @@ Press it again after a new fit: the check belongs to the fit it was run on.
 fit's formal errors are huge, so any spread looks small against them and the check would read as a pass. It does not:
 the note starts *"Robustness check (…): Inconclusive: no transit was measured, so this check says nothing about the
 depth or Tc (their formal errors are too large for the spread to mean anything). The numbers, for the record: …"*, no
-⚠ is raised, the result line reads *"Robustness (inconclusive, no transit measured): …"* and the status bar says
+⚠ is raised, the result line reads *"Robustness (inconclusive, no transit measured): …"* and the status line says
 *"Robustness check done: inconclusive, no transit was measured (see the notes)."* The rms range across the choices
 is still worth a look: it shows which reduction choice gave the quietest light curve. An INCONCLUSIVE fit has
 normal errors, so it gets the normal check (and its ⚠ when a choice moves the result).
@@ -497,11 +497,11 @@ flags did not catch it.
 To trim a stretch:
 
 1. Drag across the plot from the start to the end of the bad stretch. The **from** and **to** boxes fill with the
-   site's local times, and the status bar says how many points are inside.
+   site's local times, and the status line says how many points are inside.
    Or type the times yourself: the site's local clock time (`0042` or `00:42`, in the **Time zone** of the Site box
    on the Input page), or a BJD_TDB. Leave **from** empty to trim
    from the start, or **to** empty to trim to the end.
-2. Click **Trim and refit** (or press Enter in either box). From 2.4.0 the button stays greyed, and the words beside
+2. Click **Trim and refit** (or press Enter in either box). From 2.4.0 the button stays grayed, and the words beside
    the boxes say why, while the span cannot be trimmed: nothing typed, a box it cannot read, no points in the span,
    or fewer than 20 points left. A **to** time before the **from** time is the same span the other way round: it is
    trimmed as meant, and the boxes are put in order.
@@ -536,7 +536,7 @@ inconvenient.
 
 **Leave it out and refit** refits without the point. It then shows as a red × labeled *left out as a single-point
 outlier (not fitted)*, the notes say which frame is left out, and **Put it back** appears; pressing it refits with
-every left-out point back in. Both buttons are greyed while a fit or check runs.
+every left-out point back in. Both buttons are grayed while a fit or check runs.
 
 Two or more such points next to each other are not single points. They are something real in the night (a flare,
 cloud, a fit that does not follow the data), so none of them is named: use **Trim** for a bad stretch. Frames put back
@@ -614,8 +614,8 @@ back. See [9. Reduce a variable-star night](09-reduce-a-variable-night.md) for t
 When the verdict is "detected" and you are happy with the fit:
 
 1. Set an **Output** folder on the Input page if you have not, so every save goes there without asking.
-2. Click **Save AAVSO exoplanet report…**. The status bar names the file. If you fit the night again afterwards and
-   save the plot or the CSVs, the status bar reminds you that the report on disk is still the earlier fit's (from
+2. Click **Save AAVSO exoplanet report…**. The status line names the file. If you fit the night again afterwards and
+   save the plot or the CSVs, the status line reminds you that the report on disk is still the earlier fit's (from
    2.4.0): press the button again to save the new fit's report.
 3. Click **Open AAVSO Exoplanet Database…** (beside it on the Results row) and upload the report there, following the AAVSO's current
    instructions.
@@ -788,7 +788,7 @@ A Variables-mode series never offers **Fit the series' nights…**.
    If the window is still looking up the planet, the line under the fit options says *"Fit nights: waiting for the
    ephemeris…"* and the fit starts when the lookup is in (from 2.4.0; the window's **Cancel**, or a change of
    planet, calls it off and says so); only after a failed lookup does it ask you to
-   press **Look up**. **Fit nights** is greyed while it, or any other step, runs. When the archive knows the planet but
+   press **Look up**. **Fit nights** is grayed while it, or any other step, runs. When the archive knows the planet but
    gives no T0, the Summary says so plainly (*"No published ephemeris: epochs counted from the first night."*); the
    ⚠ form, ending *"Look up."*, means no lookup answered.
    The window's own busy bar, at the lower left, says what the fit is doing, for example *"Fitting 4 nights… MCMC
@@ -826,7 +826,7 @@ for example *"Nights in 2 filters (CV, SR): each filter gets its own depth and l
 timing are shared. Untick “Depth and limb darkening per filter” for one depth for all."* Untick the box if you want
 one depth for all nights; it then stays unticked, and the line reads *"… are fitted with one depth and one limb
 darkening, as chosen."* A night whose filter is not known (an older fit CSV) is fitted with the filter most nights
-have. With one filter the box is greyed.
+have. With one filter the box is grayed.
 
 ### The window's layout
 

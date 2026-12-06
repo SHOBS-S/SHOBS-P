@@ -120,12 +120,12 @@ To trim a stretch:
 1. On the Output page, click the night in the night table. The light curve zooms to it and the Trim controls wake
    up.
 2. Drag across the light curve from the start to the end of the bad stretch. The **from** and **to** boxes fill with
-   the site's local times, and the status bar says how many points are inside.
+   the site's local times, and the status line says how many points are inside.
    Or type the times yourself: the site's local clock time (`0042` or `00:42`, in the **Time zone** of the Site box
    on the Input page) or a full JD (`2461329.699`, or `61329.699`). Leave **from** empty to trim from the night's
    start, or **to** empty to trim to its end. Nothing else is accepted: a bare number such as `0.45` or `23` could be
    a clock time or part of a JD, so SHOBS-P asks you to type it one of those two ways instead of guessing.
-3. Click **Trim** (or press Enter in either box). **Trim** stays greyed until the span can be trimmed (from 2.4.0): with
+3. Click **Trim** (or press Enter in either box). **Trim** stays grayed until the span can be trimmed (from 2.4.0): with
    both boxes empty, with a box it cannot read, with no points in the span, or when the trim would leave too few
    points. The words beside the boxes, and the button's tooltip, say which. A **to** time before the **from** time is
    the same span the other way round, and is trimmed as meant.
@@ -148,7 +148,7 @@ there. If the new measurement has so few good points that the old trims would le
 dropped, every point of the night is back in, and a ⚠ in the Findings list says so: trim the night again if it
 still needs it.
 
-A trim must leave at least 20 usable points in the night (Trim is greyed, and says how many would be left, until
+A trim must leave at least 20 usable points in the night (Trim is grayed, and says how many would be left, until
 the span is small enough). To drop a whole night, use **Remove night…** instead.
 When the night has both per-frame and stacked points (the **Points** switch, chapter 8), the trim must leave 20
 usable points either way, because the trim stays with the night whichever you show: 30 frames left can be only 6
@@ -202,7 +202,7 @@ From 2.4.0 SHOBS-P finds this in each run. A re-center is a **new position of th
 
 The move at a meridian flip itself is the flip, not a re-center.
 
-**SHOBS-P needs the plate scale for this.** It comes from the solve, or else from the Optics boxes on the Input page. When neither gives a scale, re-centers are not looked for at all (pixels alone cannot tell a dither from a re-center), and the status bar says so at the end of the run: *Re-centers were not looked for: no plate scale is known (solve the image, or fill the Optics boxes on the Input page).* Solve the image or fill the boxes, and run the night again.
+**SHOBS-P needs the plate scale for this.** It comes from the solve, or else from the Optics boxes on the Input page. When neither gives a scale, re-centers are not looked for at all (pixels alone cannot tell a dither from a re-center), and the status line says so at the end of the run: *Re-centers were not looked for: no plate scale is known (solve the image, or fill the Optics boxes on the Input page).* Solve the image or fill the boxes, and run the night again.
 
 You see a re-center in three places:
 

@@ -1,12 +1,12 @@
-"""2.4.0 fit-in F2 (#79 item 6, "grey out instead of scold"): buttons that cannot work yet are greyed, and hovering
-over a greyed one says why. Replaces the old pattern of a live button that pops a "do X first" box when pressed.
+"""2.4.0 fit-in F2 (#79 item 6, "gray out instead of scold"): buttons that cannot work yet are grayed, and hovering
+over a grayed one says why. Replaces the old pattern of a live button that pops a "do X first" box when pressed.
 
 A gated widget has a `why` function: it returns "" when the widget can work, else a short reason in plain words
-("Scan the field first (Scan field on the Photometry page)."). A widget gated with busy=True is also greyed while a
+("Scan the field first (Scan field on the Photometry page)."). A widget gated with busy=True is also grayed while a
 job holds the run lock, with BUSY_REASON. Gates are re-checked every INTERVAL_MS by one timer on the Tk thread and
 at once when a job starts or ends (refresh()), so no event wiring is needed at each call site.
 
-John 24 Nov 2026: grey-out everywhere #79 lists; every greyed button carries a hover tooltip saying why.
+John 24 Nov 2026: gray-out everywhere #79 lists; every grayed button carries a hover tooltip saying why.
 """
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ class Gates:
         self._timer = None
 
     def add(self, widget, why=None, busy: bool = True):
-        """Gate `widget`. why() -> "" (can work) or a reason. busy=True also greys it while a job runs."""
+        """Gate `widget`. why() -> "" (can work) or a reason. busy=True also grays it while a job runs."""
         self._items[widget] = (why or (lambda: ""), busy)
         self._apply(widget)
         return widget
@@ -63,7 +63,7 @@ class Gates:
         self._reasons.pop(widget, None)
 
     def reason(self, widget) -> str:
-        """The reason the widget is greyed now ("" when it is live)."""
+        """The reason the widget is grayed now ("" when it is live)."""
         return self._reasons.get(widget, "")
 
     def is_gated(self, widget) -> bool:

@@ -10,14 +10,14 @@ This chapter covers the files the Transit fit page writes and where they go:
 - opening an EXOTIC report to compare its fit with SHOBS-P's.
 
 All the save buttons are in the **Results** row at the bottom of the Transit fit page. They need a finished fit:
-until there is one they are greyed, and hovering over one says *"Fit a transit first (Fit transit, above the
+until there is one they are grayed, and hovering over one says *"Fit a transit first (Fit transit, above the
 plot)."* (from 2.4.0). While the comparison-star check is still running, the AAVSO report, ExoFOP package, ExoClock
-and plot PNG saves are greyed for a few seconds (*"The comps are being checked (a few seconds)."*), so the files carry
+and plot PNG saves are grayed for a few seconds (*"The comps are being checked (a few seconds)."*), so the files carry
 its result; they wake up by themselves.
 
 ## Where files go
 
-If the Input page has an **Output** folder, every save goes there without a dialog, and the status bar says what
+If the Input page has an **Output** folder, every save goes there without a dialog, and the status line says what
 was saved. A file already there is never overwritten: a new copy gets `_2`, `_3` and so on. The AAVSO report,
 light-curve CSV, fit CSV, plot PNG, and the corner plot, settings file and field image saved beside them share one
 number, so they sort together. A fit of an opened report (EXOTIC or another program) numbers only its own files: the
@@ -36,7 +36,7 @@ To save and upload it:
    that is not in this reduction, SHOBS-P asks before saving (chapter 17, "Notes that name another star").
 3. Click **Save AAVSO exoplanet report…**.
    The file is called `AAVSO_<planet>_<DD-MON-YYYY>_SHOBS-P.txt`, for example `AAVSO_KELT-16b_05-OCT-2026_SHOBS-P.txt`.
-4. The status bar says *"Saved … — upload to the AAVSO Exoplanet Database (check its current instructions) with
+4. The status line says *"Saved … — upload to the AAVSO Exoplanet Database (check its current instructions) with
    Open AAVSO Exoplanet Database… on the Results row."* Click that button, beside **Save AAVSO exoplanet report…**,
    to open the submit page in your browser.
 5. Upload the file there.

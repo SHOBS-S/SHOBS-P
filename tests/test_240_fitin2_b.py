@@ -1,12 +1,12 @@
-"""2.4.0 fit-in F2 (#79 item 6, builder B): grey out instead of scold on the Transit fit page, the Variables Output
+"""2.4.0 fit-in F2 (#79 item 6, builder B): gray out instead of scold on the Transit fit page, the Variables Output
 page, Trim, the Multi-night window and the open windows, plus the Auto (BIC) detrend busy-bar words (banked nit 9).
 
-transit    the saves are greyed before a fit and while the comp check runs (m827 m838 m845 m045 m844); Fit transit
-           pressed during the ephemeris lookup waits for it (m787); Trim and refit greys with the reason (fewer than
-           20 left) and takes To before From as the same span (m819); job buttons grey during a job.
-variables  every Output button that needs a light curve is greyed without one and live with one; Night notes… and
-           Remove night… use the night picked in the night table (m535), greyed when none is picked.
-trim       Trim greys live with the reason as From / To are typed (fewer than 20 left; a box not understood).
+transit    the saves are grayed before a fit and while the comp check runs (m827 m838 m845 m045 m844); Fit transit
+           pressed during the ephemeris lookup waits for it (m787); Trim and refit grays with the reason (fewer than
+           20 left) and takes To before From as the same span (m819); job buttons gray during a job.
+variables  every Output button that needs a light curve is grayed without one and live with one; Night notes… and
+           Remove night… use the night picked in the night table (m535), grayed when none is picked.
+trim       Trim grays live with the reason as From / To are typed (fewer than 20 left; a box not understood).
 multinight Fit nights pressed during the lookup waits for it (m681); a lookup that found no T0 is a plain note (m698).
 windows    Time of max/min's Elements from VSX needs Star ID (m628).
 detrend    the busy-bar words name the choice and the flip step's second fit; the fit's numbers do not change."""
@@ -138,7 +138,7 @@ class TestTransitPage(Base):
         self.assertEqual(app.status.get(), tui.EPH_WAIT)
         self.assertIs(tp._fit_queued["report"], rep)
         app.gates.refresh()   # Fable review S-2: the gate (planet from the report) is re-checked on its timer
-        self.assertFalse(disabled(tp.fit_button), "not greyed: the press is kept")
+        self.assertFalse(disabled(tp.fit_button), "not grayed: the press is kept")
         with mock.patch.object(tp, "fit") as fit, mock.patch.object(tp, "_fill_table"), \
                 mock.patch.object(tp, "draw"):
             tp._ephemeris_found(rep, {"t0": 2460000.5, "period": 1.4971842, "eph_source": "test"}, "")

@@ -1,7 +1,7 @@
 """2.4.0 step 9b-data, GitHub #121 (John 4 Dec, WASP-43 b MOBS 6-7 Feb 2020):
 
 noise    one meaning of a noisy comp (photometry_core.comp_noisy), shared by Comp health's "SUSPECT: noisier than the
-         others tonight" and the comp survey; the survey judges noise BEFORE the colour tiers (comp_survey.noisiest_pick)
+         others tonight" and the comp survey; the survey judges noise BEFORE the color tiers (comp_survey.noisiest_pick)
          and lets the least noisy back when fewer than 3 would be left.
 zp       the ensemble zero-point words name the comps far from the target's brightness and say brighter or fainter
          (they always said "much fainter"); on a Transits night the line is a plain note (depth and Tc are relative).
@@ -311,7 +311,7 @@ if HAVE_TK:
             self.assertIn("PEAKY", names)
             self.assertTrue(app.suggested_info["PEAKY"]["any_colour"])
             line = [ln for ln in app._suggested_lines() if "PEAKY" in ln][0]
-            self.assertIn("the stars nearer in colour are noisy tonight, so the steadiest of any colour", line)
+            self.assertIn("the stars nearer in color are noisy tonight, so the steadiest of any color", line)
 
         def test_no_any_colour_fill_without_noise(self):
             # nothing noisy: a star outside the colour bands is never suggested (the old rule stands)

@@ -45,6 +45,14 @@ def main():
                 __import__(name)
             except Exception as exc:
                 missing.append("%s (%s)" % (name, exc))
+        if not missing:
+            # Fable review X-6 (as SHOBS-SCHED and FLUX): matplotlib builds its font cache on first use (5-30 s on
+            # Windows): do it here, during setup; and check the Tk backend every plot is drawn with
+            for name in ("matplotlib.font_manager", "matplotlib.backends.backend_tkagg"):
+                try:
+                    __import__(name)
+                except Exception as exc:
+                    missing.append("%s (%s)" % (name, exc))
         if missing:
             print("Packages that do not load: " + "; ".join(missing))
             return 6

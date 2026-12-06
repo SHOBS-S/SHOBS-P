@@ -472,7 +472,7 @@ class TestSurveyInTheApp(unittest.TestCase):
         self.assertEqual(set(names), {"STEADY A", "STEADY B", "STEADY C"})
         # (said on the S line of a flip night; this made-up night has no flip, so read it from the survey)
         note = seen[-1]["own_note"]
-        self.assertTrue(note.startswith("only 1 comp candidate passes every test (frame edge, linear limit, colour, "
+        self.assertTrue(note.startswith("only 1 comp candidate passes every test (frame edge, linear limit, color, "
                                         "own flip step within ±10 ppt), so the steadiest of the others are used "
                                         "too: "), note)
         self.assertIn("STEADY B (own step +12.0 ppt)", note)
@@ -501,7 +501,7 @@ class TestSurveyInTheApp(unittest.TestCase):
             names = self._wait(app)
         self.assertEqual(set(names), {"STEADY A", "STEADY B", "STEADY C"})
         self.assertEqual(seen[-1]["own_note"],
-                         "only 2 comp candidates pass every test (frame edge, linear limit, colour, own flip step "
+                         "only 2 comp candidates pass every test (frame edge, linear limit, color, own flip step "
                          "within ±10 ppt), so the steadiest of the others is used too: STEADY C (own step -14.0 ppt)")
         left = [t for t in self.lines if t.startswith("Left out by the comp survey")][-1]
         self.assertIn("STEADY D (jumps", left)

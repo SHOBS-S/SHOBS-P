@@ -19,7 +19,7 @@ In the Output page's **Notes** box, the default note is **OSC reduced; not trans
 
 ## Save the report
 
-1. On the Output page, press **Save AAVSO report** (greyed, from 2.4.0, until there is a light curve: run photometry or load a series).
+1. On the Output page, press **Save AAVSO report** (grayed, from 2.4.0, until there is a light curve: run photometry or load a series).
 2. Answer any questions (below).
 3. Choose where to save, unless an **Output** folder is set on the Input page; then the file goes there directly.
 
@@ -198,7 +198,7 @@ Stars from the AAVSO sequence appear under their **AUID**. Other stars appear un
 
 ## Upload with WebObs
 
-After saving (and, without an Output folder, a **Saved** dialog), the status bar names the file (after the **⚠ No AUID** warning, if the star has no AUID) and points to **Open AAVSO WebObs…**, beside **Save AAVSO report** in the **Results** row of the Output page. That button checks for nights already sent and marks the report's nights as sent (see "The duplicate warning" above).
+After saving (and, without an Output folder, a **Saved** dialog), the status line names the file (after the **⚠ No AUID** warning, if the star has no AUID) and points to **Open AAVSO WebObs…**, beside **Save AAVSO report** in the **Results** row of the Output page. That button checks for nights already sent and marks the report's nights as sent (see "The duplicate warning" above).
 
 1. Press **Open AAVSO WebObs…** on the Results row. AAVSO's photometry submission page opens in your browser.
 2. Log in with your AAVSO account.
@@ -207,7 +207,7 @@ After saving (and, without an Output folder, a **Saved** dialog), the status bar
 
 Before uploading, check three things in the file: your observer code, the chart ID, and the comparison magnitudes.
 
-![The Output page after saving a report: the status bar names the file, Open AAVSO WebObs… is on the Results row](img/15-webobs-offer.png)
+![The Output page after saving a report: the status line names the file, Open AAVSO WebObs… is on the Results row](img/15-webobs-offer.png)
 
 ---
 

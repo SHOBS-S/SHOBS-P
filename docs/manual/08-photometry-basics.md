@@ -12,7 +12,7 @@ in chapter 9; transits are in chapters 16 and 17; Discovery's **Scan field** is 
 From top to bottom:
 
 - **The tools row.** On the left, what a click on the image does: **● Target**, **● Comps (C1–C10)**, **● Check**,
-  **● Watch**, and **Clear selected**. On the right: **Circles**, **Solve again** and the orange **Run photometry**
+  **● Watch**, and **Clear selected**. On the right: **Circles**, **Solve again** and the green **Run photometry**
   button.
 - **The options row.** On the left, one line under the Target line, the aperture boxes **Aperture r**, **sky in** and
   **sky out**, the **Suggest…** button, **raw sat ADU**, **linear ADU**, and **Also measure R and B (color index;
@@ -103,7 +103,7 @@ When solved, the title over the image reads, for example, "Solved · AAVSO chart
 **N/E: orientation unknown until the image is solved**.
 
 **Solve again** repeats the solve, for example after a catalog did not answer, or after you corrected the focal
-length. It is greyed until the frames are calibrated, and while a job runs (2.4.0; hover over it to see why).
+length. It is grayed until the frames are calibrated, and while a job runs (2.4.0; hover over it to see why).
 
 **When only two catalog stars line up.** On a sparse field (a small frame, or a short exposure) the catalogs may have
 only two stars on the frame, and two stars can line up by chance. SHOBS-P then asks, on every solve (also the one that
@@ -232,7 +232,7 @@ as a thick solid ring labeled S1, S2 … and the sequence star as a thin dashed 
 The step strip under the options row shows your progress: **1 Solve → 2 Target → 3 Comps → 4 Check → Run**
 (Discovery: **1 Solve → 2 Scan field**). Done steps get a ✓. The line under it says what to do now, for example
 **Solved. Pick Target and click the target star.** and finally **Ready: Run photometry.** While **Run photometry**
-(in Discovery, **Scan field**) is greyed, the line says why instead, for example **Not ready: The masters were built
+(in Discovery, **Scan field**) is grayed, the line says why instead, for example **Not ready: The masters were built
 at bin 1: Calibrate again (or set Binning back to 1).** (from 2.4.0; it changes as soon as you fix it).
 
 **Hide tips** hides the strip once you know your way around; **Show tips** brings it back. SHOBS-P remembers your
@@ -267,7 +267,7 @@ The target's name in the **Stars** panel is the **Star ID** from the Input page.
 
 Each click snaps the marker onto the star nearest to where you clicked. For comps and the check star, SHOBS-P also
 finds the star from a little further out, so a click that is a few pixels off still lands on the star's center. The
-status bar says, for example, " Centered on the star (2.3 px from the click)." If there is no star there, it says
+status line says, for example, " Centered on the star (2.3 px from the click)." If there is no star there, it says
 " No star found right at the click; the marker is where you clicked." Watch for that one.
 
 **How names and magnitudes fill in.** On a solved image, clicking a comp or the check star fills its row in the
@@ -333,16 +333,16 @@ about choosing comps.
 **Use suggested comps (2.4.0).** Under the suggestion lines, the **Use suggested comps** button marks S1–S4 as Comp 1,
 Comp 2 … and the suggested check star (**CK**, below) as the Check, in one press. It only fills **empty** boxes: a
 star you typed or clicked yourself is never replaced, and an S star that is already marked is skipped. The Log and
-the status bar list what it marked (*✔ Suggested comps marked: Comp 1 = …; Check = …*). The button is greyed, with the
+the status line list what it marked (*✔ Suggested comps marked: Comp 1 = …; Check = …*). The button is grayed, with the
 reason when you hover over it, while the comp survey is still reading the night (busy bar), when the survey has no
 comps to suggest, when the rings come from the catalogs only (the survey could not read the night: pick those by hand
 if you want them), on a loaded series that already has its comps, and once everything it would load is marked.
 
 **The suggested check star, CK (2.4.0).** The comp survey also picks the night's best **check star**: a thick ring in
-the Check colour (blue) labeled **CK**, with its own line under the S lines (*CK = …: steady 2.1 mmag on 37 frames,
+the Check color (blue) labeled **CK**, with its own line under the S lines (*CK = …: steady 2.1 mmag on 37 frames,
 0.4 mag fainter than the target, isolated, inside the frame edge all night, below the linear limit with room to
 spare*). It is the steadiest star of the night that is not one of S1–S4, within 1 mag of the target (and within 0.3
-in B−V when both colours are known), with no catalog star inside its sky ring (stars more than 3 mag fainter than it
+in B−V when both colors are known), with no catalog star inside its sky ring (stars more than 3 mag fainter than it
 are ignored: they add under 7 % of its light), at least two sky-ring radii from the target, its brightest raw pixel
 under 75 % of the linear limit on every frame read (when a linear limit is set), inside the frame edge all night, and
 not already a comp or a Watch star, and not left out by the Gaia DR4 constancy check (a star DR4 calls possibly
@@ -357,7 +357,7 @@ In short, a suggested comp is:
 - **not a known or suspected variable** (VSX and SIMBAD) and **constant in Gaia DR4** (stars DR4 shows clearly
   varying are never suggested; those it calls only possibly variable fill in last);
 - **isolated**: no catalog star less than 3 mag fainter close enough for its light to reach the comp's aperture;
-- **near the target in colour** (within 0.3 in B−V; colour counts twice as much as brightness) and **in brightness**
+- **near the target in color** (within 0.3 in B−V; color counts twice as much as brightness) and **in brightness**
   (within 1 mag; for a faint target 0.5 to 2 mag brighter);
 - **linear**: its brightest raw pixel under 90 % of the **linear ADU** on every frame read;
 - **inside the frame all night**: at least 3 × the sky-out radius from every edge on every frame, not only the one
@@ -554,7 +554,7 @@ saturated frames. Set it to your camera's real full-well value if you know it.
 
 **linear ADU** is your camera's linear limit, in raw units (chapter 4). From 2.4.0 it comes from your **SHOBS-FLUX
 camera profile** whenever there is one for these lights' camera, gain, offset and binning (on a color camera, the
-channel you measure), every time the lights are scanned, not only when the camera changes. The small grey word beside
+channel you measure), every time the lights are scanned, not only when the camera changes. The small gray word beside
 the box says where the number came from: **from SHOBS-FLUX**, **set here** (you typed it), or nothing (empty, or set
 before 2.4.0). A number you type wins for those lights until you scan other lights. The Log says when the profile
 changed the box: *Linear ADU 60,931 from the SHOBS-FLUX profile for this camera (measured 2026-11-09); it was
@@ -591,7 +591,7 @@ work out color terms. It makes the run slower; leave it off unless you need colo
 ## Run photometry
 
 1. Check the step strip says **Ready: Run photometry.**
-2. Press **Run photometry**. It is greyed (2.4.0) until the masters are built (Calibrate page), while the aperture
+2. Press **Run photometry**. It is grayed (2.4.0) until the masters are built (Calibrate page), while the aperture
    boxes are not in order (see below), until the Site box has a latitude and longitude (or **Site unknown** is ticked,
    chapter 5), until at least one comp is marked and every comp has a magnitude and its own name, and while a job
    runs; hover over it to see the first thing missing.
@@ -724,7 +724,7 @@ changes the night's points). On a night that shows stacked points it first switc
 that night's stacks (press **Stack** again afterwards); the button's hover note says so. An open
 series with a file is saved automatically; in Transits mode the old fit is cleared (press **Fit transit** to fit again). It needs that night's Lights folder
 on the Input page and its image loaded; otherwise a box explains this and says to use **Run photometry**. Once the
-frames are back, the line and the button go away. The button is greyed while a job runs.
+frames are back, the line and the button go away. The button is grayed while a job runs.
 
 ### Questions it may ask
 
@@ -764,7 +764,7 @@ You will not see most of these on most nights. Each window explains its choices.
 **A marker off its star.** Before the run, SHOBS-P checks that each marker sits on its star's center. If one would be
 measured beside the star (so it would read faint), the log says, for example, "⚠ Check marker at (512.0, 340.5) is
 6.2 px from the center of the star there (…)". From 2.4.0 each such marker is listed in the Findings panel (the
-status bar no longer points at the log for it), and near the frame edge the line says
+status line no longer points at the log for it), and near the frame edge the line says
 how far the marker is from the edge ("…; the marker is 22 px from the top edge"). The run always goes on (SHOBS-P
 never refuses to run for this); if that is not what you meant, clear the marker, zoom in and click the star again.
 
@@ -773,7 +773,7 @@ the star)**, or two markers on the same star. Fix what it says and press **Run p
 
 **The aperture boxes are checked as you type** (2.4.0). **Aperture r**, **sky in** and **sky out** must be numbers
 with r < sky in < sky out. A box that breaks this turns pale red, and **Run photometry** (and **Scan field** in
-Discovery) is greyed; hover over the button to see why, for example *The aperture sizes must be in order: Aperture r
+Discovery) is grayed; hover over the button to see why, for example *The aperture sizes must be in order: Aperture r
 < sky in < sky out (now 9, 8, 15 px).* or *sky out is not a number. Type a number in that box.*
 
 If your **Site** boxes are empty, the log notes that there will be no airmass and no scintillation in the error bars.
@@ -783,7 +783,7 @@ Type your site once on the Input page to fix this for good.
 
 If a series is open in the same mode, SHOBS-P asks whether to add the night to it (chapter 10). Otherwise the night is
 a single night. Either way, nothing is written to disk until you save, unless the open series is saved automatically
-(the status bar then names the file).
+(the status line then names the file).
 
 The run's results are on the Output page: the light curve for Variables (chapter 9), the transit fit for Transits
 (chapter 17), or the scan results for Discovery (chapter 20).
@@ -850,7 +850,7 @@ the box shows the N used.
 
 ### Stack
 
-Press **Stack**. It is greyed (2.4.0) until a per-frame run (or a scan) has points, without masters, and while a job
+Press **Stack**. It is grayed (2.4.0) until a per-frame run (or a scan) has points, without masters, and while a job
 runs; hover over it to see why. It asks first only when it needs to:
 
 - stacks longer than the time cap: *"Stacks of N frames last about …, longer than the time resolution allows (…): they
@@ -905,7 +905,7 @@ After a stack run SHOBS-P goes to the Output page, with **Points: Stacked** sele
 Once a night has been stacked it has two sets of points. The **Points** box, on the Stack row after the **Stack**
 button, chooses which set is the night's:
 
-- **Per frame** and **Stacked** (greyed until there are stacks). Switching is instant. Both are greyed while a job
+- **Per frame** and **Stacked** (grayed until there are stacks). Switching is instant. Both are grayed while a job
   runs (2.4.0): a switch would change the points under it.
 - Under them, **Results use: Per frame** or **Results use: Stacked (20 frames)**. The Output page shows the same text
   at the end of its **View** row, after the **Airmass-corrected night means** box (empty until the night is stacked).

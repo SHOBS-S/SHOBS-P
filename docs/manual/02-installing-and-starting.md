@@ -196,7 +196,7 @@ The first time, SHOBS-P opens:
 
 - in **Variables** mode (navy),
 - on the **Input** page,
-- with the status bar at the bottom saying **Choose the calibration and light folders to begin.**
+- with the status line at the bottom saying **Choose the calibration and light folders to begin.**
 
 The window fills most of the screen. You can resize it or maximize it like any other window.
 
@@ -254,7 +254,7 @@ Before a version is released, a few testers may get a **beta copy**. You can tel
 version at the bottom of the side bar (*Version 2.4.0 BETA - not for submission*).
 
 - **Nothing made with a beta goes to a data repository** (AAVSO WebObs, the AAVSO Exoplanet Database / Exoplanet
-  Watch, a VSX submission, ExoFOP, ExoClock). In a beta the submission saves are greyed: **Save AAVSO report** and
+  Watch, a VSX submission, ExoFOP, ExoClock). In a beta the submission saves are grayed: **Save AAVSO report** and
   **Open AAVSO WebObs…** on the Variables Output page, and **Save AAVSO exoplanet report…**, **Open AAVSO Exoplanet
   Database…**, **Save ExoFOP package…**, **Save for ExoClock…** and **Go to ExoClock…** on the Transit fit page.
   Hovering over one says why. The reports, CSVs, settings files and plots a beta writes say
@@ -267,7 +267,7 @@ version at the bottom of the side bar (*Version 2.4.0 BETA - not for submission*
   icon keeps starting the release. Run one version at a time.
 - **A beta keeps its own files.** Its first start copies the release's settings (site, telescope, folders); after
   that it keeps its own settings, its own log (`.shobs_p_beta.log` in your home folder: send that one with a bug
-  report), its own colour term and its own calibration masters (in `SHOBS-P masters (beta)` folders).
+  report), its own color term and its own calibration masters (in `SHOBS-P masters (beta)` folders).
 - **A beta never changes your series or times files.** It can open a release series, but its changes (a night
   added, comps changed, Save series) go to `NAME_BETA.cvseries` beside it (`NAME_BETA2.cvseries` and so on when that
   name is taken), in a form only a beta opens: a release says it cannot read it, so nothing the beta measured

@@ -74,7 +74,7 @@ A second line appears under the plan only when something is wrong:
 Chapter 7 explains each of them.
 
 Any of Bias, Dark, Dark flats and Flat may be left empty. That step is simply skipped. Press **✕** to empty a row; the
-status bar says, for example, **Dark folder cleared. Calibration will skip it.**
+status line says, for example, **Dark folder cleared. Calibration will skip it.**
 
 **Dark flats.** The **Dark flats** row sits between **Dark** and **Flat** and works like the others (**Browse**,
 **Master file…**, **✕** and a file count). It is optional, like Bias. A hint line under the Frames box says: *"Dark
@@ -130,7 +130,7 @@ With no quality check for the night (or no SHOBS-DATA at all), nothing shows her
 The **Output** row chooses where every Save button writes: reports, light curves, plots and packages.
 
 - **With an Output folder**, each Save writes straight into it, without a dialog. Files already there are never
-  overwritten: a new copy gets `_2`, `_3` and so on. The status bar says **Save buttons now write into …** when you
+  overwritten: a new copy gets `_2`, `_3` and so on. The status line says **Save buttons now write into …** when you
   choose it.
 - **Without one** (from 2.4.0), results go to an **Output** folder beside the Lights folder: for lights in
   `…\13Nov26\Lights` that is `…\13Nov26\Output`, made the first time something is saved (the layout SHOBS-DATA's
@@ -140,7 +140,7 @@ The **Output** row chooses where every Save button writes: reports, light curves
   stop typing, without creating anything. A network folder (`\\server\share`, or a mapped network drive) is not
   checked then (a drive that is offline could keep the window waiting): the row says **checked when you save**. When
   a folder cannot be written to (a read-only folder, a file of that name, a drive that is not there), the
-  row says **cannot be used** instead of **in use**, and each Save opens the save dialog; the status bar says *The
+  row says **cannot be used** instead of **in use**, and each Save opens the save dialog; the status line says *The
   output folder … cannot be used (…): choose where to save.* (no message box: nothing is lost).
 
 ## Name the target
@@ -150,23 +150,23 @@ In Variables and Transits mode, the **Target** box names the star you observed.
 1. Click in **Star ID** and type the star's name, for example `SZ Lyn` or `HD 219134`.
 2. Press **Enter** (or just click somewhere else). SHOBS-P looks the star up in SIMBAD and the AAVSO's VSX.
 3. **RA (hours)** and **Dec (degrees)** fill in, with the same position in hours-minutes-seconds beside them. The
-   status bar shows where they came from and, for a known variable, its VSX period and type, for example
+   status line shows where they came from and, for a known variable, its VSX period and type, for example
    **✔ SZ Lyn from SIMBAD: RA … h, Dec …° …**.
 
 **A star SIMBAD and VSX do not know (2.4.0).** Some catalog names are not in SIMBAD, for example APASS names such as
 `APASS J024812.2+505255`. When SIMBAD and VSX do not know the name (or do not answer), SHOBS-P looks for it in the
 solved image's own catalogs (the labels you see on the Photometry page), and then reads the position written in a
-**J-name** itself (`J024812.2+505255` is RA 02 48 12.2, Dec +50 52 55). The status bar says which: *from the solved
+**J-name** itself (`J024812.2+505255` is RA 02 48 12.2, Dec +50 52 55). The status line says which: *from the solved
 image's catalogs* or *from the position in its name*. You can also type the position itself as the Star ID, for
 example `02 48 12.2 +50 52 55`: RA and Dec fill in from it straight away, without asking SIMBAD or VSX. Two plain
 numbers typed as the Star ID (`42.0508 50.8819`) are read as RA and Dec in **degrees** (the RA box itself is in
-hours); the status bar says so. Typing the position in the **Target** box on the Photometry page and pressing Enter
+hours); the status line says so. Typing the position in the **Target** box on the Photometry page and pressing Enter
 does the same and places the Target marker; a name typed there is looked up as here (SIMBAD and VSX first).
 
 **Typing RA and Dec yourself.** The **RA (hours)** and **Dec (degrees)** boxes take decimal hours and degrees
 (`2.803389`, `+50.88194`) or hours-minutes-seconds and degrees-minutes-seconds (`02 48 12.2` or `02:48:12.2`,
 `+50 52 55` or `50:52:55`; a decimal comma, `2,803389`, is read as a decimal point). A sexagesimal entry becomes the decimal when you leave the box or press Enter, with the
-hours-minutes-seconds shown beside it as usual. Text that is neither is left as typed and the status bar says so
+hours-minutes-seconds shown beside it as usual. Text that is neither is left as typed and the status line says so
 (*⚠ RA '…' is not a time in hours (type 2.80339 or 02 48 12.2).*); Solve and Run photometry name the box the same
 way, never with a Python error.
 
@@ -184,14 +184,14 @@ Things to know:
 - If the name is only spelled a little differently from the AAVSO's version (spaces or capitals), the lookup
   switches the Star ID to AAVSO's spelling by itself (from 2.4.0), and the Log says so in one plain line: **Star ID
   written the way AAVSO spells it: HD 219134 (was hd219134).** Using the AAVSO spelling keeps your reports matching
-  the AAVSO's records. While you are still typing, a grey line under the box says what will happen: **AAVSO spells
+  the AAVSO's records. While you are still typing, a gray line under the box says what will happen: **AAVSO spells
   this "HD 219134": Look up switches to it.**
-- **Look up again** repeats the lookup, for example after the internet was down. It is greyed while the Star ID box
+- **Look up again** repeats the lookup, for example after the internet was down. It is grayed while the Star ID box
   is empty (hover over it: *Type a Star ID or designation first.*).
 - While a job runs (calibration, photometry, a solve), the **Star ID** and **Planet** boxes, their **Look up
-  again** buttons and **Clear target** are greyed (2.4.0): a star change in the middle of a run would not apply to it. They come back when
+  again** buttons and **Clear target** are grayed (2.4.0): a star change in the middle of a run would not apply to it. They come back when
   the job ends.
-- If the lookup fails, the status bar says **Could not look up …** You can type RA and Dec yourself, or leave them
+- If the lookup fails, the status line says **Could not look up …** You can type RA and Dec yourself, or leave them
   empty and let the plate solution fill them in later.
 - RA is in decimal **hours** and Dec in decimal **degrees** (J2000).
 
@@ -262,7 +262,7 @@ duration, depth and shape from the NASA Exoplanet Archive, and also the host sta
 looks the planet up, the busy bar says, for example, **Looking up planet K2-29 b at the NASA Exoplanet Archive…**;
 the boxes stay as they are until the values come. You can also type the host star in **Star ID** and press Enter: the
 busy bar then looks up the star, its planets and the planet in turn, for example **Looking up TrES-3's planets at the
-NASA Exoplanet Archive…**. The planet's **Look up again** is greyed while the Planet box is empty; hovering over it
+NASA Exoplanet Archive…**. The planet's **Look up again** is grayed while the Planet box is empty; hovering over it
 gives the examples above. Chapter 16 covers this box in detail.
 
 If the planet orbits another star than the one on the page and a series is open, SHOBS-P asks whether to start a new
@@ -295,7 +295,7 @@ it is used for these frames, and saved only when you press **Save as my setup** 
 (see "Setup for these frames" below). Before 2.4.0 a focal length, pixel size or mount read from your lights' headers
 was saved as yours without asking.
 
-**Latitude and longitude are needed for Run photometry** (from 2.4.0): without them the button is greyed, and
+**Latitude and longitude are needed for Run photometry** (from 2.4.0): without them the button is grayed, and
 hovering over it says *Fill in the Site box on the Input page (latitude and longitude), or tick Site unknown there*.
 They give the airmass, the scintillation part of the error bars and a transit's BJD times. For someone else's frames
 whose site you do not know, tick **Site unknown** under the Site box: the run then goes ahead without airmass (AAVSO
@@ -303,7 +303,7 @@ rows say AMASS na, the error bars leave out scintillation, and a transit fit can
 
 **Time zone** (in the Site box) is the site's time zone, for example `America/New_York`. Every local time in
 SHOBS-P uses it, labeled like **Local time (UTC−5)**. Type part of a name (`Phoenix`, `Warsaw`) to narrow the list,
-then pick one. A name SHOBS-P does not know is not used: the status bar says so, and this computer's zone is used
+then pick one. A name SHOBS-P does not know is not used: the status line says so, and this computer's zone is used
 until you pick one from the list. A series file keeps its site's time zone; a series saved before version 2.2.21 has
 none, so the box keeps the zone it already shows (the log says so).
 
@@ -320,7 +320,7 @@ It is what:
   frames** box;
 - runs the checks below.
 
-**Scan folders** and **Try it with sample data…** are greyed while a job runs (from 2.4.0), like the other buttons
+**Scan folders** and **Try it with sample data…** are grayed while a job runs (from 2.4.0), like the other buttons
 that start something.
 
 From 2.4.0 the frames' FITS headers (lights, flats, dark flats, and the first bias and dark) are read first, with
@@ -330,7 +330,7 @@ off. Pressing **Scan folders** again on the same, unchanged frames goes straight
 Choosing a folder (Browse, or typing its path) does the same before its own checks (the field check on new lights,
 the calibration plan line), with the busy bar saying for example **Lights folder: reading the frames' headers…**.
 
-When it is done, the status bar says **Folders scanned.** (or what it found).
+When it is done, the status line says **Folders scanned.** (or what it found).
 
 > **Caution:** **Next: Blink** does not scan. If you skip **Scan folders**, the checks below are not made until you
 > calibrate: from 2.3.2, **Build masters and calibrate** runs them first when the Lights folder was not scanned (after
@@ -392,7 +392,7 @@ as your setup unless you press **Save as my setup**.
   photometry run it comes back by itself the next time that telescope's lights from that site are scanned, with a
   focal length, pixel size or time zone you had to type for them.
 - **MicroObservatory frames** get that telescope's setup the same way, without a question (see below). **Save as my
-  setup** is greyed for them: it is MicroObservatory's telescope, not yours.
+  setup** is grayed for them: it is MicroObservatory's telescope, not yours.
 - **A site you typed for these frames only** (next paragraph) shows here too, with the same two buttons.
 - **A header's site that is wrong.** If the header's site is in use and you type another latitude or longitude over
   it (some programs write the longitude west-positive: 110.88 where SHOBS-P needs -110.88), your typed site is used
@@ -447,9 +447,9 @@ that Lights folder when its header has no site; your own setup comes back the ne
 lights, or when you press **Use my own setup** in the **Setup for these frames** box. Small changes at your own site
 (a corrected elevation, a fourth decimal) are saved without a question.
 
-**Monochrome camera.** If there is no Bayer keyword and the raw flats show no color mask, the status bar says
+**Monochrome camera.** If there is no Bayer keyword and the raw flats show no color mask, the status line says
 **Monochrome camera found (no color mask in the flat): Bayer pattern MONO.** Without flats, SHOBS-P tests the lights'
-sky background instead (it needs bias or dark frames, or a bright sky); then the status bar says **Monochrome camera
+sky background instead (it needs bias or dark frames, or a bright sky); then the status line says **Monochrome camera
 found (no color mask in the lights' sky background): Bayer pattern MONO.** If neither can tell, SHOBS-P asks once
 for these lights: **Color or monochrome camera?** If your camera really is a color camera, choose the pattern on the
 Calibrate page. The other way round, a color mask seen while the **Bayer pattern** says **MONO**, is a ⚠ line in the
@@ -457,7 +457,7 @@ log at the scan, and from 2.4.0 **Build masters and calibrate** stops on it and 
 (chapter 7).
 
 **Color images, already debayered.** If the lights have three color channels, SHOBS-P asks which channel to measure:
-**Green (TG)**, **Red (TR)**, **Blue (TB)** or **Luminance (CV)**. It asks once per lights folder; the status bar then
+**Green (TG)**, **Red (TR)**, **Blue (TB)** or **Luminance (CV)**. It asks once per lights folder; the status line then
 says, for example, **40 lights: color images, green (TG) channel measured.** These lights are not debayered or
 calibrated again (chapter 4).
 
@@ -490,11 +490,11 @@ Their site and optics are never saved as yours. Their time zone is set to
 **Binning.** SHOBS-P never takes **Binning** from the header: it is SHOBS-P's own setting. When your camera itself
 binned the color frames, the log notes it after calibration (chapter 7). Changing **Binning** after calibrating means
 calibrating again; the masters must match. From 2.4.0 a **Binning** change says so at once, with a plain line on the
-status bar, for example *Binning changed from 1 to 2: the masters were built at bin 1. Calibrate again to rebuild
+status line, for example *Binning changed from 1 to 2: the masters were built at bin 1. Calibrate again to rebuild
 them at bin 2, or set Binning back to 1.* The masters are kept, marked with the bin they were built at: while
-**Binning** says another bin, **Run photometry**, **Scan field** and **Stack** are greyed (hover: *The masters were
+**Binning** says another bin, **Run photometry**, **Scan field** and **Stack** are grayed (hover: *The masters were
 built at bin 1: Calibrate again (or set Binning back to 1).*), and they are live again as soon as you set **Binning**
-back. **Binning** itself is greyed while a job runs.
+back. **Binning** itself is grayed while a job runs.
 
 ## The series line
 
@@ -505,7 +505,7 @@ The line under the page title says which series the night will join:
 
 **Load series…** opens a series file you saved before. **Close series** puts the open series aside (the file on disk is
 not changed; you are offered a save first if it has unsaved changes). Chapter 10 covers series in full. **Close series**
-is greyed when no series is open, and **New reduction**, **Load series…** and **Close series** are all greyed while a
+is grayed when no series is open, and **New reduction**, **Load series…** and **Close series** are all grayed while a
 job runs (2.4.0; hover over one to see why).
 
 Closing the SHOBS-P window asks the same way, but only when a series file has unsaved changes or a series of two or

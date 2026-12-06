@@ -22,7 +22,7 @@ MAN = ROOT / "docs" / "manual"
 # 2.3.2: the version comes from the app (it was typed here and went stale)
 VERSION = re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', (ROOT / "clearv_app.py").read_text(encoding="utf-8"),
                     re.M).group(1)
-EDITION = "Edition for version %s" % VERSION
+EDITION = "%s edition" % VERSION   # Fable review X-22: the edition form all four SHOBS manuals use ("2.4.0 edition")
 TITLE = "SHOBS-P User's Manual"
 
 CSS = """

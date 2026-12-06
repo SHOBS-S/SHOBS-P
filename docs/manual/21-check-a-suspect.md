@@ -103,7 +103,7 @@ The small map on the left shows where each star sits on the frame: the star in b
 companions orange.
 
 **Save to suspects file** keeps the result with the star in the night's suspects file. It works for a suspect only:
-for another star it is grey (hover to see why); press **Add as suspect** first. It is grey too when there is no
+for another star it is gray (hover to see why); press **Add as suspect** first. It is gray too when there is no
 period to keep, and when a newer field scan has replaced the one the window was opened from (open Check neighbors
 again from the new scan).
 
@@ -147,22 +147,22 @@ Outside data is a report. It changes nothing in SHOBS-P and nothing is stored: r
 The star needs a sky position (the field must be solved). The period is the scan's **Best period**; when the scan
 lists none for the star, SHOBS-P uses the best period of its light curve that night, as Check neighbors does, and
 says so in the log. When that light curve only drifts (no period), the box says *No period of ours to compare* and
-lists what each survey finds, with no verdict. Both **Checks** buttons are grey until a star is selected, and
-**Outside data…** is grey on a scan with no sky positions at all; hover over a grey button to see why.
+lists what each survey finds, with no verdict. Both **Checks** buttons are gray until a star is selected, and
+**Outside data…** is gray on a scan with no sky positions at all; hover over a gray button to see why.
 
 ## Put a suspect on the watch list
 
 Watch stars are measured on every later run, with their own light curves. There are three ways to add one:
 
 - On the **Output – Field scan** page, click the suspect's row (or its point on the scatter plot) and press **Watch
-  selected star**. The status bar says *"Watching …"*.
+  selected star**. The status line says *"Watching …"*.
 - In **Known variables measured…**, select a known variable and press **Watch selected**. This works even for one the
   scan could not measure (it is watched by its sky position).
 - On the Photometry page, with **● Watch it** chosen, click the star in the image.
 
 A watch star is remembered by its catalog name and sky position when the field is solved. A star that is not a
 labeled catalog star, clicked on an image that is not solved yet, gets its sky position when that image is solved
-(2.4.0): the status bar says *"… It is not a labeled catalog star: its position is stored once the frame is solved."*,
+(2.4.0): the status line says *"… It is not a labeled catalog star: its position is stored once the frame is solved."*,
 and after the solve the log says *"…: position stored (RA …, Dec …), so it is found by itself on later nights."* No
 second click is needed on later nights. (A solve of only two catalog stars, which may be discarded, stores nothing.)
 

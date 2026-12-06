@@ -7,13 +7,13 @@ frames, the results you save, series files, and a few small files in your user f
 
 The Input page's **Output** folder decides where results go:
 
-- **With an Output folder**, every Save button writes there without asking. The status bar says what was saved
+- **With an Output folder**, every Save button writes there without asking. The status line says what was saved
   where, for example *"Saved AAVSO_HD_219134_TG_05-OCT-2026_SHOBS-P.txt to Results."*
-- **Without one**, each Save opens a dialog with a suggested name, and the status bar then says where the file went
+- **Without one**, each Save opens a dialog with a suggested name, and the status line then says where the file went
   (*"Saved … to …"*; from 2.4.0 there is no message to click away, and the Log has the full path). The
   dialog opens in the folder you last saved a result to in this session, with the next free name (and number) filled
   in. A name typed with a number after its extension (`…_SHOBS-P.txt.2`) is tidied to `…_SHOBS-P_2.txt`; if that name
-  is taken, the next free one is used and the status bar says so.
+  is taken, the next free one is used and the status line says so.
 - **Nothing is overwritten.** If a file of that name exists, the new one gets `_2`, `_3` and so on. One exception
   (from 2.3.2): a transit fit's corner plot saved again for the same fit, this session, replaces that fit's own
   corner plot instead of adding a copy.
@@ -142,7 +142,7 @@ and is read as DR3, the release it was made with (chapter 8, *Which Gaia release
 - **Save series** always asks where to save it, suggesting `<star>.cvseries`.
 - After that, many actions save it again by themselves: adding or removing a night, night notes, **Use comps…**,
   **Trim** and **Clear trim**, planet-transit flags, catalog magnitudes typed in **Use comps…**, and report bookkeeping (saved reports and the
-  nights marked sent). The status bar says so (*"Auto-saved to …"*). From 2.4.0 a series last saved by an older
+  nights marked sent). The status line says so (*"Auto-saved to …"*). From 2.4.0 a series last saved by an older
   SHOBS-P is not saved automatically; only **Save series** writes it (chapter 10).
 - **The backup copy.** The first time SHOBS-P writes to a series file in a session, it keeps the previous version as
   `<name>_prev.cvseries`. Later writes in that session leave the `_prev` file alone, so it always holds the series
@@ -203,7 +203,7 @@ on hidden items (on a Mac, Cmd+Shift+period in Finder).
 | `.shobs_p_cache\catalogs\` | Star catalogs fetched for your fields, kept for 30 days so solving the same field again is faster. |
 | `.shobs_p_cache\stacks\` | The stacks of the last **Stack** run (chapter 8): one 32-bit FITS file per stack, `stack_0001.fits` and on. Only the newest set is kept, because each stack is a full frame. Your Lights folder is never written to. |
 | `.shobs_p_cache\lookups\` | The last good answer from each online lookup: `simbad.json` and `vsx.json` (Star ID lookups), `vsx_cone.json` (the variable-star check), `vsp.json` (AAVSO charts and sequences), `nea.json` (planet lookups), and more from other services. Used only when the service does not answer; a live answer always replaces it. Only public catalog values are kept, never your site, observer code or data. **Clear cached catalogs** (Credits page) empties this folder and `catalogs`. |
-| `.shobs\onsky\` | One small JSON file per finished reduction, `<night>__<target>__<run id>.json`, for the SHOBS-FLUX app: the setup, the aperture and each frame's star fluxes, sky, seeing and airmass. Your site is never written to it. Since 2.3.0 it is format version 2: each star in each frame also has `e_per_unit` (electrons per SHOBS-P image unit, with the gain, binning, superpixel and flat included), and the measurement part has `e_per_unit_median`, `e_per_unit_source`, `e_per_unit_note`, `flat_applied` and `camera_bin_mode`. With no gain known, or on pre-calibrated frames, `e_per_unit` is empty (null) and the note says why. From 2.4.0, when `e_per_unit_source` is `sky`, `e_per_unit_note` says whether the gain was measured from the night's sky or is the one-frame lower limit. Nothing on screen changes. |
+| `.shobs\onsky\` (in the SHOBS data folder) | One small JSON file per finished reduction, `<night>__<target>__<run id>.json`, for the SHOBS-FLUX app: the setup, the aperture and each frame's star fluxes, sky, seeing and airmass. Your site is never written to it. Since 2.3.0 it is format version 2: each star in each frame also has `e_per_unit` (electrons per SHOBS-P image unit, with the gain, binning, superpixel and flat included), and the measurement part has `e_per_unit_median`, `e_per_unit_source`, `e_per_unit_note`, `flat_applied` and `camera_bin_mode`. With no gain known, or on pre-calibrated frames, `e_per_unit` is empty (null) and the note says why. From 2.4.0, when `e_per_unit_source` is `sky`, `e_per_unit_note` says whether the gain was measured from the night's sky or is the one-frame lower limit; `e_per_unit_source` `FLUX` means the gain came from the SHOBS-FLUX camera profile (no EGAIN, and the night's sky could not measure it). Nothing on screen changes. |
 | `.shobs\shobs_p_sky_gain.json` | From 2.4.0: the camera gain each night's sky measured, per camera (camera name, gain setting, offset, binning), the newest 12 nights each. A later night with no EGAIN that cannot measure the gain uses the median of them ("The gain behind the error bars", chapter 8). Delete it and the next measured night starts it again. |
 | `.shiloh_photometry_exports.json` | Named setups from the **Export…** window. |
 | `.shiloh_photometry_colorcal.json` | The color term saved from a field color calibration, reused on later nights. |

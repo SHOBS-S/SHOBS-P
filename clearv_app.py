@@ -161,7 +161,7 @@ def citation_text(version: str = None) -> str:
             f"version {version or APP_VERSION}, Zenodo, doi:{CITATION_DOI}")
     if ASCL_ID.strip():
         text += f", ascl:{ASCL_ID.strip()}"
-    return text
+    return text + " (all versions)"   # Fable review X-19: the form SHOBS-SCHED, FLUX and DATA use (concept DOI)
 # Marker colors on the image, shared by the pick buttons so each button matches its marker.
 PICK_COLORS = {"target": "#ff7f0e", "comp": "#2ca02c", "comp2": "#2ca02c", "check": "#1f77b4", "watch": "#17becf"}
 # 2.2.5: up to ten comparison stars. "comp" is C1 and "comp2" C2 (the names older series files use); C3-C10 follow.
@@ -438,6 +438,8 @@ SETTINGS_NOT_WRITTEN = ("⚠ The report {name} was saved, but its settings file 
                         "written:\n\n{exc}\n\nThe report itself is complete. The settings file only records how the "
                         "night was reduced; check that the folder is writable and has room.")
 BUSY_GREEN = "#4caf50"   # 2.2.20 (item 3): the busy bar on the dark status strip
+ACTION_GREEN = "#2e7d32"         # Fable review X-17: the final-action (Accent) button, as SHOBS-DATA's Green.TButton
+ACTION_GREEN_HOVER = "#256628"
 FINDINGS_AMBER = "#ffb74d"   # 2.4.0 (#102): the Findings link on the dark status strip
 
 
@@ -1692,6 +1694,34 @@ def camera_words(sig: dict | None) -> str:
     return ", ".join(parts)
 
 
+def flux_camera_profile(cam_id: str):
+    """Fable review X-10: the SHOBS-FLUX camera profile for cam_id as (profile or None, why): why is "" when found,
+    "none" when there is no such file, "newer" when a newer SHOBS-FLUX wrote it (the file is fine: update SHOBS-P),
+    "damaged" when it cannot be read. shobs_profile.find_camera_profile gives None for all three, so a newer or damaged
+    profile read as "no profile" before."""
+    import shobs_profile as sp
+    if not cam_id:
+        return None, "none"
+    try:
+        path = sp.profile_path("cameras", cam_id, make=False)
+    except Exception:
+        return None, "none"
+    if not os.path.exists(path):
+        return None, "none"
+    try:
+        return sp.load(path), ""
+    except sp.NewerFormatError:
+        return None, "newer"
+    except Exception:
+        return None, "damaged"
+
+
+FLUX_PROFILE_STATE = {"newer": "was written by a newer SHOBS-FLUX (the file is fine: update SHOBS-P to read it)",
+                      "damaged": "could not be read (damaged: open it in SHOBS-FLUX)"}
+FLUX_PROFILE_WHY = {k: "the SHOBS-FLUX profile for this camera " + v for k, v in FLUX_PROFILE_STATE.items()}
+FLUX_PROFILE_WHY["none"] = "no SHOBS-FLUX profile for this camera"
+
+
 def camera_key(sig: dict) -> str:
     """2.4.0 (#111): one text key per camera and readout, for the limits remembered per camera."""
     return (f"{str(sig.get('instrume') or '').lower()}|{sig.get('nx')}x{sig.get('ny')}|bin{sig.get('xbin') or 1}"
@@ -2771,13 +2801,17 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         style.map("Step.TButton", **button_state_map("#1f4464", "#2a5a80", "#ffffff",
                                                      disabled_bg=mix_color("#1f4464", "#16324a", 0.5),
                                                      disabled_fg="#7f93a3"))
-        style.configure("Accent.TButton", padding=(12, 6), background="#c47a2c", foreground="#ffffff")
+        # Fable review X-17 (John 6 Dec): the final-action button is the house green, as in SHOBS-SCHED, FLUX and DATA
+        # (was orange); the same green and greyed look as SHOBS-DATA's Green.TButton
+        style.configure("Accent.TButton", padding=(12, 6), background=ACTION_GREEN, foreground="#ffffff",
+                        bordercolor=ACTION_GREEN_HOVER)
         style.configure("Compact.TButton", padding=(6, 0))   # 2.3.2 (item 10): Hide/Show tips, a thin status row
         # 7b regression (John 21 Nov): a disabled orange button must look disabled (it looked live), and every
         # button shows the press itself: darker and pushed in while the mouse is down, so the user sees the click
         # landed before the job starts. Order matters: disabled wins over pressed, pressed over hover.
-        style.map("Accent.TButton", **button_state_map("#c47a2c", "#a86622", "#ffffff", disabled_bg="#d9cbbd",
-                                                       disabled_fg="#6e5e4e", disabled_border="#bfae9c"))
+        style.map("Accent.TButton", **button_state_map(ACTION_GREEN, ACTION_GREEN_HOVER, "#ffffff",
+                                                       disabled_bg="#b9c9ba", disabled_fg="#eef3ee",
+                                                       disabled_border="#a7b8a8"))
         # plain buttons sit on the page color (#e7eef2)
         for name in ("TButton", "Compact.TButton"):
             style.map(name, **button_state_map("#e7eef2", "#f0f4f6", "#1c2b33", disabled_bg="#d5dce0",
@@ -3015,7 +3049,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         ttk.Button(nav, text="Clear cached catalogs", command=self.clear_cached_catalogs).pack(side=LEFT, padx=(8, 0))
         # 2.3.3 (#57): the new-version check, on by default, saved at once
         self.check_updates_var = BooleanVar(value=bool(self.settings.get("check_updates", True)))
-        ttk.Checkbutton(nav, text="Check for new versions at start", variable=self.check_updates_var,
+        # Fable review X-17: the wording of SHOBS-FLUX and SHOBS-DATA
+        ttk.Checkbutton(nav, text="Check for new versions at start (asks GitHub once a day; never downloads anything)",
+                        variable=self.check_updates_var,
                         command=self._set_check_updates).pack(side=LEFT, padx=(16, 0))
         ttk.Button(nav, text="Back", command=lambda: self.show_step(self._before_credits)).pack(side=RIGHT)
         box = Text(card, wrap="word", font=(core.UI_FONT, 10), bg="#ffffff", fg="#1c2b33", relief="flat", padx=8, pady=8)
@@ -3648,7 +3684,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def _after_frame_headers(self, then, key: str):
         """2.4.0 (calfix check 5): a chosen box's checks run once the headers they read are in core's header cache,
         read on a worker with the busy bar ("Lights folder: reading the frames' headers… 20 of 41"). No run lock: no
-        button greys under a click, and a newer pick of the same box replaces this one (its checks are then not run).
+        button grays under a click, and a newer pick of the same box replaces this one (its checks are then not run).
         While a step runs the checks wait for it (as the typed-path timer does), as before they never ran inside one."""
         index = self.PICK_BOX[key]
         folders = self._header_folders()
@@ -4276,16 +4312,18 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         import shobs_profile as sp
         try:
             cam_id = sp.setup_key(header).get("camera_id")
-            prof = sp.find_camera_profile(cam_id) if cam_id else None
+            prof, why_prof = flux_camera_profile(cam_id)   # Fable review X-10: newer / damaged said, not "not found"
             lin, rec = sp.camera_value(prof, "linear_limit_adu", self._flux_channel())
         except Exception:
-            prof, lin, rec = None, None, None
+            prof, lin, rec, why_prof = None, None, None, "none"
         folder = self.light_dir.get().strip()
         if lin is None or not (isinstance(lin, (int, float)) and math.isfinite(lin) and lin > 0):
             if self.settings.get("linear_limit_source") == "flux":
                 now = self._box_number(self.linear_limit)
                 self._set_linear_box(self.linear_limit.get(), "user")
-                line = (("The SHOBS-FLUX profile the linear ADU came from is not found for these lights' camera now; "
+                line = ((FLUX_PROFILE_WHY[why_prof][0].upper() + FLUX_PROFILE_WHY[why_prof][1:] + "; "
+                         if why_prof in ("newer", "damaged") else
+                         "The SHOBS-FLUX profile the linear ADU came from is not found for these lights' camera now; "
                          if not prof else "The SHOBS-FLUX profile for these lights' camera has no linear limit; ")
                         + "the box keeps " + (f"{now:,.0f}" if now else "its value") + " (now marked set here).")
                 self.log(line, keep_status=True)
@@ -7769,11 +7807,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         source = ""
         try:
             cam_id = sp.setup_key(header).get("camera_id")
-            prof = sp.find_camera_profile(cam_id) if cam_id else None
+            prof, why_prof = flux_camera_profile(cam_id)   # Fable review X-10
             sat = sp.camera_value(prof, "saturation_adu")[0]
             lin = sp.camera_value(prof, "linear_limit_adu", self._flux_channel())[0]   # step 5 (#58): per channel
         except Exception:
             sat = lin = None
+            why_prof = "none"
+        no_prof = FLUX_PROFILE_WHY.get(why_prof) or FLUX_PROFILE_WHY["none"]   # Fable review X-10
         if sat or lin:
             source = "from the SHOBS-FLUX profile for this camera"
         else:
@@ -7785,10 +7825,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if not source:
             bits = sig.get("bits")
             if bits and bits < 16:
-                sat, source = 2 ** bits - 1, f"the camera's {bits}-bit maximum; no SHOBS-FLUX profile for this camera"
+                sat, source = 2 ** bits - 1, f"the camera's {bits}-bit maximum; {no_prof}"
             else:
-                sat, source = SAT_DEFAULT_16BIT, ("SHOBS-P's value for a 16-bit file; no SHOBS-FLUX profile for this "
-                                                  "camera")
+                sat, source = SAT_DEFAULT_16BIT, f"SHOBS-P's value for a 16-bit file; {no_prof}"
             lin = None
 
         def words(v):
@@ -8281,7 +8320,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         widget of this window. Focus that went to another program or a native dialog (focus_get() None) is waited
         on: when it comes back to the box itself the user is still typing and nothing is looked up; when it comes back
         anywhere else the lookup runs then. Review M1: a job started before the check (a quick click on a job button,
-        the box then greyed by the busy lock) runs the lookup first (_start_job calls _flush_pending_lookup)."""
+        the box then grayed by the busy lock) runs the lookup first (_start_job calls _flush_pending_lookup)."""
         pend = self.__dict__.setdefault("_pending_lookups", {})
         pend[id(entry)] = then
 
@@ -9779,7 +9818,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._update_setup_strip()
 
     def _setup_save_why(self) -> str:
-        """Why Save as my setup is greyed ("" when it can work)."""
+        """Why Save as my setup is grayed ("" when it can work)."""
         st = self._frames_setup or {}
         if st.get("kind") == "mobs":
             return "This is MicroObservatory's telescope, not yours: its setup is used for these frames only."
@@ -11860,14 +11899,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 mix = {"identical": None}
             if mix.get("identical"):
                 self.log(f"⚠ The camera binned these frames (XBINNING={camera_bin}) by mixing the red, green and "
-                         f"blue pixels: the colour channels are identical (star colours agree to "
-                         f"{mix['spread']:.3f} mag over {mix['n']} stars). Colours (B-V, V-R) cannot be measured "
+                         f"blue pixels: the color channels are identical (star colors agree to "
+                         f"{mix['spread']:.3f} mag over {mix['n']} stars). Colors (B-V, V-R) cannot be measured "
                          "from them, and the green channel is not V. Capture unbinned and set Binning here "
                          "instead; for these frames use them as unfiltered (CV) data.")
             elif mix.get("identical") is None:
                 self.log(f"The camera binned these frames (XBINNING={camera_bin}), and there are too few bright "
-                         "stars to tell whether the colour channels were mixed. If B-V sits exactly on the comps' "
-                         "colour, capture unbinned and set Binning here instead.", keep_status=True)
+                         "stars to tell whether the color channels were mixed. If B-V sits exactly on the comps' "
+                         "color, capture unbinned and set Binning here instead.", keep_status=True)
         self._check_lights_pointing(header or {})
         self._read_mono_filter(header or {})
         self._check_target_field(header or {})
@@ -13299,7 +13338,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     APERTURE_BOXES = (("radius", "Aperture r"), ("sky_in", "sky in"), ("sky_out", "sky out"))
 
     def _aperture_problems(self) -> tuple[str, set]:
-        """x070: (the reason, the boxes to colour red) for the Aperture r / sky in / sky out boxes; ("", set()) when
+        """x070: (the reason, the boxes to color red) for the Aperture r / sky in / sky out boxes; ("", set()) when
         they are numbers with 0 < r < sky in < sky out."""
         values = {}
         for attr, label in self.APERTURE_BOXES:
@@ -13323,7 +13362,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         return "", set()
 
     def _mark_aperture_boxes(self):
-        """x070: a wrong aperture box turns red as it is typed (Run photometry and Scan field grey with the reason)."""
+        """x070: a wrong aperture box turns red as it is typed (Run photometry and Scan field gray with the reason)."""
         bad = self._aperture_problems()[1]
         for label, entry in (getattr(self, "_aperture_entries", None) or {}).items():
             try:
@@ -13339,7 +13378,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def _bin_mismatch_why(self) -> str:
         """2.4.0 fit-in F2 review (S5, x064 / m349): the masters stay, marked with the bin they were built at; while
-        the Binning box says another bin, Run photometry, Scan field and Stack are greyed with these words (live
+        the Binning box says another bin, Run photometry, Scan field and Stack are grayed with these words (live
         again when Binning is set back)."""
         old = getattr(self, "masters_binning", None)
         if self.masters is None or not old:
@@ -13640,7 +13679,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def _run_star_notes(self, night_points, target, comps, check, target_off, lights, radius, donut,
                         linear_limit=None, ref_label="") -> list:
         """2.2.19: log lines after a run (worker thread: no Tk here, plain values only).
-        #9: frames that missed the target (which, how many, the reference). #30: each star's centring against its light
+        #9: frames that missed the target (which, how many, the reference). #30: each star's centering against its light
         centroid (rms), with a caution over 0.5 px. #24: comp and check apertures that jump together at the meridian
         flip while the target's does not. #16: frames over the linear limit per star."""
         lines = []
@@ -15878,11 +15917,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if moved:
             self.log(f"Binning changed: {moved} marker{'s' if moved != 1 else ''} moved to the same star"
                      f"{'s' if moved != 1 else ''} on the new image (x{sx:g})"
-                     + (" and re-centred." if img is not None and not lost else "."), keep_status=True)
+                     + (" and re-centered." if img is not None and not lost else "."), keep_status=True)
         if lost:
             self.log("No star was found under " + ", ".join(lost) + " on the new image: "
                      + ("its marker is" if len(lost) == 1 else "their markers are")
-                     + " where the old one would be. Run photometry re-centres a marker that is a little off, and "
+                     + " where the old one would be. Run photometry re-centers a marker that is a little off, and "
                      "asks first when it is far off.", keep_status=True)
 
     def on_image_click(self, event):
@@ -16285,7 +16324,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         a slot that already has a marker. Before, Enter only changed the label: the marker and the magnitude stayed
         the old star's. Now, when the name is a star this image knows (the series' star record by its stored
         position, else tonight's catalogs by name, else a J-designation's own coordinates), the slot is placed
-        on THAT star as a fresh name is, so its magnitude (and colours) come from the star record, and the Log
+        on THAT star as a fresh name is, so its magnitude (and colors) come from the star record, and the Log
         shows the old and the new magnitude. When the star cannot be placed here, the marker goes back and
         nothing changes. False: the name is not a star this image knows (the caller only renames)."""
         if not self.chart_solution or self.preview is None or not self.preview_is_debayered:
@@ -16517,7 +16556,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 f"({geo['px']:.0f}, {geo['py']:.0f}), {geo['beyond']:.0f} px beyond the {geo['side']} edge")
 
     def _sky_start(self, ra: float, dec: float, reach: float = 5.0):
-        """2.4.0 step 4 (#72): where to start centring a star placed from a sky position: (xy or None, geometry).
+        """2.4.0 step 4 (#72): where to start centering a star placed from a sky position: (xy or None, geometry).
         As before: the labeled catalog star within reach arcsec (its matched position), else the projected position
         (centered once by _project_to_frame when it is clear of the edge). New: a position near or at the edge is
         still a start point (it was "not on this frame" before); None only when it is really off the frame."""
@@ -16619,7 +16658,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         return m if math.isfinite(m) else None
 
     def _leads_here(self, cxy, xy, tight: float) -> bool:
-        """2.4.0 step 4 (#77): True when the image has no star of its own at the catalog position cxy: centring from
+        """2.4.0 step 4 (#77): True when the image has no star of its own at the catalog position cxy: centering from
         there ends on the star at xy (so that catalog star can be the star at xy, drawn a little off)."""
         try:
             radius = float(self.radius.get())
@@ -17064,7 +17103,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         2.4.0 step 4 (#72, John's decisions): the star is placed from its STORED sky position (comp_coords) projected
         through tonight's solution, then centered like a click (_center_placed, with the wider search of #71). A name
         match in tonight's catalogs is only the fallback for a star with no stored position (then a J-designation's
-        own coordinates). The slot keeps its name, magnitude and colours as loaded: a catalog name of the same star
+        own coordinates). The slot keeps its name, magnitude and colors as loaded: a catalog name of the same star
         (within star_record.SAME_STAR_ARCSEC) is an alias, logged and kept in self._tonight_aliases. A star is
         "not on this frame" only when its position really is off it (beyond the edge by more than the aperture):
         its name and magnitude stay in the slot, no marker, so it is not measured tonight and never silently dropped
@@ -17256,7 +17295,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._slot_notes[role] = (name, text, True)
 
     def _set_slot(self, role: str, xy, text: str, vet: bool = True, rd=None):
-        """rd (2.4.0 step 4): the sky position the marker was placed from, when it was (so the wider centring knows
+        """rd (2.4.0 step 4): the sky position the marker was placed from, when it was (so the wider centering knows
         which catalog star is meant)."""
         start = (float(xy[0]), float(xy[1]))
         # 2.2.18 (item 5): a catalog position is centered on its star like a click; 2.4.0 step 4 (#71): by a wider
@@ -17346,8 +17385,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def _light_seen_at(self, p, centre):
         """2.3.4 (review): True when the image holds light of its own at p (another star, even a peakless shoulder),
-        False when p only sees the wing of the star centred at centre, None when it cannot be told (edge, no image).
-        The 3x3-smoothed light at p against the same wing at p turned 90, 180 and 270 degrees about centre (the
+        False when p only sees the wing of the star centered at center, None when it cannot be told (edge, no image).
+        The 3x3-smoothed light at p against the same wing at p turned 90, 180 and 270 degrees about center (the
         lowest of the three: a third star on one of them must not hide the wing); more than 5 sigma above is light."""
         img = self.preview
         if img is None:
@@ -17386,8 +17425,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def _faint_catalog_pick_ok(self, here, there_star, centre) -> bool:
         """2.3.4: the 2.2.18 rule (a comp/check click on a catalog star beside a brighter neighbor keeps the click)
-        applies to a star that is there on the image. here = (x, y, star) of the catalog star at the click; centre =
-        where the centring went (onto there_star when that is a catalog star). Review: decided from the image's light,
+        applies to a star that is there on the image. here = (x, y, star) of the catalog star at the click; center =
+        where the centering went (onto there_star when that is a catalog star). Review: decided from the image's light,
         with the catalog as the gate: a star with light of its own is kept however faint; one with none is refused
         when it is FAINT_PICK_DMAG or more fainter than there_star or there_star is not a catalog star. When the light
         cannot be told, the magnitudes decide (unknown: kept, as before)."""
@@ -17709,7 +17748,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         return plan
 
     def _use_suggested_why(self) -> str:
-        """2.4.0 step 9a (#120): "" when Use suggested comps can load something, else why it is greyed."""
+        """2.4.0 step 9a (#120): "" when Use suggested comps can load something, else why it is grayed."""
         if self.mode_key == "discovery":
             return "Discovery has no comps: the scan uses every star in the field."
         try:
@@ -17746,7 +17785,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def use_suggested_comps(self):
         """2.4.0 step 9a (#120, John 1 Dec 22:06): mark the comp survey's S1-S4 as Comp 1-4 and its CK star as the
         Check, in one press. Empty boxes only: a box the user filled is never replaced; the catalog fallback is never
-        loaded (the button is greyed then)."""
+        loaded (the button is grayed then)."""
         if self._use_suggested_why():
             return
         plan = self._use_suggested_plan()
@@ -20362,7 +20401,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if back_used:
                 n_ok = len(picks) - len(back_used)
                 # Fable 6d S3: say what the count is (comps passing every test), not only the own-step gate
-                tests_ = (f"(frame edge, linear limit, colour, own flip step within ±{cs.OWN_STEP_MAX * 1000:.0f} "
+                tests_ = (f"(frame edge, linear limit, color, own flip step within ±{cs.OWN_STEP_MAX * 1000:.0f} "
                           "ppt)")
                 lead = (f"no comp candidate passes every test {tests_}" if n_ok == 0 else
                         f"only {n_ok} comp candidate{'s' if n_ok != 1 else ''} pass{'es' if n_ok == 1 else ''} "
@@ -20502,7 +20541,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def _best_check_star(self, survey, cands, comps, inside, star_of, where, t_inst, t_bv, lin, r, sky_out):
         """2.4.0 step 9a (#120, John 1 Dec 22:06): the comp survey's best check star (CK ring): the steadiest
-        star of the night that is not a comp, close to the target in brightness (and colour when both are known),
+        star of the night that is not a comp, close to the target in brightness (and color when both are known),
         isolated (no catalog star within the sky ring that could add light), unsaturated with headroom (raw peak
         under CHECK_HEADROOM of the linear limit on every frame read), and inside the safe edge all night. The
         Gaia DR4 constancy gate (step 9c) leaves out its "out" stars (never candidates) and puts its "fill" stars
@@ -20567,7 +20606,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         limited = lin is not None and not getattr(self, "precalibrated", False)   # Fable 9a nit: said only when checked
         if not best:
             return None, ("No check star suggested: no other star tonight is steady, near the target in brightness"
-                          + (" and colour" if t_bv is not None else "") + ", isolated and inside the frame edge all "
+                          + (" and color" if t_bv is not None else "") + ", isolated and inside the frame edge all "
                           "night" + (" and below the linear limit with room to spare" if limited else "")
                           + ". Pick one by hand, or leave Check empty.")
         best.sort()
@@ -21129,8 +21168,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         differences per frame (rows: the survey's frames, columns: the suggestion candidates; NaN where not
         surveyed), rows before, rows after, the step plan). Step 6c (John 20 Nov): the step is fitted the way the
         transit fit finds it: every frame read away from ingress and egress (by 10 min plus 3 sigma of Tc), in
-        transit too, fitted with level + step + a free depth (comp_survey.free_depth_step), on stars centred as the
-        run centres them. Step 6a measured it on the ~15 frames nearest the flip and step 6b on the baseline only
+        transit too, fitted with level + step + a free depth (comp_survey.free_depth_step), on stars centered as the
+        run centers them. Step 6a measured it on the ~15 frames nearest the flip and step 6b on the baseline only
         (WASP-49 b 19 Nov: +0.1 mmag and +1.1 ppt where the fit found +6.4 ppt). Not judged (None): outside
         Transits (a variable target's own change would read as a step), without a usable ephemeris and shape,
         without frame times, or with fewer than 3 usable frames read on a side."""
@@ -21230,8 +21269,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def _survey_final_picks(self, picks, survey, choose, cands, inside, seq_names, t_bv, min_size=2, extra=()):
         """2.4.0 step 5 (#76): with the survey: a loaded series' comps come first when they pass tonight (and the
         ones that do not are said), and on a flip night the set whose measured flip step for the target is nearest
-        zero is chosen from the 8 best-ranked survivors of the same colour tier as the picks (Fable 8; step 5 fix).
-        Returns (picks, the target's flip step with the set or NaN, series comps kept, names from the 0.6 colour
+        zero is chosen from the 8 best-ranked survivors of the same color tier as the picks (Fable 8; step 5 fix).
+        Returns (picks, the target's flip step with the set or NaN, series comps kept, names from the 0.6 color
         tier, shortened on purpose); the step's error is in self._survey_set_err."""
         self._survey_cand_inst = [c[1] for c in cands]
         if survey is None:
@@ -21485,7 +21524,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 why += (f", B−V {info['bv']:.2f} (target {info['target_bv']:.2f}"
                         + (f", {frm}" if frm else "") + ")")
                 if info.get("any_colour"):   # #121
-                    why += " — the stars nearer in colour are noisy tonight, so the steadiest of any colour"
+                    why += " — the stars nearer in color are noisy tonight, so the steadiest of any color"
                 elif info.get("relaxed"):
                     why += " — the closest color left here (no more within 0.3)"
             elif info.get("bv") is None:
@@ -21559,7 +21598,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         for n, _dm, sx, sy in (self.suggested_comps or [])
                         if math.hypot(sx - xy[0], sy - xy[1]) < 2.0)
             if any_c:   # #121: the steadiest choice here, because the colour-matched stars are noisy tonight
-                parts.append(f"B−V {c_bv:.2f} against the target's {t_bv:.2f}: the stars nearer in colour are noisy "
+                parts.append(f"B−V {c_bv:.2f} against the target's {t_bv:.2f}: the stars nearer in color are noisy "
                              "tonight, so this steady one is used; watch for a slow trend with airmass.")
             elif relaxed:   # review nit: a suggestion offered as the closest color the field has
                 parts.append(f"B−V {c_bv:.2f} against the target's {t_bv:.2f}: the closest color this field offers; "
@@ -22765,15 +22804,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     MARKER_SNAP_FAR = 1.0   # x the aperture radius: a snap that would move a marker further than this is asked first
 
     def _warn_marker_offsets(self, radius: float) -> list:
-        """2.2.18 (item 5): before photometry, find the markers the frames would be measured off-centre at
-        (core.marker_offset follows what reduce_frame does: its own centring, refused beyond the jump limit). Every
+        """2.2.18 (item 5): before photometry, find the markers the frames would be measured off-center at
+        (core.marker_offset follows what reduce_frame does: its own centering, refused beyond the jump limit). Every
         frame is then measured beside the star and it reads faint (HD 219134, 2.2.17 rebuild: a check 9 px off read
         2.2 mag faint).
         2.4.0 fit-in F4 (m378; John 26 Nov, call 3): such a marker is RE-CENTRED by itself (snapped to the star
         there) with a plain note, and the run goes on with it. Only a snap that would move the marker FAR (more than
         MARKER_SNAP_FAR x the aperture radius: it could be another star) is asked first; "Leave it" keeps the old
         ⚠ finding. A faint star marked on purpose in a brighter one's wing is still left alone and only noted.
-        Returns [(label, offset px)] of the markers left off-centre. Never blocks the run."""
+        Returns [(label, offset px)] of the markers left off-center. Never blocks the run."""
         if self.preview is None or not self.preview_is_debayered:
             return []
         seeing = self._seeing()
@@ -22819,7 +22858,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if move:
                 setattr(self, f"{role}_xy", (float(info["x"]), float(info["y"])))
                 snapped.append(label)
-                self.log(f"{label} marker re-centred on its star before the run: moved {info['offset']:.1f} px, from "
+                self.log(f"{label} marker re-centered on its star before the run: moved {info['offset']:.1f} px, from "
                          f"({xy[0]:.1f}, {xy[1]:.1f}) to ({info['x']:.1f}, {info['y']:.1f}).", keep_status=True)
                 continue
             warned.append((label, info["offset"]))   # 2.3.6 (audit fix, m377): only real off-center markers
@@ -23801,7 +23840,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                                                        lights, radius, donut, linear_limit, ref_label)):
                     self.call_ui(self.log, line)
             except Exception as exc:
-                self.call_ui(self.log, f"  (centring and peak notes skipped: {type(exc).__name__}: {exc})")
+                self.call_ui(self.log, f"  (centering and peak notes skipped: {type(exc).__name__}: {exc})")
             if altaz and not stack_run:
                 try:   # 2.4.0 fit-in F4 (m031): the zenith keyhole, only when frames there really are smeared
                     key_line = self.keyhole_note(night_points)
@@ -25400,14 +25439,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def _flux_bench_gain(self, header, pattern, mode) -> dict | None:
         """Fable review D12 (John 6 Dec): the SHOBS-FLUX camera profile's measured gain for this camera, gain setting,
-        offset and binning (the channel's own on a colour camera when the bench measured one), for photon_noise_setup's
+        offset and binning (the channel's own on a color camera when the bench measured one), for photon_noise_setup's
         gain order after tonight's sky. None when there is no such profile or it has no gain."""
         try:
             if not header:
                 return None
             import shobs_profile as sp
             cam_id = sp.setup_key(header).get("camera_id")
-            prof = sp.find_camera_profile(cam_id) if cam_id else None
+            prof, _why = flux_camera_profile(cam_id)   # Fable review X-10 (the check note says why)
             if not prof:
                 return None
             channel = {"green": "G", "red": "R", "blue": "B"}.get(mode) if (pattern or "").upper() != core.MONO else None
@@ -25428,9 +25467,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         import shobs_profile as sp
         import sky_gain as sg
         cam_id = sp.setup_key(header).get("camera_id")
-        prof = sp.find_camera_profile(cam_id) if cam_id else None
-        if not prof:
-            return ""
+        prof, why_prof = flux_camera_profile(cam_id)
+        if not prof:   # Fable review X-10: a newer or damaged profile is named (plain note), never taken for none
+            return (f"SHOBS-FLUX camera profile {cam_id}: {FLUX_PROFILE_STATE[why_prof]}."
+                    if why_prof in FLUX_PROFILE_STATE else "")
         channel = {"green": "G", "red": "R", "blue": "B"}.get(mode) if (pattern or "").upper() != core.MONO else None
         g_flux, g_rec = sp.camera_value(prof, "gain_e_per_adu", channel)
         rn_flux, rn_rec = sp.camera_value(prof, "read_noise_e", channel)
@@ -26875,9 +26915,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                        "check and watch stars.")
 
     def gate(self, widget, why=None, tip=None, busy: bool = True):
-        """2.4.0 fit-in F2 (#79 item 6, John 24 Nov): grey `widget` until it can work, instead of a live button that
+        """2.4.0 fit-in F2 (#79 item 6, John 24 Nov): gray `widget` until it can work, instead of a live button that
         pops a "do X first" box. why() returns "" when it can work, else the reason in plain words; busy=True also
-        greys it while a job holds the run lock. Hovering shows the reason while greyed, else `tip` (words or a
+        grays it while a job holds the run lock. Hovering shows the reason while grayed, else `tip` (words or a
         function; None = no tooltip when live). Use this in place of _add_tooltip for a gated widget (one tooltip)."""
         self.gates.add(widget, why, busy=busy)
 
@@ -26890,7 +26930,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         return widget
 
     def _cancel_why(self) -> str:
-        """2.4.0 fit-in F3 (F2-g): why Cancel (Calibrate) and Cancel run (Photometry) are greyed: "" while there is
+        """2.4.0 fit-in F3 (F2-g): why Cancel (Calibrate) and Cancel run (Photometry) are grayed: "" while there is
         something cancel_job acts on (a running job, a run waiting for the comp survey, a Fit transit or Fit nights
         waiting for an ephemeris lookup)."""
         if self.busy or getattr(self, "_run_after_survey", False):
@@ -27017,7 +27057,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.gates.refresh()
 
     def _close_series_why(self) -> str:
-        """2.4.0 fit-in F2 (m502): why Close series is greyed ("" when it can work); the busy lock is the gate's."""
+        """2.4.0 fit-in F2 (m502): why Close series is grayed ("" when it can work); the busy lock is the gate's."""
         return "" if self.observations else "No series is open."
 
     def _offer_series_save(self, then: str) -> bool:
@@ -27425,7 +27465,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     SERIES_SYNC = False   # tests set True: Load series runs in line (the threaded path has its own test)
 
     def _series_lock(self, on: bool):
-        """2.4.0 fit-in F4 (#100 item 4): the run lock for the worker parts of Load series (job buttons greyed; no wait
+        """2.4.0 fit-in F4 (#100 item 4): the run lock for the worker parts of Load series (job buttons grayed; no wait
         cursor since the Fable review: house rule 5). The busy bar is Load series' own (its words change step by step)."""
         self.busy = bool(on)
         if on and getattr(self, "_cancel", None) is None:
@@ -28038,7 +28078,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         return "" if self._picked_night() is not None else self.PICK_NIGHT
 
     def _remove_night_why(self) -> str:
-        """Fable P3-8: Remove night is greyed on a one-night series (it would save a series file with no points)."""
+        """Fable P3-8: Remove night is grayed on a one-night series (it would save a series file with no points)."""
         why = self._picked_night_why()
         if why:
             return why
@@ -31176,7 +31216,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def _offer_measure_skipped(self, night: str, n: int):
         """2.4.0 fit-in F2 (m555): a Measure skipped frames button on the status line (next to the line that says
         how many). It stays until it is pressed, another offer takes its place, or the frames are no longer
-        skipped (_update_skip_line); greyed while a job runs."""
+        skipped (_update_skip_line); grayed while a job runs."""
         stacked = bool(self.stack_meta(night)) or self.points_choice.get() == "stack"
         tip = (f"Measures the {n} skipped frame{'s' if n != 1 else ''} of {self.label_nights(night)} with the comps "
                "in use and adds them to the night."
@@ -31746,7 +31786,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.status.set(f"✔ Period search {rng[0]:g}–{rng[1]:g} d done.")
 
     def refit_period(self):
-        """2.4.0 fit-in F3 (F2-c): no pop-up under 8 usable points: the Refit period button is greyed with that
+        """2.4.0 fit-in F3 (F2-c): no pop-up under 8 usable points: the Refit period button is grayed with that
         reason, and the Period box says it (a check box or Apply that still lands here just redraws)."""
         if not self.observations:
             return
@@ -32489,7 +32529,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def field_image_action(self) -> str:
         """The Save field image buttons: save the image (as always); or, when the night's report has saved it, do
-        nothing (the button is greyed out) or fetch only its missing AAVSO chart. Never a second, identical image."""
+        nothing (the button is grayed out) or fetch only its missing AAVSO chart. Never a second, identical image."""
         state, _why = self.field_image_state()
         if state == "save":
             return self.save_field_image()
@@ -33282,7 +33322,7 @@ class CompHealthWindow:
         return self.table_rows.get(sel[0]) if sel else None
 
     def _watch_why(self) -> str:
-        """2.4.0 fit-in F2 (m622, m623): why Watch selected spare is greyed ('' = a spare is selected)."""
+        """2.4.0 fit-in F2 (m622, m623): why Watch selected spare is grayed ('' = a spare is selected)."""
         row = self._selected_row()
         if not row:
             return "Select a spare in the table first."
@@ -34170,7 +34210,7 @@ class ExtremumWindow:
 
     def measure(self):
         """2.4.0 fit-in F1 (#116): the boxes are read here (Tk thread); the fits and time conversions, which took ~10 s
-        on GSC 03308-00462 with the window frozen, run on a worker thread under the busy bar, Measure greyed until
+        on GSC 03308-00462 with the window frozen, run on a worker thread under the busy bar, Measure grayed until
         they are done; _measure_done shows the result."""
         if getattr(self, "_measuring", False):
             return
@@ -34238,7 +34278,7 @@ class ExtremumWindow:
     SYNC = False   # tests set True: Measure runs in line (the threaded path has its own test)
 
     def _measure_state(self):
-        """Measure greyed while it measures: through its gate (2.4.0 fit-in F2), or by hand when it has none."""
+        """Measure grayed while it measures: through its gate (2.4.0 fit-in F2), or by hand when it has none."""
         gates = getattr(self.app, "gates", None)
         if gates is not None and gates.is_gated(self.measure_button):
             gates.refresh()

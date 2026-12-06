@@ -2102,7 +2102,7 @@ def grouped_median(values) -> float:
 
 def _lattice_sky(img: np.ndarray, annuli, fallback) -> np.ndarray:
     """Sky levels (one per annulus) as the grouped median of each annulus's 3-sigma-clipped pixels, the same
-    pixels (centre method) and clipping ApertureStats uses; fallback where an annulus has none."""
+    pixels (center method) and clipping ApertureStats uses; fallback where an annulus has none."""
     from astropy.stats import sigma_clip
     fb = np.atleast_1d(np.asarray(fallback, dtype=float))
     masks = annuli.to_mask(method="center")
@@ -2610,7 +2610,7 @@ def seed_field_defocus(img: np.ndarray, decision) -> None:
 def field_defocus(img: np.ndarray, n: int = 15) -> dict:
     """2.2.19 (#30): is this frame's field defocused (donut stars)? Tests up to n bright stars away from the edge (one
     per 20 px, so the two lobes of a donut count once) with _ring_star (strict); the field is defocused when at least half of them (and at least 3) are donuts.
-    A sharp field with a few blends never qualifies, so in-focus centring stays exactly as before. Cached per image
+    A sharp field with a few blends never qualifies, so in-focus centering stays exactly as before. Cached per image
     object (the Photometry page asks for every click). Returns {"donut", "n", "rings", "radius", "r95"} (radius: the
     median quarter-maximum radius of the donuts; r95: the median radius holding 95 % of their light, px)."""
     from scipy import ndimage
@@ -2698,12 +2698,12 @@ def recenter_info(img: np.ndarray, x: float, y: float, radius: float, fwhm: floa
     2.2.18 (item 5): blend_check=False never keeps the start point for a blended neighbor, and search widens the
     search radius (both for the pre-run marker check, marker_offset). wing="dip" (comp and check clicks, review): a
     start point on a bright star's own wing is centered on that star unless the light between peak and start point dips
-    and rises again. The default "gauss" keeps the 2.2.8 test (target clicks and every frame's centring), which keeps a
+    and rises again. The default "gauss" keeps the 2.2.8 test (target clicks and every frame's centering), which keeps a
     faint target in a brighter neighbor's wing even when it shows only as a shoulder (CoRoT-1 b, 2.2.7).
     2.2.19 (#30): in a defocused field (donut stars; donut=None asks field_defocus about this image, True/False
     decides) the star is centered on its light centroid over the whole star (light_centroid), not on its ring; the
     result then carries "donut": True and "donut_radius" (the star's quarter-maximum radius). In-focus fields keep
-    the 2.2.8 centring exactly.
+    the 2.2.8 centering exactly.
     Returns {"x", "y", "shift", "found"}."""
     from scipy import ndimage
 
@@ -2938,14 +2938,14 @@ def recenter(img: np.ndarray, x: float, y: float, radius: float, fwhm: float | N
 
 
 def recenter_jump_limit(radius: float) -> float:
-    """2.2.18 (item 5): how far reduce_frame lets a frame's centring move a star from its aligned position (further
-    and the centring is taken to have found another star, so the star is measured where it was marked)."""
+    """2.2.18 (item 5): how far reduce_frame lets a frame's centering move a star from its aligned position (further
+    and the centering is taken to have found another star, so the star is measured where it was marked)."""
     return max(3.0, 0.5 * float(radius))
 
 
 def recenter_points(img: np.ndarray, xy: np.ndarray, radius: float) -> np.ndarray:
-    """2.4.0 step 6c: reduce_frame's centring for an array of (x, y) aligned positions: each star centred on its
-    light as a run centres it (recenter at the aperture radius), kept where it was when the centring moves it
+    """2.4.0 step 6c: reduce_frame's centering for an array of (x, y) aligned positions: each star centered on its
+    light as a run centers it (recenter at the aperture radius), kept where it was when the centering moves it
     further than recenter_jump_limit (it found another star) or the position is not finite. The comp survey
     measured at the aligned positions only, so on WASP-49 b 19 Nov (comps stepping -63 to +66 ppt at the flip,
     cancelling in the set) a few tenths of a pixel moved the target's forecast step by 1.5 ppt."""
@@ -3503,7 +3503,7 @@ HOT_PIXEL_SHARE = 0.1   # 2.4.0 (Fable P1c-3): a pixel whose brightest touching 
 def star_peak(box) -> float:
     """2.4.0 (Fable P1c-3): the brightest raw pixel in a box around a star that belongs to a star. A lone spike
     (hot pixel or cosmic ray: its brightest touching neighbour holds under HOT_PIXEL_SHARE of its excess; on a
-    Bayer frame a star lights the other colours' pixels beside its peak too) counts at its neighbours' level instead, so one hot
+    Bayer frame a star lights the other colors' pixels beside its peak too) counts at its neighbours' level instead, so one hot
     pixel beside a star no longer flags every frame "sat" or puts a good comp out for the night. A clipped star
     has several pixels at the limit and keeps its peak."""
     a = np.asarray(box, dtype=np.float64)
@@ -3857,12 +3857,12 @@ def header_e_per_adu(header: dict | None) -> float | None:
 
 
 def cfa_channels_identical(mosaic: np.ndarray, n_stars: int = 30, box: int = 4) -> dict:
-    """2.4.0 fit-in F4 (m191): were a colour camera's binned frames made by mixing the red, green and blue pixels?
-    Then the four Bayer positions of the mosaic all hold the same mix: every star has the same "colour" between
+    """2.4.0 fit-in F4 (m191): were a color camera's binned frames made by mixing the red, green and blue pixels?
+    Then the four Bayer positions of the mosaic all hold the same mix: every star has the same "color" between
     them and the sky is equally bright in each. Measured on the brightest stars (sky-subtracted light in a small
     box, per Bayer position): "spread" = the robust scatter, over the stars, of the magnitude difference between
     the two diagonal positions (0,0) and (1,1) (red and blue on any Bayer pattern), and "sky" = the two positions'
-    sky ratio. identical: True when spread < 0.03 mag and the sky ratio is within 2 % of 1 (real colour data
+    sky ratio. identical: True when spread < 0.03 mag and the sky ratio is within 2 % of 1 (real color data
     show 0.1 mag or more between stars); False when the channels differ; None when it cannot be told (fewer than
     8 usable stars). Returns {"identical", "spread", "sky", "n"}."""
     out = {"identical": None, "spread": float("nan"), "sky": float("nan"), "n": 0}
@@ -4309,7 +4309,7 @@ def reduce_frame(
     2.2.17 (item 8): electrons = electrons per image unit (a number or a map, see photon_noise_setup) for the photon
     noise; None keeps the measured "variance" (flux in image units as electrons, the pre-2.2.17 model).
     2.2.19 (#30): donut = the run's defocus decision (field_defocus on the reference frame: the dict, or True/False),
-    so every frame centers the same way; None asks field_defocus about this frame. obs.cen records each star's centring (see Obs.cen).
+    so every frame centers the same way; None asks field_defocus about this frame. obs.cen records each star's centering (see Obs.cen).
     """
     exp = header_exptime(header)
     jd = mid_jd(header)
@@ -11984,7 +11984,7 @@ def channel_inst_mags(img: np.ndarray, stars: list["Star"], radius: float, sky_i
                       exptime: float, ring_rule_from: int = 0, aligned: bool = True) -> np.ndarray:
     """Instrumental magnitudes of a few stars in one debayered channel (NaN where it fails). 2.4.0 cleanup (#119):
     stars from index ring_rule_from on follow the one edge rule (the target, index 0 of a target + comps list, keeps
-    the old aperture test: ring_rule_from=1). 2.4.0 (Fable P1c-5): on aligned frames a centring that moves a star
+    the old aperture test: ring_rule_from=1). 2.4.0 (Fable P1c-5): on aligned frames a centering that moves a star
     more than recenter_jump_limit found another star, so the star is measured at its aligned position, as the
     comps are in reduce_frame (a spare or watch star walked onto a neighbour 9 px away, 1.3 mag bright)."""
     out = []
@@ -12752,7 +12752,7 @@ CREDITS = [
          "Heinze, A. N. et al. 2018, AJ 156, 241; Tonry, J. L. et al. 2018, PASP 130, 064505.",
          "https://vizier.cds.unistra.fr/viz-bin/VizieR?-source=J/AJ/156/241"),
         ("VizieR (CDS)", "Access to APASS, Tycho-2, Gaia DR3, and VSX.",
-         "\"This research has made use of the VizieR catalogue access tool, CDS, Strasbourg Astronomical Observatory, "
+         "\"This research has made use of the VizieR catalog access tool, CDS, Strasbourg Astronomical Observatory, "
          "France (DOI : 10.26093/cds/vizier).\" Ochsenbein, F. et al. 2000, A&AS 143, 23.",
          "https://vizier.cds.unistra.fr"),
     ]),
@@ -12767,14 +12767,14 @@ CREDITS = [
          "Gaia DR3 documentation, section 5.5.1 (Carrasco, J. M. & Bellazzini, M.), Tables 5.8 and 5.10; Riello, M. et "
          "al. 2021, A&A 649, A3.",
          "https://gea.esac.esa.int/archive/documentation/GDR3/Data_processing/chap_cu5pho/cu5pho_sec_photSystem/cu5pho_ssec_photRelations.html"),
-        ("Gaia DR3 synthetic SDSS photometry", "Sloan magnitudes of Gaia stars (Gaia Synthetic Photometry Catalogue).",
+        ("Gaia DR3 synthetic SDSS photometry", "Sloan magnitudes of Gaia stars (Gaia Synthetic Photometry Catalog).",
          "Gaia Collaboration, Montegriffo, P. et al. 2023, A&A 674, A33.", ""),
         ("SDSS to primed Sloan system", "Puts SDSS-system magnitudes on the primed g', r', i', z' system of APASS "
          "and AAVSO sequences.", "Tucker, D. L. et al. 2006, Astron. Nachr. 327, 821.", ""),
         ("Sloan limb darkening", "Quadratic limb-darkening coefficients for transit fits in Sloan filters.",
          "Claret, A. 2004, A&A 428, 1001 (VizieR J/A+A/428/1001, table 4).", ""),
         ("Tycho BT, VT to Johnson B, V", "Johnson magnitudes for Tycho-2 stars.",
-         "ESA 1997, The Hipparcos and Tycho Catalogues, ESA SP-1200.", ""),
+         "ESA 1997, The Hipparcos and Tycho Catalogs, ESA SP-1200.", ""),
         ("HJD and BJD_TDB", "Heliocentric and barycentric times in exports (computed with Astropy).",
          "Eastman, J., Siverd, R. & Gaudi, B. S. 2010, PASP 122, 935.", ""),
         ("B-V to temperature", "Approximate temperature from color.", "Ballesteros, F. J. 2012, EPL 97, 34008.", ""),
@@ -12842,6 +12842,20 @@ CREDITS = [
          "Hampel, F. R. 1974, JASA 69, 383; Rousseeuw, P. J. & Croux, C. 1993, JASA 88, 1273.", ""),
         ("AAVSO Extended File Format", "Variable-star report files.", "American Association of Variable Star Observers.",
          "https://www.aavso.org/aavso-extended-file-format"),
+    ]),
+    # Fable review X-19: the sister SHOBS apps whose files SHOBS-P 2.4.0 reads (each only a convenience: SHOBS-P works
+    # fully without them), in the citation form all four use
+    ("SHOBS apps", [
+        ("SHOBS-FLUX", "The camera profile's linear limit, saturation and bench gain (the gain used when the headers "
+         "give no EGAIN and the night's sky cannot measure it), read through the shared shobs_profile.py; SHOBS-P also "
+         "writes the on-sky logs SHOBS-FLUX reads.",
+         "Armbrust, J. W., and Shiloh Hill Observatory, SHOBS-FLUX: Shiloh Hill Observatory Optical System "
+         "Characterization, Zenodo, doi:10.5281/zenodo.24115980 (all versions).",
+         "https://github.com/SHOBS-S/SHOBS-FLUX"),
+        ("SHOBS-DATA", "The library folder the file pickers open in, and the night's quality check shown on the Input "
+         "page, read through the shared shobs_data_link.py.",
+         "Armbrust, J. W., and Shiloh Hill Observatory, SHOBS-DATA: Shiloh Hill Observatory Data Ingest and "
+         "Library, Zenodo, doi:10.5281/zenodo.24841136 (all versions).", "https://github.com/SHOBS-S/SHOBS-DATA"),
     ]),
 ]
 

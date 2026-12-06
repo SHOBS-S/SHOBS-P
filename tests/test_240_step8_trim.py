@@ -2,7 +2,7 @@
 
 core   the flag word 'trim' follows each night's spans and nothing else; other flag words are untouched.
 state  no night chosen (a series of several nights): every Trim control is disabled and the drag does nothing; a
-       night chosen in the night table wakes them; Close series greys them again.
+       night chosen in the night table wakes them; Close series grays them again.
 trim   From / To (clock time or JD) or a drag trims only the chosen night's points, even when the span runs past the
        night; the points stay in the series with the flag word; they are out of _usable with 'Leave flagged points
        out' ticked or not; the cloud pass does not wipe the word; the night table counts them.

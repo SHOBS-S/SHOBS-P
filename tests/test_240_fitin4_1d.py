@@ -1,6 +1,6 @@
 """2.4.0 fit-in F4, package F4-1 (d): Suggest's aperture test judged on the steadiest spare (m627), the zenith keyhole
 said only for frames that really are smeared (m031), OBJECT = Star ID but the RA/Dec is off: looked up again
-(m089), camera-binned colour frames: the channels compared (m191), and the nits (reference set-up busy words,
+(m089), camera-binned color frames: the channels compared (m191), and the nits (reference set-up busy words,
 variable_flags, Measure skipped frames after a reference change, the scroll leftovers)."""
 import math
 import os

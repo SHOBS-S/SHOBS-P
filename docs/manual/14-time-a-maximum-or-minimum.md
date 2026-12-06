@@ -84,11 +84,11 @@ in the **Period** box (no epoch needed), and press **Measure** again.
    decades old. Switching **Type** takes the epoch from that type's first saved time, unless you typed the elements
    yourself (then they stay). With no saved time of the chosen type, the boxes hold VSX's elements from the Star ID
    lookup and the label says, for example, **no saved maxima yet; VSX elements**; if they are empty, press **Elements
-   from VSX** (greyed, from 2.4.0, until **Star ID** on the Input page holds the star's name). When VSX has a period but no epoch (AA LMi, for example), the label says **VSX gives a period but no
+   from VSX** (grayed, from 2.4.0, until **Star ID** on the Input page holds the star's name). When VSX has a period but no epoch (AA LMi, for example), the label says **VSX gives a period but no
    epoch**: the error is fine (it uses that period), and for an O − C you type an epoch yourself. A good first epoch
    is this night's own Tmax; it makes this night cycle 0 with O − C 0. **Elements from VSX** and **Elements from saved times** switch between the two at any time. A time
    saved against the saved times' elements is marked **saved** in the CSV's elements column. You can paste an epoch with its label in front (**JD 2461353.81255**, **HJD=2461353.8**, **BJD_TDB: 2461353.8**): from 2.4.0 the label is ignored and the number is read (before, such an epoch was dropped without a word, and with it the O − C). If the Epoch box holds something that is not a Julian Date, the label beside the elements says so when you press **Measure**: **Epoch '…' is not a Julian Date: type it as 2461353.81255 … No O−C until then.** The label beside it shows **VSX** when the elements are VSX's, or **typed** when you typed your own. VSX epochs are HJD, so leave the system box on **HJD** for VSX elements. Choose **BJD** if your elements are in BJD.
-6. Press **Measure** (greyed while a step runs in the main window). From 2.4.0 the measurement runs in the background: **Measure** greys out and the result box
+6. Press **Measure** (grayed while a step runs in the main window). From 2.4.0 the measurement runs in the background: **Measure** grays out and the result box
    says *Measuring the time of maximum…* until the result appears (a few seconds on a long night; the main window's
    busy bar says the same). The window and SHOBS-P keep responding meanwhile.
 
@@ -162,7 +162,7 @@ the new time's O − C is worked out against the file's set. When the file's tim
 with that set in the boxes. Elements are compared at the precision the file keeps (period to 8 decimals, epoch to 5).
 So a new row can no longer land on VSX's elements beside rows on your own.
 
-**Store O−C of all saved times with these elements** (from 2.4.0; the button under the elements, greyed until the
+**Store O−C of all saved times with these elements** (from 2.4.0; the button under the elements, grayed until the
 Period and Epoch boxes are filled and the star has saved times) puts the file on one set of elements when you want
 that. It writes, for every saved time of this star, the cycle, the O − C, the period, the epoch and the elements'
 source against the Period and Epoch in the boxes: the same numbers the list and the diagram show. The times, their

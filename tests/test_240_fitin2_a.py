@@ -1,4 +1,4 @@
-"""2.4.0 fit-in F2 builder A (#79 item 6 "grey out instead of scold" and tweaks): the busy lock on the main window's
+"""2.4.0 fit-in F2 builder A (#79 item 6 "gray out instead of scold" and tweaks): the busy lock on the main window's
 job buttons (m003 and its twins), the Input page (m062 m096 m107 m110 m109 m034 m133 m140 m198 m636 m637), the
 Calibrate/Photometry page (m292 m348 m284 x070 m350 x064 m349 x066 m555 m724 m745 m725 m728 m727) and Discovery
 (m374 m277)."""

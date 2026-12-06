@@ -177,19 +177,19 @@ box ticked that is a star between 0.2 % and 1 %; with it unticked, or for a watc
 The **Period search (days)** range is Discovery's own; it does not change the Variables Output page's range. After a
 scan, change a box and press **Enter** (or click into another box): the suspects' periods are searched again over
 the new range, without scanning again. The busy bar says **Searching the suspects' periods over 0.02–20 d…**
-meanwhile, and the status bar then says **✔ Period search 0.02–20 d done.** Before a scan, the range is kept for the
+meanwhile, and the status line then says **✔ Period search 0.02–20 d done.** Before a scan, the range is kept for the
 next one.
 
 ## Run the scan
 
-1. Press **Scan field** (top right). It is greyed (2.4.0) until the frames are calibrated, while the aperture boxes are
+1. Press **Scan field** (top right). It is grayed (2.4.0) until the frames are calibrated, while the aperture boxes are
    not in order (chapter 8) and while a job runs; hover over it to see why. A settings box that is not a number stops
    the scan with a message that names the box, for example *Check the scan settings: Detection threshold (σ) is not
    a number. Type a number in that box.*
 2. Wait. The busy bar at the bottom of the window (chapter 3) says **Scanning 412 stars in 38 frames…**, then
    counts the frames, for example **Field scan… 12 of 38, about 1:20 left**. Each frame is calibrated, aligned and
    every star measured, so a scan takes about as long as a photometry run with many stars. **Cancel run** stops it.
-3. When the scan ends, SHOBS-P opens the Output step, now the **Output – Field scan** page, and the status bar says
+3. When the scan ends, SHOBS-P opens the Output step, now the **Output – Field scan** page, and the status line says
    *"Field scan: N suspect(s)."* The log says how many of them are suspects by their own error bars only.
 
 Before measuring each star's scatter, SHOBS-P lines its light curve up across any meridian flip or rotator move,
@@ -313,7 +313,7 @@ signal is most likely instrumental. See [21. Check a suspect](21-check-a-suspect
 
 Press **Outside data…** to ask ZTF, TESS and ATLAS what they hold at the star's sky position. The answer says what
 each survey found and whether it agrees with the star's period (the same period within 1 %). The star needs a
-sky position (a solved field). Both buttons are grey until a star is selected. See
+sky position (a solved field). Both buttons are gray until a star is selected. See
 [21. Check a suspect](21-check-a-suspect.md#outside-data-ztf-tess-atlas).
 
 ### The suspect kinds
@@ -370,7 +370,7 @@ another night.
 
 ## Save the results
 
-The **Results** row holds the buttons below. Before the first scan the page shows them greyed (2.4.0; hover over one:
+The **Results** row holds the buttons below. Before the first scan the page shows them grayed (2.4.0; hover over one:
 *Scan the field first (Scan field on the Photometry page).*); they come live when a scan lands.
 
 - **Save plot PNG…**: the three plots with a one-line summary, `<field>_<filter>_<date>_SHOBS-P_scan.png`

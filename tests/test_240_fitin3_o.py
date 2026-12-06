@@ -7,7 +7,7 @@ night  Joanna's WASP-39 b case on a synthetic night: one +8.9 % point at mid-tra
 page   the Transit fit page: nothing changes before the button (51 points fitted, files as before); a plain note, the
        ring, the bins without the point, "Leave it out and refit"; after it 50 points, the note, NOTES, the settings
        file, the fit CSV ("trimmed outlier": Multi-night skips it), the AAVSO report on the fit's own points; "Put it
-       back"; the left-out point survives a trim reset and goes back with another source; greyed during a job."""
+       back"; the left-out point survives a trim reset and goes back with another source; grayed during a job."""
 import os
 import sys
 import tempfile

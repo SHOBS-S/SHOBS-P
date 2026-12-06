@@ -9,7 +9,7 @@ To see every source SHOBS-P uses:
 
 1. Click **Credits and sources** at the bottom of the sidebar.
 2. At the top, **How to cite SHOBS-P** shows the suggested citation for the version you are running. Click **Copy**
-   to put it on the clipboard (the status bar says **Citation copied to the clipboard.**). See "How to cite SHOBS-P"
+   to put it on the clipboard (the status line says **Citation copied to the clipboard.**). See "How to cite SHOBS-P"
    below.
 3. Read the list under it. It has three parts:
    - **SOFTWARE**: Astropy, photutils, ccdproc, NumPy, SciPy, Matplotlib and tzfpy (2.4.0: the site's time zone
@@ -36,7 +36,7 @@ To see every source SHOBS-P uses:
 
 ![The Credits and sources page](img/26-credits-page.png)
 
-The status bar's second line is a short version of the same credits, always on screen.
+The status strip's second line is a short version of the same credits, always on screen.
 
 ### What to include in a paper or article
 
@@ -52,6 +52,10 @@ Include the quoted acknowledgement and reference of each source your result actu
 
 When in doubt, include the whole list from the saved text file in an appendix or a data note.
 
+From 2.4.0 the list ends with **SHOBS apps**: SHOBS-FLUX (its camera profile's linear limit, saturation and bench
+gain) and SHOBS-DATA (its library folder and the night's quality check), the two sister apps whose files SHOBS-P reads.
+SHOBS-P works fully without either.
+
 An AAVSO report or an ExoFOP upload does not need these credits; they are for published work.
 
 ## How to cite SHOBS-P
@@ -63,8 +67,11 @@ always points to the latest version:
 
 The suggested citation, exactly as the Credits page shows it (and copies with **Copy**):
 
-> Armbrust, J. W., and Shiloh Hill Observatory, SHOBS-P: Shiloh Hill Observatory Photometry, version 2.3.0, Zenodo,
-> doi:10.5281/zenodo.23417063
+> Armbrust, J. W., and Shiloh Hill Observatory, SHOBS-P: Shiloh Hill Observatory Photometry, version 2.4.0, Zenodo,
+> doi:10.5281/zenodo.23417063 (all versions)
+
+"(all versions)" says the DOI is the concept DOI, which always leads to the newest release; SHOBS-SCHED, SHOBS-FLUX and
+SHOBS-DATA cite themselves and each other in the same form.
 
 The version in it is always the one you are running.
 
@@ -74,7 +81,7 @@ In BibTeX:
 @software{shobs_p,
   author    = {Armbrust, John W. and {Shiloh Hill Observatory}},
   title     = {{SHOBS-P: Shiloh Hill Observatory Photometry}},
-  version   = {2.3.0},
+  version   = {2.4.0},
   year      = {2026},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.23417063},
@@ -82,8 +89,8 @@ In BibTeX:
 }
 ```
 
-Always give the version you used. It is at the bottom of the sidebar (**Version 2.3.0**), in the citation on the
-Credits page, and in the `#SOFTWARE=SHOBS-P 2.3.0` line of every AAVSO report SHOBS-P writes.
+Always give the version you used. It is at the bottom of the sidebar (**Version 2.4.0**), in the citation on the
+Credits page, and in the `#SOFTWARE=SHOBS-P 2.4.0` line of every AAVSO report SHOBS-P writes.
 
 To cite one specific release rather than the latest, open the DOI above. The Zenodo page lists every version with
 its own DOI; use the one for your version.

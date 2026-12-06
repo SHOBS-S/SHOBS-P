@@ -1,9 +1,9 @@
 # 3. A tour of the window
 
 SHOBS-P has one main window. A sidebar on the left chooses the mode and the step; the page on the right is where you
-work; a status bar along the bottom tells you what just happened.
+work; a status strip along the bottom tells you what just happened.
 
-![The SHOBS-P window, with the sidebar, banner, page area and status bar labeled](img/03-window-parts.png)
+![The SHOBS-P window, with the sidebar, banner, page area and status strip labeled](img/03-window-parts.png)
 
 ## The sidebar
 
@@ -42,8 +42,8 @@ Each mode colors the whole window, so you can always see which one you are in:
 To switch modes, click another mode button. Things to know:
 
 - **Your work carries over.** Calibrated frames and marked stars are kept, and you stay on the step you were on. The
-  status bar says, for example, **Transits mode. Calibrated frames and marked stars are kept.**
-- **You cannot switch while something is running.** From 2.4.0 the mode buttons are greyed while a job runs (the
+  status line says, for example, **Transits mode. Calibrated frames and marked stars are kept.**
+- **You cannot switch while something is running.** From 2.4.0 the mode buttons are grayed while a job runs (the
   busy bar says which); hover over one to see why. They come back when the job ends.
 - **A series belongs to one mode.** If a Variables series is open and you switch to Transits (or the other way), SHOBS-P
   asks first. Switching closes the series in the program; the file on disk is not changed. If it has unsaved nights,
@@ -102,13 +102,14 @@ calibration goes straight to Photometry, and a finished photometry run goes stra
 Most pages also have **Back** and **Next: …** buttons at the bottom.
 
 Every button shows your click: while the mouse button is down it darkens and looks pushed in, so you can see
-the click landed before the job starts. A button that can't be used right now is greyed out (the colored ones turn a
-pale tan); clicking it does nothing. From 2.4.0 SHOBS-P greys a button until it can work instead of letting you press
-it and then saying what to do first: **hover over a greyed button** and a small note says why it is greyed and what
+the click landed before the job starts. The button that starts a page's main job (**Run photometry**, **Fit**, **Save
+AAVSO report** and the like) is green, as in the other SHOBS apps. A button that can't be used right now is grayed out
+(the green ones turn a pale gray-green); clicking it does nothing. From 2.4.0 SHOBS-P grays a button until it can work instead of letting you press
+it and then saying what to do first: **hover over a grayed button** and a small note says why it is grayed and what
 to do, for example *Calibrate first (Calibrate page): the solve uses the calibrated image.* While a job runs, the
 buttons that start a job or change the series (the mode buttons, **New reduction**, **Load series…**, **Close
 series**, **Build masters and calibrate**, **Solve again**, **Run photometry**, **Scan field**, **Stack**, the
-**Points** switch and others), the **Star ID** and **Planet** boxes and the **Filter** box are greyed; the note says
+**Points** switch and others), the **Star ID** and **Planet** boxes and the **Filter** box are grayed; the note says
 *Another step is running. This is available again when it finishes.* A lookup (Star ID, planet) or the background comp
 survey is not a job: **Run photometry** stays live during them (it waits for the comp survey by itself).
 
@@ -118,7 +119,7 @@ Each page starts with its title in large type (for example **Calibrate**) and a 
 the page does. Smaller gray hints sit next to many boxes, for example "west is negative" beside the longitude.
 Read them the first time; they answer most questions.
 
-## The status bar
+## The status strip
 
 The bottom of the window has two lines:
 
@@ -136,7 +137,7 @@ at the right end of the status line, for example **SHOBS-P 2.3.4 is available: �
 messages never replace it. Click it: the **New version** window lists what is new, with **Open release page** (the
 zip and the user's manual are there; install it the way you installed this one, and your settings and series are
 kept) and **Close**. A release without a list of highlights opens its release page straight away. To stop the check,
-untick **Check for new versions at start** on the Credits page. For an email at each release, on GitHub choose
+untick **Check for new versions at start (asks GitHub once a day; never downloads anything)** on the Credits page. For an email at each release, on GitHub choose
 **Watch → Custom → Releases** on the SHOBS-P page (or follow `https://github.com/SHOBS-S/SHOBS-P/releases.atom`).
 
 ### The busy bar
@@ -168,7 +169,7 @@ sign:
 The moving bar is always green; its track and the strip around it take the mode's color (navy, green or plum). (The **Multi-night…** window of Transits mode has
 its own bar in its lower left, chapter 17.)
 
-![The status bar while photometry runs: the busy bar and its words at the left end](img/03-busy-bar.png)
+![The status strip while photometry runs: the busy bar and its words at the left end](img/03-busy-bar.png)
 *The busy bar during a photometry run.*
 
 ### Findings: what needs a look
@@ -232,7 +233,7 @@ SHOBS-P tells you about problems in a few ways, from mild to serious:
 ![A caution in a message window, with the same text in the log and status line](img/23-edge-caution.png)
 
 While a job runs (calibration, photometry, a solve), the busy bar (above) says what it is doing, and the window stays
-live (the pointer does not change). The buttons that would start a second job are greyed until it
+live (the pointer does not change). The buttons that would start a second job are grayed until it
 ends (2.4.0; before, pressing one popped up **Another step is still running. Wait for it to finish.**).
 
 ## The Credits page
@@ -248,7 +249,7 @@ when you publish results made with SHOBS-P.
   catalogs are fetched again the next time they are needed. See "When a service is down" in
   [24. Troubleshooting](24-troubleshooting.md).
 - **Check for new versions at start** (on by default, from 2.3.3) turns the new-version check on or off (see
-  "The status bar" above). It is saved at once.
+  "The status strip" above). It is saved at once.
 - **Back** returns to the step you came from.
 
 ## What SHOBS-P remembers, and what it does not

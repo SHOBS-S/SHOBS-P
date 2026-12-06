@@ -1,4 +1,4 @@
-"""2.4.0 step 6c: the comp survey's flip-step forecast fitted with a free depth on stars centred as the run centres
+"""2.4.0 step 6c: the comp survey's flip-step forecast fitted with a free depth on stars centered as the run centers
 them (item a), order-free comp sums so the seeded MCMC repeats (item b), the robustness warning's words (c), a
 fit of an opened report saved without the Output page's light curve and ExoClock's info file named after its
 upload (d), "reaches the frame edge" (e), and Plot bins that work (f)."""

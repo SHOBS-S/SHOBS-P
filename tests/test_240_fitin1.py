@@ -350,7 +350,7 @@ class TestMeasureThreaded(AppCase):
             time.sleep(0.02)
 
     def test_measure_runs_off_the_tk_thread(self):
-        """#116: Measure greys itself, the work runs on another thread, the result arrives through the UI queue."""
+        """#116: Measure grays itself, the work runs on another thread, the result arrives through the UI queue."""
         ca = self.ca
         seen = {"calls": 0}
 

@@ -1,8 +1,8 @@
 """2.4.0 (#98): the Output pages' controls in function groups, the same groups in the same order on the Transit fit
 page and the Variables Output page.
 
-One row per group: a small grey (Hint) label in a fixed-width left column, the group's controls beside it, and a
-hairline between rows. No boxes and no group colours, so the plot keeps its height. A group's controls wrap like
+One row per group: a small gray (Hint) label in a fixed-width left column, the group's controls beside it, and a
+hairline between rows. No boxes and no group colors, so the plot keeps its height. A group's controls wrap like
 text when the page is narrow (125 % scaling on a 1366-px screen), as the Transit page's tools row did."""
 from __future__ import annotations
 

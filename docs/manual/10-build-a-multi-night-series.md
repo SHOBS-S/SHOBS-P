@@ -25,9 +25,9 @@ From 2.4.0 the series keeps a small record for every comp and for the check star
 The first night sets the rules for every night after it. Changing the aperture, the comps or the check star later means redoing every night, so choose them with care on night 1:
 
 1. **Aperture.** Press **Suggest…** (chapter 8) and keep the aperture radius at least about 1.5 × the FWHM (2 × for bright or defocused stars). Then keep it for the whole series. An aperture of only about 1.1 × the FWHM loses light that changes with the seeing (on GSC 03308-00462 it cost about 0.2 mag and SHOBS-FLUX called it not photometric).
-2. **Colour.** Tick **Also measure R and B** on night 1, so the series has the target's own B−V. The suggested comps then use it (see "How S1–S4 are chosen" in chapter 8).
+2. **Color.** Tick **Also measure R and B** on night 1, so the series has the target's own B−V. The suggested comps then use it (see "How S1–S4 are chosen" in chapter 8).
 3. **Comps.** Within about 0.2 in B−V and about 1 mag of the target, steady (check them with **Comp health…** after a few nights, chapter 11), and well inside the frame, so a small framing shift on another night does not push them off.
-4. **Check star.** Colour-matched too: a check of another colour drifts with airmass on hazy nights and looks like a problem that is not there.
+4. **Check star.** Color-matched too: a check of another color drifts with airmass on hazy nights and looks like a problem that is not there.
 5. **Linear limit.** Comps and the check under the **linear ADU** limit on the sharpest frames, not just the reference frame: a night of better seeing makes the same star peak higher.
 6. **Lock it in.** Press **Save series**. If you change any of these later, redo every night with the new choice.
 
@@ -41,13 +41,13 @@ The first night sets the rules for every night after it. Changing the aperture, 
 2. On the Output page, press **Save series**.
 3. Choose a folder and a name. The default name is the Star ID with spaces turned into underscores, for example `SZ_Lyn.cvseries`.
 
-The status bar then reminds you: **Next night, load this file before reducing**.
+The status line then reminds you: **Next night, load this file before reducing**.
 
 ## Add a night
 
 The order matters: load first, reduce second.
 
-1. On the Input page, press **Load series…** and open the series file. (The Output page has the same button, **Load series**.) A large series (thousands of points over dozens of nights) takes a few seconds; the busy bar at the lower left says what is being done: **Loading SZ_Lyn.cvseries… reading the file**, then **… the stars and settings**, **… the period search**, and **… drawing the light curve**. From 2.4.0 the two slow parts (reading the file and the period search) run in the background, so the window keeps answering and the bar keeps moving; the buttons that start a job are greyed until the load is done. The series file also carries VSX's period and epoch for the star, so a series loaded with no lookup still knows where its period lies (chapter 13).
+1. On the Input page, press **Load series…** and open the series file. (The Output page has the same button, **Load series**.) A large series (thousands of points over dozens of nights) takes a few seconds; the busy bar at the lower left says what is being done: **Loading SZ_Lyn.cvseries… reading the file**, then **… the stars and settings**, **… the period search**, and **… drawing the light curve**. From 2.4.0 the two slow parts (reading the file and the period search) run in the background, so the window keeps answering and the bar keeps moving; the buttons that start a job are grayed until the load is done. The series file also carries VSX's period and epoch for the star, so a series loaded with no lookup still knows where its period lies (chapter 13).
 2. The log lists what the series brought, for example **Comps loaded: C1 TYC 4006-1008-1 V 8.728 (APASS DR9); check TYC 4006-832-1 V 9.786.** Read it: a comp you did not expect shows here at once. A message also tells you how many points and nights were loaded, and that the comps and check are placed on their stars after the image is solved. If the Photometry page already has a solved image (say you pressed **New reduction** and then loaded the series), SHOBS-P solves it again at once, so the target, the series' comps and check and the suggested comps are placed without pressing **Solve again**. If the image has a plate solution but no catalog stars (the catalogs did not answer), the series' comps and check are placed right away from their saved positions. If a job is running at that moment, the log says they are placed by the next solve (press **Solve again** when the job ends if they are still unmarked).
 3. The line at the top of the Input page now reads something like **Series: SZ_Lyn.cvseries — 8 nights, last 13–14 Oct. After the run you'll be asked to add the night.**
 4. Point the Input page at the new night's bias, dark, flat and lights, and blink and calibrate as usual.
@@ -69,19 +69,19 @@ The order matters: load first, reduce second.
 6. Use the same aperture sizes as the other nights.
 7. Press **Run photometry**.
 8. The night is added to the series. From 2.4.0 a new night with nothing to be careful about is added without a
-   question: the status bar says **Added as the night of … to the series (… points before it). Remove night… on the
+   question: the status line says **Added as the night of … to the series (… points before it). Remove night… on the
    Output page takes it out.** SHOBS-P asks **Add these N points as the night of … to the M points already in the
    series?** only when there is something to weigh, and then shows that first: a **Careful:** line (other comps,
    filter, equipment or observer, or a night reduced differently) or a night that is already in the series. Read it,
    then answer **Yes** to add the night or **No** to start a new series with this night only.
 
-Adding the night keeps every earlier night. Because the series file is open, SHOBS-P saves it at once (the status bar says **Auto-saved to …**). The one exception is a night with a large meridian-flip step that looks like an aperture problem: SHOBS-P asks before saving it (chapter 9, "After the run"), and if you answer **No**, the file is left as it was until you press **Save series**.
+Adding the night keeps every earlier night. Because the series file is open, SHOBS-P saves it at once (the status line says **Auto-saved to …**). The one exception is a night with a large meridian-flip step that looks like an aperture problem: SHOBS-P asks before saving it (chapter 9, "After the run"), and if you answer **No**, the file is left as it was until you press **Save series**.
 
 **A series last saved by another SHOBS-P version (2.4.0).** SHOBS-P 2.4.0 never writes a series last saved by an older (or newer) version by itself: a run, a
-stack change, planet-transit flags or a report note leave it as it is on disk, and the status bar says **Not
+stack change, planet-transit flags or a report note leave it as it is on disk, and the status line says **Not
 auto-saved (… was made by SHOBS-P 2.3.6): Save series keeps tonight in it.** Press **Save series** when you want the
 file in the 2.4.0 version; from then on it saves itself as above. This keeps a series you still keep with an
-earlier version (a record series) from being changed by a run in the new one. Closing, Load series or New reduction still ask before an unsaved change is lost. A night whose flip or re-center step looks like an aperture problem is named in the status bar and the Log, so you can look before pressing **Save series**.
+earlier version (a record series) from being changed by a run in the new one. Closing, Load series or New reduction still ask before an unsaved change is lost. A night whose flip or re-center step looks like an aperture problem is named in the status line and the Log, so you can look before pressing **Save series**.
 
 **Stacked nights.** If you stack a night (chapter 8, "Stacking when comps are weak"), the series keeps only the set
 the **Points** box has chosen, **Per frame** or **Stacked**. Switching the Points box saves the series again with the
@@ -145,15 +145,15 @@ A star can be a comp or a Watch star, not both. Adding a comp to the Watch stars
 A note travels with a night: in the night table's **Note** column, in the light-curve CSV and in exports. Use it for anything you want to remember: thin cloud after 2 a.m., focuser slipped, moon nearby.
 
 1. On the Output page, click the night's row in the night table.
-2. Press **Night notes…** (greyed until a night is chosen; from 2.4.0 there is no list of numbers to type from).
+2. Press **Night notes…** (grayed until a night is chosen; from 2.4.0 there is no list of numbers to type from).
 3. Type the note, or leave it empty to remove one.
 
 ## Other series tools
 
 All of these are in the **Data** row at the top of the Output page's controls (from 2.4.0; **Save series** stays under the plots, in the **Results** row). When the series has a file, each of them saves the file straight away.
 
-- **Add series file…** merges another saved series into the one that is open, for example a night you saved on its own (greyed while a job runs, from 2.4.0). You see how many points and which nights will be added, with warnings if the comps or reduction differ. Series from Variables and Transits modes cannot be merged.
-- **Remove night…** removes the night chosen in the night table (click its row first; the button is greyed until one is chosen, from 2.4.0). The question names the night by its dates and key, for example `22–23 Oct 2026 (JD2461336)`, and its points; confirm. This cannot be undone, except from the backup copy described below. The night's note goes with it. On a series of one night the button is greyed (it would leave an empty series file): use **Close series**, and delete the file if you no longer want it.
+- **Add series file…** merges another saved series into the one that is open, for example a night you saved on its own (grayed while a job runs, from 2.4.0). You see how many points and which nights will be added, with warnings if the comps or reduction differ. Series from Variables and Transits modes cannot be merged.
+- **Remove night…** removes the night chosen in the night table (click its row first; the button is grayed until one is chosen, from 2.4.0). The question names the night by its dates and key, for example `22–23 Oct 2026 (JD2461336)`, and its points; confirm. This cannot be undone, except from the backup copy described below. The night's note goes with it. On a series of one night the button is grayed (it would leave an empty series file): use **Close series**, and delete the file if you no longer want it.
 - **Close series** sets the series aside. The next run is a single night again. The file on disk is not changed. A loaded series shows its own site and observer code on the Input page; from 2.4.0 closing it puts your own back (the Log says **Input page: your own latitude, longitude, observer code are back …**), so the next night is not reduced with the closed series' site. A box you typed over after loading is kept. Closing also empties the comp and check boxes the series filled that have no marker when the image in front of you is another field's (or there is none), so the next field does not start with the closed series' star names; the Log says which (2.4.0).
 
 In Transits mode, a series of one planet with two or more nights can be fitted together: **Fit the series' nights…** on the

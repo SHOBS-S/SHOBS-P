@@ -919,7 +919,7 @@ def joint_fit(nights: list, planet: dict, detrend_airmass: bool = True, detrend_
 
 def page_airmass_default(page) -> bool:
     """The Multi-night window's starting 'airmass' tick: the Transit fit page's own choice. When the page has
-    greyed and unticked its box because the night it shows has no airmass (#96), that untick is not the user's
+    grayed and unticked its box because the night it shows has no airmass (#96), that untick is not the user's
     choice: the nights fitted here may well have airmass, so the user's wanted value is read instead."""
     if page is None:
         return True
@@ -1026,7 +1026,7 @@ def oc_rows(tcs, sigs, eph: dict) -> list:
 
 
 def linear_ephemeris(epochs, tcs, sigs, prior: dict | None = None) -> dict | None:
-    """Weighted least-squares Tc = T0 + (n − n_ref) P. n_ref is the epoch nearest the weighted centre of the data,
+    """Weighted least-squares Tc = T0 + (n − n_ref) P. n_ref is the epoch nearest the weighted center of the data,
     so T0 and P are nearly uncorrelated there. With prior (an ephemeris dict), its T0 (at its epoch 0 in the same
     count) and P enter as two more measurements (treated as independent). Errors are scaled by sqrt(chi2_nu) when
     chi2_nu > 1 (the scatter is then larger than the error bars say). None with fewer than 2 points."""
@@ -2527,7 +2527,7 @@ class MultiNightWindow:
     def _check_stale(self, nights):
         """2.4.0 step 9d (#127, beta, Joanna): after Leave out / put back, Remove, Add, the Transit-page night, the
         detrend choice or depth-per-filter, a fit that no longer matches the window is marked out of date: a plain
-        line, its plots marked, and Save timing CSV / Save plot PNG / Corner plot greyed until Fit nights runs again
+        line, its plots marked, and Save timing CSV / Save plot PNG / Corner plot grayed until Fit nights runs again
         (they would have saved the old fit). Going back to exactly the fitted set clears the mark."""
         if not self.fit or self._fit_sig is None:
             return
@@ -2566,7 +2566,7 @@ class MultiNightWindow:
         return ""
 
     def _save_why(self) -> str:
-        """2.4.0 step 9d (#127): why the saves are greyed ('' = live)."""
+        """2.4.0 step 9d (#127): why the saves are grayed ('' = live)."""
         if not self.fit:
             return FIT_NIGHTS_FIRST
         if getattr(self, "_running", False):   # Fable 9d: a new fit is on its way (the old one may be replaced)
@@ -2917,7 +2917,7 @@ class MultiNightWindow:
         return f"{tui._file_planet(self.planet_name())}_{first}_to_{last}_SHOBS-P_multinight"
 
     def _saves_state(self):
-        """The saves and Corner plot follow the fit (greyed until the nights are fitted, and while out of date)."""
+        """The saves and Corner plot follow the fit (grayed until the nights are fitted, and while out of date)."""
         tui._refresh_gates(self.app)
         if getattr(self.app, "gates", None) is None:
             buttons = [self.save_csv_button, self.save_png_button, self.corner_button]
@@ -3169,7 +3169,7 @@ class MultiCornerWindow:
 
     def refresh_state(self):
         """2.4.0 step 9d (Fable): the joint fit behind this corner plot went out of date (the nights changed): say so
-        and grey Save PNG… (it would save the old fit's posterior); back again when the window matches the fit."""
+        and gray Save PNG… (it would save the old fit's posterior); back again when the window matches the fit."""
         stale = bool(self.is_stale())
         self.stale_text.set("Out of date: the nights changed since this fit." if stale else "")
         try:
