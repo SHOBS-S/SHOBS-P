@@ -287,14 +287,13 @@ def find(records, name=None, pos=None, tol_arcsec: float = SAME_STAR_ARCSEC, yea
 
 _SEX = re.compile(r"^(\d{1,2})[:h ](\d{1,2})[:m ](\d{1,2}(?:\.\d*)?)s?\s+([+-]?)(\d{1,2})[:d° ](\d{1,2})[:' ]"
                   r"(\d{1,2}(?:\.\d*)?)\"?$")
-_JNAME = re.compile(r"J(\d{2})(\d{2})(\d{2}(?:\.\d+)?)([+-])(\d{2})(\d{2})(\d{2}(?:\.\d+)?)$")
 _DEG = re.compile(r"^(?:watch\s+)?(\d{1,3}\.\d+)\s+([+-]?\d{1,2}\.\d+)$", re.I)
 
 
 def position_from_name(name: str):
     """(ra, dec) in degrees read from a name that is a position ("02:47:03.45 +50:43:31.2", "41.7644 +50.7253"), or
-    None. A J-name ("APASS J024703.4+504331") is only good to about an arcsecond, so it is read with
-    approx=True in position_from_name_approx, not here."""
+    None. A J-name ("APASS J024703.4+504331") is only good to about an arcsecond, so it is not read here (the
+    same-star test matches it by the catalog position instead)."""
     n = str(name or "").strip()
     m = _SEX.match(n)
     if m:

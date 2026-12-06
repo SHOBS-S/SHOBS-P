@@ -312,6 +312,13 @@
    "todo": "Check the folder has room and can be written to."
   },
   {
+   "section": "Anywhere",
+   "patterns": [
+    "Settings file not written: …"
+   ],
+   "todo": "Check the folder has room and can be written to."
+  },
+  {
    "section": "Input",
    "patterns": [
     "APASS J024812.2+505255 from the position in its name (not known to SIMBAD or VSX): RA … h, Dec …°",
@@ -2134,8 +2141,7 @@
   {
    "section": "Photometry",
    "patterns": [
-    "Careful: that file was made with Gaia DR3; this series uses Gaia DR4. Its points keep their comps' DR3 magnitudes.",
-    "Add series file…"
+    "Careful: that file was made with Gaia DR3; this series uses Gaia DR4. Its points keep their comps' DR3 magnitudes."
    ],
    "todo": "Usually No: reduce those nights again in this series. Yes adds them as they are."
   },
@@ -2268,6 +2274,34 @@
     "16 frames skipped: every comp lost (off the frame edge) (frames 25–40)."
    ],
    "todo": "Choose comps further from the edge, or keep the field better centered."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "12 frames skipped (unreadable files: frames 3–14)."
+   ],
+   "todo": "Check that the files are complete (copy them again from the camera computer), then press Run photometry again."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "… has no exposure time (EXPTIME): it is taken as 1 s, so the frame's mid-time is its start + 0.5 s and the magnitudes are per second of that. …"
+   ],
+   "todo": "For timing work, use frames whose headers have the exposure time (most capture programs write it). For a variable star's light curve, nothing."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Centring (defocused stars): frame-to-frame jitter of each aperture's center (rms): … moves more than 0.5 px from frame to frame: the aperture cuts a different part of the donut each time, …"
+   ],
+   "todo": "Use a larger aperture (Suggest…), and run photometry again."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Target: the search on the next frames stopped (…); click the target by hand."
+   ],
+   "todo": "Click the target on a frame where it shows, or reject the frames before it on the Blink page."
   },
   {
    "section": "Photometry",
@@ -2590,9 +2624,18 @@
   {
    "section": "Output, Variables mode",
    "patterns": [
-    "Flip/re-center step"
+    "re-center +0.031 (check)",
+    "re-center +0.004 (check, within its noise)",
+    "re-center +0.002 (within the noise)"
    ],
    "todo": "Nothing. See 12. Flags and bad data."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Ensemble zero point, …: the N chosen comps put the target at … (σ …); the comp(s) nearest its brightness, …, at … (σ …): … mag apart. …"
+   ],
+   "todo": "Open Use comps… on the Output page and compare both sets before you report."
   },
   {
    "section": "Output, Variables mode",
@@ -3287,16 +3330,15 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "… Depth within the published values: the Archive's listed depths (…) and its (Rp/R\\"
+    "… Depth within the published values: the Archive's listed depths (…) and its (Rp/R*)² (…) disagree, so the depth is judged against both."
    ],
    "todo": "Nothing."
   },
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "The Archive's listed depth, …%, disagrees with its Rp/R\\",
-    "(or, for a depth you typed:",
-    "(…); SHOBS-P compares with (Rp/R\\"
+    "The Archive's listed depth, …%, disagrees with its Rp/R* (… → …%); SHOBS-P judges the fit's depth against both.",
+    "The depth typed on the Input page, …%, disagrees with its Rp/R* (…); SHOBS-P compares with (Rp/R*)²."
    ],
    "todo": "Nothing; see chapter 17."
   },
@@ -3813,7 +3855,7 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "/ timing CSV `flag`:"
+    "Tc set by its window (left out of the updated ephemeris)"
    ],
    "todo": "Nothing; for its timing, observe a full transit. Use window-bound nights in the updated ephemeris puts it back if you want it counted. See 17."
   },

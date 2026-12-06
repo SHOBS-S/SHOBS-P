@@ -579,7 +579,7 @@ class StackMixin:
             # 2.4.0 fit-in F4 (sheet sweep, m742): says what to do
             why = self._stack_skip_reason()   # (m742) the most common reason, in the box itself
             messagebox.showerror(TITLE, "No stack produced a magnitude"
-                                        + (f": {why}" if why else " (the Log says why)")
+                                        + (f": {why}" if why else " (no frame in any stack could be measured)")
                                         + ". The points stay per frame.\n\n"
                                           "Try a smaller Stack N, or carry on with the per-frame points.")
             return

@@ -29,6 +29,7 @@ def dtg(when=None) -> str:
     return now.strftime("%d%H%MZ ") + now.strftime("%b %y").upper()
 
 
+USER_AGENT = "SHOBS-P"   # Fable review P1-11: clearv_app sets "SHOBS-P/<version>" (was a fixed 2.1.1)
 BETA_STAMP = ""   # 2.4.0 beta: set by clearv_app in a beta copy ("2.4.0 BETA - not for submission")
 BETA_SERIES = False   # beta review M1: True in a beta copy (set by clearv_app): series, masters, times files
 
@@ -427,6 +428,17 @@ def read_fits(path: str) -> tuple[np.ndarray, dict]:
     return data, header
 
 
+def has_exptime(header: dict) -> bool:
+    """Fable review P1-12: the header names an exposure time (else header_exptime's 1 s is a stand-in)."""
+    for key in ("EXPTIME", "EXPOSURE", "EXP_TIME"):
+        try:
+            if header.get(key) is not None and math.isfinite(float(header.get(key))):
+                return True
+        except (TypeError, ValueError):
+            continue
+    return False
+
+
 def header_exptime(header: dict) -> float:
     for key in ("EXPTIME", "EXPOSURE", "EXP_TIME"):
         val = header.get(key)
@@ -494,10 +506,20 @@ def mid_jd(header: dict) -> float:
             return float(header["JD"]) + half
         except (TypeError, ValueError):
             pass
+    for key in ("MJD-MID",):
+        try:
+            if header.get(key) is not None:
+                return float(header[key]) + 2400000.5
+        except (TypeError, ValueError):
+            pass
     for key in ("DATE-OBS", "DATE_OBS", "DATEOBS"):
         val = header.get(key)
         if isinstance(val, str) and val.strip():
             text = val.strip().replace("Z", "").replace(" ", "T", 1)
+            old = _re.match(r"^(\d{2})/(\d{2})/(\d{2})(?:T(.*))?$", text)
+            if old:
+                # Fable review P1-12: the pre-2000 FITS form DD/MM/YY (always 19YY), time in TIME-OBS or UT
+                text = f"19{old.group(3)}-{old.group(2)}-{old.group(1)}" + (f"T{old.group(4)}" if old.group(4) else "")
             offset_h = 0.0
             m = _re.search(r"T[0-9:.]+([+-])(\d{2}):?(\d{2})$", text)
             if m:
@@ -510,8 +532,20 @@ def mid_jd(header: dict) -> float:
                 if not isinstance(clock, str) or not clock.strip():
                     raise ValueError("DATE-OBS has a date but no time, and there is no TIME-OBS or UT")
                 text = f"{text}T{clock.strip()}"
-            return Time(text, format="isot", scale="utc").jd - offset_h / 24.0 + half
-    raise ValueError("No DATE-OBS or JD in FITS header")
+            try:
+                return Time(text, format="isot", scale="utc").jd - offset_h / 24.0 + half
+            except ValueError:
+                # Fable review P1-12: in plain words, not astropy's format text
+                raise ValueError(f"{key} '{val.strip()}' is not a date and time SHOBS-P can read (it expects the "
+                                 "form 2026-11-05T03:12:45)") from None
+    for key in ("MJD-OBS", "MJD_OBS"):
+        # Fable review P1-12: a header with only MJD-OBS (exposure start, as FITS defines it)
+        try:
+            if header.get(key) is not None:
+                return float(header[key]) + 2400000.5 + half
+        except (TypeError, ValueError):
+            pass
+    raise ValueError("No DATE-OBS, MJD-OBS or JD in the FITS header")
 
 
 # Monochrome sensors (MicroObservatory and other mono cameras): no Bayer mosaic, so binning is plain and the
@@ -920,9 +954,15 @@ def _ccd(data: np.ndarray, exptime: float | None = None) -> CCDData:
 
 
 def median_stack(paths: list[str], binning: int = 1, log=None, preprocess=None) -> np.ndarray | None:
-    """Batched median. Eight frames at a time, so a 100-frame ASI2600 stack does not freeze the window."""
+    """Batched median, so a 100-frame ASI2600 stack does not freeze the window or fill the memory.
+    2.4.0 (Fable review P1-1): the frames are split into ceil(n/8) batches of near-equal size (9 frames: 5 + 4, not
+    8 + 1). With unequal batches a short last batch was averaged in at up to half weight with nothing in it rejected
+    (a cosmic ray in the 9th of 9 darks stayed in the master at 50 %)."""
     if not paths:
         return None
+    n = len(paths)
+    k = max(1, -(-n // MEDIAN_BATCH))
+    ends = {round(n * (j + 1) / k) for j in range(k)}   # equal shares: sizes differ by at most one frame
     batch = []
     partials = []
     for i, path in enumerate(paths, 1):
@@ -931,14 +971,33 @@ def median_stack(paths: list[str], binning: int = 1, log=None, preprocess=None) 
         if preprocess is not None:
             data = preprocess(data, header)
         batch.append(data)
-        if len(batch) == 8 or i == len(paths):
+        if i in ends:
             partials.append(np.median(np.stack(batch, axis=0), axis=0).astype(np.float32))
             batch = []
             if log:
-                log(f"  median through {i}/{len(paths)} {os.path.basename(path)}")
+                log(f"  median through {i}/{n} {os.path.basename(path)}")
     if len(partials) == 1:
         return partials[0]
     return np.median(np.stack(partials, axis=0), axis=0).astype(np.float32)
+
+
+MEDIAN_BATCH = 8
+# 2.4.0 (Fable review P1-1): stamp of the batch method. A master with no stamp, built from more than 8 frames and a
+# count that is not a multiple of 8, was made with the old unequal batches and is rebuilt once.
+STACK_METHOD = 2
+
+
+def _old_batches(header: dict) -> bool:
+    try:
+        n = int(header.get("NFRAMES", 0))
+    except (TypeError, ValueError):
+        return True
+    return header.get("SHSTACK") is None and n > MEDIAN_BATCH and n % MEDIAN_BATCH != 0
+
+
+def sensor_stamp() -> str:
+    """2.4.0 (Fable review P1-2): how the frames were binned: MONO (plain) or CFA (per Bayer position)."""
+    return "MONO" if _SENSOR.get("mono") else "CFA"
 
 
 def normalize_flat(flat: np.ndarray) -> np.ndarray:
@@ -1086,14 +1145,16 @@ _COPY_KEYS = ("GAIN", "OFFSET", "EGAIN", "CCD-TEMP", "SET-TEMP", "BAYERPAT", "IN
 
 def _master_cards(kind: str, binning: int, paths: list[str], headers: list[dict], version: str, extra: dict) -> dict:
     first = headers[0] if headers else {}
-    cards = {"SHOBSP": (str(version), "built by SHOBS-P (Shiloh Hill Observatory - Photometry)"),
+    cards = {"SHOBSP": (str(version), "built by SHOBS-P (Shiloh Hill Observatory)"),
              # re-review N8: a beta's masters say so; a release refuses them (prepare_masters' load)
              **({"SHOBSBET": (True, "built by a SHOBS-P beta copy: not for submission")} if BETA_SERIES else {}),
              "MASTTYPE": (kind.upper(), "SHOBS-P master type"),
              "IMAGETYP": ("Master Dark Flat" if kind == "darkflat" else f"Master {kind.title()}", ""),
              "SHBIN": (int(binning), "binning applied when stacking"),
              "NFRAMES": (len(paths), "raw frames median-combined"),
-             "FPRINT": (frames_fingerprint(paths), "fingerprint of the raw frames (names, sizes, times)"),
+             "SHSTACK": (STACK_METHOD, "median in equal batches of <= 8"),
+             "SHSENSOR": (sensor_stamp(), "MONO plain or CFA per-Bayer binning"),
+             "FPRINT": (frames_fingerprint(paths), "raw frames fingerprint (names, sizes, times)"),
              "SRCDIR": (os.path.basename(os.path.dirname(paths[0]))[:60] if paths else "", "folder of the raw frames")}
     dates = sorted(str(h.get("DATE-OBS")) for h in headers if h.get("DATE-OBS"))
     if dates:
@@ -1329,6 +1390,13 @@ def find_saved_master(paths: list[str], kind: str, binning: int, depends: dict, 
             return None, "the number of raw frames changed"
     except (TypeError, ValueError):
         return None, "stamp incomplete"
+    if _old_batches(header):
+        return None, "built with the older batch median (rebuilt once)"
+    sensor = str(header.get("SHSENSOR", "") or "")
+    if int(binning) >= 2 and sensor != sensor_stamp():
+        # Fable review P1-2: at Binning 2+ a MONO and a colour binning give the same shape with different pixels
+        return None, (f"built for a {'monochrome' if sensor == 'MONO' else 'colour'} sensor" if sensor
+                      else "made before the sensor type was stamped (rebuilt once)")
     if str(header.get("FPRINT", "")) != frames_fingerprint(paths):
         return None, "the raw frames changed"
     for key, value in depends.items():
@@ -4235,7 +4303,7 @@ def lookup_target(name: str) -> dict:
 def _http_get(url: str, timeout: float = 45) -> bytes:
     import urllib.request
 
-    request = urllib.request.Request(url, headers={"User-Agent": "SHOBS-P/2.1.1"})
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return response.read()
 
@@ -9939,6 +10007,16 @@ def load_series(path: str) -> tuple[dict, list[Obs]]:
     observations = [obs_from_dict(raw) for raw in payload.get("observations", [])]
     observations.sort(key=lambda obs: obs.jd)
     return payload.get("meta", {}), observations
+
+
+def night_key_jd(jd: float, lon_east_deg: float = 0.0) -> int:
+    """2.4.0 (Fable review P1-3): the number in a night's series key ("JD2461319"). The observing night runs from local
+    noon to local noon (site longitude, east positive; 0 = UTC); its number is the JD day that holds 18:00 local on
+    its evening. That equals the old JD-day key whenever no 12:00 UT falls between 18:00 local and the night's first
+    frame (every evening start in the Americas and Europe; in Asia and Australasia, starts before 12:00 UT)."""
+    shift = float(lon_east_deg or 0.0) / 360.0
+    local_day = math.floor(float(jd) + shift)
+    return int(math.floor(local_day + 0.25 - shift))
 
 
 def merge_nights(existing: list[Obs], new_points: list[Obs]) -> list[Obs]:

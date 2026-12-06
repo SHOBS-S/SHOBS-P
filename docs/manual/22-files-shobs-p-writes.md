@@ -149,7 +149,9 @@ and is read as DR3, the release it was made with (chapter 8, *Which Gaia release
 - **Star records.** From 2.4.0 the file holds one record per comp and check star (`"stars"`): its sky position,
   every name it goes by, every catalog magnitude with its source and the one the series uses. The older entries
   (comp names, catalog magnitudes, positions) are still written, so an older SHOBS-P can read the file.
-- Star positions on the image are **not** stored. You mark the target and comparison stars again on each new night.
+- Star positions are stored on the sky, not as pixels on one image. On a new night SHOBS-P places the target, the
+  comps and the check star itself once the image is solved; you click them yourself only when the image cannot be
+  solved (or a star is not placed, and the status line says why).
 - **Stacked nights.** A night whose points are stacks (the Photometry page's **Points: Stacked**, chapter 8) stores
   only the stacked points, and its settings carry a `"stack"` entry: the stack size N, the number of stacks and
   frames, how many were partial, the effective exposure and the frames' own exposure, and how far the field turned,
@@ -215,11 +217,12 @@ have one).
 SHOBS-P's own Python environment is not in the program folder either: it is in `%LOCALAPPDATA%\SHOBS-P` on Windows,
 `~/.local/share/SHOBS-P` on Linux and `~/Library/Application Support/SHOBS-P` on a Mac (chapter 2). See [24. Troubleshooting](24-troubleshooting.md).
 
-## The setup log (Mac and Linux)
+## The setup log
 
-On a Mac or Linux, the first start sets up SHOBS-P's own Python environment and downloads the packages it needs.
-What the installer (pip) said is kept in `pip_log.txt` in that same SHOBS-P environment folder:
-`~/Library/Application Support/SHOBS-P` on a Mac, `~/.local/share/SHOBS-P` on Linux. If setup fails, attach this
+The setup (on Windows) or the first start (on a Mac or Linux) sets up SHOBS-P's own Python environment and downloads
+the packages it needs. What the installer (pip) said is kept in `pip_log.txt` in that same SHOBS-P environment
+folder: `%LOCALAPPDATA%\SHOBS-P` on Windows, `~/Library/Application Support/SHOBS-P` on a Mac, `~/.local/share/SHOBS-P`
+on Linux. If setup fails, attach this
 file to your problem report. To start the setup afresh, delete that SHOBS-P folder; it is set up again on the next
 start.
 

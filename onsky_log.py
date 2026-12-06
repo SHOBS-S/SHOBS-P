@@ -160,10 +160,18 @@ def e_per_unit_at(emap, x, y, radius) -> float | None:
         return None
 
 
-def night_of(jd: float) -> str:
-    """The observing night's date: UTC date of the mid-exposure minus 12 hours (an evening's frames and the next
-    morning's share one date anywhere west of about 100° E)."""
-    t = datetime(2000, 1, 1, 12, tzinfo=timezone.utc) + timedelta(days=float(jd) - 2451545.0) - timedelta(hours=12)
+def night_of(jd: float, lon_east_deg: float = 0.0) -> str:
+    """The observing night's date: the local evening's date (local time from the site longitude, east positive; the
+    night runs from local noon to local noon). 2.4.0 (Fable review D3): before, UTC minus 12 hours, which put one night
+    under two dates east of about 100° E and far west. With no longitude it is still UTC minus 12 hours."""
+    try:
+        lon = float(lon_east_deg or 0.0)
+    except (TypeError, ValueError):
+        lon = 0.0
+    if not math.isfinite(lon) or abs(lon) > 360:
+        lon = 0.0
+    t = (datetime(2000, 1, 1, 12, tzinfo=timezone.utc) + timedelta(days=float(jd) - 2451545.0)
+         + timedelta(hours=lon / 15.0) - timedelta(hours=12))
     return t.date().isoformat()
 
 
@@ -251,7 +259,7 @@ def build(ctx: dict, points: list, app_version: str, header_reads: bool = True) 
         "run_id": ctx.get("run_id") or "",
         "written_by": f"SHOBS-P {app_version}",
         "written": sp.now_iso(),
-        "night": night_of(jd0) if jd0 else None,
+        "night": night_of(jd0, ctx.get("site_lon") or 0.0) if jd0 else None,
         "target": target.name if target is not None else None,
         "mode": ctx.get("mode_key"),
         "setup": {

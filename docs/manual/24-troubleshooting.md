@@ -3,7 +3,7 @@
 This chapter covers:
 
 - the self-test, which checks that SHOBS-P and its Python packages work on your computer,
-- the log file, where error details go (and `pip_log.txt`, for setup problems on Linux and the Mac),
+- the log file, where error details go (and `pip_log.txt`, for setup problems),
 - typical problems and their fixes,
 - how to report a problem.
 
@@ -69,23 +69,25 @@ The program's **own log** (the dark box on the Calibrate page, and under the ima
 different: it records everything SHOBS-P did in this session, step by step. Read it whenever a result looks odd. Its
 lines are also written to `.shobs_p.log`, as above.
 
-## pip_log.txt (Linux and Mac setup)
+## pip_log.txt (setup)
 
-On Linux and the Mac, the first start downloads SHOBS-P's Python packages with pip. The Terminal shows only a short
-line per package; pip's own detailed messages go to **pip_log.txt**, next to SHOBS-P's environment:
+The setup downloads SHOBS-P's Python packages with pip (on Windows when you run the setup, on Linux and the Mac at
+the first start). The window shows only a short line per package; pip's own detailed messages go to
+**pip_log.txt**, next to SHOBS-P's environment:
 
+- Windows: `%LOCALAPPDATA%\SHOBS-P\pip_log.txt`
 - Mac: `~/Library/Application Support/SHOBS-P/pip_log.txt`
 - Linux: `~/.local/share/SHOBS-P/pip_log.txt`
 
-Each setup attempt starts with a line `=== <date> <the Python used>`. When the setup fails, the Terminal names this
-file. Attach it to your problem report. (On a Mac, the `Library` folder is hidden in Finder: in Finder choose **Go →
+Each setup attempt starts with a line `=== <date> <the Python used>`. When the setup fails, the setup window (the
+Terminal on a Mac or Linux) names this file. Attach it to your problem report. (On a Mac, the `Library` folder is hidden in Finder: in Finder choose **Go →
 Go to Folder…** and paste `~/Library/Application Support/SHOBS-P`.)
 
 ## Starting with the console
 
 **run_windows.bat** in the program folder starts SHOBS-P with a console window. It checks the Python packages first,
-and if SHOBS-P cannot start, the console shows why and stays open (*"The app did not start. Leave this window open
-and copy the message above."*). Use it when the desktop shortcut does nothing.
+and if SHOBS-P cannot start, the console shows why and stays open (*"SHOBS-P did not start, or stopped with an error.
+Leave this window open and copy the message above."*). Use it when the desktop shortcut does nothing.
 
 On Linux and the Mac, SHOBS-P always starts from a terminal (`./run_linux.sh`, or the Terminal window that **Start
 SHOBS-P.command** opens), so any error is shown there: *"SHOBS-P did not start, or stopped with an error. Copy the
@@ -223,7 +225,7 @@ Problems and ideas go to the project's GitHub Issues page (github.com/SHOBS-S/SH
 - what you expected and what happened,
 - a screenshot,
 - `selftest_log.txt` from the self-test, and `.shobs_p.log` from your user folder,
-- for a setup problem on Linux or a Mac, `pip_log.txt` (see above).
+- for a setup problem, `pip_log.txt` (see above).
 
 A copy of the program's own log (from the Calibrate page) around the time of the problem helps too.
 

@@ -3020,7 +3020,12 @@ def excluded_baseline_text(excluded, t1, t4, pre_short, post_short, pre_min, pos
 def _http_get(url: str, timeout: float = 45) -> bytes:
     import urllib.request
 
-    request = urllib.request.Request(url, headers={"User-Agent": "SHOBS-P/2.1.1"})
+    try:   # Fable review P1-11: the running version, set by clearv_app on photometry_core
+        import photometry_core as _pc
+        agent = _pc.USER_AGENT
+    except Exception:
+        agent = "SHOBS-P"
+    request = urllib.request.Request(url, headers={"User-Agent": agent})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return response.read()
 

@@ -29,7 +29,7 @@ It takes about ten minutes, most of it waiting for downloads.
 
 1. Open the SHOBS-P releases page at
    [github.com/SHOBS-S/SHOBS-P/releases](https://github.com/SHOBS-S/SHOBS-P/releases).
-2. Under the latest release, download the file **SHOBS-P_v*version*.zip** (for example `SHOBS-P_v2.3.0.zip`).
+2. Under the latest release, download the file **SHOBS-P_v*version*.zip** (for example `SHOBS-P_v2.4.0.zip`).
 3. Unzip it somewhere permanent, for example `C:\Astro`. Avoid your Downloads folder: the shortcuts point at this
    folder, so it should not move.
 4. Open the folder the zip made. It holds files such as `clearv_app.py`, `Create shortcuts.bat`,
@@ -40,7 +40,8 @@ It takes about ten minutes, most of it waiting for downloads.
    - sets up SHOBS-P's own Python environment in `%LOCALAPPDATA%\SHOBS-P\python-env` (your own Python is left
      untouched);
    - says `Installing the Python packages SHOBS-P needs...` and downloads them, one `getting …` line each (NumPy,
-     SciPy, Matplotlib, Astropy, photutils, ccdproc and tzdata, the time zone list). This takes a few minutes. When
+     SciPy, Matplotlib, Astropy, photutils, ccdproc, tzdata (the time zone list), certifi (root certificates for
+     the outside-data check) and tzfpy (the site's time zone from its position)). This takes a few minutes. When
      a Python has no ready-made copies of some packages, it says so and tries the next Python;
    - ends with `✔ SHOBS-P is set up with Python 3.13.x.`
 6. When it says `Done. Start SHOBS-P from the Desktop icon or the Start menu.`, press any key to close the window.
@@ -156,8 +157,9 @@ stay); on Linux, install Python 3.13, 3.12 or 3.11 with Tkinter. Nothing else ne
   (3.11 or newer). Each one is listed above that line with the reason. On a Mac, install Python 3.14 from python.org.
 - `✖ The packages could not be downloaded. Check the internet connection and try again.` means just that.
 - pip, the tool that downloads the packages, writes its own detailed messages to **pip_log.txt** next to the
-  environment: `~/Library/Application Support/SHOBS-P/pip_log.txt` on a Mac, `~/.local/share/SHOBS-P/pip_log.txt` on
-  Linux. If you report a setup problem, attach this file. Chapter 24 has more.
+  environment: `%LOCALAPPDATA%\SHOBS-P\pip_log.txt` on Windows, `~/Library/Application Support/SHOBS-P/pip_log.txt`
+  on a Mac, `~/.local/share/SHOBS-P/pip_log.txt` on Linux. If you report a setup problem, attach this file. Chapter
+  24 has more.
 
 ## Check the install with the self-test
 
@@ -219,7 +221,7 @@ That is expected here; the stars are already marked for you.
 - **run_windows.bat** starts SHOBS-P with a black console window beside it, using the same Python as the shortcuts.
   It also checks the Python packages first.
   Use it when the program will not start from the icon: the console shows the error, and the window stays open with
-  `The app did not start. Leave this window open and copy the message above.`
+  `SHOBS-P did not start, or stopped with an error. Leave this window open and copy the message above.`
 - **On Linux or a Mac**, use the start files described above (`run_linux.sh`, **Start SHOBS-P.command**). The
   terminal window shows any error, and says `SHOBS-P did not start, or stopped with an error. Copy the message
   above.`
@@ -281,7 +283,7 @@ version at the bottom of the side bar (*Version 2.4.0 BETA - not for submission*
   `.shobs_p.log` in your user folder (`C:\Users\<you>` on Windows, your home folder `~` on Linux and the Mac).
 - `.shobs_p.log` also holds every line of the Log window, each with the date and time in front. When it grows past
   5 MB it is renamed `.shobs_p.log.1` (one old file is kept) and a new log starts.
-- The version is shown at the bottom of the left-hand sidebar (for example **Version 2.3.0**).
+- The version is shown at the bottom of the left-hand sidebar (for example **Version 2.4.0**).
 - To report a problem, open an Issue on the SHOBS-P GitHub page and attach `selftest_log.txt` and `.shobs_p.log`,
   with a screenshot.
 

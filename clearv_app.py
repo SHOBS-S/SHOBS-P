@@ -119,6 +119,7 @@ BETA_BUILD = False
 BETA = BETA_BUILD or os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), BETA_MARKER))
 # No comma in the stamp (beta review S4): it goes into CSV first lines written through csv.writer.
 APP_STAMP = f"{APP_VERSION} BETA - not for submission" if BETA else APP_VERSION
+core.USER_AGENT = f"SHOBS-P/{APP_VERSION}"   # Fable review P1-11 (also read by transit_core)
 core.BETA_STAMP = APP_STAMP if BETA else ""   # every created_line() (CSV and report headers) says so
 core.BETA_SERIES = BETA   # beta review M1: beta series files are written so that only a beta opens them
 if BETA:
@@ -2462,7 +2463,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._flush_pending_lookup()   # 2.4.0 cleanup (review M1): a Star ID just typed is looked up first
         self.busy = True
         self._cancel = threading.Event()
-        self.config(cursor="watch")
+        # Fable review P1-5 (house rule 5): no wait cursor; the window stays live and the busy bar says it
         self.gates.refresh()   # 2.4.0 fit-in F2 (#79 item 6): job buttons grey at once
         # 2.2.20 (item 3): the job's words go on the busy bar (not the status line, which keeps the last result
         # line); a step or a count changes them (_job_words). The run lock (self.busy) is unchanged.
@@ -2492,7 +2493,6 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def _end_job(self, defer_close: bool = False):
         self.busy = False
-        self.config(cursor="")
         self.gates.refresh()   # 2.4.0 fit-in F2 (#79 item 6)
         self.busy_end(getattr(self, "_job_tok", None))   # 2.2.20 (item 3)
         self._job_tok = None
@@ -5015,7 +5015,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if box:
             kw = {"parent": parent} if parent is not None else {}
             messagebox.showerror(APP_TITLE, text.lstrip("✖ "), **kw)
-        return " ✖ Series not saved: see the Log."
+        return f" ✖ Series not saved ({why})."   # Fable review P1-6: the reason here, not "see the Log"
 
     def saved_notice(self, path: str, advice: str = ""):
         """After a save the status line says where it went and the Log has the full path: no dialog to click
@@ -12566,7 +12566,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def _auto_target_marker(self, why: str = "solve") -> bool:
         """2.2.15 (GitHub #3): once the image is solved and the target's RA/Dec are known, put the Target marker on the
-        target (centered on the star like a click) unless one is placed already. Returns True when it placed one."""
+        target (centered on the star like a click) unless one is placed already. Returns True when it placed one.
+        Fable review P1-6: the reason it placed none is kept in self._auto_target_why, for the status line."""
+        self._auto_target_why = ""
+
+        def say(text, **kw):
+            self._auto_target_why = text
+            say(text, **kw)
         if (self.mode_key == "discovery" or self.target_xy is not None or not self.chart_solution
                 or self.preview is None or not self.preview_is_debayered or self._radec_is_fill()):
             return False
@@ -12611,13 +12617,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     # 2.4.0 cleanup (F4 card 5, K+): a Star ID typed (or looked up) while the image is of another
                     # field is not a problem with the frames: a plain line; the frames are checked when this target's
                     # own lights are solved
-                    self.log(f"{name} is not on the image now on the Photometry page (it is centered "
+                    say(f"{name} is not on the image now on the Photometry page (it is centered "
                              f"{core.angle_words(off['sep_deg'])} away): the target is looked for when its own lights "
                              "are solved.", keep_status=True)
                     return False
                 later = self._later_frames_point_near(ra, dec, off["field_deg"])
                 if later is False:
-                    self.log(self._far_from_target_text(off, name, ra, dec), step=self.TARGET_CHECK)
+                    say(self._far_from_target_text(off, name, ra, dec), step=self.TARGET_CHECK)
                     return False
                 # review: a later frame points at the target (True), or the other frames' headers carry no
                 # pointing (None): look at the next frames as 2.3.6 did, and say how far off this one is
@@ -12630,11 +12636,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if self._start_target_search(ra, dec, name, where, xy, edge):
                 return False
             # 2.4.0 fit-in F3 (m202 / m296): one sentence for the fact, without "click the target by hand"
-            self.log(self._target_off_frames_text(name), step=self.TARGET_CHECK)
+            say(self._target_off_frames_text(name), step=self.TARGET_CHECK)
             return False
         if not (edge <= xy[0] < w - edge and edge <= xy[1] < h - edge):
             # 2.4.0 fit-in F4 (m203): with what to do; log() puts it on the status line
-            self.log(f"Target: {where} is too close to the edge of this frame to measure (at ({xy[0]:.0f}, "
+            say(f"Target: {where} is too close to the edge of this frame to measure (at ({xy[0]:.0f}, "
                      f"{xy[1]:.0f})); no marker placed. Click it by hand to measure it anyway, or use frames where "
                      "it sits farther in.")
             return False
@@ -13342,8 +13348,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                              + "; ".join(f"{why} (frame{'s' if len(labs) != 1 else ''} {self._frame_ranges(labs)})"
                                          for why, labs in by_why.items()) + ".")
             elif big:   # more than 10 % of the night unreadable is a finding, even with each frame said already
-                parts.append(f"⚠ {len(skips)} frame{'s' if len(skips) != 1 else ''} skipped (unreadable files, "
-                             "named above).")
+                # Fable review P1-6: the frames named here, not "named above" (in the Log)
+                labs = [s.get("frame", "") for s in skips]
+                parts.append(f"⚠ {len(skips)} frame{'s' if len(skips) != 1 else ''} skipped (unreadable files: "
+                             f"frame{'s' if len(labs) != 1 else ''} {self._frame_ranges(labs)}).")
         drops = info.get("comp_drops") or {}
         # 2.4.0 fit-in F4 (#79 item 4, m218; John 14 and 26 Nov): ONE comp set per night. A comp left out of the
         # whole night (off the frame in any frame, or over the linear limit) is a PLAIN note naming it; ⚠ only
@@ -15987,8 +15995,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 and self.dec_deg.get().strip() and not (callable(fill) and fill()):
             self._try_auto_target("lookup")   # looked up already: its own position (the Log says if it is not here)
             if self.target_xy is None:
-                self.status.set(f"{text} was not placed on this image (the Log says why when it knows): click the "
-                                "star to mark it by hand.")
+                why = str(getattr(self, "_auto_target_why", "") or "").strip()   # Fable review P1-6: said here
+                self.status.set(f"{text} was not placed on this image" + (f": {why}" if why else ".")
+                                + ("" if "by hand" in why else " Click the star to mark it by hand."))
             return
         self._last_lookup_name = None
         self.lookup_star()   # a typed position is used at once; a name: SIMBAD/VSX, then the catalogs and J-name
@@ -17435,7 +17444,17 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if getattr(self, "_suggest_waiting_survey", False) or (sc is not None and sc.get("state") == "loading"):
             return "The comp survey is still reading the night's frames (busy bar): the button wakes up when it is done."
         if not self.suggested_comps:
-            return "The comp survey has no comps to suggest here: pick comps by hand (see the Log for why)."
+            # Fable review P1-6: the reason in the hover text itself, not "see the Log"
+            dm = getattr(self, "_closest_dm", None)
+            if not self.chart_placed:
+                why = "no catalog stars are placed on this image"
+            elif dm is None:
+                why = ("no catalog star with a magnitude sits far enough in from the frame edges over the whole night "
+                       "and away from the target")
+            else:
+                why = ("no catalog star near the target's brightness is isolated, unsaturated and not variable "
+                       f"(the nearest in brightness is {dm:.1f} mag away)")
+            return f"The comp survey has no comps to suggest here: {why}. Pick comps by hand."
         if not getattr(self, "_suggest_from_survey", False):
             return ("These rings come from the catalogs only (the comp survey could not read the night), so they are "
                     "not loaded by the button: pick the ones you want by hand.")
@@ -19274,7 +19293,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.log("  Gaia: the deep VizieR part is still running; the solve went on with the archive's stars (to G "
                      + (f"{faint:.1f}" if faint else "about 17") + "). It finishes in the background"
                      + (" and is kept for this field" if diag.get("cache_on") else "")
-                     + "; the log says when it arrives.", keep_status=True)
+                     + "; a line here follows when it arrives.", keep_status=True)
         elif gst.get("deep") not in (None, "ok") and gst.get("esa") == "ok":
             # 2.2.14 (review S3): half of Gaia missing; say what that costs tonight.
             faint = gst.get("esa_faintest")
@@ -19306,10 +19325,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                              "now. " + self._catalog_retry_later())
                 elif retrying:
                     self.log(f"  AAVSO sequence did not answer ({err}); asking again in the background ({retrying} "
-                             "tries over about 20 s), so the solve goes on without it. The log says if it answers.")
+                             "tries over about 20 s), so the solve goes on without it. A line here follows when it answers.")
                 elif str(err).startswith("no answer within"):
                     self.log(f"  AAVSO sequence did not answer ({err}); still waiting for it in the background. "
-                             "The log says if it answers.")
+                             "A line here follows when it answers.")
                 else:
                     self.log(f"  AAVSO sequence did not answer ({err}); its stars are missing for now. "
                              + self._catalog_retry_later())
@@ -22967,6 +22986,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             "binning": binning, "pattern": pattern, "debayer": mode, "precalibrated": bool(precalibrated),
             "mode_key": self.mode_key, "filt": self._filter_code(), "band": self._band(),
             "header": dict(self.preview_header or {}),
+            "site_lon": self._site_lon_deg(),   # Fable review D3: names the night only; the site is not written
             # 2.4.0 fit-in F1 (#60, Fable S2): what the run calibrated with, for the sky-dominance check at the end
             "sky_masters": masters,
         }
@@ -23056,6 +23076,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         turn_paths, turn_jd = [], []   # 2.3.0 (item 10): each angle's frame and time
         skipped = []      # 2.3.0 (#50): [{"path", "why", "comps", "target"}]
         self._run_skipped, self._run_night_out, self._run_flip_like = [], {}, []
+        self._run_no_exptime_said = False   # Fable review P1-12
         self._run_night_why, self._run_night_use, self._run_night_few = {}, {}, {}   # 2.4.0 fit-in F4 (#79 item 4)
         if len(ref_sources) < 3:
             self.log("⚠ Too few stars found on the reference frame to align frames. Positions will not follow drift. "
@@ -23217,6 +23238,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     core.seed_field_defocus(data, defocus if donut else False)   # 2.2.19 (#30): the run's decision
                     header = dict(header)
                     header["_PATH"] = path
+                    if not core.has_exptime(header) and not getattr(self, "_run_no_exptime_said", False):
+                        # Fable review P1-12: said once per run, not silently 1 s
+                        self._run_no_exptime_said = True
+                        self.call_ui(self.log, f"⚠ {os.path.basename(path)} has no exposure time (EXPTIME): it is "
+                                     "taken as 1 s, so the frame's mid-time is its start + 0.5 s and the magnitudes "
+                                     "are per second of that. Times from these frames can be off by half the real "
+                                     "exposure.")
                     reg = None
                     if len(ref_sources) >= 3 and data.shape == ref_shape:
                         frame_sources = core.detect_sources(data, max_sources=80)
@@ -23656,7 +23684,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 pass
             if ok:   # this run's ⚠ lines travel with its result (settings files, report notes)
                 self.run_findings = list(getattr(self, "last_job_findings", None) or [])
-                self.run_findings_night = f"JD{math.floor(night_points[0].jd)}" if night_points else None
+                self.run_findings_night = ((getattr(night_points[0], "night", "") or self.night_key(night_points[0].jd))
+                                           if night_points else None)
 
     def _say_sky_dominated(self, night_points, ctx=None):
         """2.4.0 fit-in F1 (#60): the ⚠ for a night with no flat whose target is swamped by the sky in its aperture
@@ -23711,9 +23740,20 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return False
         if not night_points:
             self._restore_series_catalog(stars=True)
-            messagebox.showerror(APP_TITLE, "No frames produced a magnitude. The Calibrate page log says why each frame was skipped.")
+            # Fable review P1-6: the count per reason in the box itself, not "the Calibrate page log says why"
+            skipped = list(getattr(self, "_run_skipped", None) or [])
+            by_why: dict = {}
+            for sk in skipped:
+                w_ = core.skip_reason_word(sk.get("why", "")) or "no reason given"
+                by_why[w_] = by_why.get(w_, 0) + 1
+            reasons = "; ".join(f"{n} frame{'s' if n != 1 else ''}: {w_}"
+                                for w_, n in sorted(by_why.items(), key=lambda kv: -kv[1])[:5])
+            messagebox.showerror(APP_TITLE, "No frames produced a magnitude."
+                                 + (f"\n\nSkipped: {reasons}." if reasons else "")
+                                 + "\n\nCheck the Target and comp markers on the Photometry page (each must sit on "
+                                   "its star on every frame), then press Run photometry again.")
             return
-        night = f"JD{math.floor(night_points[0].jd)}"
+        night = self._night_key_for(night_points)
         # step 8 nit N3: which reference frame this night's alignments (and so its re-center segments) stand on
         self.__dict__.setdefault("_night_ref_frame", {})[night] = getattr(self, "_run_ref_frame", "")
         self._run_comps = list(self.comps_used)   # 2.3.0 (item 10): the run's own comps, before any series layout
@@ -23932,8 +23972,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 why = self._flip_step_suspect(night_points, night)
                 if why and why.get("text"):
                     at = "re-center" if why.get("kind") == core.STEP_RECENTER else "flip"
-                    older_flip = (f" This night's {at} step is {why['step']:+.3f} mag ⚠ ({why['text']}): see the Log "
-                                  "before saving.")
+                    older_flip = (f" This night's {at} step is {why['step']:+.3f} mag ⚠ ({why['text']}): look at the flip "
+                                  "on the Output page's plot before Save series.")
                     self.log(f"⚠ {at.capitalize()} step {why['step']:+.3f} mag on this night: {why['text']}.",
                              keep_status=True)
             except Exception:
@@ -23953,7 +23993,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     APP_TITLE, f"This night's {what} is {step:+.3f} mag ⚠ (the frames after the {at} "
                                f"read {abs(step):.3f} mag {'fainter' if step > 0 else 'brighter'} than those before), "
                                f"and {why['text']}.\n\n"
-                               f"That is usually an aperture problem at the {at}, not the star (see the Log).\n\n"
+                               f"That is usually an aperture problem at the {at}, not the star: the Output page's plot "
+                               f"shows the {at} once the box is closed.\n\n"
                                f"Save {os.path.basename(self.series_path)} with this night now?\n"
                                "Yes saves it. No keeps the night on screen but leaves the file on disk as it was "
                                "(Save series keeps it later; Remove night… takes it out).")
@@ -26931,13 +26972,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     SERIES_SYNC = False   # tests set True: Load series runs in line (the threaded path has its own test)
 
     def _series_lock(self, on: bool):
-        """2.4.0 fit-in F4 (#100 item 4): the run lock for the worker parts of Load series (job buttons greyed, wait
-        cursor). The busy bar is Load series' own (its words change step by step)."""
+        """2.4.0 fit-in F4 (#100 item 4): the run lock for the worker parts of Load series (job buttons greyed; no wait
+        cursor since the Fable review: house rule 5). The busy bar is Load series' own (its words change step by step)."""
         self.busy = bool(on)
         if on and getattr(self, "_cancel", None) is None:
             self._cancel = threading.Event()
         try:
-            self.config(cursor="watch" if on else "")
             self.gates.refresh()
         except Exception:
             pass
@@ -30337,8 +30377,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         and not plan.get("band_mismatch") else "") + " used.", keep_status=True)
         if plan["renamed"]:
             n_ren = len(plan["renamed"])
+            pairs = "; ".join(f"{o} is {n}" for o, n in list(plan["renamed"].items())[:4])   # Fable review P1-6
             self.log(f"Series names and magnitudes used for {n_ren} star{'s' if n_ren != 1 else ''} measured under "
-                     "another name tonight (same star; the Log lists them).")
+                     f"another name tonight (same star: {pairs}" + ("; …" if n_ren > 4 else "") + ").")
         # 2.4.0 fit-in F3 (m541/m543): the why is said once, in the line of the comp with the largest shift; the
         # other comps go to the Log only, and the old "(The series' catalog magnitude wins …)" tail is gone.
         remags = sorted(((name, t, s) for name, (t, s) in (plan.get("remag") or {}).items()
@@ -32029,6 +32070,47 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         """'night' or 'series' for a Save. 2.4.0 fit-in F3 (area L, John's call 3): read from the scope box on
         the Results row (the highlighted night by default); no question."""
         return self._sync_save_scope()
+
+    def _site_lon_deg(self) -> float:
+        try:
+            lon = float(self.lon.get()) if self.lon.get().strip() else 0.0
+        except (ValueError, AttributeError):
+            lon = 0.0
+        return lon if math.isfinite(lon) and abs(lon) <= 360 else 0.0
+
+    def night_key(self, jd: float) -> str:
+        """2.4.0 (Fable review P1-3): the series key of the observing night a frame belongs to. Before 2.4.0 it was
+        the JD day (12:00 UT to 12:00 UT), which splits or joins nights at sites far from the US east coast (12:00 UT
+        is 04:00 in California, 22:00 in eastern Australia). Now the night runs from local noon to local noon (site
+        longitude; UTC when blank) and is named by the JD day of 18:00 local on its evening. For an evening start in
+        the Americas and Europe that is the same key as before; where it is not, _night_key_for finds the stored
+        night of the same evening, so series keep their keys."""
+        return f"JD{core.night_key_jd(jd, self._site_lon_deg())}"
+
+    def _night_key_for(self, night_points) -> str:
+        """The key a new night is stored under. A night already in the series for the same evening keeps the key it
+        was stored under (an older SHOBS-P may have keyed it by the JD day); a stored night of ANOTHER evening that
+        holds this key (the old JD-day key of a morning session) is never replaced: the new night takes the nearest
+        free key, and the log says so."""
+        night = self.night_key(night_points[0].jd)
+        firsts = {}
+        for o in self.observations or []:
+            if o.night and o.jd is not None and math.isfinite(o.jd):
+                firsts[o.night] = min(firsts.get(o.night, o.jd), o.jd)
+        same = [s for s, jd in firsts.items() if self.night_key(jd) == night]
+        if night in same or not firsts:
+            return night
+        if same:
+            return sorted(same)[0]
+        if night in firsts:
+            base = int(night[2:])
+            for step in (1, -1, 2, -2, 3, -3):
+                free = f"JD{base + step}"
+                if free not in firsts:
+                    self.log(f"This night is stored as {free}: the series already holds {night} for another evening "
+                             f"({self.night_label(night)}, keyed by an older SHOBS-P), which is kept as it is.")
+                    return free
+        return night
 
     def _night_label(self, night: str) -> str:
         return self.night_label(night)

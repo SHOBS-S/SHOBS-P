@@ -114,7 +114,11 @@ def second_pass(n: int, read: list[int], fwhm: dict, flipped: dict) -> list[int]
     if sides and len(set(sides.values())) == 2:
         before = sorted(i for i, v in sides.items() if not v)
         after = sorted(i for i, v in sides.items() if v)
-        # the flip lies between the last unflipped and the first flipped frame read (frames are in time order)
+        if min(after) < min(before):
+            # Fable review P1 (seen in passing): "flipped" is relative to the reference frame; when the reference is
+            # after the flip the flipped frames are the EARLY ones. The sides are taken in time order.
+            before, after = after, before
+        # the flip lies between the last frame of the early side and the first of the late side (time order)
         lo, hi = max(before), min(after)
         for side, have_n, rng in ((False, len(before), range(lo - 1, -1, -1)), (True, len(after), range(hi + 1, n))):
             need = SURVEY_SIDE_MIN - have_n

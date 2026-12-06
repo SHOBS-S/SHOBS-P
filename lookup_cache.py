@@ -39,8 +39,19 @@ def enabled() -> bool:
 
 
 def norm_key(text) -> str:
-    """Case, spaces and dashes don't matter: 'TrES-3 b', 'tres 3b' and 'TRES-3B' are one key."""
-    return "".join(ch for ch in str(text or "").lower() if ch.isalnum())
+    """Case, spaces and dashes don't matter: 'TrES-3 b', 'tres 3b' and 'TRES-3B' are one key.
+    2.4.0 (Fable review P1-4): a sign in front of a digit does ('BD+30 2611' and 'BD-30 2611', 'J0248+5052' and
+    'J0248-5052' are other stars): it is kept as p / m. A dash between letters and digits ('TrES-3') is not a sign."""
+    t = str(text or "").lower().replace("\u2212", "-")
+    out = []
+    for i, ch in enumerate(t):
+        if ch.isalnum():
+            out.append(ch)
+        elif ch in "+-" and i + 1 < len(t) and t[i + 1].isdigit():
+            prev = t[i - 1] if i else " "
+            if ch == "+" or prev.isdigit() or prev == " " or i == 0:
+                out.append("p" if ch == "+" else "m")
+    return "".join(out)
 
 
 def cone_key(ra_deg: float, dec_deg: float, radius_deg: float) -> str:
@@ -106,7 +117,8 @@ def fetched_text(when) -> str:
 
 
 SERVICE_LABEL = {"simbad": "SIMBAD", "vsx": "VSX", "vsx_cone": "VSX", "vsp": "AAVSO sequence",
-                 "nea": "NASA Exoplanet Archive", "toi": "TESS TOI status", "exoclock": "ExoClock"}
+                 "nea": "NASA Exoplanet Archive", "nea_rp": "NASA Exoplanet Archive",   # Fable review P1
+                 "toi": "TESS TOI status", "exoclock": "ExoClock"}
 
 
 def from_cache_note(service: str, when, reason: str = "") -> str:
