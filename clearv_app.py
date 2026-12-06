@@ -198,6 +198,18 @@ def comp_number(role: str) -> int:
     return 0
 
 
+def mag_float(text) -> float:
+    """2.4.0 (Fable P1c-7): a magnitude box's text as a number; a decimal comma is taken ("12,35" -> 12.35, as the
+    RA/Dec boxes take it). ValueError when it is not a number."""
+    t = str(text if text is not None else "").strip()
+    if t.count(",") == 1 and "." not in t:
+        t = t.replace(",", ".")
+    v = float(t)
+    if not math.isfinite(v):
+        raise ValueError(f"not a number: {text!r}")
+    return v
+
+
 def role_label(role: str) -> str:
     """Human name of a marked-star role: Target, Comp 1 … Comp 10, Check."""
     n = comp_number(role)
@@ -5251,7 +5263,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     box["source"] = str(found.get("source") or "SIMBAD")   # Fable N8
                     return
                 except Exception as exc:
-                    first = str(exc).splitlines()[0].strip().rstrip(".") if str(exc) else type(exc).__name__
+                    first = (exc.said if isinstance(exc, core.TargetLookupFailed)   # Fable P1c-6
+                             else str(exc).splitlines()[0].strip().rstrip(".") if str(exc) else type(exc).__name__)
                     errors.append(f"{n}: {first}")   # Fable N6: no "TOI-2046.;"
 
         cancelled = threading.Event()
@@ -6219,6 +6232,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         the name is unknown."""
         import socket
         import urllib.error
+        if isinstance(error, core.TargetLookupFailed):   # 2.4.0 (Fable P1c-6): only when no service answered
+            return error.no_answer
         if isinstance(error, (TimeoutError, socket.timeout, ConnectionError)):
             return True
         if isinstance(error, urllib.error.HTTPError):
@@ -8283,14 +8298,21 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             # image's catalogs by name, then the position a J-designation carries
             alt = self._position_for_name(name)
             if alt is not None:
-                if self._lookup_no_answer(error):
+                if isinstance(error, core.TargetLookupFailed):   # Fable P1c-6: who said what, in words
+                    alt["note"] = error.said
+                elif self._lookup_no_answer(error):
                     alt["note"] = "SIMBAD and VSX did not answer"
                 found, error = alt, None
         if error is not None:
-            if self._lookup_no_answer(error):
+            if isinstance(error, core.TargetLookupFailed) or self._lookup_no_answer(error):
                 # 2.2.19 (nit): SIMBAD/VSX did not answer: on the busy line and the status bar, no error box.
-                text = (f"✖ {name or 'The target'}: SIMBAD and VSX did not answer ({error}) — type RA/Dec, or Look up "
-                        "again.")
+                # 2.4.0 (Fable P1c-6): a name neither knows also goes on the line (as the planet lookup, m064), in
+                # one sentence saying which service did not know it and which did not answer.
+                if isinstance(error, core.TargetLookupFailed):
+                    text = f"✖ {name or 'The target'}: {error}"
+                else:
+                    text = (f"✖ {name or 'The target'}: SIMBAD and VSX did not answer — type RA/Dec, or Look up "
+                            "again.")
                 self._lookup_busy_show("star", text, bad=True)
                 self.status.set(text)
                 self._last_lookup_name = None
@@ -8529,7 +8551,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self._counts["Lights"].set(f"{len(lights)} files (+{len(skipped)} cal skipped)")
         if lights:
             try:
-                _, header = core.read_fits(lights[0])
+                # 2.4.0 (Fable P1c, seen in passing): the header only (read on the worker before this, so cached),
+                # not the whole first light's pixels on the window's thread
+                header = core.read_header(lights[0])
                 try:
                     self._camera_check(header, lights[0])   # 2.4.0 (#111): another camera than the last lights?
                 except Exception:
@@ -13440,7 +13464,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if new_rule and name != "check" and name in out_names:
                 continue   # said above
             label = "check star" if name == "check" else name
-            what = ", ".join(rec.get("reasons") or {}) or "off the frame edge"
+            whys = list(rec.get("reasons") or {})
+            if core.RING_PAST_EDGE in whys and "off the frame edge" in whys:
+                # 2.4.0 (Fable P1c, the check star's one edge rule): one phrase for the two edge reasons
+                whys = [w for w in whys if w != core.RING_PAST_EDGE]
+                whys[whys.index("off the frame edge")] = "off the frame edge, or its sky ring past it"
+            what = ", ".join(whys) or "off the frame edge"
             n = len(rec.get("frames") or [])
             whole = name in out_names
             edge = (edges or {}).get(name) or {}
@@ -13508,6 +13537,23 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 text = ("⚠ " + text + " That is a large share of the night: frames in a run at the start point to "
                         "the pointing (the telescope had not reached the target); scattered ones to tracking or clouds.")
             lines.append(text)
+        # 2.4.0 (Fable P1c-4): dead (NaN) pixels inside an aperture were filled from their neighbours: say so once
+        dead = {}
+        for o in night_points:
+            dp = getattr(o, "dead_px", None) or {}
+            if dp.get("t"):
+                dead[target.name] = dead.get(target.name, 0) + 1
+            for k, n_ in enumerate(dp.get("c") or []):
+                if n_ and k < len(comps):
+                    dead[comps[k].name] = dead.get(comps[k].name, 0) + 1
+            if dp.get("k") and check is not None:
+                dead[check.name] = dead.get(check.name, 0) + 1
+        if dead:
+            n_pts = max(1, len(night_points))
+            who = ", ".join(f"{nm} ({n_} of {n_pts} frames)" for nm, n_ in dead.items())
+            lines.append(f"Dead pixels (no value in the frame or the master flat) fell inside the aperture of {who}; "
+                         "they were filled from the pixels around them. If that star's light curve shows a step or "
+                         "a slow trend, move the aperture or pick another star.")
         pts = [o for o in night_points if o.cen]
         if pts:
             names = [("target", target.name, lambda o: o.cen.get("t"))]
@@ -15927,15 +15973,25 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 cache = self._pick_sources = (tok, core.detect_sources(self.preview, max_sources=400, nsigma=5.0,
                                                                        min_sep=3.0))
             inside = sum(1 for sx, sy in cache[1] if 2.0 <= math.hypot(sx - xy[0], sy - xy[1]) <= radius + 1.0)
-            if not inside:
+            # 2.4.0 (Fable P1c-4): dead (NaN) pixels inside the aperture are said at pick time too
+            _img, n_dead = core.fill_dead_in_aperture(self.preview, float(xy[0]), float(xy[1]), radius)
+            if not inside and not n_dead:
                 return
             lab = role_label(role)
-            text = (f"⚠ {lab}: {inside} other star{'s' if inside != 1 else ''} inside the aperture (r = {radius:g} "
-                    f"px); {'their' if inside != 1 else 'its'} light will be added to {lab.lower()}'s. Choose "
-                    "another star, or a smaller aperture.")
+            parts = []
+            if inside:
+                parts.append(f"⚠ {lab}: {inside} other star{'s' if inside != 1 else ''} inside the aperture (r = "
+                             f"{radius:g} px); {'their' if inside != 1 else 'its'} light will be added to "
+                             f"{lab.lower()}'s. Choose another star, or a smaller aperture.")
+            if n_dead:
+                parts.append(f"{lab}: {n_dead} dead pixel{'s' if n_dead != 1 else ''} (no value in the frame or the "
+                             "master flat) inside the aperture; filled from the pixels around "
+                             f"{'them' if n_dead != 1 else 'it'} in every frame. Another star is safer if one "
+                             "is free.")
+            text = " ".join(parts)
             self.log(text, keep_status=True)
             if role != "target":
-                self._slot_notes[role] = (getattr(self, f"{role}_name").get().strip(), text, True)
+                self._slot_notes[role] = (getattr(self, f"{role}_name").get().strip(), text, bool(inside))
                 self.update_star_panel()
             self.status.set(text)
         except Exception:
@@ -16112,8 +16168,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def _slot_lookup_failed(self, role: str, text: str, exc):
         if getattr(self, f"{role}_name").get().strip() != text:
             return
-        self._slot_say(role, f"{text} not found (not in this image's catalogs, and SIMBAD/VSX said: {exc}). Check "
-                             "the name, type RA Dec, or click the star on the image.", bad=True)
+        said = exc.said if isinstance(exc, core.TargetLookupFailed) else str(exc).splitlines()[0].strip().rstrip(".")
+        self._slot_say(role, f"{text} not found (not in this image's catalogs; {said}). Check the name, type RA Dec, "
+                             "or click the star on the image.", bad=True)   # Fable P1c-6: one sentence
 
     def _slot_say(self, role: str, text: str, bad: bool = False):
         """2.2.14 (item 14): every outcome of a typed name goes to the status bar, the log, and the slot's own hint
@@ -18124,9 +18181,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self.call_ui(self.busy_end, tok)
                 # 2.4.0 fit-in F3 (m285 / m286): one plain line (status line and Log), no error box: a Watch star
                 # that was not found stops nothing
-                why = str(exc).strip().rstrip(".")
-                self.call_ui(self.log, f"{text} not found at SIMBAD or VSX" + (f" ({why})" if why else "")
-                             + ": check the spelling, or click the star with Watch.")
+                if isinstance(exc, core.TargetLookupFailed):   # Fable P1c-6: who said what, no nested advice
+                    head = f"{text} not found ({exc.said})"
+                else:
+                    why = str(exc).strip().rstrip(".")
+                    head = f"{text} not found at SIMBAD or VSX" + (f" ({why})" if why else "")
+                self.call_ui(self.log, head + ": check the spelling, or click the star with Watch.")
 
         self._blink_worker = threading.Thread(target=work, daemon=True)
         self._blink_worker.start()
@@ -18466,12 +18526,18 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.log(f"Check star: no catalog ID, so it is named by its position, {name}.")
         return name
 
-    def _star(self, name, xy, mag_text, required_mag):
+    def _star(self, name, xy, mag_text, required_mag, box_label: str = ""):
         if xy is None:
             raise ValueError(f"{name} is not marked")
         mag = None
         if mag_text.strip():
-            mag = float(mag_text)
+            # 2.4.0 (Fable P1c-7): the magnitude box is read as the other number boxes are: a decimal comma is fine
+            # ("12,35" -> 12.35, as the RA/Dec boxes take it), and a bad entry names the box, not RA and Dec
+            try:
+                mag = mag_float(mag_text)
+            except ValueError:
+                lab = box_label or f"{name} magnitude"
+                raise ValueError(f"{lab} ('{mag_text.strip()}') is not a number. Type a number in that box.") from None
         elif required_mag:
             _b = core.band_label(self._band())   # 2.2.17 (item 1); 2.4.0 fit-in F4 (x062): the words of x067
             raise ValueError(f"{name} has no catalog {_b}. Type its {_b} in the box next to the name, or pick "
@@ -19227,6 +19293,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 "scale": diag.get("scale"), "ra_deg": diag["ref"][0], "dec_deg": diag["ref"][1],
                 "from_header": bool(diag.get("from_header")),
             }
+            if solved.get("wcs") is not None:   # 2.4.0 (Fable P1c-1): place catalog stars through the header's solution
+                self.chart_solution.update({k: solved[k] for k in ("wcs", "wcs_factor", "wcs_shift", "wcs_ref")})
         except (TypeError, ValueError):
             self.chart_solution = None
         auto_target = diag.get("radec_given", True) and self._auto_target_marker()   # 2.2.15 (GitHub #3): before
@@ -21828,7 +21896,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         comp_name = self.comp_name.get().strip()
         comp_mag = None
         try:
-            comp_mag = float(self.comp_mag.get()) if self.comp_mag.get().strip() else None
+            comp_mag = mag_float(self.comp_mag.get()) if self.comp_mag.get().strip() else None
         except ValueError:
             comp_mag = None
         comp_colors = self._colors_for("comp", comp_name)   # 2.2.14 (item 1)
@@ -22754,14 +22822,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 raise ValueError(f"{', '.join(missing)} need{'s' if len(missing) == 1 else ''} a catalog magnitude "
                                  "(click it once the image is solved, or type it)")
             comps = [self._star(getattr(self, f"{r}_name").get().strip() or f"comp{comp_number(r)}",
-                                getattr(self, f"{r}_xy"), getattr(self, f"{r}_mag").get(), True) for r in comp_roles]
+                                getattr(self, f"{r}_xy"), getattr(self, f"{r}_mag").get(), True,
+                                f"{role_label(r)} magnitude") for r in comp_roles]
             dupes = {c.name for c in comps if [d.name for d in comps].count(c.name) > 1}
             if dupes:
                 raise ValueError(f"Two comps have the same name ({', '.join(sorted(dupes))}). Give each its own name.")
             check = None
             if self.check_xy is not None:
                 self._name_check_by_radec()   # 2.3.2 (item 5): never saved as the literal "check"
-                check = self._star(self.check_name.get() or "check", self.check_xy, self.check_mag.get(), False)
+                check = self._star(self.check_name.get() or "check", self.check_xy, self.check_mag.get(), False,
+                                   "Check magnitude")
             # 2.3.6 (#79 smaller bugs): a box that is not a number names the box, not "could not convert string"
             radius = self._num_box(self.radius, "Aperture r")
             sky_in = self._num_box(self.sky_in, "Sky in")
@@ -23314,7 +23384,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                      "are per second of that. Times from these frames can be off by half the real "
                                      "exposure.")
                     reg = None
-                    if len(ref_sources) >= 3 and data.shape == ref_shape:
+                    if data.shape != ref_shape:
+                        # 2.4.0 (Fable P1c, seen in passing): a frame of another size was measured unaligned at the
+                        # reference positions with nothing said; it is skipped with its reason, as the stack and the
+                        # field scan skip it
+                        raise ValueError(f"frame size differs from the reference ({data.shape[1]} x {data.shape[0]} "
+                                         f"against {ref_shape[1]} x {ref_shape[0]} px)")
+                    if len(ref_sources) >= 3:
                         frame_sources = core.detect_sources(data, max_sources=80)
                         if altaz:   # 2.2.18 (item 8): field rotation, never a meridian flip
                             reg = core.register_rotating(ref_sources, frame_sources, data.shape,
@@ -23396,14 +23472,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     obs.flag = " ".join(flags)
                     if watch:
                         f_watch = [core.move_star(wst, reg, data.shape) for wst in watch]
-                        wvals = core.channel_inst_mags(data, f_watch, radius, sky_in, sky_out, core.header_exptime(header))
+                        wvals = core.channel_inst_mags(data, f_watch, radius, sky_in, sky_out, core.header_exptime(header),
+                                                       aligned=reg is not None)   # P1c-5
                         obs.watch_insts = {wst.name: float(v) for wst, v in zip(watch, wvals) if math.isfinite(v)}
                         obs.pos["w"] = {wst.name: [round(float(fw.x), 1), round(float(fw.y), 1)]
                                         for wst, fw in zip(watch, f_watch)}
                     if spares:
                         f_spares = [core.move_star(sp, reg, data.shape) for sp in spares]
                         spare_vals = core.channel_inst_mags(data, f_spares, radius, sky_in, sky_out,
-                                                            core.header_exptime(header))
+                                                            core.header_exptime(header),
+                                                            aligned=reg is not None)   # P1c-5
                         obs.spare_insts = {sp.name: float(v) for sp, v in zip(spares, spare_vals) if math.isfinite(v)}
                         obs.pos["s"] = {sp.name: [round(float(fs.x), 1), round(float(fs.y), 1)]
                                         for sp, fs in zip(spares, f_spares)}
@@ -23426,7 +23504,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                 core.seed_field_defocus(img, defocus if donut else False)
                             chan_imgs[ch] = img
                             chan[ch] = core.channel_inst_mags(img, stars_tc, radius, sky_in, sky_out, exp,
-                                                              ring_rule_from=1)   # #119: not the target
+                                                              ring_rule_from=1,   # #119: not the target
+                                                              aligned=reg is not None)   # P1c-5
                         if cal_xy is not None and (i - 1) % cal_step == 0:
                             try:
                                 pos = core.move_points(cal_xy, reg, data.shape)
@@ -28446,7 +28525,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             try:
                 if self.check_mag.get().strip() and check_kind == "reduced":
                     bw = f"{self._band_word()} " if self._sloan_run() else ""   # 2.2.17 (item 1): "catalog i′ 11.23"
-                    catalog = f"  catalog {bw}{float(self.check_mag.get()):.3f}"
+                    catalog = f"  catalog {bw}{mag_float(self.check_mag.get()):.3f}"
             except ValueError:
                 pass
             if check_kind == "instrumental":
@@ -30292,7 +30371,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         series_check = getattr(self, "_series_check", ("", ""))
         if new_check and new_check == series_check[0] and str(series_check[1]).strip():
             try:
-                s_k, t_k = float(series_check[1]), float(self.check_mag.get())
+                s_k, t_k = mag_float(series_check[1]), mag_float(self.check_mag.get())
                 if abs(s_k - t_k) > 0.0005:
                     check_mag = (t_k, s_k)
             except (TypeError, ValueError):
@@ -30513,7 +30592,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                for r in COMP_ROLES]:
             if name and name in self.comps_used and name not in cat:
                 try:
-                    cat[name] = float(mag_text)
+                    cat[name] = mag_float(mag_text)
                 except ValueError:
                     pass
         for name, info in self.spare_catalog.items():

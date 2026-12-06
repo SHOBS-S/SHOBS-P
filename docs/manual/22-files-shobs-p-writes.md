@@ -120,7 +120,10 @@ many fields.
 ## Series files
 
 A series (`.cvseries`) holds every night of one star in one mode: all points, flags, the comparison and check stars,
-night notes, the watch list and the settings of each night. It is a text file (JSON).
+night notes, the watch list and the settings of each night. It is a text file (JSON). A value that does not exist
+(for example the magnitude of a point with no comparison star) is written as `NaN`, which Python's `json` module and
+every SHOBS app read; a strict JSON reader in another program must be told to accept it. SHOBS-P also reads such a
+value written as `null`.
 
 From 2.4.0 each point also carries `jump`: the number of its re-center segment in its night (chapter 12). 0 is
 the first position of the field, 1 the segment after the first re-center, and so on; frames that came back to an

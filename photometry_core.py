@@ -2065,6 +2065,108 @@ def omean(values) -> float:
     return math.fsum(vals) / len(vals) if vals else float("nan")
 
 
+def _on_lattice(img: np.ndarray) -> bool:
+    """2.4.0 (Fable P1c-2): True when the frame's values sit on a coarse lattice (raw whole numbers, raw minus a
+    median-of-whole-numbers master, 12/14-bit data padded to 16 bits), judged on a fixed sample of pixels. A
+    flat-fielded frame's values are continuous and give False, so its sky level is the plain median as before."""
+    flat = np.asarray(img).ravel()
+    if flat.size == 0:
+        return False
+    step = max(1, flat.size // 4000)
+    sample = flat[::step]
+    sample = sample[np.isfinite(sample)]
+    if sample.size < 50:
+        return False
+    return np.unique(sample).size < 0.5 * sample.size
+
+
+def grouped_median(values) -> float:
+    """2.4.0 (Fable P1c-2): the median of values that sit on a lattice, interpolated within the median's step
+    (each value taken as spread evenly over its step). A plain median of whole numbers can only be a whole or
+    half number while the true level moves smoothly, an error of ~0.3 ADU per pixel times the aperture's area
+    that the error bars do not hold. With all values distinct this is the plain median."""
+    v = np.asarray(values, dtype=float)
+    v = v[np.isfinite(v)]
+    if v.size == 0:
+        return float("nan")
+    u, counts = np.unique(v, return_counts=True)
+    if u.size == v.size or u.size < 2:
+        return float(np.median(v)) if u.size == v.size else float(u[0])
+    h = float(np.min(np.diff(u)))
+    half = v.size / 2.0
+    below = np.cumsum(counts) - counts
+    k = int(np.searchsorted(below + counts, half, side="right"))
+    k = min(max(k, 0), u.size - 1)
+    return float(u[k] - h / 2.0 + (half - below[k]) / counts[k] * h)
+
+
+def _lattice_sky(img: np.ndarray, annuli, fallback) -> np.ndarray:
+    """Sky levels (one per annulus) as the grouped median of each annulus's 3-sigma-clipped pixels, the same
+    pixels (centre method) and clipping ApertureStats uses; fallback where an annulus has none."""
+    from astropy.stats import sigma_clip
+    fb = np.atleast_1d(np.asarray(fallback, dtype=float))
+    masks = annuli.to_mask(method="center")
+    if not isinstance(masks, list):
+        masks = [masks]
+    out = fb.copy()
+    for i, m in enumerate(masks):
+        vals = m.get_values(img)
+        vals = vals[np.isfinite(vals)]
+        if vals.size < 3:
+            continue
+        kept = sigma_clip(vals, sigma=3.0, maxiters=10, masked=False)
+        kept = kept[np.isfinite(kept)]
+        if kept.size:
+            out[i] = grouped_median(kept)
+    return out
+
+
+def fill_dead_in_aperture(img: np.ndarray, x: float, y: float, radius: float, inplace: bool = False):
+    """2.4.0 (Fable P1c-4): (image, count): dead (NaN) pixels within an aperture filled from their finite
+    neighbours (mean of the touching pixels, repeated inwards for a cluster). A masked pixel left out of the sum
+    while the sky is taken off for the whole area read a star faint by 13-93 mmag with no flag. The image is
+    copied only when there is something to fill."""
+    h, w = img.shape[:2]
+    r = radius + 1.5
+    x0, x1 = max(0, int(math.floor(x - r))), min(w, int(math.ceil(x + r)) + 1)
+    y0, y1 = max(0, int(math.floor(y - r))), min(h, int(math.ceil(y + r)) + 1)
+    if x1 <= x0 or y1 <= y0:
+        return img, 0
+    box = img[y0:y1, x0:x1]
+    yy, xx = np.mgrid[y0:y1, x0:x1]
+    inside = (xx - x) ** 2 + (yy - y) ** 2 <= (radius + 0.75) ** 2
+    dead = inside & ~np.isfinite(box)
+    n = int(dead.sum())
+    if n == 0:
+        return img, 0
+    # pad one pixel of real neighbours where the frame has them
+    px0, px1, py0, py1 = max(0, x0 - 1), min(w, x1 + 1), max(0, y0 - 1), min(h, y1 + 1)
+    work = np.array(img[py0:py1, px0:px1], dtype=np.float64)
+    todo = np.zeros(work.shape, dtype=bool)
+    todo[y0 - py0:y1 - py0, x0 - px0:x1 - px0] = dead
+    for _ in range(int(radius) + 3):
+        if not todo.any():
+            break
+        fin = np.isfinite(work)
+        vals = np.where(fin, work, 0.0)
+        pad_v = np.pad(vals, 1)
+        pad_f = np.pad(fin.astype(float), 1)
+        tot = sum(pad_v[1 + dy:1 + dy + work.shape[0], 1 + dx:1 + dx + work.shape[1]]
+                  for dy in (-1, 0, 1) for dx in (-1, 0, 1) if dy or dx)
+        cnt = sum(pad_f[1 + dy:1 + dy + work.shape[0], 1 + dx:1 + dx + work.shape[1]]
+                  for dy in (-1, 0, 1) for dx in (-1, 0, 1) if dy or dx)
+        can = todo & (cnt > 0)
+        if not can.any():
+            break
+        work[can] = tot[can] / cnt[can]
+        todo &= ~can
+    out = img if inplace else img.copy()
+    sub = out[y0:y1, x0:x1]
+    fill = work[y0 - py0:y1 - py0, x0 - px0:x1 - px0]
+    sub[dead] = fill[dead]
+    return out, n
+
+
 def measure_aperture(
     img: np.ndarray,
     x: float,
@@ -2079,6 +2181,7 @@ def measure_aperture(
         raise ValueError(APERTURE_ORDER_TEXT)
     aperture = CircularAperture((x, y), r=radius)
     annulus = CircularAnnulus((x, y), r_in=sky_inner, r_out=sky_outer)
+    img, n_dead = fill_dead_in_aperture(img, x, y, radius)   # 2.4.0 (Fable P1c-4)
     bad = ~np.isfinite(img)
     mask = bad if bad.any() else None
     sky_stats = ApertureStats(img, annulus, mask=mask, sigma_clip=SigmaClip(sigma=3.0, maxiters=10))
@@ -2087,6 +2190,8 @@ def measure_aperture(
     phot = aperture_photometry(img, aperture, mask=mask)
     area = float(aperture.area)
     sky_med = float(sky_stats.median)
+    if _on_lattice(img):   # 2.4.0 (Fable P1c-2): no flat -> whole-number values -> interpolated median
+        sky_med = float(_lattice_sky(img, annulus, sky_med)[0])
     flux = float(phot["aperture_sum"][0]) - sky_med * area
     sky_std = float(sky_stats.std) if np.isfinite(sky_stats.std) else 0.0
     variance = max(flux, 0.0) + area * sky_std ** 2
@@ -2098,6 +2203,7 @@ def measure_aperture(
         "variance": variance,
         "x": float(x),
         "y": float(y),
+        "dead_filled": n_dead,   # 2.4.0 (Fable P1c-4): dead pixels inside the aperture filled from neighbours
     }
 
 
@@ -2173,6 +2279,9 @@ class Obs:
     comp_cat: float = float("nan")
     # Spare comparison stars measured every frame: {name: instrumental magnitude}.
     spare_insts: dict = field(default_factory=dict)
+    # 2.4.0 (Fable P1c-4): dead (NaN) pixels filled inside each aperture this frame {"t": n, "c": [n, ...], "k": n};
+    # for the run's notes only (not saved in the series)
+    dead_px: dict = field(default_factory=dict)
     # 2.2.3: photon-noise pieces of merr, so the error can be re-derived when the comps change (Use comps):
     # the target's magnitude variance and each original comp's. NaN / empty in series saved before 2.2.3.
     target_var: float = float("nan")
@@ -3386,6 +3495,42 @@ def edge_clearance(xy, shape: tuple[int, int], regs: list) -> tuple[np.ndarray, 
     return best, where
 
 
+HOT_PIXEL_SHARE = 0.1   # 2.4.0 (Fable P1c-3): a pixel whose brightest touching neighbour carries < this share of its
+# excess over the box's median is a lone spike (hot pixel, cosmic ray), not part of a star
+
+
+def star_peak(box) -> float:
+    """2.4.0 (Fable P1c-3): the brightest raw pixel in a box around a star that belongs to a star. A lone spike
+    (hot pixel or cosmic ray: its brightest touching neighbour holds under HOT_PIXEL_SHARE of its excess; on a
+    Bayer frame a star lights the other colours' pixels beside its peak too) counts at its neighbours' level instead, so one hot
+    pixel beside a star no longer flags every frame "sat" or puts a good comp out for the night. A clipped star
+    has several pixels at the limit and keeps its peak."""
+    a = np.asarray(box, dtype=np.float64)
+    if a.size == 0 or not np.isfinite(a).any():
+        return float("nan")
+    return float(np.max(despike(a)))
+
+
+def despike(a: np.ndarray, background: float | None = None) -> np.ndarray:
+    """2.4.0 (Fable P1c-3): a copy of a raw frame or box with each lone spike (see star_peak) lowered to its
+    brightest neighbour; NaN becomes -inf. background: the level spikes are judged against (default the median)."""
+    a = np.asarray(a)
+    filled = np.where(np.isfinite(a), a, -np.inf).astype(np.float32 if a.dtype == np.float32 else np.float64)
+    if a.ndim != 2 or a.shape[0] < 3 or a.shape[1] < 3:
+        return filled
+    from scipy.ndimage import maximum_filter
+    foot = np.ones((3, 3), dtype=bool)
+    foot[1, 1] = False
+    q = maximum_filter(filled, footprint=foot, mode="constant", cval=-np.inf)
+    if background is None:
+        flat = a.ravel()
+        samp = flat[:: max(1, flat.size // 200000)]
+        background = float(np.nanmedian(samp)) if np.isfinite(samp).any() else 0.0
+    b = background
+    lone = (filled > b) & ((q - b) < HOT_PIXEL_SHARE * (filled - b))
+    return np.where(lone, np.maximum(q, b), filled)
+
+
 def raw_peak_near(raw: np.ndarray, star: "Star", radius: float, total_bin: int) -> float:
     """Brightest raw (unbinned, uncalibrated) pixel around a star given in final-image coordinates.
 
@@ -3399,7 +3544,7 @@ def raw_peak_near(raw: np.ndarray, star: "Star", radius: float, total_bin: int) 
     y0, y1 = max(0, int(ry - r)), min(raw.shape[0], int(ry + r) + 1)
     if x1 <= x0 or y1 <= y0:
         return float("nan")
-    return float(np.nanmax(raw[y0:y1, x0:x1]))
+    return star_peak(raw[y0:y1, x0:x1])   # 2.4.0 (Fable P1c-3): not a lone hot pixel
 
 
 def raw_peak_in_file(path: str, star: "Star", radius: float, total_bin: int) -> float:
@@ -3420,7 +3565,7 @@ def raw_peak_in_file(path: str, star: "Star", radius: float, total_bin: int) -> 
                     if x1 <= x0 or y1 <= y0:
                         return float("nan")
                     win = np.asarray(hdu.section[y0:y1, x0:x1], dtype=np.float32)
-                    return float(np.nanmax(win))
+                    return star_peak(win)   # 2.4.0 (Fable P1c-3)
         except Exception:
             pass
     raw, _h = read_fits(path)
@@ -3455,6 +3600,9 @@ def raw_block_max(raw: np.ndarray, block: int = RAW_BLOCK) -> np.ndarray:
     hb, wb = -(-h // block), -(-w // block)
     pad = np.full((hb * block, wb * block), np.nan, dtype=np.float32)
     pad[:h, :w] = raw
+    if h >= 3 and w >= 3:   # 2.4.0 (Fable P1c-3): a lone hot pixel is not a star's peak
+        d = despike(raw)
+        pad[:h, :w] = np.where(np.isfinite(d), d, np.nan)
     with np.errstate(invalid="ignore"), __import__("warnings").catch_warnings():
         __import__("warnings").simplefilter("ignore", RuntimeWarning)
         return np.nanmax(pad.reshape(hb, block, wb, block), axis=(1, 3))
@@ -3563,7 +3711,7 @@ def raw_peaks_many(raw: np.ndarray, pos, radius: float, total_bin: int) -> np.nd
         y0, y1 = max(0, int(ry - r)), min(h, int(ry + r) + 1)
         if x1 > x0 and y1 > y0:
             with np.errstate(all="ignore"):
-                out[k] = float(np.nanmax(raw[y0:y1, x0:x1]))
+                out[k] = star_peak(raw[y0:y1, x0:x1])   # 2.4.0 (Fable P1c-3)
     return out
 
 
@@ -4177,6 +4325,8 @@ def reduce_frame(
     comp_mag_var = []
     comp_peak = float("-inf")
     comp_drop = {}   # 2.3.0 (#50): {name: reason} for the comps left out of this frame
+    dead_comps = []  # 2.4.0 (Fable P1c-4): dead pixels filled in each comp's aperture
+    chk_dead = 0
     nan = float("nan")
     for comp in comps:
         cx, cy, c_shift = recenter(img, comp.x, comp.y, radius)
@@ -4198,6 +4348,7 @@ def reduce_frame(
                 measured = measure_aperture(img, cx, cy, radius, sky_inner, sky_outer)
             except ValueError:
                 why = "aperture or sky ring falls outside the frame"
+        dead_comps.append(int(measured.get("dead_filled", 0)) if measured else 0)
         if not why and not (math.isfinite(measured["flux"]) and measured["flux"] > 0):
             why = "no flux above sky in this frame"
         if why:
@@ -4239,9 +4390,14 @@ def reduce_frame(
         k_pos = [round(float(kx), 2), round(float(ky), 2)]
         # 2.3.0 (#50): the check star off the edge: no check value for this frame; the frame is kept.
         check_lost = aperture_clip_reason(img.shape, kx, ky, radius, sky_inner, sky_outer)
+        if not check_lost and sky_ring_past_edge(img.shape, kx, ky, sky_outer):
+            # 2.4.0 (Fable P1c, seen in passing): the check star follows the one edge rule too (the Stars panel
+            # already judged it by that rule); a cut sky ring reads it wrong. That frame has no check value.
+            check_lost = RING_PAST_EDGE
         if not check_lost:
             try:
                 chk = measure_aperture(img, kx, ky, radius, sky_inner, sky_outer)
+                chk_dead = int(chk.get("dead_filled", 0))
             except ValueError:
                 check_lost = "aperture or sky ring falls outside the frame"
 
@@ -4286,6 +4442,13 @@ def reduce_frame(
         flags.append("drift")
     if var["flux"] <= 0:
         flags.append("noflux")
+    dead_px = {}   # 2.4.0 (Fable P1c-4)
+    if var.get("dead_filled"):
+        dead_px["t"] = int(var["dead_filled"])
+    if any(dead_comps):
+        dead_px["c"] = dead_comps
+    if check is not None and chk_dead:
+        dead_px["k"] = int(chk_dead)
     return Obs(
         jd=jd,
         mag=mag,
@@ -4317,6 +4480,7 @@ def reduce_frame(
         cen=cen,
         comp_drop=comp_drop,
         check_lost=check_lost,
+        dead_px=dead_px,
     )
 
 
@@ -4333,18 +4497,74 @@ def planet_name_fallbacks(name: str) -> list[str]:
     return list(dict.fromkeys([host + m.group(2).lower(), host]))
 
 
+class TargetLookupFailed(ValueError):
+    """2.4.0 (Fable P1c-6): a Star ID lookup that found nothing, with what each service said: answers maps
+    "SIMBAD" / "VSX" to "unknown" (it answered: no such object), "no answer" (timeout, no connection, 5xx) or
+    another short reason. str() is one plain sentence built from it."""
+
+    def __init__(self, name: str, answers: dict):
+        self.name = name
+        self.answers = dict(answers)
+        super().__init__(target_lookup_text(name, self.answers))
+
+    @property
+    def said(self) -> str:
+        """What the services said, without the advice ("SIMBAD does not know X; VSX did not answer")."""
+        return target_lookup_text(self.name, self.answers).rsplit(": ", 1)[0]
+
+    @property
+    def no_answer(self) -> bool:
+        """True when every service failed to answer (so asking again may help)."""
+        return bool(self.answers) and all(v == "no answer" for v in self.answers.values())
+
+
+def _service_kind(exc) -> str:
+    import socket
+    import urllib.error
+    if isinstance(exc, (TimeoutError, socket.timeout, ConnectionError, urllib.error.URLError)):
+        if isinstance(exc, urllib.error.HTTPError) and exc.code < 500:
+            return "unknown"
+        return "no answer"
+    text = str(exc)
+    low = text.lower()
+    if "timed out" in low or "did not answer" in low:
+        return "no answer"
+    if "no object called" in low:
+        return "unknown"
+    return text.split("\n")[0].strip().rstrip(".") or "unknown"
+
+
+def target_lookup_text(name: str, answers: dict) -> str:
+    """One sentence for a failed Star ID lookup (Fable P1c-6): which service does not know the name and which did
+    not answer, then what to do: check the spelling when one answered, ask again when none did."""
+    unknown = [s_ for s_, k in answers.items() if k == "unknown"]
+    silent = [s_ for s_, k in answers.items() if k == "no answer"]
+    other = [(s_, k) for s_, k in answers.items() if k not in ("unknown", "no answer")]
+    parts = []
+    if unknown:
+        parts.append(f"{' and '.join(unknown)} {'does' if len(unknown) == 1 else 'do'} not know {name}")
+    for s_, k in other:
+        parts.append(f"{s_}: {k}")
+    if silent:
+        parts.append(f"{' and '.join(silent)} did not answer")
+    text = "; ".join(parts) if parts else f"{name} was not found"
+    if unknown or other:
+        return text + ": check the spelling, or type RA/Dec" + (" (or Look up again)." if silent else ".")
+    return text + ": type RA/Dec, or Look up again."
+
+
 def lookup_target(name: str) -> dict:
     """SIMBAD first, so any designation works. VSX is the fallback, and also supplies a catalog period when it has one."""
-    errors = []
+    answers = {}
     found = None
     try:
         found = _lookup_simbad(name)
     except Exception as exc:
-        errors.append(f"SIMBAD: {exc}")
+        answers["SIMBAD"] = _service_kind(exc)
     try:
         vsx = _lookup_vsx(name)
     except Exception as exc:
-        errors.append(f"VSX: {exc}")
+        answers["VSX"] = _service_kind(exc)
         vsx = None
     if found is None and vsx is None:
         # 2.2.6: a planet name in the Star ID box. SIMBAD writes planets without the space ("WASP-12b",
@@ -4358,7 +4578,7 @@ def lookup_target(name: str) -> dict:
             except Exception:
                 continue
     if found is None and vsx is None:
-        raise ValueError(f"Could not find {name}.\n" + "\n".join(errors))
+        raise TargetLookupFailed(name, answers)   # 2.4.0 (Fable P1c-6): one sentence, who said what
     if found is None:
         found = vsx
         found["source"] = "VSX"
@@ -4502,7 +4722,9 @@ def _lookup_simbad(name: str) -> dict:
     dec_deg = _sexagesimal(" ".join(parts[sign_index:sign_index + 3]))
     pm = re.search(r"Proper motions:\s+([+-]?\d+(?:\.\d+)?)\s+([+-]?\d+(?:\.\d+)?)", text)
     if pm:
-        ra_deg, dec_deg = _apply_pm(ra_deg, dec_deg, float(pm.group(1)), float(pm.group(2)))
+        # 2.4.0 (Fable P1c, seen in passing): a Star ID lookup is always at the current epoch, as its status line
+        # says, even while a solve has PM_EPOCH_YEAR set to an old night for its catalog fetch
+        ra_deg, dec_deg = _apply_pm(ra_deg, dec_deg, float(pm.group(1)), float(pm.group(2)), Time.now().decimalyear)
     out = {"ra_hours": ra_deg / 15.0, "dec_deg": dec_deg, "name": name.strip(), "source": "SIMBAD"}
     if cache_note:
         out["cache_note"] = cache_note
@@ -4533,7 +4755,8 @@ def _lookup_vsx(name: str) -> dict:
     ra_deg = _angle(obj["RA2000"], hours=True)
     dec_deg = _angle(obj["Declination2000"], hours=False)
     try:
-        ra_deg, dec_deg = _apply_pm(ra_deg, dec_deg, float(obj["ProperMotionRA"]), float(obj["ProperMotionDec"]))
+        ra_deg, dec_deg = _apply_pm(ra_deg, dec_deg, float(obj["ProperMotionRA"]), float(obj["ProperMotionDec"]),
+                                    Time.now().decimalyear)   # P1c passing: current epoch, as SIMBAD above
     except (KeyError, TypeError, ValueError):
         pass
     period = None
@@ -4586,9 +4809,11 @@ def pm_epoch() -> float:
     return float(PM_EPOCH_YEAR) if PM_EPOCH_YEAR else Time.now().decimalyear
 
 
-def _apply_pm(ra_deg: float, dec_deg: float, pm_ra_cosdec: float, pm_dec: float) -> tuple[float, float]:
-    """Move J2000 coordinates to now. Proper motions in mas/yr, RA component already times cos(dec)."""
-    years = pm_epoch() - 2000.0
+def _apply_pm(ra_deg: float, dec_deg: float, pm_ra_cosdec: float, pm_dec: float,
+              to_year: float | None = None) -> tuple[float, float]:
+    """Move J2000 coordinates to now. Proper motions in mas/yr, RA component already times cos(dec).
+    to_year: the epoch to move to (default pm_epoch(): the solve's night while a solve runs)."""
+    years = (pm_epoch() if to_year is None else float(to_year)) - 2000.0
     ra_deg += pm_ra_cosdec * years / (3_600_000.0 * max(math.cos(math.radians(dec_deg)), 0.01))
     dec_deg += pm_dec * years / 3_600_000.0
     return ra_deg % 360.0, dec_deg
@@ -4913,6 +5138,33 @@ def quick_stack(frames: list) -> np.ndarray | None:
     return (acc / n).astype(np.float32) if n else None
 
 
+def std_coords(ra, dec, ra0: float, dec0: float):
+    """2.4.0 (Fable P1c-1): sky -> standard (tangent-plane) coordinates about (ra0, dec0), in arcsec: xi to the
+    east, eta to the north. A telescope images the tangent plane; the flat east = dRA x cos(Dec0), north = dDec
+    used before misplaced stars by east x north x tan(Dec) (up to 4.5 px at the corners of a 28' field at
+    Dec +57°), which no shift, rotation or scale can absorb. Scalars or arrays."""
+    a = np.radians(np.asarray(ra, dtype=float))
+    d = np.radians(np.asarray(dec, dtype=float))
+    a0, d0 = math.radians(float(ra0)), math.radians(float(dec0))
+    da = a - a0
+    cosc = math.sin(d0) * np.sin(d) + math.cos(d0) * np.cos(d) * np.cos(da)
+    cosc = np.maximum(cosc, 1e-3)   # a star 90° away never belongs to a field; keep it finite and far off
+    xi = np.degrees(np.cos(d) * np.sin(da) / cosc) * 3600.0
+    eta = np.degrees((math.cos(d0) * np.sin(d) - math.sin(d0) * np.cos(d) * np.cos(da)) / cosc) * 3600.0
+    return xi, eta
+
+
+def std_to_sky(xi, eta, ra0: float, dec0: float):
+    """Inverse of std_coords: standard coordinates (arcsec) about (ra0, dec0) -> (RA deg in 0..360, Dec deg)."""
+    x = np.radians(np.asarray(xi, dtype=float) / 3600.0)
+    y = np.radians(np.asarray(eta, dtype=float) / 3600.0)
+    a0, d0 = math.radians(float(ra0)), math.radians(float(dec0))
+    den = math.cos(d0) - y * math.sin(d0)
+    ra = a0 + np.arctan2(x, den)
+    dec = np.arctan2(math.sin(d0) + y * math.cos(d0), np.hypot(x, den))
+    return np.degrees(ra) % 360.0, np.degrees(dec)
+
+
 def match_chart(
     sources: list[tuple[float, float]],
     stars: list[dict],
@@ -4931,9 +5183,7 @@ def match_chart(
     """
     if not sources or not stars or scale_arcsec <= 0:
         return None
-    cos_dec = math.cos(math.radians(dec_deg))
-    east = np.array([((s["ra"] - ra_deg + 180.0) % 360.0 - 180.0) * 3600.0 * cos_dec for s in stars])
-    north = np.array([(s["dec"] - dec_deg) * 3600.0 for s in stars])
+    east, north = std_coords([s["ra"] for s in stars], [s["dec"] for s in stars], ra_deg, dec_deg)   # P1c-1
     src = np.asarray(sources, dtype=float)
     tx, ty = target_xy
 
@@ -7028,6 +7278,16 @@ def header_pointing(header: dict):
             dec = sexa(v, hours=False)
         if dec is not None:
             break
+    if ra is not None and header.get("OBJCTRA") is not None and 0.0 <= ra <= 24.0:
+        # 2.4.0 (Fable P1c, seen in passing): a plain-number RA is taken as degrees (NINA, ASIAIR, SharpCap and the
+        # MicroObservatory headers checked on John's W: drive all write degrees), but a program that writes decimal
+        # hours is told apart by its own OBJCTRA: when that agrees with RA x 15 and not with RA, RA is hours
+        objct = sexa(header.get("OBJCTRA"), hours=True)
+        if objct is not None:
+            off_deg = abs((objct - ra + 180.0) % 360.0 - 180.0)
+            off_hours = abs((objct - ra * 15.0 + 180.0) % 360.0 - 180.0)
+            if off_hours < 1.0 < off_deg:
+                ra = ra * 15.0
     if ra is None and header.get("OBJCTRA") is not None:
         ra = sexa(header.get("OBJCTRA"), hours=True)
     if dec is None and header.get("OBJCTDEC") is not None:
@@ -7204,9 +7464,8 @@ def _solve_field_once(sources: list, stars: list[dict], ra_deg: float, dec_deg: 
     cat = cat[:n_cat]
     if len(src) < 6 or len(cat) < 6:
         return None
-    cos_dec = math.cos(math.radians(dec_deg))
-    e = np.array([((s["ra"] - ra_deg + 180.0) % 360.0 - 180.0) * 3600.0 * cos_dec for s in cat]) / scale_arcsec
-    n = np.array([(s["dec"] - dec_deg) * 3600.0 for s in cat]) / scale_arcsec
+    e, n = std_coords([s["ra"] for s in cat], [s["dec"] for s in cat], ra_deg, dec_deg)   # P1c-1: tangent plane
+    e, n = e / scale_arcsec, n / scale_arcsec
     catxy = np.column_stack([e, n])
     si, sshape, slong = _triangles(src)
     ci, cshape, clong = _triangles(catxy)
@@ -7275,18 +7534,45 @@ def _solve_field_once(sources: list, stars: list[dict], ra_deg: float, dec_deg: 
             "rms": float(np.sqrt(np.mean(d_hit ** 2))) if d_hit.size else float("inf")}
 
 
+def _wcs_route(solution: dict, target_xy=None, ra_deg=None, dec_deg=None) -> bool:
+    """2.4.0 (Fable P1c-1): True when a solution carries the header's plate solution and the call is about the
+    same anchor and reference point it was made for (anything else uses the fitted placement)."""
+    if not solution or not solution.get("wcs") or not solution.get("wcs_ref") or not solution.get("wcs_factor"):
+        return False
+    if target_xy is not None:
+        txy = solution.get("target_xy")
+        if txy is None or abs(float(target_xy[0]) - float(txy[0])) > 1e-6 or abs(float(target_xy[1]) - float(txy[1])) > 1e-6:
+            return False
+    if ra_deg is not None and dec_deg is not None:
+        r0, d0 = solution["wcs_ref"]
+        if abs(float(ra_deg) - r0) > 1e-9 or abs(float(dec_deg) - d0) > 1e-9:
+            return False
+    return True
+
+
 def place_stars(stars: list[dict], solution: dict, target_xy: tuple[float, float], ra_deg: float, dec_deg: float, scale_arcsec: float) -> list[tuple[float, float, dict]]:
-    """Put catalog stars on the image using a match_chart solution."""
-    cos_dec = math.cos(math.radians(dec_deg))
+    """Put catalog stars on the image using a match_chart solution (through the header's own plate solution when
+    the solution came from one)."""
+    stars = list(stars)
+    if stars and _wcs_route(solution, target_xy, ra_deg, dec_deg):
+        sx, sy = wcs_sky_to_pixel(solution["wcs"], [s_["ra"] for s_ in stars], [s_["dec"] for s_ in stars])
+        ix, iy = wcs_to_image(sx, sy, solution["wcs_factor"])
+        dx, dy = solution.get("wcs_shift") or (0.0, 0.0)
+        ix, iy = np.atleast_1d(ix) + dx, np.atleast_1d(iy) + dy
+        if np.all(np.isfinite(ix)) and np.all(np.isfinite(iy)):
+            return [(float(x), float(y), star) for x, y, star in zip(ix.tolist(), iy.tolist(), stars)]
     factor = solution.get("scale_factor", 1.0)
     theta = math.radians(solution["angle"])
     ct, st = math.cos(theta), math.sin(theta)
+    if not stars:
+        return []
+    # 2.4.0 (Fable P1c-1): tangent-plane coordinates about the reference point, not dRA x cos(Dec0) / dDec
+    ee, nn = std_coords([s_["ra"] for s_ in stars], [s_["dec"] for s_ in stars], ra_deg, dec_deg)
+    ee, nn = np.atleast_1d(ee) / (scale_arcsec * factor), np.atleast_1d(nn) / (scale_arcsec * factor)
+    if solution.get("mirrored"):
+        ee = -ee
     out = []
-    for star in stars:
-        e = ((star["ra"] - ra_deg + 180.0) % 360.0 - 180.0) * 3600.0 * cos_dec / (scale_arcsec * factor)
-        n = (star["dec"] - dec_deg) * 3600.0 / (scale_arcsec * factor)
-        if solution.get("mirrored"):
-            e = -e
+    for star, e, n in zip(stars, ee.tolist(), nn.tolist()):
         out.append((target_xy[0] - e * ct - n * st, target_xy[1] + e * st - n * ct, star))
     return out
 
@@ -9981,22 +10267,23 @@ def _int_or_zero(v) -> int:
 def obs_from_dict(raw: dict) -> Obs:
     return Obs(
         jd=float(raw["jd"]),
-        mag=float(raw["mag"]),
-        merr=float(raw["merr"]),
-        cmag=float(raw["cmag"]),
+        # 2.4.0 (Fable P1c, seen in passing): a missing value written as null (a strict JSON writer) reads as NaN too
+        mag=_float_or_nan(raw["mag"]),
+        merr=_float_or_nan(raw["merr"]),
+        cmag=_float_or_nan(raw["cmag"]),
         kmag=None if raw.get("kmag") is None else float(raw["kmag"]),
         airmass=None if raw.get("airmass") is None else float(raw["airmass"]),
         path=str(raw.get("path", "")),
         exptime=float(raw.get("exptime", 1.0)),
-        flux_var=float(raw.get("flux_var", 0.0)),
-        flux_comp=float(raw.get("flux_comp", 0.0)),
+        flux_var=_float_or_nan(raw.get("flux_var", 0.0)),
+        flux_comp=_float_or_nan(raw.get("flux_comp", 0.0)),
         night=str(raw.get("night", "")),
         filt=str(raw.get("filt", "CV")),
-        fwhm=float(raw.get("fwhm", float("nan"))),
-        elong=float(raw.get("elong", float("nan"))),
-        peak=float(raw.get("peak", float("nan"))),
-        sky=float(raw.get("sky", float("nan"))),
-        shift=float(raw.get("shift", 0)),
+        fwhm=_float_or_nan(raw.get("fwhm")),
+        elong=_float_or_nan(raw.get("elong")),
+        peak=_float_or_nan(raw.get("peak")),
+        sky=_float_or_nan(raw.get("sky")),
+        shift=_float_or_nan(raw.get("shift", 0)),
         saturated=bool(raw.get("saturated", False)),
         drifted=bool(raw.get("drifted", False)),
         check_std=None if raw.get("check_std") is None else float(raw["check_std"]),
@@ -10664,11 +10951,19 @@ def measure_many(img: np.ndarray, xy: np.ndarray, radius: float, sky_inner: floa
     detection test."""
     xy = np.asarray(xy, dtype=float)
     bad = ~np.isfinite(img)
+    if bad.any():   # 2.4.0 (Fable P1c-4): dead pixels inside an aperture are filled from neighbours, as measure_aperture
+        img = np.array(img, dtype=np.float64 if img.dtype.kind != "f" else img.dtype, copy=True)
+        for x_, y_ in xy.reshape(-1, 2):
+            if math.isfinite(x_) and math.isfinite(y_):
+                img, _n = fill_dead_in_aperture(img, float(x_), float(y_), radius, inplace=True)
+        bad = ~np.isfinite(img)
     mask = bad if bad.any() else None
     apertures = CircularAperture(xy, r=radius)
     annuli = CircularAnnulus(xy, r_in=sky_inner, r_out=sky_outer)
     stats = ApertureStats(img, annuli, mask=mask, sigma_clip=SigmaClip(sigma=3.0, maxiters=10))
     sky = np.atleast_1d(np.asarray(stats.median, dtype=float))
+    if _on_lattice(img):   # 2.4.0 (Fable P1c-2), as measure_aperture
+        sky = _lattice_sky(img, annuli, sky)
     sums = np.asarray(aperture_photometry(img, apertures, mask=mask)["aperture_sum"], dtype=float)
     net = sums - sky * math.pi * radius ** 2
     if noise:
@@ -10706,6 +11001,12 @@ def move_points(xy: np.ndarray, reg: dict | None, shape: tuple[int, int]) -> np.
 
 def pixel_to_sky(x: float, y: float, solution: dict) -> tuple[float, float]:
     """Inverse of place_stars: image pixel -> (RA deg, Dec deg), using a chart-match solution."""
+    if _wcs_route(solution, None, solution.get("ra_deg"), solution.get("dec_deg")):
+        dx, dy = solution.get("wcs_shift") or (0.0, 0.0)
+        wx, wy = image_to_wcs(float(x) - dx, float(y) - dy, solution["wcs_factor"])
+        ra, dec = wcs_pixel_to_sky(solution["wcs"], wx, wy)
+        if np.isfinite(ra) and np.isfinite(dec):
+            return float(ra) % 360.0, float(dec)
     tx, ty = solution["target_xy"]
     scale = solution["scale"] * solution.get("scale_factor", 1.0)
     theta = math.radians(solution["angle"])
@@ -10715,9 +11016,9 @@ def pixel_to_sky(x: float, y: float, solution: dict) -> tuple[float, float]:
     n = -dx * st - dy * ct
     if solution.get("mirrored"):
         e = -e
-    dec = solution["dec_deg"] + n * scale / 3600.0
-    ra = solution["ra_deg"] + e * scale / 3600.0 / max(math.cos(math.radians(solution["dec_deg"])), 0.01)
-    return ra % 360.0, dec
+    # 2.4.0 (Fable P1c-1): the inverse tangent-plane projection, matching place_stars
+    ra, dec = std_to_sky(e * scale, n * scale, solution["ra_deg"], solution["dec_deg"])
+    return float(ra), float(dec)
 
 
 def sky_to_pixel(ra_deg: float, dec_deg: float, solution: dict) -> tuple[float, float]:
@@ -11474,14 +11775,19 @@ def format_radec(ra_deg: float, dec_deg: float) -> str:
 
 
 def channel_inst_mags(img: np.ndarray, stars: list["Star"], radius: float, sky_inner: float, sky_outer: float,
-                      exptime: float, ring_rule_from: int = 0) -> np.ndarray:
+                      exptime: float, ring_rule_from: int = 0, aligned: bool = True) -> np.ndarray:
     """Instrumental magnitudes of a few stars in one debayered channel (NaN where it fails). 2.4.0 cleanup (#119):
     stars from index ring_rule_from on follow the one edge rule (the target, index 0 of a target + comps list, keeps
-    the old aperture test: ring_rule_from=1)."""
+    the old aperture test: ring_rule_from=1). 2.4.0 (Fable P1c-5): on aligned frames a centring that moves a star
+    more than recenter_jump_limit found another star, so the star is measured at its aligned position, as the
+    comps are in reduce_frame (a spare or watch star walked onto a neighbour 9 px away, 1.3 mag bright)."""
     out = []
+    jump_limit = recenter_jump_limit(radius) if aligned else float("inf")
     for i_star, star in enumerate(stars):
         try:
-            x, y, _ = recenter(img, star.x, star.y, radius)
+            x, y, moved = recenter(img, star.x, star.y, radius)
+            if moved > jump_limit:
+                x, y = star.x, star.y
             if (aperture_clip_reason(img.shape, x, y, radius, sky_inner, sky_outer)
                     or (i_star >= ring_rule_from and sky_ring_past_edge(img.shape, x, y, sky_outer))):
                 # 2.3.0 (#50, #34): a spare or watch star off the edge (or clipped) is not measured in this frame (a
@@ -13924,9 +14230,8 @@ def wcs_solve(wcs: dict, factor: float, sources: list, stars: list[dict], ra_deg
     inside = np.isfinite(px) & np.isfinite(py) & (px > -20) & (px < w + 20) & (py > -20) & (py < h + 20)
     if inside.sum() < 4:
         return None
-    cos_dec = math.cos(math.radians(dec_deg))
-    e = ((ra - ra_deg + 180.0) % 360.0 - 180.0) * 3600.0 * cos_dec / scale_arcsec
-    n = (dec - dec_deg) * 3600.0 / scale_arcsec
+    e, n = std_coords(ra, dec, ra_deg, dec_deg)   # P1c-1: the same tangent plane the header's TAN solution uses
+    e, n = e / scale_arcsec, n / scale_arcsec
     best = None
     for mirrored in (False, True):
         par, rms = _fit_placement(e[inside], n[inside], px[inside], py[inside], mirrored)
@@ -13948,9 +14253,14 @@ def wcs_solve(wcs: dict, factor: float, sources: list, stars: list[dict], ra_deg
     mirrored = par["mirrored"]
     par, _rms = _fit_placement(e[hit_idx], n[hit_idx], src[j[hit], 0], src[j[hit], 1], mirrored)
     placed = [(float(src[j[k], 0]), float(src[j[k], 1]), cat[use[k]]) for k in range(len(use)) if hit[k]]
+    # 2.4.0 (Fable P1c-1): keep the header's own plate solution (TAN, plus SIP distortion when it has one) so the
+    # catalog stars are placed through it directly; the small shift between header and frame is the matched
+    # stars' median offset.
+    shift = (float(np.median(src[j[hit], 0] - px[hit_idx])), float(np.median(src[j[hit], 1] - py[hit_idx])))
     return {"hits": int(hit.sum()), "angle": par["angle"], "mirrored": mirrored, "scale_factor": par["scale_factor"],
             "placed": placed, "target_xy": (par["tx"], par["ty"]), "score": (int(hit.sum()), 0.0),
-            "match_count": len(use), "from_header": True}
+            "match_count": len(use), "from_header": True,
+            "wcs": wcs, "wcs_factor": float(factor), "wcs_shift": shift, "wcs_ref": (float(ra_deg), float(dec_deg))}
 
 
 def header_rotator(header: dict) -> float | None:

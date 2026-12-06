@@ -177,3 +177,255 @@ class P1b_3_MixedDarks(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _tan_field(dec0, n=400, w=1600, h=1100, scale=1.06, angle=23.0, seed=4):
+    """Stars put on a frame by an exact tangent-plane projection (rotated, scale arcsec/px), the field centred on
+    (ra0, dec0). Returns catalog stars and their true pixel positions."""
+    rng = np.random.default_rng(seed)
+    ra0 = 330.0
+    x = rng.uniform(5, w - 5, n)
+    y = rng.uniform(5, h - 5, n)
+    cx, cy = (w - 1) / 2.0, (h - 1) / 2.0
+    th = np.radians(angle)
+    dx, dy = x - cx, y - cy
+    # pixel -> (east, north) arcsec, inverse of place_stars' x = tx - e ct - n st, y = ty + e st - n ct
+    e = (-dx * np.cos(th) + dy * np.sin(th)) * scale
+    nn = (-dx * np.sin(th) - dy * np.cos(th)) * scale
+    ra, dec = core.std_to_sky(e, nn, ra0, dec0)
+    mags = rng.uniform(8, 15, n)
+    stars = [{"ra": float(r), "dec": float(d), "mag": float(m), "bright": float(m)} for r, d, m in zip(ra, dec, mags)]
+    order = np.argsort(mags)
+    return ra0, stars, x, y, order
+
+
+class P1c_1_TangentPlane(unittest.TestCase):
+    def test_std_coords_round_trip(self):
+        for dec0 in (-80.0, -30.0, 0.0, 57.0, 85.0):
+            xi = np.array([-3600.0, 0.0, 1234.5, 7000.0])
+            eta = np.array([2000.0, -4000.0, 0.0, 5555.0])
+            ra, dec = core.std_to_sky(xi, eta, 359.5, dec0)
+            x2, e2 = core.std_coords(ra, dec, 359.5, dec0)
+            self.assertLess(np.max(np.abs(x2 - xi)), 1e-6)
+            self.assertLess(np.max(np.abs(e2 - eta)), 1e-6)
+
+    def test_solve_and_place_high_dec(self):
+        for dec0 in (57.0, 75.0, 85.0):
+            ra0, stars, x, y, order = _tan_field(dec0)
+            sources = [(float(x[i]), float(y[i])) for i in order]
+            sol = core.solve_field(sources, stars, ra0, dec0, 1.06, tolerance_px=3.0)
+            self.assertIsNotNone(sol, dec0)
+            self.assertGreaterEqual(sol["hits"], 40, dec0)
+            placed = core.place_stars(stars, sol, sol["target_xy"], ra0, dec0, 1.06)
+            err = np.array([np.hypot(px - x[i], py - y[i]) for i, (px, py, _s) in enumerate(placed)])
+            self.assertLess(err.max(), 0.5, f"Dec {dec0}: max {err.max():.2f} px")
+            solution = {"angle": sol["angle"], "mirrored": sol["mirrored"], "scale_factor": sol["scale_factor"],
+                        "target_xy": sol["target_xy"], "scale": 1.06, "ra_deg": ra0, "dec_deg": dec0}
+            for i in (0, 50, 399):
+                r, d = core.pixel_to_sky(x[i], y[i], solution)
+                self.assertLess(core.sky_separation_arcsec(r, d, stars[i]["ra"], stars[i]["dec"]), 0.5)
+
+    def test_header_wcs_route(self):
+        dec0 = 70.0
+        ra0, stars, x, y, order = _tan_field(dec0, scale=2.5, w=2000, h=1300)
+        th = np.radians(23.0)
+        s = 2.5 / 3600.0
+        # The image's mapping as a FITS TAN solution (pixel y down = +v); CD from place_stars' convention.
+        cd = np.array([[-np.cos(th) * s, np.sin(th) * s], [-np.sin(th) * s, -np.cos(th) * s]])
+        wcs = {"crpix": [(2000 - 1) / 2.0 + 3.0, (1300 - 1) / 2.0 - 2.0], "crval": [ra0, dec0], "cd": cd,
+               "cd_inv": np.linalg.inv(cd), "a": {}, "b": {}, "ap": {}, "bp": {}}
+        # Frame shifted 3, -2 px from the header (the median shift absorbs it).
+        sources = [(float(x[i]) + 3.0, float(y[i]) - 2.0) for i in order]
+        sol = core.wcs_solve(wcs, 1.0, sources, stars, ra0 + 0.01, dec0 - 0.01, 2.5, (1300, 2000))
+        self.assertIsNotNone(sol)
+        self.assertIn("wcs", sol)
+        placed = core.place_stars(stars, sol, sol["target_xy"], ra0 + 0.01, dec0 - 0.01, 2.5)
+        err = np.array([np.hypot(px - (x[i] + 3.0), py - (y[i] - 2.0)) for i, (px, py, _s) in enumerate(placed)])
+        self.assertLess(err.max(), 0.2)
+        solution = {"angle": sol["angle"], "mirrored": sol["mirrored"], "scale_factor": sol["scale_factor"],
+                    "target_xy": sol["target_xy"], "scale": 2.5, "ra_deg": ra0 + 0.01, "dec_deg": dec0 - 0.01,
+                    **{k: sol[k] for k in ("wcs", "wcs_factor", "wcs_shift", "wcs_ref")}}
+        r, d = core.pixel_to_sky(x[7] + 3.0, y[7] - 2.0, solution)
+        self.assertLess(core.sky_separation_arcsec(r, d, stars[7]["ra"], stars[7]["dec"]), 0.3)
+        px, py = core.sky_to_pixel(stars[7]["ra"], stars[7]["dec"], solution)
+        self.assertLess(np.hypot(px - x[7] - 3.0, py - y[7] + 2.0), 0.2)
+
+
+class P1c_2_LatticeSky(unittest.TestCase):
+    def test_whole_numbers_follow_the_true_level(self):
+        rng = np.random.default_rng(3)
+        errs = []
+        for _ in range(300):
+            lvl = 100 + rng.uniform(0, 1)
+            img = np.round(lvl + rng.normal(0, 1.0, (40, 40)))
+            errs.append(core.measure_aperture(img, 20, 20, 4, 10, 16)["sky"] - lvl)
+        self.assertLess(np.sqrt(np.mean(np.square(errs))), 0.09)   # was ~0.29 with the plain median
+        self.assertLess(abs(np.mean(errs)), 0.02)
+        net, sky = core.measure_many(img, np.array([[20.0, 20.0]]), 4, 10, 16)
+        self.assertAlmostEqual(float(sky[0]), core.measure_aperture(img, 20, 20, 4, 10, 16)["sky"], places=9)
+
+    def test_continuous_frames_unchanged(self):
+        from astropy.stats import SigmaClip
+        from photutils.aperture import ApertureStats, CircularAnnulus
+        rng = np.random.default_rng(5)
+        img = 100.3 + rng.normal(0, 2.0, (40, 40))
+        self.assertFalse(core._on_lattice(img))
+        st = ApertureStats(img, CircularAnnulus((20, 20), 10, 16), sigma_clip=SigmaClip(sigma=3.0, maxiters=10))
+        self.assertEqual(core.measure_aperture(img, 20, 20, 4, 10, 16)["sky"], float(st.median))
+
+    def test_grouped_median(self):
+        self.assertEqual(core.grouped_median([1.0, 2.0, 3.0]), 2.0)
+        self.assertAlmostEqual(core.grouped_median([1, 1, 2, 2, 2, 3]), 2.0 - 0.5 + (3 - 2) / 3)
+        self.assertAlmostEqual(core.grouped_median([0, 16, 16, 32]), 16.0)
+
+
+class P1c_3_HotPixelPeak(unittest.TestCase):
+    def _frame(self, hot_at=None, star_peak=21000.0, fwhm=5.0):
+        yy, xx = np.mgrid[0:80, 0:80]
+        sig = fwhm / 2.3548
+        img = 500.0 + star_peak * np.exp(-((xx - 40) ** 2 + (yy - 40) ** 2) / (2 * sig ** 2))
+        img = np.round(img + np.random.default_rng(2).normal(0, 5, img.shape))
+        if hot_at is not None:
+            img[hot_at[1], hot_at[0]] = 65535.0
+        return img
+
+    def test_hot_pixel_beside_star_not_the_peak(self):
+        st = core.Star("T", 40.0, 40.0)
+        for hot in ((45, 43), (48, 48)):   # 5.8 and 11.3 px away
+            img = self._frame(hot)
+            pk = core.raw_peak_near(img, st, 8, 1)
+            self.assertLess(pk, 30000, hot)
+            self.assertLess(core.raw_peaks_many(img, [[40.0, 40.0]], 8, 1)[0], 30000)
+            blocks = core.raw_block_max(img)
+            self.assertLess(core.raw_peak_from_blocks(blocks, st, 8, 1), 30000)
+
+    def test_clipped_star_keeps_its_peak(self):
+        img = np.minimum(self._frame(None, star_peak=200000.0), 65535.0)
+        self.assertEqual(core.raw_peak_near(img, core.Star("T", 40.0, 40.0), 8, 1), 65535.0)
+
+    def test_star_peak_kept_on_a_bayer_like_sampling(self):
+        img = self._frame(None, star_peak=40000.0, fwhm=2.6)
+        pk = core.raw_peak_near(img, core.Star("T", 19.75, 19.75), 4, 2)
+        self.assertGreater(pk, 0.95 * np.max(img))
+
+
+class P1c_4_DeadPixelInAperture(unittest.TestCase):
+    def _star(self, cx=30.0, w=60):
+        yy, xx = np.mgrid[0:60, 0:w]
+        sig = 3.5 / 2.3548
+        return 100.0 + 50000.0 / (2 * np.pi * sig ** 2) * np.exp(-((xx - cx) ** 2 + (yy - 30) ** 2) / (2 * sig ** 2))
+
+    def test_filled_and_counted(self):
+        img = self._star()
+        ref = core.measure_aperture(img, 30, 30, 6, 10, 16)["flux"]
+        for dx in (4, 2):
+            bad = img.copy()
+            bad[30, 30 + dx] = np.nan
+            m = core.measure_aperture(bad, 30, 30, 6, 10, 16)
+            self.assertEqual(m["dead_filled"], 1)
+            self.assertLess(abs(-2.5 * np.log10(m["flux"] / ref)), 0.006, dx)   # was +13 / +43 mmag
+            self.assertTrue(np.isnan(bad[30, 30 + dx]))   # the caller's image is not changed
+            net, _sky = core.measure_many(bad, np.array([[30.0, 30.0]]), 6, 10, 16)
+            self.assertAlmostEqual(float(net[0]), m["flux"], places=6)
+
+    def test_reduce_frame_records_it(self):
+        img = self._star(30.0, 110) + self._star(70.0, 110) - 100.0
+        img[30, 32] = np.nan
+        hdr = {"EXPTIME": 10.0, "DATE-OBS": "2026-12-01T03:00:00"}
+        obs = core.reduce_frame(img, hdr, core.Star("T", 30.0, 30.0), [core.Star("C", 70.0, 30.0, 10.0)], None,
+                                6, 10, 16)
+        self.assertEqual(obs.dead_px.get("t"), 1)
+        self.assertNotIn("c", obs.dead_px)
+
+
+class P1c_5_SpareJumpLimit(unittest.TestCase):
+    def test_spare_stays_put_like_a_comp(self):
+        rng = np.random.default_rng(9)
+        yy, xx = np.mgrid[0:160, 0:160]
+        img = 100.0 + rng.normal(0, 5, (160, 160))
+        img += 30000.0 * np.exp(-((xx - 89) ** 2 + (yy - 80) ** 2) / (2 * 1.5 ** 2))   # neighbour 9 px away
+        star = core.Star("S", 80.0, 80.0)
+        aligned = core.channel_inst_mags(img, [star], 8, 12, 18, 10.0)
+        free = core.channel_inst_mags(img, [star], 8, 12, 18, 10.0, aligned=False)
+        here = core.inst_mag(core.measure_aperture(img, 80.0, 80.0, 8, 12, 18)["flux"], 10.0)
+        self.assertAlmostEqual(float(aligned[0]), float(here), places=6)
+        self.assertLess(float(free[0]), float(aligned[0]) - 0.3)   # unaligned frames still follow the centring
+
+
+class P1c_6_LookupSentence(unittest.TestCase):
+    def _run(self, simbad_exc, vsx_exc):
+        from unittest import mock
+
+        def raise_(e):
+            def f(_name):
+                raise e
+            return f
+        with mock.patch.object(core, "_lookup_simbad", raise_(simbad_exc)), \
+                mock.patch.object(core, "_lookup_vsx", raise_(vsx_exc)), \
+                mock.patch.object(core, "planet_name_fallbacks", lambda n: []):
+            with self.assertRaises(core.TargetLookupFailed) as cm:
+                core.lookup_target("XY Zzz")
+        return cm.exception
+
+    def test_unknown_and_silent(self):
+        e = self._run(ValueError("SIMBAD has no object called XY Zzz"), ConnectionError("VSX did not answer (timed out)"))
+        self.assertEqual(str(e), "SIMBAD does not know XY Zzz; VSX did not answer: check the spelling, or type RA/Dec "
+                                 "(or Look up again).")
+        self.assertFalse(e.no_answer)
+        self.assertEqual(e.said, "SIMBAD does not know XY Zzz; VSX did not answer")
+        self.assertNotIn("\n", str(e))
+
+    def test_both_unknown(self):
+        e = self._run(ValueError("SIMBAD has no object called XY Zzz"), ValueError("VSX has no object called XY Zzz"))
+        self.assertEqual(str(e), "SIMBAD and VSX do not know XY Zzz: check the spelling, or type RA/Dec.")
+
+    def test_both_silent(self):
+        e = self._run(ConnectionError("SIMBAD did not answer.\nhttps://simbad... : timed out"),
+                      ConnectionError("VSX did not answer (timed out)"))
+        self.assertTrue(e.no_answer)
+        self.assertEqual(str(e), "SIMBAD and VSX did not answer: type RA/Dec, or Look up again.")
+        self.assertNotIn("http", str(e))
+
+
+class P1c_7_MagnitudeBox(unittest.TestCase):
+    def test_mag_float(self):
+        import clearv_app as ca
+        self.assertEqual(ca.mag_float("12,35"), 12.35)
+        self.assertEqual(ca.mag_float(" 9.8 "), 9.8)
+        for bad in ("12.3x", "1,2,3", "nan", ""):
+            with self.assertRaises(ValueError):
+                ca.mag_float(bad)
+
+    def test_star_names_the_box(self):
+        import clearv_app as ca
+        fake = type("F", (), {})()
+        st = ca.App._star(fake, "TYC 1", (10.0, 10.0), "12,35", True, "Comp 3 magnitude")
+        self.assertEqual(st.catalog_mag, 12.35)
+        with self.assertRaises(ValueError) as cm:
+            ca.App._star(fake, "TYC 1", (10.0, 10.0), "12.3x", True, "Comp 3 magnitude")
+        self.assertIn("Comp 3 magnitude", str(cm.exception))
+        self.assertNotIn("RA and Dec", str(cm.exception))
+
+
+class P1c_PassingItems(unittest.TestCase):
+    def test_ra_hours_told_apart_by_objctra(self):
+        self.assertAlmostEqual(core.header_pointing({"RA": 23.2302, "DEC": 57.17, "OBJCTRA": "23 13 48.7"})[0],
+                               348.453, places=2)
+        self.assertAlmostEqual(core.header_pointing({"RA": 20.0, "DEC": 10.0, "OBJCTRA": "01 20 00"})[0], 20.0)
+        self.assertAlmostEqual(core.header_pointing({"RA": 20.0, "DEC": 10.0})[0], 20.0)
+
+    def test_series_reads_null_as_nan(self):
+        raw = {"jd": 2461000.5, "mag": None, "merr": None, "cmag": None, "fwhm": None, "sky": None, "peak": None}
+        o = core.obs_from_dict(raw)
+        self.assertTrue(np.isnan(o.mag) and np.isnan(o.merr) and np.isnan(o.fwhm))
+
+    def test_lookup_position_is_current_epoch_during_a_solve(self):
+        from astropy.time import Time
+        old = core.PM_EPOCH_YEAR
+        try:
+            core.PM_EPOCH_YEAR = 2015.0
+            ra, dec = core._apply_pm(10.0, 10.0, 1000.0, 1000.0, Time.now().decimalyear)
+            ra2, dec2 = core._apply_pm(10.0, 10.0, 1000.0, 1000.0)
+            self.assertGreater(dec - dec2, 1000.0 * 10 / 3.6e6)
+        finally:
+            core.PM_EPOCH_YEAR = old

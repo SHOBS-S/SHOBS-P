@@ -564,6 +564,24 @@ out of that whole night, with a plain note naming it ("Comps near the frame edge
 star the run counts the frames over it ("⚠ Linear limit 36,000 ADU: raw peak at or above it in … frames …"). Comp
 health shows an **Over linear limit** column and says so in the verdict (chapter 11).
 
+### How a star's peak, sky and pixels are read (2.4.0)
+
+- **Raw peak.** The saturation and linear-limit tests use the star's brightest raw pixel. From 2.4.0 a lone bright
+  pixel next to a star, whose neighbours are dark (a hot pixel or a cosmic ray), does not count as the star's peak;
+  a clipped star still counts, because it always has several pixels at the limit. Before, one hot pixel beside a
+  star flagged every frame *sat*, or put a good comp out for the night.
+- **Sky level on frames with no flat.** The sky under a star is the median of its sky ring. When the frame has no
+  flat its pixel values are whole numbers, and a plain median of whole numbers can only be a whole or half number.
+  From 2.4.0 SHOBS-P interpolates the median within its step on such frames, so the sky follows the real level and the
+  error bars hold. Flat-fielded frames are not affected.
+- **Dead pixels.** A pixel with no value (a dead pixel in the master flat, or a frame that came calibrated) inside an
+  aperture is filled from the pixels around it, and SHOBS-P says so when you mark the star and after the run
+  (chapter 23). Before 2.4.0 its light was left out without a word.
+- **Catalog stars on the image.** From 2.4.0 the solve places catalog stars by the tangent-plane projection a
+  telescope makes, or through the frames' own plate solution when the header has one. Before, a flat approximation
+  put stars up to several pixels off toward the corners of a far-north or far-south field, or of a wide one.
+  Fields at high declination and wide fields also solve more easily now.
+
 ### Color
 
 **Also measure R and B (color index; slower)** measures the comps and target in the other colors too, so SHOBS-P can
@@ -649,7 +667,8 @@ last, so the light curve cannot step when a comp leaves the frame. (2.3.x kept s
 was measured and tied it to the others. Nights with a part-night comp therefore come out a little different in
 2.4.0.)
 
-- **The check star** off the edge: that frame has no check value, and the frame is kept.
+- **The check star** off the edge, or with its sky ring past the edge (the one edge rule above, from 2.4.0): that
+  frame has no check value, and the frame is kept.
 - **Spares and watch stars** off the edge are simply not measured in that frame. They never cost a frame.
 - **The target** off the edge: the frame is skipped, and listed.
 - **Every comp lost** in a frame: the frame is skipped, with the reason *"every comp lost (off the frame edge)"*.

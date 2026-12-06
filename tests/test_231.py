@@ -310,7 +310,9 @@ class TestInApp(unittest.TestCase):
         lines = [t for t in self.logged if "check star left out of" in t]
         self.assertEqual(len(lines), 1, self.logged)
         text = lines[0]
-        self.assertIn("⚠ check star left out of 20 frames (off the frame edge; frames ", text)
+        # 2.4.0 (Fable P1c): the check follows the one edge rule too, so it is out of the frames where its sky ring
+        # runs past the edge as well (27, not 20)
+        self.assertIn("⚠ check star left out of 27 frames (off the frame edge, or its sky ring past it; frames ", text)
         self.assertIn("no check value there.", text)
         self.assertNotIn(" .", text)
         self.assertIn("A better check star stays farther in: FAR", text)

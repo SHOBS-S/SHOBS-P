@@ -345,6 +345,14 @@
   {
    "section": "Input",
    "patterns": [
+    "Comp 3 magnitude ('12.3x') is not a number. Type a number in that box.",
+    "Check magnitude …"
+   ],
+   "todo": "Fix the box named."
+  },
+  {
+   "section": "Input",
+   "patterns": [
     "Could not read the first light: …. Check the file opens in another program, set it aside if it is damaged, then press Scan folders again.",
     "Could not read the first light (…): press Scan folders."
    ],
@@ -497,9 +505,17 @@
   {
    "section": "Input",
    "patterns": [
-    "…: SIMBAD and VSX did not answer (…) — type RA/Dec, or Look up again."
+    "…: SIMBAD and VSX did not answer: type RA/Dec, or Look up again."
    ],
    "todo": "Type RA/Dec, or press Look up again later. The planet lookup says the same about the NASA Exoplanet Archive."
+  },
+  {
+   "section": "Input",
+   "patterns": [
+    "XY Zzz: SIMBAD does not know XY Zzz; VSX did not answer: check the spelling, or type RA/Dec (or Look up again).",
+    "SIMBAD and VSX do not know …: check the spelling, or type RA/Dec."
+   ],
+   "todo": "Check the spelling first (a service that answered does not know it); otherwise type RA/Dec. Look up again helps only when a service did not answer."
   },
   {
    "section": "Input",
@@ -1196,6 +1212,13 @@
   {
    "section": "Photometry",
    "patterns": [
+    "Comp 2: 1 dead pixel (no value in the frame or the master flat) inside the aperture; filled from the pixels around it in every frame. Another star is safer if one is free."
+   ],
+   "todo": "Use another star if one is free; otherwise nothing: the pixel is filled from its neighbours."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
     "Solve can't start: Focal length is empty. Type it in the Optics box (Input page), then Solve again.",
     "Field not solved: …",
     "Pixel size is …",
@@ -1683,6 +1706,13 @@
   {
    "section": "Photometry",
    "patterns": [
+    "skipped …: frame size differs from the reference (… x … against … x … px)"
+   ],
+   "todo": "Take it out of the Lights folder, or measure it on its own."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
     "skipped …: not a readable FITS file (damaged or cut short)",
     "an empty file (0 bytes …)",
     "the file is no longer there …",
@@ -2158,6 +2188,13 @@
     "… not on the frame in N of M images (frames …); those frames were skipped."
    ],
    "todo": "With ⚠ (a large share): check the pointing, or reject those frames in Blink."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Dead pixels (no value in the frame or the master flat) fell inside the aperture of … (N of M frames); they were filled from the pixels around them. If that star's light curve shows a step or a slow trend, move the aperture or pick another star."
+   ],
+   "todo": "Look at that star's light curve; if it steps or drifts, pick another star or move the aperture."
   },
   {
    "section": "Photometry",
