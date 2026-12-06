@@ -832,13 +832,25 @@ own updated linear ephemeris. Outlier nights are named: in the ⚠ line when the
 error bars allow (*"… (χ²ν 4.2); outlier nights: 5–6 Oct, 9–10 Oct. Its errors are scaled by √χ²ν = 2.05."*), or in a
 plain note when the scatter test passes (*"Night 5–6 Oct is more than 3σ from the nights' own ephemeris."*).
 
+A night that caught only part of its transit (no egress, say) may not pin down its own mid-time at all: its Tc then
+spreads over the whole window the fit allows, and its error bar describes that window, not the data (the corner
+plot marks it with ⚠, *"set by its allowed range, not by the data"*). From 2.4.0 the timing table says so too: its
+**Flag** reads *⚠ Tc set by its window (left out of the updated ephemeris)*, and by default that night is **left
+out** of the nights' own updated ephemeris, the comparison ephemeris and the plain-words reading, with a note naming
+it (*"Night 09-SEP-2026: Tc set by its allowed window, not by the data (see the corner plot), so left out of the
+updated ephemeris and this reading. …"*). It stays in the joint shape fit, the table, the plots (a hollow ring on the
+O − C panels, *Tc set by its window* in the legend) and the timing CSV. Tick **Use window-bound nights in the updated
+ephemeris** (under the timing table; grayed when no night is window-bound) to put it back. A night like that still
+helps the shape; for its timing, observe the full transit again.
+
 Under the table, a few lines read the timing in plain words. For example, when all nights are late or early by about
 the same amount, and that offset is within what the input ephemeris can predict at these epochs, it says the offset
 is *"most likely the ephemeris, not the data"*. (A constant offset can also come from a clock or time-system error.)
 A current ephemeris, typed as the alternative, settles it.
 
 The **Plots** tab shows the O − C diagrams and the nights stacked with the joint model. One legend sits below the
-O − C panels: *Tc ± fit σ* (input, alternative, own), *ephemeris ±1σ (shaded)* and *outlier (> 3σ)*. Each night is
+O − C panels: *Tc ± fit σ* (input, alternative, own), *ephemeris ±1σ (shaded)*, *outlier (> 3σ)* and, when there is
+one, *Tc set by its window*. Each night is
 labeled in the right margin with its date, epoch and filter, and the bottom curve is *all nights, 5-min bins*.
 **Pop out** (top right of the tab) opens the plots in a window of their own, **SHOBS-P — multi-night plots
 (planet)**, which you can make any size or move to another screen. It has its own **Save plot PNG…** and **Close**.
@@ -852,8 +864,18 @@ input ephemeris the O − C was measured against.
 
 **Save timing CSV…** writes one row per epoch (mid-time in BJD_TDB with its error, the three O − C, the flag) with
 the ephemerides and their sources in its header lines, ready for ExoClock. Nights from a series add a line *"# Nights
-from the series TOI-2046b.cvseries"*. **Save plot PNG…** saves the plots, with the *"Ephemeris used: …"* line in small
-print at the lower left.
+from the series TOI-2046b.cvseries"*; a night left out of the ephemerides adds *"# Left out of the updated and
+comparison ephemerides: …"*. **Save plot PNG…** saves the plots, with the *"Ephemeris used: …"* line in small print
+at the lower left (a long source runs onto a second line rather than being cut off).
+
+**After you change the nights** (**Leave out / put back**, **Remove**, a night added, the Transit fit page's night,
+the detrend choice or **A depth per filter**), the fit on screen no longer matches the table. From 2.4.0 the line
+under the buttons says *"Out of date: the nights or fit options changed since this fit. Press Fit nights to update
+the results."*, the plots carry an *OUT OF DATE* banner across the top, and **Save timing CSV…**, **Save plot PNG…**
+and **Corner plot…** are grayed (the reason shows on hover) until **Fit nights** runs again, so old results are
+never saved by mistake. The old plots stay up for comparison. Changing back to exactly the fitted nights and options
+makes the fit current again. A new ephemeris (input or alternative) is not a change of this kind: it only re-reads
+the same fit, so it never needs a new one.
 
 **Corner plot…** (grayed until the nights are fitted) opens **SHOBS-P — multi-night corner plot (planet)**: the
 corner plot of the joint fit, read the same way as the single-night one above. Its title reads, for example, *"TOI-2046

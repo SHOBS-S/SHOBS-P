@@ -3707,6 +3707,20 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
+    "/ timing CSV `flag`:"
+   ],
+   "todo": "Nothing; for its timing, observe a full transit. Use window-bound nights in the updated ephemeris puts it back if you want it counted. See 17."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Out of date: the nights or fit options changed since this fit. Press Fit nights to update the results."
+   ],
+   "todo": "Press Fit nights. Or change back to the fitted nights and options."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
     "Fit nights: waiting for the ephemeris…"
    ],
    "todo": "Nothing: the fit starts by itself when the lookup is in. The window's Cancel, or a change of planet, calls it off (Fit nights called off …)."
