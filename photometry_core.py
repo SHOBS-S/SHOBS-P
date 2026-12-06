@@ -5381,6 +5381,7 @@ class CatalogRows(list):
     incomplete = ""
     var_missing = ""   # 2.4.0 step 9c: why Gaia DR4's variability details are missing ('' when they came back)
     var_extra_missing = ""   # 2.4.0 Fable G-2/G-10: why the binary / instrumental-signal answer is missing
+    b_missing = ""   # 2.4.0 Fable G-3 (b): why the DR3 B for DR4's blue stars is missing
 
 
 # "error" not after a dot or a letter: VizieR's column descriptions carry UCDs such as "stat.error" (APASS e_Vmag).
@@ -5717,11 +5718,16 @@ def gaia_adql(ra_deg: float, dec_deg: float, radius_deg: float, glimit: float = 
     2.4.0 step 9b: release 'DR4' or 'DR3' (the schema gaiadr4 / gaiadr3: the same column names, checked 2 Dec), and
     each row's ref_epoch (DR4 2017.5, DR3 2016.0) and variability flag (for the comp constancy gate, step 9c)."""
     schema = "gaiadr4" if release == "DR4" else "gaiadr3"
-    var_cols = ", g.phot_variable_flag, g.phot_variable_score" if release == "DR4" else ", g.phot_variable_flag"
+    # 2.4.0 Fable G-14 (pitfall 7): DR4's unreliable_g_photometry (about 9 million sources) as a comp exclusion
+    var_cols = (", g.phot_variable_flag, g.phot_variable_score, g.unreliable_g_photometry" if release == "DR4"
+                else ", g.phot_variable_flag")
     return (
         f"SELECT TOP {int(max_rows)} g.source_id, g.ra, g.dec, g.pmra, g.pmdec, g.ref_epoch, g.phot_g_mean_mag, "
-        f"g.bp_rp{var_cols}, s.v_jkc_mag, s.b_jkc_mag, s.r_jkc_mag "
-        + (", s.u_sdss_mag, s.g_sdss_mag, s.r_sdss_mag, s.i_sdss_mag, s.z_sdss_mag " if sloan else "") +
+        f"g.bp_rp{var_cols}, s.v_jkc_mag, s.b_jkc_mag, s.r_jkc_mag, s.i_jkc_mag, "
+        # 2.4.0 Fable G-3: each magnitude's "G and BP-RP in the validated range" flag (both releases have them)
+        "s.v_jkc_flag, s.b_jkc_flag, s.r_jkc_flag, s.i_jkc_flag "
+        + (", s.u_sdss_mag, s.g_sdss_mag, s.r_sdss_mag, s.i_sdss_mag, s.z_sdss_mag, "
+           "s.u_sdss_flag, s.g_sdss_flag, s.r_sdss_flag, s.i_sdss_flag, s.z_sdss_flag " if sloan else "") +
         f"FROM {schema}.gaia_source AS g "
         f"LEFT OUTER JOIN {schema}.synthetic_photometry_gspc AS s ON s.source_id = g.source_id "
         f"WHERE 1 = CONTAINS(POINT('ICRS', g.ra, g.dec), CIRCLE('ICRS', {ra_deg:.6f}, {dec_deg:.6f}, {radius_deg:.4f})) "
@@ -5787,6 +5793,18 @@ def sloan_from_gaia_g(g: float | None, bp_rp: float | None) -> dict:
     return {b: (prime[b], sig[b]) for b in raw}
 
 
+GAIA_OUT_OF_RANGE = "outside Gaia's validated range"   # 2.4.0 Fable G-3
+
+
+def gaia_flag_false(value) -> bool:
+    """2.4.0 Fable G-3: a GSPC _flag that says no (DR4 answers true/false, DR3 1/0); empty is not "no"."""
+    return str(value if value is not None else "").strip().lower() in ("false", "0", "f")
+
+
+def gaia_flag_true(value) -> bool:
+    return str(value if value is not None else "").strip().lower() in ("true", "1", "t")
+
+
 def gaia_sloan_note(sigma: float) -> str:
     """2.2.17 (item 1): the note a Sloan magnitude from G and BP-RP carries (screen, log, report notes)."""
     return f"from Gaia G and BP-RP, \u00b1{sigma:.2f}"
@@ -5801,6 +5819,9 @@ def _add_gaia_sloan(mags: dict, notes: dict, row_get, g, bp_rp) -> None:
         for b, v in sdss_to_prime(gspc).items():
             mags[b] = v
             notes[b] = "Gaia synthetic SDSS (GSPC)"
+            col = GSPC_SDSS_COLUMNS.get(b, "")
+            if col and row_get is not None and gaia_flag_false(row_get(col.replace("_mag", "_flag"))):
+                notes[b] += ", " + GAIA_OUT_OF_RANGE   # 2.4.0 Fable G-3
     for b, (v, sigma) in sloan_from_gaia_g(g, bp_rp).items():
         if b not in mags:
             mags[b] = v
@@ -5972,9 +5993,69 @@ def _gaia_esa(ra_deg: float, dec_deg: float, radius_deg: float, band: str, glimi
         raise RuntimeError(why)
     text = body.decode("utf-8", errors="replace")
     stars = parse_gaia_csv(text, band, release=release)
+    if release == "DR4":
+        stars = add_dr3_b(stars, min(float(timeout), GAIA_DR3_B_TIMEOUT_S))   # 2.4.0 Fable G-3 (b)
     if var_job is not None:
         stars = add_gaia_var_details(stars, var_job.result(timeout))
     return stars
+
+
+# 2.4.0 Fable G-3 (b): ESA's DR4 known issue: synthetic B was published only for BP-RP 0.5 to 2.8 (should be -0.5 to
+# 2.8), so blue stars have V and R but no B. Such a star's B comes from its Gaia DR3 entry (dr3_neighbourhood,
+# probable_match), labelled "B from Gaia DR3". Live 6 Dec (S033 field, 0.5 deg, G < 15): 2 of 736 stars, both
+# BP-RP 0.4-0.45, and DR3 flags their B outside its validated range too (said).
+GAIA_DR3_B_TIMEOUT_S = 10.0
+GAIA_DR3_B_NOTE = "B from Gaia DR3"
+
+
+def dr3_b_adql(source_ids) -> str:
+    ids = ",".join(str(int(x)) for x in source_ids)
+    return ("SELECT n.source_id, s.b_jkc_mag, s.b_jkc_flag FROM gaiadr4.dr3_neighbourhood AS n "
+            "JOIN gaiadr3.synthetic_photometry_gspc AS s ON s.source_id = n.dr3_source_id "
+            f"WHERE n.probable_match = 'true' AND n.source_id IN ({ids})")
+
+
+def add_dr3_b(stars, timeout: float):
+    """Fills B (and the star's mag on a B night) for the DR4 stars with GSPC V but no B. A failure leaves them as
+    they were and says why in .b_missing (that answer is used tonight, not cached)."""
+    want = {}
+    for st in stars:
+        m = st.get("mags") or {}
+        if "V" in m and "B" not in m and "V from G" not in str(st.get("service") or ""):
+            sid = str(st.get("auid") or "").rsplit(" ", 1)[-1]
+            if sid.isdigit():
+                want[sid] = st
+    if not want:
+        return stars
+    import csv
+    import io
+    import urllib.parse
+
+    data = urllib.parse.urlencode({"REQUEST": "doQuery", "LANG": "ADQL", "FORMAT": "csv",
+                                   "QUERY": dr3_b_adql(want)}).encode("ascii")
+    out = stars if isinstance(stars, CatalogRows) else CatalogRows(stars)
+    try:
+        body = _http_post("https://gea.esac.esa.int/tap-server/tap/sync", data, timeout=timeout)
+        why = archive_answer_problem(body, None, "the Gaia ESA archive")
+        if why:
+            raise RuntimeError(why)
+        reader = csv.DictReader(io.StringIO(body.decode("utf-8", errors="replace")))
+        if "source_id" not in (reader.fieldnames or []):
+            raise RuntimeError("the Gaia ESA archive did not answer the DR3 B question")
+        for row in reader:
+            st = want.get(str(row.get("source_id") or "").strip())
+            b = _num(row.get("b_jkc_mag"))
+            if st is None or b is None or "B" in st["mags"]:
+                continue   # several DR3 rows for one star: the first probable match is kept
+            st["mags"]["B"] = b
+            note = GAIA_DR3_B_NOTE + (", " + GAIA_OUT_OF_RANGE if gaia_flag_false(row.get("b_jkc_flag")) else "")
+            st.setdefault("mag_notes", {})["B"] = note
+            if st.get("band") == "B":
+                st["mag"] = b
+                st["label"] = f"{b:.1f}"
+    except Exception as exc:
+        out.b_missing = (str(exc).splitlines() or [exc.__class__.__name__])[0][:160]
+    return out
 
 
 def fetch_gaia_dr3(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V", glimit: float = 17.0,
@@ -6106,7 +6187,8 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
             continue   # 2.4.0 step 9b: DR3 stars are never kept as this release's archive half
         if (h in half_keys and got and got[0] == "ok" and got[1] and not getattr(got[1], "incomplete", "")
                 and not getattr(got[1], "var_missing", "")   # 2.4.0 step 9c
-                and not getattr(got[1], "var_extra_missing", "")):   # 2.4.0 Fable G-2/G-10
+                and not getattr(got[1], "var_extra_missing", "")   # 2.4.0 Fable G-2/G-10
+                and not getattr(got[1], "b_missing", "")):   # 2.4.0 Fable G-3 (b)
             saved_halves[h] = catalog_cache_save(half_keys[h], got[1])   # 2.2.16 (item 2): each half on its own
     esa = results.get("esa", ("error", TimeoutError("no answer")))
     viz_now = results.get("deep")   # 2.2.16 (review): read once, then decide whether it is still running
@@ -6189,18 +6271,23 @@ def parse_gaia_csv(text: str, band: str = "V", release: str = "DR3") -> list[dic
         epoch = _num(row.get("ref_epoch")) or GAIA_REF_EPOCH.get(release, 2016.0)   # 2.4.0 step 9b
         pos0 = (ra, dec, epoch)   # 2.2.16 (item 2)
         ra, dec = _pm_to_now(ra, dec, row.get("pmra"), row.get("pmdec"), epoch)
-        mags = {k: _num(row.get(c)) for k, c in (("V", "v_jkc_mag"), ("B", "b_jkc_mag"), ("R", "r_jkc_mag"))}
+        mags = {k: _num(row.get(c)) for k, c in (("V", "v_jkc_mag"), ("B", "b_jkc_mag"), ("R", "r_jkc_mag"),
+                                                 ("I", "i_jkc_mag"))}   # 2.4.0 Fable G-3: I kept in the record
         mags = {k: v for k, v in mags.items() if v is not None}
+        notes: dict = {}
+        for k in list(mags):
+            if gaia_flag_false(row.get(f"{k.lower()}_jkc_flag")):
+                notes[k] = GAIA_OUT_OF_RANGE   # 2.4.0 Fable G-3: said in the star's line, used as before
         v_note = ""
         if "V" not in mags:
             # 2.2.14 (item 5): no synthetic photometry (fainter than G 17.65, or no XP spectrum): V from G and BP-RP.
             v_g = v_from_gaia_g(g, _num(row.get("bp_rp")))
             if v_g is not None:
                 mags = {"V": v_g}
+                notes = {}
                 # 2.4.0 step 9b: with DR4 photometry the relation is still DR3's (Riello et al. 2021) until ESA
                 # publishes DR4's; said in the star's service line
                 v_note = " (V from G)" if release == "DR3" else " (V from G, DR3 relation)"
-        notes: dict = {}
         if sloan:
             _add_gaia_sloan(mags, notes, row.get, g, _num(row.get("bp_rp")))   # 2.2.17 (item 1)
         mag = mags.get(band) if band == "V" or sloan else _num(row.get(column))
@@ -6209,6 +6296,8 @@ def parse_gaia_csv(text: str, band: str = "V", release: str = "DR3") -> list[dic
                 "ra": ra, "dec": dec, "mag": mag, "mags": mags, "band": band, "catalog": cat, "bright": g,
                 "service": f"ESA Gaia archive ({release})" + v_note,
                 "pm": (_num(row.get("pmra")), _num(row.get("pmdec"))), "pos0": pos0}
+        if gaia_flag_true(row.get("unreliable_g_photometry")):
+            star["gaia_unreliable_g"] = True   # 2.4.0 Fable G-14 (7): never a suggested comp (gaia_gate: out)
         flag = str(row.get("phot_variable_flag") or "").strip()
         score = _num(row.get("phot_variable_score"))
         if flag or score is not None:
@@ -6248,7 +6337,7 @@ GAIA_CLASS_WORDS = {
 }
 GAIA_VAR_DETAILS_ROWS = 20000
 GAIA_VAR_AFTER_S = 8.0   # how long the details may come after the main answer (they usually come together)
-# 2.4.0 Fable review G-2 / G-10 (John 6 Dec 18:58): a second, short question about the flagged stars the gate would
+# 2.4.0 Fable review G-2 / G-10 (John 6 Dec): a second, short question about the flagged stars the gate would
 # otherwise keep or put out by spread alone (no named class): Gaia's own instrumental-signal indicators
 # (gaiadr4.spurious_signal: Spearman correlation of the G photometry with the IPD model and with the flux excess
 # factor; ESA: 16 % of VARIABLE sources have scan-law periods, treat as a flag) and its non-single-star bits
@@ -6483,6 +6572,11 @@ def add_gaia_var_details(stars: list, answer) -> list:
 # every Gaia list (cached or not; the caches keep the catalogs' own rows), after combine_gaia has dropped the deep
 # DR3 twins of the archive's stars star by star.
 GAIA_PAIR_MERGE_ARCSEC = 2.0
+# 2.4.0 Fable G-14 (pitfall 5): ESA lists 118,920 pairs under 120 mas in DR4's gaia_source that are one star listed
+# twice; summing them would count its light twice. Two entries of the same release under GAIA_DUPLICATE_ARCSEC with
+# G within GAIA_DUPLICATE_DG are one star: the second is dropped, not added.
+GAIA_DUPLICATE_ARCSEC = 0.12
+GAIA_DUPLICATE_DG = 0.10
 _GATE_RANK = {"clean": 0, "fill": 1, "out": 2}
 
 
@@ -6515,6 +6609,24 @@ def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCS
         s_ = stars[k]
         grid.setdefault((int(math.floor(float(s_["dec"]) / cell)), int(math.floor(unwrap(s_["ra"]) * cos0 / cell))),
                         []).append(k)
+    # 2.4.0 Fable G-14 (5): duplicates first (dropped, never summed)
+    dup: set = set()
+    for (cd, cr), ks in grid.items():
+        for dd in (-1, 0, 1):
+            for dr in (-1, 0, 1):
+                for j in grid.get((cd + dd, cr + dr), ()):
+                    for k in ks:
+                        if j <= k or j in dup or k in dup:
+                            continue
+                        a, b = stars[k], stars[j]
+                        if (a.get("catalog") == b.get("catalog")
+                                and abs(float(a["bright"]) - float(b["bright"])) <= GAIA_DUPLICATE_DG
+                                and sky_separation_arcsec(a["ra"], a["dec"], b["ra"], b["dec"])
+                                <= GAIA_DUPLICATE_ARCSEC):
+                            dup.add(j if float(a["bright"]) <= float(b["bright"]) else k)
+    if dup:
+        idx = [k for k in idx if k not in dup]
+        grid = {key: [k for k in ks if k not in dup] for key, ks in grid.items()}
     parent = {k: k for k in idx}
 
     def find(k):
@@ -6537,9 +6649,9 @@ def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCS
     for k in idx:
         groups.setdefault(find(k), []).append(k)
     groups = {g: ks for g, ks in groups.items() if len(ks) > 1}
-    if not groups:
+    if not groups and not dup:
         return stars
-    merged_at, drop = {}, set()
+    merged_at, drop = {}, set(dup)
     for ks in groups.values():
         ks = sorted(ks, key=lambda k_: float(stars[k_]["bright"]))
         members = [stars[k_] for k_ in ks]
@@ -6594,7 +6706,7 @@ def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCS
     out = type(stars)() if isinstance(stars, CatalogRows) else []
     if isinstance(stars, CatalogRows):
         out.incomplete, out.var_missing = stars.incomplete, stars.var_missing
-        out.var_extra_missing = stars.var_extra_missing
+        out.var_extra_missing, out.b_missing = stars.var_extra_missing, stars.b_missing
     for k, s_ in enumerate(stars):
         if k in drop:
             continue
@@ -6616,10 +6728,21 @@ def gaia_variability(star: dict | None) -> dict | None:
     return None
 
 
+def _gaia_unreliable_g(star: dict | None) -> bool:
+    """2.4.0 Fable G-14 (7): DR4's unreliable_g_photometry on the star or on its Gaia DR4 source record."""
+    if not star:
+        return False
+    if star.get("gaia_unreliable_g"):
+        return True
+    return any(isinstance(src, dict) and src.get("gaia_unreliable_g") for src in (star.get("sources") or {}).values())
+
+
 def gaia_gate(star: dict | None) -> tuple[str, str]:
     """2.4.0 step 9c (John 4 Dec): ("clean" | "fill" | "out", plain words) for a comp or check candidate (see
     GAIA_GATE_IQR). The words name what Gaia DR4 says, e.g. "Gaia DR4: variable, eclipsing binary, G spread
     52 mmag"; "" for a clean star."""
+    if _gaia_unreliable_g(star):
+        return "out", "Gaia DR4: its G photometry is flagged unreliable"   # 2.4.0 Fable G-14 (7)
     gv = gaia_variability(star)
     if not gv:
         return "clean", ""
@@ -6970,6 +7093,10 @@ CATALOG_CACHE_DIR = os.path.join(os.path.expanduser("~"), ".shobs_p_cache", "cat
 CATALOG_CACHE_DAYS = 30.0
 CATALOG_CACHE_GRID_DEG = 0.05
 CATALOG_CACHE_VERSION = 1
+# 2.4.0 Fable G-2/G-3/G-14: a Gaia DR4 answer now carries I, the GSPC validity flags, unreliable_g_photometry, DR3 B
+# for blue stars and the binary / instrumental-signal answer, so DR4 entries cached before are asked again (the other
+# catalogs' entries are unchanged and stay in use)
+CATALOG_CACHE_VERSION_BY = {"Gaia DR4": 2}
 CACHE_ROWS = (3000, 4000, 5000, 6000, 8000, 10000, 12000, 16000, 20000, 24000, 30000)
 CATALOG_SHORT = {"AAVSO sequence": "AAVSO", "APASS DR9": "APASS", "Gaia DR3": "Gaia", "Gaia DR4": "Gaia",
                  "Tycho-2": "Tycho"}
@@ -7030,7 +7157,7 @@ def canonical_field_request(ra_hours: float, dec_deg: float, fov_arcmin: float, 
 def catalog_cache_key(catalog: str, ra_hours: float, dec_deg: float, fov_arcmin: float, band: str,
                       depth: dict | None) -> dict:
     """2.2.16 (item 2): what one catalog's answer depends on (after canonical_field_request)."""
-    key = {"v": CATALOG_CACHE_VERSION, "catalog": catalog, "ra": round(float(ra_hours) * 15.0, 5),
+    key = {"v": CATALOG_CACHE_VERSION_BY.get(catalog, CATALOG_CACHE_VERSION), "catalog": catalog, "ra": round(float(ra_hours) * 15.0, 5),
            "dec": round(float(dec_deg), 5), "fov": round(float(fov_arcmin), 2), "band": _band_for(band)}
     depth = depth or {}
     if (is_gaia(catalog) or catalog == "APASS DR9") and depth:
@@ -7183,7 +7310,8 @@ def _cacheable(catalog: str, stars: list[dict], status: dict | None) -> bool:
     """2.2.16 (item 2): only a complete answer is kept: never Gaia with a half missing or the VizieR fallback."""
     if not stars or getattr(stars, "incomplete", ""):
         return False   # 2.2.16 (review): VizieR said the answer was cut short
-    if getattr(stars, "var_missing", "") or getattr(stars, "var_extra_missing", ""):
+    if (getattr(stars, "var_missing", "") or getattr(stars, "var_extra_missing", "")
+            or getattr(stars, "b_missing", "")):
         return False   # 2.4.0 step 9c (+ Fable G-2/G-10): DR4's details did not all answer (asked again next time)
     if is_gaia(catalog):
         st = status or {}

@@ -1,6 +1,6 @@
 """2.4.0 Fable review, G items (Gaia DR4), SHOBS-P parts.
 
-G-2 / G-10 (John 6 Dec 2026, 18:58, after live tests on the S033 and HAT-P-32 b fields): a flagged star with no named
+G-2 / G-10 (John 6 Dec 2026, after live tests on the S033 and HAT-P-32 b fields): a flagged star with no named
 class and a G spread of 20 up to 100 mmag whose G photometry Gaia's own indicators tie to the instrument
 (|IPD| or |flux excess| correlation >= 0.5) only fills in; 100 mmag or more stays out; the 20 mmag cut is unchanged.
 Gaia's non-single-star bit 4 (eclipsing) is out; any other bit is a plain note."""
@@ -154,3 +154,128 @@ class TestExtraQuestion(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestG3Flags(unittest.TestCase):
+    HEAD = ("source_id,ra,dec,pmra,pmdec,ref_epoch,phot_g_mean_mag,bp_rp,phot_variable_flag,phot_variable_score,"
+            "unreliable_g_photometry,v_jkc_mag,b_jkc_mag,r_jkc_mag,i_jkc_mag,v_jkc_flag,b_jkc_flag,r_jkc_flag,"
+            "i_jkc_flag\n")
+
+    def test_query_asks_flags_i_and_unreliable(self):
+        q = core.gaia_adql(42.0, 50.9, 0.3, 17.0, release="DR4")
+        for col in ("s.i_jkc_mag", "s.v_jkc_flag", "s.b_jkc_flag", "s.r_jkc_flag", "s.i_jkc_flag",
+                    "g.unreliable_g_photometry"):
+            self.assertIn(col, q)
+        q3 = core.gaia_adql(42.0, 50.9, 0.3, 17.0, release="DR3")
+        self.assertIn("s.v_jkc_flag", q3)
+        self.assertNotIn("unreliable_g_photometry", q3)   # DR3 has no such column
+        self.assertIn("s.g_sdss_flag", core.gaia_adql(42.0, 50.9, 0.3, 17.0, sloan=True, release="DR4"))
+
+    def test_out_of_range_note_and_i(self):
+        text = self.HEAD + ("1,42.0,50.9,,,2017.5,12.0,0.9,NON_VARIABLE,0.01,false,12.3,13.1,11.9,11.5,"
+                            "true,false,true,true\n")
+        st = core.parse_gaia_csv(text, "V", release="DR4")[0]
+        self.assertEqual(st["mags"]["I"], 11.5)
+        self.assertEqual(st["mag_notes"], {"B": core.GAIA_OUT_OF_RANGE})
+        self.assertEqual(st["mag"], 12.3)   # still used
+        self.assertNotIn("gaia_unreliable_g", st)
+
+    def test_dr3_flags_are_numbers(self):
+        self.assertTrue(core.gaia_flag_false("0"))
+        self.assertTrue(core.gaia_flag_false("false"))
+        self.assertFalse(core.gaia_flag_false(""))
+        self.assertFalse(core.gaia_flag_false("1"))
+
+    def test_v_from_g_drops_gspc_notes(self):
+        text = self.HEAD + "1,42.0,50.9,,,2017.5,17.9,0.9,NON_VARIABLE,0.01,false,,,,,,,,\n"
+        st = core.parse_gaia_csv(text, "V", release="DR4")[0]
+        self.assertNotIn("mag_notes", st)
+        self.assertIn("V from G", st["service"])
+
+
+class TestG3DR3B(unittest.TestCase):
+    def _stars(self):
+        return core.CatalogRows([
+            {"auid": "Gaia DR4 11", "mags": {"V": 10.49, "R": 10.3}, "band": "B", "mag": None, "service": "x"},
+            {"auid": "Gaia DR4 12", "mags": {"V": 12.0, "B": 12.6}, "band": "B", "mag": 12.6, "service": "x"},
+            {"auid": "Gaia DR4 13", "mags": {"V": 17.9}, "band": "B", "mag": None,
+             "service": "ESA Gaia archive (DR4) (V from G, DR3 relation)"},
+        ])
+
+    def test_query(self):
+        q = core.dr3_b_adql(["11"])
+        self.assertIn("gaiadr4.dr3_neighbourhood", q)
+        self.assertIn("probable_match = 'true'", q)
+        self.assertIn("gaiadr3.synthetic_photometry_gspc", q)
+
+    def test_fills_blue_b_only(self):
+        answer = b"source_id,b_jkc_mag,b_jkc_flag\n11,10.768,0\n11,10.9,1\n"
+        with mock.patch.object(core, "_http_post", return_value=answer) as post:
+            out = core.add_dr3_b(self._stars(), 5.0)
+        self.assertIn(b"11", post.call_args[0][1])
+        self.assertNotIn(b"12", post.call_args[0][1].split(b"QUERY")[1].split(b"IN")[-1])
+        self.assertEqual(out[0]["mags"]["B"], 10.768)   # the first probable match
+        self.assertEqual(out[0]["mag"], 10.768)        # a B night
+        self.assertEqual(out[0]["mag_notes"]["B"], "B from Gaia DR3, " + core.GAIA_OUT_OF_RANGE)
+        self.assertNotIn("B", out[2]["mags"])          # V from G: not asked
+        self.assertEqual(out.b_missing, "")
+
+    def test_failure_kept_not_cached(self):
+        out = core.add_dr3_b(self._stars(), 5.0)   # conftest: no POST
+        self.assertNotIn("B", out[0]["mags"])
+        self.assertIn("no network", out.b_missing)
+        self.assertFalse(core._cacheable("Gaia DR4", out, {}))
+
+    def test_nothing_to_ask(self):
+        with mock.patch.object(core, "_http_post") as post:
+            core.add_dr3_b([self._stars()[1]], 5.0)
+        post.assert_not_called()
+
+
+class TestG14(unittest.TestCase):
+    def test_unreliable_g_out(self):
+        st = {"gaia_unreliable_g": True, "gaia_var": {"flag": "NON_VARIABLE", "release": "DR4"}}
+        tier, words = core.gaia_gate(st)
+        self.assertEqual(tier, "out")
+        self.assertIn("unreliable", words)
+        merged = {"sources": {"Gaia DR4": st}}
+        self.assertEqual(core.gaia_gate(merged)[0], "out")
+        self.assertEqual(core.gaia_gate({"gaia_var": {"flag": "NON_VARIABLE", "release": "DR4"}})[0], "clean")
+
+    def test_parse_unreliable(self):
+        text = TestG3Flags.HEAD + ("1,42.0,50.9,,,2017.5,12.0,0.9,NON_VARIABLE,0.01,true,12.3,13.1,11.9,11.5,"
+                                   "true,true,true,true\n")
+        self.assertTrue(core.parse_gaia_csv(text, "V", release="DR4")[0]["gaia_unreliable_g"])
+
+    def _star(self, sid, ra, dec, g, cat="Gaia DR4"):
+        return {"auid": f"{cat} {sid}", "catalog": cat, "ra": ra, "dec": dec, "bright": g, "mag": g + 0.3,
+                "mags": {"V": g + 0.3}, "band": "V", "service": "s"}
+
+    def test_duplicate_not_summed(self):
+        d = 0.05 / 3600.0
+        stars = [self._star(1, 42.0, 50.9, 13.00), self._star(2, 42.0, 50.9 + d, 13.04)]
+        out = core.merge_close_gaia_pairs(stars)
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["auid"], "Gaia DR4 1")
+        self.assertAlmostEqual(out[0]["mags"]["V"], 13.30)   # not 0.75 mag brighter
+        self.assertNotIn("pair", out[0])
+
+    def test_real_close_pair_still_summed(self):
+        d = 0.44 / 3600.0
+        stars = [self._star(1, 42.0, 50.9, 13.44), self._star(2, 42.0, 50.9 + d, 13.87)]
+        out = core.merge_close_gaia_pairs(stars)
+        self.assertEqual(len(out), 1)
+        self.assertIn("pair", out[0])
+        self.assertLess(out[0]["mags"]["V"], 13.44 + 0.3)
+
+    def test_unequal_or_cross_release_not_duplicates(self):
+        d = 0.05 / 3600.0
+        out = core.merge_close_gaia_pairs([self._star(1, 42.0, 50.9, 13.0), self._star(2, 42.0, 50.9 + d, 13.5)])
+        self.assertIn("pair", out[0])   # 0.5 mag apart: a real pair, summed
+        out = core.merge_close_gaia_pairs([self._star(1, 42.0, 50.9, 13.0),
+                                           self._star(2, 42.0, 50.9 + d, 13.02, cat="Gaia DR3")])
+        self.assertIn("pair", out[0])   # other release: left to combine_gaia's twin rule, as before
+
+    def test_cache_version_dr4_only(self):
+        self.assertEqual(core.CATALOG_CACHE_VERSION_BY.get("Gaia DR4"), 2)
+        self.assertEqual(core.CATALOG_CACHE_VERSION_BY.get("APASS DR9", core.CATALOG_CACHE_VERSION), 1)

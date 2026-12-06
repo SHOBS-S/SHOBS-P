@@ -76,6 +76,13 @@ keeps **Gaia DR3** where your earlier work used it:
   of waiting on the archive again, and the image is solved again by itself when the archive may be asked.
 - DR4's V comes from its synthetic Johnson-Cousins photometry where DR4 has it; for fainter stars it is worked out
   from G and BP−RP with the DR3 relation, and the star's source line says *(V from G, DR3 relation)*.
+- Gaia marks each synthetic magnitude as inside or outside the color and brightness range it validated. A magnitude
+  outside it is still used, and the star's source line says *outside Gaia's validated range*.
+- DR4 left out synthetic B for many blue stars (BP−RP under 0.5; a known DR4 issue). Such a star takes its B from
+  its own Gaia DR3 entry, and the source line says *B from Gaia DR3*. On a test field this was 2 stars in 736.
+- Gaia DR4 calls some stars' G photometry unreliable. Such a star is never a suggested comp or check (chapter 27).
+- Gaia DR4 lists some single stars twice, a few hundredths of an arcsecond apart. Two entries that close, of nearly
+  the same brightness, are counted as one star, not added up as a pair.
 
 - **When the release changes with a solved image on the page,** its stars come off at once, so a click never puts
   one release's star into a series made with the other. Opening a series solves that image again anyway (*Series

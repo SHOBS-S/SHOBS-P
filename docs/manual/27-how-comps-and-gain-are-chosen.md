@@ -57,7 +57,8 @@ Gaia DR4 star on a new night (with the catalog answer, at the same time) and sor
 - **Left out:** a star DR4 puts in a named class of variable star (an eclipsing binary, a long-period variable, a
   δ Scuti star, an RR Lyrae star and so on; whether it calls it *variable* or only *possibly variable*), or whose G brightness spread over those years (the middle half of its
   measurements, Gaia's *interquartile range*) is **20 mmag or more**, or one Gaia's binary tables call an
-  *eclipsing* binary (it looks steady between eclipses). Such a star is never an S ring or the CK ring.
+  *eclipsing* binary (it looks steady between eclipses), or whose G photometry Gaia itself calls unreliable. Such
+  a star is never an S ring or the CK ring.
   The *Suggested comps* line names the ones of about the target's brightness: *Left out by the Gaia DR4 constancy
   check: … (variable, eclipsing binary, G spread 50 mmag).*
 - **Fill in last:** a star DR4 calls *possibly variable*, or variable with spots (*solar-like*), *short-timescale*
