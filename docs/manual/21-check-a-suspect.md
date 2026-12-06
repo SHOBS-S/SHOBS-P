@@ -79,12 +79,17 @@ every star the scan measured; nothing is measured again.
 The rows, in groups:
 
 - **Target**: the star itself, with its amplitude at its period P. P is the scan's **Best period** for the star;
-  when the scan found none, the window searches for one.
-- **Close companions**: any star inside the aperture plus the sky ring. Its light is in the star's measurement.
+  when the scan found none, the window searches for one. When that search only finds the night's slow trend (its
+  best peak at the long end of the search, or longer than half the night), the header says *no period: compared at
+  the night's trend* and the bottom line *Neighbors quiet at the night's trend*.
+- **Close companions**: any star the scan measured inside the aperture plus the sky ring. Its light is in the star's
+  measurement. The scan measures stars at least two apertures apart, and with **Leave out crowded stars** ticked it
+  leaves crowded stars out, so a very close neighbor is not in this list: the note under the plot says *No measured
+  star inside the aperture plus sky ring*, and when the scan found a fainter star's light in the aperture it adds
+  that a blended neighbor was not measured by itself. Look at the image then.
 - **Look-alikes (±0.5 mag)**: stars of about the same brightness, nearest first, up to six. A star that shares the
   star's brightness shares its noise and its systematics. Each row gives the catalog name (when the scan has one),
   the separation and ΔV.
-- **Comps and check**: only when the scan was run with marked comparison stars (a field scan in Variables mode).
 
 Each row ends with **Power at P** (the star's periodogram power at P as a share of the target's own) and **Amp at
 P**, then **✓ Quiet** or **⚠ Signal at P**. A row is quiet when its power is under half the target's and its
@@ -95,10 +100,12 @@ measured*. A neighbor with a signal at P is a warning: the change may not belong
 **Look-alikes ±** and press Enter to list them again.
 
 The small map on the left shows where each star sits on the frame: the star in blue, look-alikes green, close
-companions orange, comps and check grey.
+companions orange.
 
 **Save to suspects file** keeps the result with the star in the night's suspects file. It works for a suspect only:
-for another star, press **Add as suspect** first.
+for another star it is grey (hover to see why); press **Add as suspect** first. It is grey too when there is no
+period to keep, and when a newer field scan has replaced the one the window was opened from (open Check neighbors
+again from the new scan).
 
 The window judges one night. To see whether the neighbors stay quiet on other nights, scan those nights and check
 again.
@@ -115,22 +122,33 @@ star's scan period:
   over all sectors. TESS pixels are 21″, so TESS confirms the period, not which star has it (Check neighbors does);
 - **ATLAS** (the ATLAS variable-star catalog): its periods and class.
 
-It runs in the background; the busy bar shows it. The answer comes in a message box and in the log: a summary, then
+ZTF and the ATLAS catalog cover the sky north of about Dec −30° only; from the far south only TESS can answer.
+
+It runs in the background; the busy bar says which survey is being asked (*asking ZTF (1 of 3)…*). The ZTF lookup
+alone can take a minute. The answer comes in a message box and in the log: a summary, then
 one line per survey.
 
 - A survey **agrees** when it finds the same period within 1 % with a significant peak (ZTF, TESS: FAP under 1e-3).
   The summary then reads *Outside data agrees: ZTF and TESS.*
 - An ATLAS entry the catalog classes *dubious* never counts as agreement.
-- A survey that finds your ±1 c/d alias instead is named: that is a reason to doubt your period.
-- *did not answer* means the service was down; try again later. ✖ means it answered with something SHOBS-P cannot
-  read.
+- A survey that finds your ±1 or ±2 c/d alias instead is named (*our +1 c/d alias*): that is a reason to doubt your
+  period.
+- A survey that finds half or twice your period is named as support: *ZTF finds half our period (…): usual for an
+  eclipsing binary*. With no survey agreeing outright, the summary then reads *Outside data supports the period: …*.
+  ZTF's light curves are cleaned of bright outliers only, so an eclipsing binary's eclipses stay in.
+- *did not answer* means the service was down; try again later. ✖ (in the box and the log) means it answered with
+  something SHOBS-P cannot read. When no survey could be asked at all the summary says *No outside survey could be
+  asked: try again later.*
+- TESS: a sector whose cadence is too slow for the period (a 30-minute sector for a period under about an hour) is
+  left out when faster sectors are there; when none can test it, TESS says its cadence is too slow for the range.
 
 Outside data is a report. It changes nothing in SHOBS-P and nothing is stored: run it again whenever you like.
 
 The star needs a sky position (the field must be solved). The period is the scan's **Best period**; when the scan
 lists none for the star, SHOBS-P uses the best period of its light curve that night, as Check neighbors does, and
-says so in the log. Both **Checks** buttons are grey until a star is selected, and **Outside data…** is grey on a
-scan with no sky positions at all.
+says so in the log. When that light curve only drifts (no period), the box says *No period of ours to compare* and
+lists what each survey finds, with no verdict. Both **Checks** buttons are grey until a star is selected, and
+**Outside data…** is grey on a scan with no sky positions at all; hover over a grey button to see why.
 
 ## Put a suspect on the watch list
 
@@ -208,10 +226,10 @@ check, Time of max/min and an AAVSO report. See [9. Reduce a variable-star night
 
 S033 (APASS J024812.2+505255, Gaia DR3 440531844915790208) was found this way in November 2026.
 
-1. **Suspect** (13–14 Nov, GSC 03308-00462 field scan): 2.2× normal scatter, under the 3× level, but χ²ν 2.7 times
-   that of stars of its brightness: a suspect by its own errors.
-2. **Check neighbors** on that night's scan: *Neighbors quiet at P: 6 of 6 measured*. No star inside the aperture
-   plus sky ring.
+1. **Suspect** (13–14 Nov, GSC 03308-00462 field scan): 2.06 × normal scatter, under the 3× level, but (2.4.0, error
+   floor in) 4.3 χ²ν × normal: a suspect by its own errors. These are the same numbers chapter 20 quotes.
+2. **Check neighbors** on that night's scan: *Neighbors quiet at P: 6 of 6 measured*. No measured star inside the
+   aperture plus sky ring, and no blended-neighbor caution.
 3. **Outside data**: ZTF finds 0.102970 d (g and r) and TESS 0.102970 d (sectors 18, 58, 85). The summary reads
    *Outside data agrees: ZTF and TESS.* ATLAS lists the star as *dubious* at 0.249 d (not counted).
 4. **More nights**: followed in Variables mode as a series (6 nights from 8 Nov, 583 usable points of 624). The
@@ -223,9 +241,9 @@ S033 (APASS J024812.2+505255, Gaia DR3 440531844915790208) was found this way in
 | What you want | Where | File |
 |---|---|---|
 | One row per measured star, with scatter, excess and period | **Save CSV…** on the Field scan page | `<field>_<filter>_<date>_SHOBS-P_scan.csv` |
-| One row per suspect, ready to start a VSX new-variable submission | **Export suspects CSV…** | `field_scan_suspects.csv` |
+| One row per suspect, ready to start a VSX new-variable submission | **Export suspects CSV…** | `<field>_<filter>_<date>_SHOBS-P_scan_suspects.csv` |
 | The night's suspects, kept for **Suspect again** on later nights | written by the scan (and by **Add as suspect**) | `<field>_<filter>_<date>_SHOBS-P_suspects.json` |
-| Every star's light curve from one scan (label, JD, magnitude) | **Export all light curves CSV…** | `field_scan_lightcurves.csv` |
+| Every star's light curve from one scan (label, JD, magnitude) | **Export all light curves CSV…** | `<field>_<filter>_<date>_SHOBS-P_scan_lightcurves.csv` |
 | Watch stars' light curves across a series | **Export watch light curves CSV…** in the Watch stars window | `watch_stars.csv` |
 | The target's full light curve | **Save light-curve CSV** or **Export…** on the Variables Output page | see chapter 22 |
 

@@ -90,19 +90,14 @@ def remove_medians(values, groups) -> np.ndarray:
     return v
 
 
-def night_groups(c: Curve) -> dict:
-    out = {}
-    for i, n in enumerate(c.night):
-        out.setdefault(n, []).append(i)
-    return {n: np.asarray(ix) for n, ix in out.items()}
-
-
 def max_search_period(c: Curve, max_period: float) -> float:
-    """Nightly medians are removed, so a claim stays below about one night: the longest night's span caps the
-    search (at least 0.05 d)."""
-    spans = [float(c.jd[ix].max() - c.jd[ix].min()) for ix in night_groups(c).values() if ix.size > 1]
-    cap = max(spans) if spans else max_period
-    return float(max(0.05, min(max_period, cap)))
+    """The night's span caps the search (at least 0.05 d). 2.4.0 Fable review P4-8 (b): the window is one night of a
+    field scan; the multi-night scaffolding of the removed Watch gates is gone."""
+    span = float(np.ptp(c.jd)) if c.jd.size > 1 else max_period
+    return float(max(0.05, min(max_period, span)))
+
+
+DRIFT_FRACTION = 0.9   # P4-3: a best peak at 90% or more of the search's top end is the night's trend, not a period
 
 
 def sine_fit(t, y, period: float, w=None):
@@ -195,6 +190,10 @@ def neighbor_check(target: Curve, others: list[Curve], *, period: float | None =
     else:
         pg = Periodogram(c.jd, y, pmin, pmax)
         P, power = pg.period, pg.best_power
+        # 2.4.0 Fable review P4-3: a peak at the top of the search, or longer than half the night (the scan's own
+        # "longer than the data can test" rule), is the night's trend: compared as such, never called a period
+        span = float(np.ptp(c.jd))
+        out["drift"] = bool(P >= DRIFT_FRACTION * pmax or (span > 0 and P > span / 2.0))
     amp, *_ = sine_fit(c.jd, y, P)
     out.update({"period": P, "power": power, "amp": amp})
     for nc in others:
@@ -207,6 +206,7 @@ def neighbor_check(target: Curve, others: list[Curve], *, period: float | None =
         out["n_measured"] += 1
         out["n_quiet"] += int(row["quiet"])
     n_wait = sum(1 for r in out["rows"] if r["quiet"] is None)
-    out["bottom"] = (f"Neighbors quiet at P: {out['n_quiet']} of {out['n_measured']} measured"
+    out["bottom"] = (("Neighbors quiet at the night's trend" if out.get("drift") else "Neighbors quiet at P")
+                     + f": {out['n_quiet']} of {out['n_measured']} measured"
                      + (f" ({n_wait} not judged: too few points)" if n_wait else ""))
     return out

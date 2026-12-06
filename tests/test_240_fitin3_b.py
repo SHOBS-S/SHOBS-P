@@ -789,9 +789,10 @@ class TestInApp(unittest.TestCase):
         result = {"candidates": [], "labels": ["a"] * 9, "frames": 12, "vsx": None,
                   "limits": ["brightest 800 measured (limit reached; raise Most stars to measure to go fainter)",
                              "crowding not tested: check suspects on the image"]}
-        app.mode_key = "variables"
+        app.mode_key = "variables"   # Fable P4-7: no ScanWindow; the result goes to the Output page
         with mock.patch.object(app, "_end_job"), mock.patch.object(app, "_progress_end"), \
-                mock.patch.object(app, "_stack_scan_done"), mock.patch.object(ca, "ScanWindow"):
+                mock.patch.object(app, "_stack_scan_done"), mock.patch.object(app, "_show_scan_on_output"), \
+                mock.patch.object(app, "show_step"):
             app._scan_done(result, None)
         done = self._said("Field scan done:")
         self.assertEqual(len(done), 1)
@@ -802,7 +803,8 @@ class TestInApp(unittest.TestCase):
         result["limits"] = []
         self.logged.clear()
         with mock.patch.object(app, "_end_job"), mock.patch.object(app, "_progress_end"), \
-                mock.patch.object(app, "_stack_scan_done"), mock.patch.object(ca, "ScanWindow"):
+                mock.patch.object(app, "_stack_scan_done"), mock.patch.object(app, "_show_scan_on_output"), \
+                mock.patch.object(app, "show_step"):
             app._scan_done(result, None)
         self.assertNotIn("Limits", self._said("Field scan done:")[0])
         self.assertEqual(app.status.get(), "Field scan: 0 suspect(s).")

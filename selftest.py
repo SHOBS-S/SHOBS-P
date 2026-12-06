@@ -144,9 +144,9 @@ def main() -> None:
     res = {"candidates": [0, 1, 2], "vsx": [{"name": "V1 Cas", "type": "EW", "source": "VSX"}, None, None],
            "vsx_sources": ["VSX", "SIMBAD"], "near_sat": [2], "at_boundary": {}}
     kinds = [core.scan_candidate_kind(res, i)[0] for i in range(3)]
-    check("candidate kinds: known / new / check first", kinds == ["known", "new", "caution"], str(kinds))
+    check("suspect kinds: known / new / check first", kinds == ["known", "new", "caution"], str(kinds))
     res["vsx"] = None
-    check("candidate with no sky positions is unchecked", core.scan_candidate_kind(res, 1)[0] == "unchecked")
+    check("suspect with no sky positions is unchecked", core.scan_candidate_kind(res, 1)[0] == "unchecked")
 
     section("2c 2.2.8: masters saved and reused (real Astropy FITS), star size, centring")
     import tempfile

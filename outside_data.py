@@ -180,7 +180,9 @@ def relation(found: float | None, ours: float | None) -> str | None:
 
 # ---- ZTF -------------------------------------------------------------------------------------------------------
 def parse_ztf_csv(text: str) -> dict:
-    """{filtercode: (hjd, mag, magerr)} from the IRSA light-curve CSV, catflags == 0 only."""
+    """{filtercode: (hjd, mag, magerr)} from the IRSA light-curve CSV, catflags == 0 only. Fable review P4 (seen in
+    passing): light curves of different ZTF object IDs (field / CCD) in one filter are put on the zero point of the
+    longest one (each one's median offset taken out) before they are merged."""
     lines = [ln for ln in text.splitlines() if ln.strip()]
     if not lines:
         return {}
@@ -189,6 +191,7 @@ def parse_ztf_csv(text: str) -> dict:
     if not all(n in head for n in need):
         raise BadAnswer("IRSA's reply is not a ZTF light-curve table: " + lines[0][:80])
     ix = {n: head.index(n) for n in need}
+    i_oid = head.index("oid") if "oid" in head else None
     out: dict = {}
     for ln in lines[1:]:
         p = ln.split(",")
@@ -200,15 +203,42 @@ def parse_ztf_csv(text: str) -> dict:
             row = (float(p[ix["hjd"]]), float(p[ix["mag"]]), float(p[ix["magerr"]]))
         except ValueError:
             continue
-        out.setdefault(p[ix["filtercode"]].strip(), []).append(row)
-    return {k: tuple(np.asarray(c, float) for c in zip(*v)) for k, v in out.items()}
+        oid = p[i_oid].strip() if i_oid is not None else ""
+        out.setdefault(p[ix["filtercode"]].strip(), {}).setdefault(oid, []).append(row)
+    bands = {}
+    for fc, by_oid in out.items():
+        parts = {o: tuple(np.asarray(c, float) for c in zip(*v)) for o, v in by_oid.items()}
+        if len(parts) > 1:
+            ref = max(parts, key=lambda o: parts[o][0].size)
+            ref_med = float(np.median(parts[ref][1]))
+            parts = {o: (t, m - float(np.median(m)) + ref_med, e) for o, (t, m, e) in parts.items()}
+        t = np.concatenate([v[0] for v in parts.values()])
+        m = np.concatenate([v[1] for v in parts.values()])
+        e = np.concatenate([v[2] for v in parts.values()])
+        order = np.argsort(t)
+        bands[fc] = (t[order], m[order], e[order])
+    return bands
 
 
 def _clip(t, m, e, k: float = 4.0):
+    """2.4.0 Fable review P4-2: only the BRIGHT side is clipped (cosmic rays and bad subtractions brighten a point;
+    eclipses dim it). The symmetric clip removed every in-eclipse point of an Algol, so ZTF could never confirm one."""
     med = np.median(m)
     mad = 1.4826 * np.median(np.abs(m - med))
-    keep = np.abs(m - med) < k * mad if mad > 0 else np.ones(m.size, bool)
+    keep = (m - med) > -k * mad if mad > 0 else np.ones(m.size, bool)
     return t[keep], m[keep], e[keep]
+
+
+def alias_k(found: float | None, ours: float | None) -> int | None:
+    """2.4.0 Fable review P4-16 (a): which c/d alias of ours a survey's period is (-2, -1, 1 or 2), or None."""
+    if not found or not ours:
+        return None
+    f, f0 = 1.0 / found, 1.0 / ours
+    for k in (-1, 1, -2, 2):
+        fa = f0 + k
+        if fa > 0 and abs(f - fa) / fa <= AGREE_TOL:
+            return k
+    return None
 
 
 def ztf(ra: float, dec: float, period: float | None, min_period: float, max_period: float, get=http_get) -> dict:
@@ -257,7 +287,7 @@ def tic_at(ra: float, dec: float, get=http_get):
     best = None
     for r in rows:
         try:
-            dra = (float(r["ra"]) - ra) * math.cos(math.radians(dec)) * 3600.0
+            dra = ((float(r["ra"]) - ra + 180.0) % 360.0 - 180.0) * math.cos(math.radians(dec)) * 3600.0   # RA 0h/24h
             dde = (float(r["dec"]) - dec) * 3600.0
             sep = math.hypot(dra, dde)
             if best is None or sep < best[2]:
@@ -329,13 +359,26 @@ def tess(ra: float, dec: float, period: float | None, min_period: float, max_per
     if not used:
         return {"status": "none", "detail": f"TIC {tic}{tm}: sectors {', '.join(map(str, sectors))}, but no QLP "
                                             "light curve (QLP covers stars to about T 13.5)"}
+    # 2.4.0 Fable review P4-15: one slow (30-minute) sector no longer blocks short periods in the fast sectors: a
+    # sector whose cadence cannot test our period (or the range's top) is left out when faster sectors are there
+    want = float(period) if period else float(max_period)
+    can = [i for i, c in enumerate(cad) if 2.0 * c * 1.02 < want]
+    slow = []
+    if can and len(can) < len(used):
+        slow = [used[i] for i in range(len(used)) if i not in can]
+        ts, ms, used, cad = [ts[i] for i in can], [ms[i] for i in can], [used[i] for i in can], [cad[i] for i in can]
     t = np.concatenate(ts)
     m = np.concatenate(ms)
     nyq_p = 2.0 * max(cad) if cad else min_period
     lo = max(float(min_period), nyq_p * 1.02)
-    r = search(t, m, None, lo, max_period)
     detail = (f"TIC {tic}{tm}: QLP sectors {', '.join(map(str, used))}"
-              + (f" (no QLP light curve for {', '.join(map(str, missing))})" if missing else ""))
+              + (f" (no QLP light curve for {', '.join(map(str, missing))})" if missing else "")
+              + (f" (sectors {', '.join(map(str, slow))} left out: their cadence is too slow for this period)"
+                 if slow else ""))
+    if lo >= float(max_period):
+        return {"status": "none", "detail": detail + f": TESS's cadence ({max(cad) * 1440:.0f} min) is too slow for "
+                                                     "this period range"}
+    r = search(t, m, None, lo, max_period)
     if not r["period"]:
         return {"status": "none", "detail": detail + ": too few good points"}
     note = TESS_NOTE
@@ -357,12 +400,15 @@ def atlas(ra: float, dec: float, period: float | None, query=None) -> dict:
         rows = query("J/AJ/156/241/table4", ra, dec, ATLAS_RADIUS_ARCSEC / 3600.0,
                      ["ATOID", "RAJ2000", "DEJ2000", "fp-LSper", "fp-period", "fp-lngfitper", "Class"], "_r", 5)
     except (OSError, ConnectionError, TimeoutError, ServiceDown, http.client.HTTPException) as exc:
-        return {"status": "down", "detail": f"VizieR did not answer ({exc})"}
+        return {"status": "down", "detail": f"VizieR did not answer ({_first_line(exc)})"}
     except ValueError as exc:   # _vizier_query: every mirror failed or answered damaged
-        return {"status": "down", "detail": f"VizieR did not answer ({exc})"}
+        return {"status": "down", "detail": f"VizieR did not answer ({_first_line(exc)})"}
     if not rows:
         return {"status": "none", "detail": "not in the ATLAS variable catalog"}
     r = rows[0]
+    # 2.4.0 Fable review P4-20: a changed table is an unreadable answer (✖), never "did not answer"
+    if not isinstance(r, dict) or "ATOID" not in r or "Class" not in r:
+        raise BadAnswer("VizieR's ATLAS table came back without its ATOID / Class columns")
 
     def num(k):
         try:
@@ -385,14 +431,26 @@ def atlas(ra: float, dec: float, period: float | None, query=None) -> dict:
     dubious = cls.lower() == "dubious"
     return {"status": "ok" if best else "none", "period": best, "relation": rel, "counts": not dubious,
             "detail": f"ATO {name}: class {cls or '—'}, periods {listed}",
-            "note": ("ATLAS classes it dubious, so it does not count (John, 22 Nov 2026)" if dubious else "")}
+            "note": ("ATLAS classes it dubious, so it does not count" if dubious else "")}   # P4-16 (b)
+
+
+def _first_line(exc) -> str:
+    """2.4.0 Fable review P4-16 (e): the first line of an error (VizieR's lists every mirror on its own line)."""
+    return (str(exc).strip().splitlines() or [""])[0].rstrip(".")
 
 
 # ---- the whole check -------------------------------------------------------------------------------------------
 def check(ra: float, dec: float, period: float | None, *, min_period: float = 0.02, max_period: float = 20.0,
-          surveys=SURVEYS, get=http_get, vizier=None) -> dict:
-    out = {"utc": utc_now(), "period": period, "ra": ra, "dec": dec, "surveys": {}, "agree": [], "alias": []}
-    for s in surveys:
+          surveys=SURVEYS, get=http_get, vizier=None, progress=None) -> dict:
+    """progress(text) (2.4.0 Fable review P4-17): called as each survey is asked, so the busy bar's words move."""
+    out = {"utc": utc_now(), "period": period, "ra": ra, "dec": dec, "surveys": {}, "agree": [], "alias": [],
+           "harmonic": []}
+    for n, s in enumerate(surveys, 1):
+        if progress is not None:
+            try:
+                progress(f"asking {s} ({n} of {len(surveys)})…")
+            except Exception:
+                pass
         try:
             if s == "ZTF":
                 r = ztf(ra, dec, period, min_period, max_period, get)
@@ -409,6 +467,8 @@ def check(ra: float, dec: float, period: float | None, *, min_period: float = 0.
             out["agree"].append(s)
         elif counts(r) and r.get("relation") == "alias":
             out["alias"].append(s)
+        elif counts(r) and r.get("relation") == "harmonic":   # P4-2: support, said as such
+            out["harmonic"].append(s)
     out["summary"] = summary(out)
     return out
 
@@ -427,7 +487,11 @@ def counts(r: dict) -> bool:
 
 
 def summary(res: dict) -> str:
+    """2.4.0 Fable review P4-2 / P4-3 / P4-16: half or twice our period is named as support (usual for an eclipsing
+    binary); with no period of ours (a drifting star) the surveys' periods are listed with no verdict; when no survey
+    answered the head says so instead of "No outside survey confirms"."""
     parts = []
+    ours = res.get("period")
     for s, r in (res.get("surveys") or {}).items():
         st = r.get("status")
         if st == "down":
@@ -441,13 +505,30 @@ def summary(res: dict) -> str:
             parts.append(f"{s}: nothing usable")
         elif r.get("relation") == "same":
             parts.append(f"{s} finds the same period ({r['period']:.6f} d)")
+        elif not ours:
+            parts.append(f"{s} finds {r['period']:.6g} d")
         elif r.get("relation") == "alias":
-            parts.append(f"{s} finds our ±1 c/d alias ({r['period']:.6f} d)")
+            k = alias_k(r["period"], ours)
+            parts.append(f"{s} finds our {'+' if (k or 1) > 0 else '−'}{abs(k or 1)} c/d alias ({r['period']:.6f} d)")
+        elif r.get("relation") == "harmonic":
+            half = r["period"] < ours
+            parts.append(f"{s} finds {'half' if half else 'twice'} our period ({r['period']:.6f} d): usual for an "
+                         "eclipsing binary")
         elif r.get("relation") == "daily":
             parts.append(f"{s} finds {r['period']:.6g} d (about 1 day: the daily sampling alias, not a period)")
         elif r.get("period"):
             parts.append(f"{s} finds {r['period']:.6g} d ({r.get('relation') or 'other'})")
-    head = ("Outside data agrees: " + " and ".join(res.get("agree") or []) + "." if res.get("agree")
-            else "No outside survey confirms the period.")
+    answered = [r for r in (res.get("surveys") or {}).values() if r.get("status") in ("ok", "none", "error")]
+    if not answered and res.get("surveys"):
+        head = "No outside survey could be asked: try again later."
+    elif not ours:
+        head = "No period of ours to compare (the scan lists none for this star): here is what each survey finds."
+    elif res.get("agree"):
+        head = "Outside data agrees: " + " and ".join(res.get("agree") or []) + "."
+    elif res.get("harmonic"):
+        head = ("Outside data supports the period: " + " and ".join(res["harmonic"])
+                + " find half or twice it (usual for an eclipsing binary).")
+    else:
+        head = "No outside survey confirms the period."
     return head + (" " + "; ".join(parts) + "." if parts else "")
 

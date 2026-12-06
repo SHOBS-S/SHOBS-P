@@ -210,7 +210,8 @@ class TestAppWiring(unittest.TestCase):
 
     def test_run_and_scan_filter_saved_term(self):
         self.assertIn("core.saved_color_for(", inspect.getsource(ca.App.run_photometry))
-        self.assertIn("core.saved_color_for(", inspect.getsource(ca.App.scan_field))
+        # Fable P4-7: a Discovery scan has no comp, so no saved colour term is read there any more
+        self.assertNotIn("saved_cal", inspect.getsource(ca.App.scan_field))
         self.assertIn("Color: not measured on monochrome frames", inspect.getsource(ca.App.run_photometry))
         self.assertIn("saved = {}", inspect.getsource(ca.App._record_color_calibration))
 

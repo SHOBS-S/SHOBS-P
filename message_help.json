@@ -1330,10 +1330,10 @@
    "section": "Photometry",
    "patterns": [
     "Scan color: the … color fit could not be made (…); the scan goes on without that color.",
-    "Variable-star check: not made (…); the stars found are not checked against VSX or SIMBAD. Scan again later before reporting a candidate.",
+    "Variable-star check: not made (…); the stars found are not checked against VSX or SIMBAD. Scan again later before reporting a new variable.",
     "The scan of the stacks was skipped (…); the per-frame scan is complete."
    ],
-   "todo": "For the variable-star check: scan again later before reporting a candidate. Otherwise nothing."
+   "todo": "For the variable-star check: scan again later before reporting a new variable. Otherwise nothing."
   },
   {
    "section": "Photometry",
@@ -4216,7 +4216,7 @@
     "Limits: … crowding not tested: check suspects on the image.",
     "Field scan: crowding test skipped (…)."
    ],
-   "todo": "Look at each suspect on the image (Show on image) and with Check neighbors… before you trust it."
+   "todo": "Look at each suspect on the image (Mark suspects on image) and with Check neighbors… before you trust it."
   },
   {
    "section": "Discovery mode",
@@ -4224,6 +4224,13 @@
     "Field scan done: … N suspect(s) (K by their own error bars only) …"
    ],
    "todo": "Look at them like any suspect; Suspect by says own errors."
+  },
+  {
+   "section": "Discovery mode",
+   "patterns": [
+    "Field scan done: … N suspect(s) (K by a run of points only: a dip or a brightening) …"
+   ],
+   "todo": "Look at the light curve and the image at those frames; Suspect by says run (dip, N points) or run (brighter, N points). A satellite or a cloud edge can do it too."
   },
   {
    "section": "Discovery mode",
@@ -4263,9 +4270,16 @@
   {
    "section": "Discovery mode",
    "patterns": [
-    "Only a suspect you added by hand can be removed (select its row first)."
+    "Select a star first (a row in the table or a point on the plot).",
+    "Select a star that is not a suspect yet.",
+    "Select a suspect you added by hand.",
+    "Pick stars on the scatter plot first (click, Ctrl+click, or drag a box).",
+    "No VSX/SIMBAD check on this scan …",
+    "Only a suspect is kept in the file: Add as suspect on the Field scan page first.",
+    "A newer field scan replaced this one …",
+    "No known variables marked yet: …"
    ],
-   "todo": "Select a by hand row."
+   "todo": "Do what the note says."
   },
   {
    "section": "Discovery mode",
@@ -4277,17 +4291,9 @@
   {
    "section": "Discovery mode",
    "patterns": [
-    "Already a suspect.",
-    "Select a star first (a point on the plot or a row in the table), then Add as suspect."
-   ],
-   "todo": "Click a star that is not a suspect yet."
-  },
-  {
-   "section": "Discovery mode",
-   "patterns": [
     "Outside data for …: Outside data agrees: ZTF and TESS. …"
    ],
-   "todo": "Nothing has to be done. A survey that agrees supports your period; one that finds the ±1 c/d alias instead is a reason to doubt it. See 21. Check a suspect."
+   "todo": "Nothing has to be done. A survey that agrees supports your period; one that finds the ±1 or ±2 c/d alias instead is a reason to doubt it. See 21. Check a suspect."
   },
   {
    "section": "Discovery mode",
@@ -4328,6 +4334,20 @@
   {
    "section": "Discovery mode",
    "patterns": [
+    "Outside data for …: the scan lists no period for it and its light curve only drifts this night, so the surveys' periods are listed without a verdict."
+   ],
+   "todo": "Nothing; read what each survey finds."
+  },
+  {
+   "section": "Discovery mode",
+   "patterns": [
+    "TESS: TIC …: … TESS's cadence (30 min) is too slow for this period range"
+   ],
+   "todo": "Nothing; TESS cannot test it."
+  },
+  {
+   "section": "Discovery mode",
+   "patterns": [
     "Outside data for …: the scan lists no period for it; using the best period of its light curve this night, … d (as Check neighbors does)."
    ],
    "todo": "Nothing; treat an agreement with a period the scan did not list with more care."
@@ -4342,6 +4362,22 @@
   {
    "section": "Discovery mode",
    "patterns": [
+    "No measured star inside the aperture plus sky ring.",
+    "A fainter star's light reaches the aperture (blended neighbor): it was not measured by itself, so look at the image."
+   ],
+   "todo": "When the blended-neighbor sentence is there, look at the image before trusting the star."
+  },
+  {
+   "section": "Discovery mode",
+   "patterns": [
+    "no period: compared at the night's trend",
+    "Neighbors quiet at the night's trend: … of … measured"
+   ],
+   "todo": "Nothing; a neighbor that drifts the same way points to the sky or the detector."
+  },
+  {
+   "section": "Discovery mode",
+   "patterns": [
     "… has no measured points on this night, so its neighbors cannot be checked."
    ],
    "todo": "Close the window and pick another star."
@@ -4352,13 +4388,6 @@
     "The outside-data check for … is running already."
    ],
    "todo": "Wait for the busy bar to finish; the answer comes in a message box."
-  },
-  {
-   "section": "Discovery mode",
-   "patterns": [
-    "Not saved: this star is not a Suspect. Add as suspect on the Field scan page first, then save again."
-   ],
-   "todo": "Add as suspect, then save again."
   },
   {
    "section": "Discovery mode",

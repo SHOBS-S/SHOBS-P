@@ -506,6 +506,7 @@ class P2_4_HelperSiteZone(unittest.TestCase):
         old_enabled, old_zone = fit_process.ENABLED, site_time._NAME
         try:
             fit_process.ENABLED = True
+            fit_process._closed = False   # P4 session: an App test earlier in this process shut the helpers down
             fit_process.warm_up()
             site_time.set_zone("Asia/Tokyo")
             exc = {"t": np.array([0.01, 0.02]), "jd": np.array([2461333.20, 2461333.21]), "label": "cloud"}
@@ -892,3 +893,324 @@ class P3_9_StatusLineHolds(unittest.TestCase):
         src = open(ca.__file__, encoding="utf-8").read()
         self.assertIn('holds=f"the {self._scope_words(scope)}")', src)
         self.assertIn('(f" (it holds {holds})" if holds else "")', src)
+
+
+# ---- P4: Discovery mode / Field scan ------------------------------------------------------------------------------
+def _p4_field(seed=3, n_fr=100, n_st=300):
+    rng = np.random.default_rng(seed)
+    mag = np.linspace(10, 15, n_st)
+    noise = 0.003 * 10 ** (0.2 * (mag - 10))
+    inst = mag[None, :] + rng.normal(0, 1, (n_fr, n_st)) * noise[None, :]
+    return inst, np.broadcast_to(noise, (n_fr, n_st)).copy()
+
+
+class P4_1_RunTest(unittest.TestCase):
+    def test_short_eclipse_at_the_end_is_a_suspect(self):
+        inst, merr = _p4_field()
+        inst[-5:, 60] += 0.4                      # an ingress caught on the last 5 frames
+        st = core.field_variability(inst, merr=merr)
+        self.assertLess(st["excess"][60], 3.0)    # the scatter test cannot see it
+        self.assertLess(st["excess_chi2"][60], 2.5)   # nor the own-errors test (capped points)
+        self.assertEqual(int(st["run"][60]), 5)
+        self.assertGreater(st["run_depth"][60], 0.3)
+        self.assertEqual(core.suspect_reason(st["excess"][60], st["excess_chi2"][60], run=st["run"][60]), "run")
+
+    def test_test_off_still_flags_eclipse(self):
+        inst, _ = _p4_field()
+        inst[40:52, 50] += 0.3
+        st = core.field_variability(inst)          # no error model: the run test still runs on the scatter
+        self.assertEqual(int(st["run"][50]), 12)
+        self.assertEqual(core.suspect_reason(st["excess"][50], float("nan"), chi2_limit=0, run=st["run"][50]), "run")
+
+    def test_noise_and_single_spikes_never_trip(self):
+        for seed in range(5):
+            inst, merr = _p4_field(seed=seed)
+            inst[30, 10] += 1.0                    # a cosmic ray: one point
+            st = core.field_variability(inst, merr=merr)
+            self.assertEqual(int((st["run"] >= core.RUN_MIN_POINTS).sum()), 0, seed)
+
+    def test_flare_is_brighter_and_quiet_star_kept_by_run_only(self):
+        inst, merr = _p4_field()
+        inst[20:24, 5] -= 0.05
+        st = core.field_variability(inst, merr=merr)
+        self.assertGreaterEqual(int(st["run"][5]), 3)
+        self.assertLess(st["run_depth"][5], 0)
+        r = {"suspect_by": {5: "run"}, "run": {5: (int(st["run"][5]), float(st["run_depth"][5]))}}
+        self.assertTrue(core.suspect_by_text(r, 5).startswith("run (brighter,"))
+        # P4-13 (a): under 0.005 mag of scatter only the run test can list a star
+        self.assertEqual(core.suspect_reason(10.0, 10.0, run=0, scatter_ok=False), "")
+        self.assertEqual(core.suspect_reason(10.0, 10.0, run=3, scatter_ok=False), "run")
+
+    def test_score_of_a_run_only_star(self):
+        self.assertEqual(core.suspect_score_run(0.4, 3), 1.0)
+        self.assertEqual(core.suspect_score_run(0.4, 2), 0.4)
+
+    def test_app_wiring(self):
+        src = open(os.path.join(os.path.dirname(core.__file__), "clearv_app.py"), encoding="utf-8").read()
+        self.assertIn("run=int(runs[i]), scatter_ok=i not in quiet", src)
+        self.assertIn("by a run of points only", src)
+        self.assertIn("for i in list(cand) + [k for k in watched if k not in cand]:", src)   # P4-13 (b)
+
+
+class P4_2_3_15_16_OutsideData(unittest.TestCase):
+    def setUp(self):
+        import outside_data as od
+        self.od = od
+
+    def test_clip_keeps_eclipses(self):
+        rng = np.random.default_rng(0)
+        t = np.sort(rng.uniform(0, 300, 600))
+        P = 1.37
+        ph = (t / P) % 1.0
+        m = 14 + rng.normal(0, 0.02, t.size) + np.where(np.abs(ph - 0.5) < 0.05, 0.55, 0.0)
+        m[:3] -= 1.0                              # three bright outliers
+        tt, mm, _ = self.od._clip(t, m, np.full(t.size, 0.02))
+        self.assertEqual(int(np.sum(mm > 14.3)), int(np.sum(m > 14.3)))   # every eclipse point kept
+        self.assertEqual(int(np.sum(mm < 13.5)), 0)                         # bright outliers gone
+        self.assertEqual(self.od.relation(P / 2, P), "harmonic")
+
+    def test_summary_heads(self):
+        od = self.od
+        res = {"period": 1.0, "surveys": {"ZTF": {"status": "ok", "period": 0.5, "fap": 1e-9, "relation": "harmonic"}},
+               "agree": [], "alias": [], "harmonic": ["ZTF"]}
+        s = od.summary(res)
+        self.assertTrue(s.startswith("Outside data supports the period"))
+        self.assertIn("half our period", s)
+        down = {"period": 1.0, "surveys": {k: {"status": "down"} for k in od.SURVEYS}, "agree": []}
+        self.assertTrue(od.summary(down).startswith("No outside survey could be asked"))
+        nop = {"period": None, "surveys": {"ZTF": {"status": "ok", "period": 0.3, "fap": 1e-9, "relation": None}},
+               "agree": []}
+        s = od.summary(nop)
+        self.assertTrue(s.startswith("No period of ours to compare"))
+        self.assertIn("ZTF finds 0.3 d", s)
+        al = {"period": 0.5, "surveys": {"TESS": {"status": "ok", "fap": 1e-9, "relation": "alias",
+                                                  "period": 1.0 / (2.0 + 2.0)}}, "agree": []}
+        self.assertIn("+2 c/d alias", od.summary(al))
+
+    def test_check_progress_and_none_period(self):
+        od = self.od
+        said = []
+
+        def get(url, timeout=0, data=None):
+            raise od.ServiceDown("offline")
+        res = od.check(10.0, 20.0, None, get=get, surveys=("ZTF", "TESS"), progress=said.append)
+        self.assertEqual(len(said), 2)
+        self.assertIn("asking ZTF (1 of 2)", said[0])
+        self.assertTrue(res["summary"].startswith("No outside survey could be asked"))
+
+    def test_tess_cadence_too_slow_is_plain(self):
+        od = self.od
+        import io
+        from astropy.io import fits
+
+        def qlp(cad_min):
+            t = np.arange(0, 20, cad_min / 1440.0)
+            cols = [fits.Column(name="TIME", format="D", array=t),
+                    fits.Column(name="SAP_FLUX", format="D", array=1000 + np.random.default_rng(1).normal(0, 1, t.size)),
+                    fits.Column(name="QUALITY", format="J", array=np.zeros(t.size, int))]
+            b = io.BytesIO()
+            fits.HDUList([fits.PrimaryHDU(), fits.BinTableHDU.from_columns(cols)]).writeto(b)
+            return b.getvalue()
+        import json
+
+        def get(url, timeout=0, data=None):
+            if data is not None:
+                return json.dumps({"data": [{"ID": 1, "ra": 10.0, "dec": 20.0, "Tmag": 10.0}]}).encode()
+            if "sector" in url and "tesscut" in url:
+                return json.dumps({"results": [{"sector": 5}]}).encode()
+            return qlp(30.0)
+        r = od.tess(10.0, 20.0, 0.03, 0.02, 0.04, get=get)
+        self.assertEqual(r["status"], "none")
+        self.assertIn("too slow", r["detail"])
+
+    def test_atlas_changed_table_is_an_error(self):
+        od = self.od
+        with self.assertRaises(od.BadAnswer):
+            od.atlas(1.0, 2.0, 0.5, query=lambda *a: [{"RAJ2000": 1}])
+        r = od.atlas(1.0, 2.0, 0.5, query=lambda *a: (_ for _ in ()).throw(ValueError("VizieR request failed.\nA\nB")))
+        self.assertEqual(r["status"], "down")
+        self.assertNotIn("\n", r["detail"])
+        dub = od.atlas(1.0, 2.0, 0.5, query=lambda *a: [{"ATOID": "J1", "Class": "dubious", "fp-period": "0.5"}])
+        self.assertNotIn("John", dub["note"])
+
+
+class P4_3_DriftIsNoPeriod(unittest.TestCase):
+    def test_linear_drift(self):
+        import neighbors as nb
+        jd = np.linspace(0, 0.30, 120)
+        c = nb.make_curve("S1", jd, 12 + 0.2 * jd + np.random.default_rng(0).normal(0, 0.002, jd.size),
+                          ["scan"] * jd.size, role="target")
+        res = nb.neighbor_check(c, [], min_period=0.02, max_period=0.3, min_points=8)
+        self.assertTrue(res["drift"])
+        self.assertIn("night's trend", res["bottom"])
+        jd2 = np.linspace(0, 0.30, 120)
+        c2 = nb.make_curve("S2", jd2, 12 + 0.05 * np.sin(2 * np.pi * jd2 / 0.05), ["scan"] * jd2.size, role="target")
+        self.assertFalse(nb.neighbor_check(c2, [], min_period=0.02, max_period=0.3, min_points=8)["drift"])
+
+    def test_scan_star_period_drift(self):
+        try:
+            import neighbors_ui as nu
+        except Exception:
+            self.skipTest("needs tkinter")
+        jd = np.linspace(2461358.5, 2461358.8, 100)
+        lc = np.column_stack([12 + 0.3 * (jd - jd[0]), 12 + 0.05 * np.sin(2 * np.pi * (jd - jd[0]) / 0.05)])
+        scan = {"jd": jd, "light_curves": lc, "labels": ["A", "B"], "periods": {}}
+        self.assertEqual(nu.scan_star_period(scan, 0), (None, "drift"))
+        P, src = nu.scan_star_period(scan, 1)
+        self.assertEqual(src, "search")
+        self.assertAlmostEqual(P, 0.05, places=3)
+
+
+class P4_5_RetiredVsxCaution(unittest.TestCase):
+    def test_gone(self):
+        r = {"vsx": [{"period": 0.9, "name": "V1", "type": "EW"}], "period_range": (0.02, 0.5)}
+        self.assertEqual(core.scan_cautions(r, 0), [])
+
+
+class P4_6_8_11_12_Wording(unittest.TestCase):
+    def test_texts(self):
+        root = os.path.dirname(core.__file__)
+        src = open(os.path.join(root, "clearv_app.py"), encoding="utf-8").read()
+        self.assertNotIn("before reporting a candidate", src)
+        self.assertNotIn('hint="blank = all"', src)
+        self.assertIn('hint="blank = automatic"', src)
+        self.assertNotIn("Saturated and edge stars are measured but never listed", src)
+        self.assertNotIn("class ScanWindow", src)                     # P4-7
+        self.assertNotIn("def _apply_range_fix", src)                 # P4-8 (c)
+        self.assertFalse(os.path.exists(os.path.join(root, "docs", "manual", "21-follow-a-candidate.md")))
+        self.assertTrue(os.path.exists(os.path.join(root, "docs", "manual", "21-check-a-suspect.md")))
+        readme = open(os.path.join(root, "README.md"), encoding="utf-8").read()
+        self.assertNotIn("flagged as candidates", readme)
+        man = open(os.path.join(root, "docs", "manual", "23-messages-explained.md"), encoding="utf-8").read()
+        self.assertNotIn("**Show on image**", man)
+        nui = open(os.path.join(root, "neighbors_ui.py"), encoding="utf-8").read()
+        self.assertNotIn('"comps": "Comps and check"', nui)          # P4-7
+        self.assertIn("No measured star inside the aperture plus sky ring", nui)   # P4-4
+
+    def test_credits_name_the_surveys(self):   # P4-17
+        text = str(core.CREDITS)
+        for name in ("ZTF", "TESS Quick-Look Pipeline", "ATLAS variable stars", "Heinze"):
+            self.assertIn(name, text)
+
+
+@unittest.skipUnless(_HAVE_TK, "needs a display")
+class P4_9_18_19_InTheApp(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import clearv_app as ca
+        ca.LOG_FILE = os.path.join(tempfile.gettempdir(), "shobs_p_fable_p4.log")
+        cls.ca = ca
+        cls.app = ca.App()
+        cls.app.set_mode("discovery")
+        cls.app.update()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.app.destroy()
+
+    def _result(self, n=5):
+        rng = np.random.default_rng(1)
+        return {"labels": [f"S{i}" for i in range(n)], "xy": [(50.0 + 40 * i, 60.0) for i in range(n)],
+                "jd": np.linspace(2461358.5, 2461358.8, 40), "light_curves": rng.normal(12, 0.01, (40, n)),
+                "mag": np.linspace(11, 13, n), "scatter": np.full(n, 0.01), "expected": np.full(n, 0.01),
+                "excess": np.array([4.0, 3.5, 1.0, 1.0, 1.0]), "usable": np.ones(n, bool), "n_good": np.full(n, 40),
+                "excess_chi2": np.full(n, 1.0), "candidates": [0, 1], "suspect_by": {0: "scatter", 1: "scatter"},
+                "frames": 40, "calibrated": False, "period_range": (0.02, 2.0), "saturated": [], "near": [],
+                "watched": [], "near_sat": [], "names": [""] * n, "vsx": None, "radec": None,
+                "aperture": (6.0, 10.0, 15.0), "periods": {}}
+
+    def test_buttons_are_gated_with_reasons(self):
+        import tkinter as tk
+        r = self._result()
+        top = tk.Toplevel(self.app)
+        try:
+            view = self.ca.ScanView(top, self.app, r, on_close=top.destroy)
+            view.selected, view.picked = None, []   # the page selects the first row by itself
+            view.tree.selection_set(())
+            g = self.app.gates
+            g.refresh()
+            self.assertIn("Select a star first", g.reason(view.neighbors_button))
+            self.assertIn("no sky positions", g.reason(view.outside_button))
+            self.assertIn("not a suspect yet", g.reason(view.add_suspect_button))
+            self.assertIn("added by hand", g.reason(view.remove_suspect_button))
+            self.assertIn("Pick stars", g.reason(view.mark_picked_button))
+            self.assertIn("No VSX/SIMBAD", g.reason(view.hide_box))
+            view.selected, view.picked = 2, []
+            g.refresh()
+            self.assertEqual(g.reason(view.neighbors_button), "")
+            self.assertEqual(g.reason(view.add_suspect_button), "")
+            view.selected = 0
+            g.refresh()
+            self.assertIn("not a suspect yet", g.reason(view.add_suspect_button))
+            before = self.app.status.get()
+            view.add_suspect()                    # a backstop only: nothing changes, no status message
+            self.assertEqual(self.app.status.get(), before)
+        finally:
+            top.destroy()
+
+    def test_neighbors_window_save_gate_and_sky_ring(self):
+        import tkinter as tk
+        import neighbors_ui as nu
+        r = self._result()
+        self.app.sky_out.set("")                  # P4-18 (b): the live box is not read
+        self.app.last_scan = r
+        w = nu.NeighborsWindow(self.app, name="S2", scan=r, scan_index=2)
+        try:
+            self.assertIsNotNone(w.result)
+            self.assertIn("Only a suspect", w._save_block())
+            self.assertIn("No measured star", w.note.get())
+            r["blended"] = [2]
+            w.recompute()
+            self.assertIn("blended neighbor", w.note.get())
+            self.app.last_scan = dict(r)          # a newer scan
+            self.assertIn("newer field scan", w._save_block())
+        finally:
+            w.close()
+            self.app.sky_out.set("15")
+            self.app.last_scan = None
+
+    def test_known_list_filled_by_late_field_check(self):
+        r = self._result()
+        r.update({"known": None, "vsx": None, "ref_path": "x.fits",
+                  "known_why": ([], (400, 400), 18.0, False, 800)})
+        v = {"name": "V1 Cas", "type": "EW", "source": "VSX", "ra": 1.0, "dec": 2.0}
+        app = self.app
+        old = (app.last_scan, app.variable_marks, app.preview_path)
+        try:
+            app.last_scan, app.preview_path = r, "x.fits"
+            app.variable_marks = [(50.0, 60.0, v), (300.0, 300.0, dict(v, name="V2 Cas"))]
+            app._scan_known_refresh()
+            self.assertEqual([k["name"] for k in r["known"]], ["V1 Cas", "V2 Cas"])
+            self.assertIs(r["vsx"][0], v)
+            self.assertIn("not measured", r["known"][1]["why_not"])
+        finally:
+            app.last_scan, app.variable_marks, app.preview_path = old
+
+
+class P4_SeenInPassing(unittest.TestCase):
+    def test_ztf_oids_put_on_one_zero_point(self):
+        import outside_data as od
+        rows = ["hjd,mag,magerr,catflags,filtercode,oid"]
+        for k in range(50):
+            rows.append(f"{2459000 + k},15.00,0.01,0,zg,111")
+        for k in range(20):
+            rows.append(f"{2459100 + k},15.08,0.01,0,zg,222")
+        t, m, _e = od.parse_ztf_csv("\n".join(rows))["zg"]
+        self.assertEqual(t.size, 70)
+        self.assertAlmostEqual(float(np.ptp(m)), 0.0, places=6)
+        self.assertTrue(np.all(np.diff(t) > 0))
+
+    def test_tic_match_across_ra_zero(self):
+        import json
+        import outside_data as od
+
+        def get(url, timeout=0, data=None):
+            return json.dumps({"data": [{"ID": 7, "ra": 359.9995, "dec": 10.0, "Tmag": 9.0}]}).encode()
+        hit = od.tic_at(0.0005, 10.0, get=get)
+        self.assertEqual(hit[0], 7)
+        self.assertLess(hit[2], 5.0)
+
+    def test_export_names(self):
+        src = open(os.path.join(os.path.dirname(core.__file__), "clearv_app.py"), encoding="utf-8").read()
+        self.assertNotIn('"field_scan_suspects.csv"', src)
+        self.assertIn('self._scan_stem() + "_lightcurves.csv"', src)

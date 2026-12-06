@@ -50,8 +50,11 @@ star pattern. It checks that spot for known variables using VSX and SIMBAD, and 
 When you run a **field scan**, SHOBS-P performs photometry on every star in the field. Before scoring, it lines up
 each star's light curve across meridian flips and rotator moves, so a flip can't masquerade as a variable star. It
 then compares each star's scatter with that of other stars of the same brightness. Stars that vary at least **3
-times more than normal** for their brightness (the level is adjustable) are flagged as candidates, and each is
-labeled new, known, or "check first" (for example, near a bright star or at the edge of the frame).
+times more than normal** for their brightness (the level is adjustable) are flagged as **suspects**. A second test
+judges each star against its own error bars (χ²ν against stars as bright), which catches low-amplitude variables,
+and a third lists a star with a run of three or more points well off its median on one side (an eclipse or flare
+caught on a few frames). Each suspect is labeled new, known, or "check first" (for example, near a bright star or at
+the edge of the frame), and the **Checks** buttons compare it with its neighbors and with ZTF, TESS and ATLAS.
 
 Interesting stars can be put on a **watch list**. Every later night you add to that field's series measures the
 watched stars automatically, building up their light curves over time.

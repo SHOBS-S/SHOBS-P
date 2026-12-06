@@ -11483,16 +11483,67 @@ def chi2_level(chi2_limit: float, n_points) -> float:
     return max(float(chi2_limit), 1.0 + 5.0 * math.sqrt(2.0 / (n - 1.0)))
 
 
+# 2.4.0 Fable review P4-1 (RESULTS-CHANGING for Discovery): the third Suspect test, a run. The scatter test is a MAD
+# (blind to anything on under about a quarter of the frames) and the own-errors test caps each point at 5 sigma, so a
+# deep eclipse caught on a few frames (an ingress at the end of the night) passed both. A star is a Suspect when
+# RUN_MIN_POINTS or more consecutive points all sit beyond RUN_SIGMA x its own noise on the same side (fainter: an
+# eclipse; brighter: a flare) and their mean offset is at least RUN_MIN_DEPTH mag. A cosmic ray or hot pixel is one
+# point, so the cap's purpose is kept; three 3-sigma points in a row on one side happen by chance about 2.5e-9 per
+# start, so pure noise never trips it.
+RUN_SIGMA = 3.0
+RUN_MIN_POINTS = 3
+RUN_MIN_DEPTH = 0.01
+
+
+def longest_run(corrected: np.ndarray, med: np.ndarray, noise: np.ndarray, n_sigma: float = RUN_SIGMA,
+                min_depth: float = RUN_MIN_DEPTH):
+    """2.4.0 Fable review P4-1: per star, the longest run of consecutive measured points (NaN points are skipped, they
+    do not break a run) that all lie beyond n_sigma x noise (frames x stars, or one number per star) on the same
+    side of the star's median, and the run's mean offset in mag (+ = fainter, an eclipse; - = brighter). A run whose
+    mean offset is under min_depth does not count. Returns (length, offset) arrays."""
+    corrected = np.asarray(corrected, dtype=float)
+    n_frames, n_stars = corrected.shape
+    noise = np.broadcast_to(np.asarray(noise, dtype=float), corrected.shape)
+    length = np.zeros(n_stars, dtype=int)
+    depth = np.zeros(n_stars)
+    with np.errstate(all="ignore"):
+        dev = corrected - np.asarray(med, dtype=float)[None, :]
+        z = dev / noise
+    for j in range(n_stars):
+        ok = np.isfinite(z[:, j])
+        zj, dj = z[ok, j], dev[ok, j]
+        best, best_d = 0, 0.0
+        k = 0
+        while k < zj.size:
+            side = 1 if zj[k] > n_sigma else (-1 if zj[k] < -n_sigma else 0)
+            if not side:
+                k += 1
+                continue
+            e = k
+            while e < zj.size and side * zj[e] > n_sigma:
+                e += 1
+            d = float(np.mean(dj[k:e]))
+            if e - k > best and abs(d) >= min_depth:
+                best, best_d = e - k, d
+            k = e
+        length[j], depth[j] = best, best_d
+    return length, depth
+
+
 def suspect_reason(excess: float, excess_chi2: float, factor_limit: float = SUSPECT_FACTOR,
-                   chi2_limit: float = SUSPECT_EXCESS_CHI2) -> str:
+                   chi2_limit: float = SUSPECT_EXCESS_CHI2, run: int = 0, scatter_ok: bool = True) -> str:
     """2.4.0 step 7a (#91): why a star is a Suspect: "scatter" (x normal at or over factor_limit), "own errors"
     (excess chi2nu at or over chi2_limit, which the caller sets per star with chi2_level), "both", or "" (not a
-    Suspect)."""
-    by_scatter = math.isfinite(excess) and excess >= factor_limit
-    by_errors = math.isfinite(excess_chi2) and chi2_limit > 0 and excess_chi2 >= chi2_limit
+    Suspect). 2.4.0 Fable review P4-1: "run" when neither of those but `run` (longest_run) is RUN_MIN_POINTS or more.
+    scatter_ok False (the star's scatter is under the 0.005 mag the first two tests need, P4-13) leaves only the run
+    test."""
+    by_scatter = scatter_ok and math.isfinite(excess) and excess >= factor_limit
+    by_errors = scatter_ok and math.isfinite(excess_chi2) and chi2_limit > 0 and excess_chi2 >= chi2_limit
     if by_scatter and by_errors:
         return "both"
-    return "scatter" if by_scatter else ("own errors" if by_errors else "")
+    if by_scatter or by_errors:
+        return "scatter" if by_scatter else "own errors"
+    return "run" if int(run or 0) >= RUN_MIN_POINTS else ""
 
 
 def suspect_score(excess: float, excess_chi2: float, factor_limit: float = SUSPECT_FACTOR,
@@ -11503,6 +11554,21 @@ def suspect_score(excess: float, excess_chi2: float, factor_limit: float = SUSPE
     b = excess_chi2 / chi2_limit if (math.isfinite(excess_chi2) and chi2_limit > 0) else float("-inf")
     s = max(a, b)
     return s if math.isfinite(s) else float("-inf")
+
+
+def suspect_by_text(result: dict, i: int) -> str:
+    """2.4.0 Fable review P4-1: the Suspect by cell: the reason, and for a run what it was (dip = fainter)."""
+    by = (result.get("suspect_by") or {}).get(i, "")
+    run = (result.get("run") or {}).get(i)
+    if by == "run" and run:
+        n, d = run
+        return f"run ({'dip' if d > 0 else 'brighter'}, {n} points)"
+    return by
+
+
+def suspect_score_run(score: float, run: int) -> float:
+    """2.4.0 Fable review P4-1: a star listed by its run alone ranks as at least just at a level (1)."""
+    return max(score, 1.0) if int(run or 0) >= RUN_MIN_POINTS else score
 
 
 def scan_near_edge(pos, shape, sky_out: float) -> np.ndarray:
@@ -11563,6 +11629,13 @@ def field_variability(inst: np.ndarray, min_fraction: float = 0.7, exclude=None,
         "n_good": good_count,
         "zero_point": zp,
     }
+    # 2.4.0 Fable review P4-1: the run test against the star's robust scatter (and, below, its own errors too)
+    run_noise = np.where(np.isfinite(scatter) & (scatter > 0), scatter, np.nan)[None, :]
+    run_points = corrected
+    if near_edge is not None:
+        _ne = np.asarray(near_edge, dtype=bool)
+        if _ne.shape == inst.shape:
+            run_points = np.where(_ne, np.nan, corrected)   # edge points prove nothing (F4 edge rule)
     if merr is not None:
         merr = np.asarray(merr, dtype=float)
         if merr.shape != inst.shape:
@@ -11606,6 +11679,9 @@ def field_variability(inst: np.ndarray, min_fraction: float = 0.7, exclude=None,
             out["excess_chi2"] = chi2 / chi2_expected
         out.update({"chi2nu": chi2, "chi2_expected": chi2_expected, "zp_err": zp_err, "error_floor": fl,
                     "n_chi2": np.sum(np.isfinite(judged), axis=0).astype(int), "edge_points": edge_n})
+        with np.errstate(all="ignore"):
+            run_noise = np.fmax(run_noise, sigma)   # the larger of the two: a noisy star needs a deeper run
+    out["run"], out["run_depth"] = longest_run(run_points, med, run_noise)
     return out
 
 
@@ -12233,13 +12309,8 @@ def scan_cautions(result: dict, i: int) -> list[str]:
         unit = "stack" if (result.get("suspects_where") or {}).get("points") == "stacks" else "frame"   # review nit
         out.append(f"at the frame edge on {edge} {unit}{'s' if edge != 1 else ''} (not judged by its own errors "
                    "there): check its light curve")
-    vsx = result.get("vsx")
-    hit = vsx[i] if vsx is not None and i < len(vsx) else None
-    rng = result.get("period_range")
-    if hit and rng and hit.get("period"):   # 2.2.19 (#19): a known period the search could not find
-        outside, _fix = period_range_check([("VSX", hit.get("period"))], float(rng[0]), float(rng[1]))
-        if outside:
-            out.append(f"VSX period {outside[0][1]:.4g} d outside the search")
+    # 2.4.0 Fable review P4-5: the "VSX period … outside the search" caution is retired here too (fit-in F4 widens
+    # the search for a known variable and the plain line under the table says so)
     kind = (result.get("at_boundary") or {}).get(i)
     if kind == "flip":
         out.append("change begins at flip: check")
@@ -12618,6 +12689,20 @@ CREDITS = [
          "once a day); the Save for ExoClock file is laid out for its upload form.",
          "Kokori, A. et al. 2023, ApJS 265, 4 (ExoClock Project III); Kokori, A. et al. 2022, ApJS 258, 40 (II); "
          "Kokori, A. et al. 2022, Experimental Astronomy 53, 547 (I).", "https://www.exoclock.space"),
+        # 2.4.0 Fable review P4-17: the three surveys Outside data… asks (Field scan page)
+        ("ZTF light curves (IRSA)", "Outside data…: ZTF light curves at a field-scan star's position, from the NASA/IPAC "
+         "Infrared Science Archive (IRSA). Covers the sky north of about Dec -30.",
+         "Bellm, E. C. et al. 2019, PASP 131, 018002; Masci, F. J. et al. 2019, PASP 131, 018003. Acknowledgement "
+         "wording for ZTF and IRSA: see the link.", "https://irsa.ipac.caltech.edu/Missions/ztf.html"),
+        ("TESS Quick-Look Pipeline (MAST)", "Outside data…: the TIC star at the position, the TESS sectors that covered "
+         "it (TESScut) and the QLP light curves (MAST high-level science product).",
+         "Huang, C. X. et al. 2020, RNAAS 4, 204; Huang, C. X. et al. 2020, RNAAS 4, 206; Kunimoto, M. et al. 2021, "
+         "RNAAS 5, 234. Acknowledgement wording for TESS and MAST: see the link.",
+         "https://archive.stsci.edu/hlsp/qlp"),
+        ("ATLAS variable stars", "Outside data…: the ATLAS variable-star catalog's periods and class at the position "
+         "(through VizieR, J/AJ/156/241). Covers the sky north of about Dec -30.",
+         "Heinze, A. N. et al. 2018, AJ 156, 241; Tonry, J. L. et al. 2018, PASP 130, 064505.",
+         "https://vizier.cds.unistra.fr/viz-bin/VizieR?-source=J/AJ/156/241"),
         ("VizieR (CDS)", "Access to APASS, Tycho-2, Gaia DR3, and VSX.",
          "\"This research has made use of the VizieR catalogue access tool, CDS, Strasbourg Astronomical Observatory, "
          "France (DOI : 10.26093/cds/vizier).\" Ochsenbein, F. et al. 2000, A&AS 143, 23.",

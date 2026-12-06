@@ -448,12 +448,14 @@ class TestInTheApp(unittest.TestCase):
             n = len(r["candidates"])
             view.add_suspect()                          # again: nothing changes
             self.assertEqual(len(r["candidates"]), n)
-            self.assertIn("Already a suspect", self.app.status.get())
+            self.app.gates.refresh()                    # Fable P4-9: greyed, the reason on hover
+            self.assertIn("not a suspect yet", self.app.gates.reason(view.add_suspect_button))
             self.assertIn("1 added by hand", view.header_text.get())
             view.tree.selection_set([iid for iid, i in view.rows.items() if i == 1])
             view.remove_added_suspect()                 # a scan suspect: stays
             self.assertIn(1, r["candidates"])
-            self.assertIn("Only a suspect you added by hand", self.app.status.get())
+            self.app.gates.refresh()
+            self.assertIn("added by hand", self.app.gates.reason(view.remove_suspect_button))
             view.tree.selection_set([iid for iid, i in view.rows.items() if i == 2])
             view.remove_added_suspect()
             self.assertNotIn(2, r["candidates"])

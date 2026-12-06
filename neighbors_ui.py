@@ -26,9 +26,10 @@ try:
 except Exception:   # pragma: no cover
     Figure = None
 
-ROLE_WORDS = {"comp": "comp", "check": "check"}
+# 2.4.0 Fable review P4-7: a field scan runs in Discovery mode only, where no star is a comp or check, so the
+# "Comps and check" group (and its role words) is gone
 GROUP_WORDS = {"target": "Target", "close": "Close companions (inside the aperture + sky ring)",
-               "look": "Look-alikes", "comps": "Comps and check"}
+               "look": "Look-alikes"}
 
 
 def _ca():
@@ -55,12 +56,15 @@ def outside_text(name: str, res: dict) -> str:
     if res.get("period"):
         src = PERIOD_SOURCE_WORDS.get(res.get("period_source") or "", "")
         lines[1:1] = ["", f"Our period: {float(res['period']):.6f} d" + (f" ({src})" if src else "")]
+    elif res.get("period_source") == "drift":   # P4-3
+        lines[1:1] = ["", "Our period: none (the star only drifts this night; the scan lists no period)"]
     for s, r in (res.get("surveys") or {}).items():
-        lines.append(f"{s}: {r.get('detail') or r.get('status')}")
+        mark = "✖ " if r.get("status") == "error" else ""   # P4-16 (d): the box carries the ✖ the manual names
+        lines.append(f"{mark}{s}: {r.get('detail') or r.get('status')}")
         if r.get("note"):
             lines.append(f"    {r['note']}")
-    lines += ["", "A survey agrees when it finds the same period within 1%. This is a report: it changes nothing in "
-                  "SHOBS-P."]
+    lines += ["", "A survey agrees when it finds the same period within 1%. ZTF and the ATLAS catalog cover the sky "
+                  "north of about Dec −30° only. This is a report: it changes nothing in SHOBS-P."]
     return "\n".join(lines)
 
 
@@ -74,7 +78,9 @@ def scan_curve(scan, j: int, role: str = ""):
 def scan_star_period(scan, i: int):
     """The period Check neighbors and Outside data use for a field-scan star: (period in days, "scan") when the scan
     lists one for it; else (the best period of its own light curve that night, "search"), found as the Check
-    neighbors window finds it; (None, "") when the star has too few points for a search."""
+    neighbors window finds it; (None, "") when the star has too few points for a search. 2.4.0 Fable review P4-3:
+    (None, "drift") when that best peak is only the night's trend (at the top of the search, or longer than half
+    the night): no period to compare."""
     P = core.scan_period_value((scan.get("periods") or {}).get(i))
     if P:
         return float(P), "scan"
@@ -83,6 +89,8 @@ def scan_star_period(scan, i: int):
         return None, ""
     res = nb.neighbor_check(c, [], min_period=0.02, max_period=max(0.05, float(np.ptp(c.jd))),
                             min_points=nb.MIN_NIGHT_POINTS)
+    if res.get("drift"):
+        return None, "drift"
     return (float(res["period"]), "search") if res.get("period") else (None, "")
 
 
@@ -95,7 +103,7 @@ class NeighborsMixin:
         return NeighborsWindow(self, name=str(result["labels"][i]), scan=result, scan_index=i)
 
     # ---- Outside data ------------------------------------------------------------------------------------------
-    def outside_check(self, name: str, ra: float, dec: float, period: float, *, period_range=None,
+    def outside_check(self, name: str, ra: float, dec: float, period, *, period_range=None,
                       parent=None, period_source: str = "") -> bool:
         """ZTF, TESS and ATLAS at the star's position, in the background. The result is written to the Log and shown
         in a message box: what each survey found, and whether it agrees with our period. Nothing is stored.
@@ -107,7 +115,7 @@ class NeighborsMixin:
         if key in running:
             return False
         running.add(key)
-        tok = self.busy_begin(f"Outside data: ZTF, TESS and ATLAS for {name}…")
+        tok = self.busy_begin(f"Outside data for {name}…")
         try:
             pmin, pmax = (float(v) for v in period_range)
             if not (0 < pmin < pmax):
@@ -115,10 +123,14 @@ class NeighborsMixin:
         except (TypeError, ValueError):
             pmin, pmax = 0.02, 20.0
 
+        def say(words):   # P4-17: the bar's words follow the survey being asked
+            self.call_ui(self.busy_words, tok, f"Outside data for {name}: {words}")
+
         def work():
             res, error = None, ""
             try:
-                res = od.check(float(ra), float(dec), float(period), min_period=pmin, max_period=pmax)
+                res = od.check(float(ra), float(dec), float(period) if period else None, min_period=pmin,
+                               max_period=pmax, progress=say)
                 if period_source:
                     res["period_source"] = period_source   # "scan" or "search", shown beside Our period
             except Exception as exc:
@@ -182,6 +194,10 @@ class NeighborsWindow:
         ttk.Button(bottom, text="Close", command=self.close).pack(side=RIGHT)
         self.save_btn = ttk.Button(bottom, text="Save to suspects file", style="Accent.TButton", command=self.save)
         self.save_btn.pack(side=RIGHT, padx=6)
+        try:   # P4-9: greyed with the reason on hover, through the app's gates (re-checked on its timer)
+            app.gate(self.save_btn, self._save_block, busy=False)
+        except Exception:
+            pass
         ctl = ttk.Frame(top, style="Card.TFrame")
         ctl.pack(fill=X, pady=(0, 6))
         ttk.Label(ctl, text="View", style="Card.TLabel").pack(side=LEFT)
@@ -232,12 +248,13 @@ class NeighborsWindow:
         xy = np.asarray(r["xy"], float)
         sat = set(r.get("saturated") or [])
         d = np.hypot(*(xy - xy[i]).T)
-        so = float(self.app.sky_out.get())
+        # P4-18 (b): the sky ring the scan itself used (the live box may be blank or changed since)
+        ap = r.get("aperture")
+        so = float(ap[2]) if ap else _f(self.app.sky_out.get(), 0.0)
         w = self._window_mag()
         close = [j for j in np.argsort(d) if j != i and d[j] <= so and r["usable"][j]]
         look = [j for j in np.argsort(d) if j != i and d[j] > so and r["usable"][j] and j not in sat
                 and math.isfinite(mags[j]) and abs(mags[j] - mags[i]) <= w][:nb.LOOKALIKE_MAX]
-        roles = {"Check", "Comp"} | {f"Comp {k}" for k in range(1, 11)}   # a Variables-mode scan's marked stars
         names = r.get("names") or []
         radec = r.get("radec")
 
@@ -257,14 +274,10 @@ class NeighborsWindow:
                 except (TypeError, ValueError, IndexError):
                     pass
             return out
-        comps = [k for k, lab in enumerate(r["labels"]) if str(lab) in roles and k != i and r["usable"][k]]
         for j in close:
             rows.append(("close", curve(j, "neighbor"), info(j)))
         for j in look:
             rows.append(("look", curve(j, "neighbor"), info(j)))
-        for j in comps:
-            if j not in close and j not in look:
-                rows.append(("comps", curve(j, "check" if str(r["labels"][j]) == "Check" else "comp"), info(j)))
         return target, rows, close, look
 
     def recompute(self):
@@ -274,12 +287,34 @@ class NeighborsWindow:
         except Exception as exc:
             self.result = None
             self.note.set(f"✖ Check neighbors could not be worked out ({type(exc).__name__}: {exc}).")
-        # nothing to keep without a result at a period: the button looks it
-        self.save_btn.state(["!disabled"] if self.result and self.result.get("period") else ["disabled"])
+        self._gate_save()
         if self.result is None:
             self._blank()
             return
         self.draw()
+
+    def _save_block(self) -> str:
+        """2.4.0 Fable review P4-9 / P4-18 (a): why Save to suspects file cannot work now ('' when it can); the
+        button is greyed and hovering says this."""
+        r = self.scan
+        last = getattr(self.app, "last_scan", None)
+        if last is not None and last is not r:
+            return "A newer field scan replaced this one: open Check neighbors again from the new scan."
+        if not self.result or not self.result.get("period") or self.result.get("drift"):
+            return "Nothing to keep: no period was worked out for this star on this night."
+        if self.scan_index not in set(r.get("candidates") or []):
+            return "Only a suspect is kept in the file: Add as suspect on the Field scan page first."
+        return ""
+
+    def _gate_save(self):
+        try:
+            gates = getattr(self.app, "gates", None)
+            if gates is not None and gates.is_gated(self.save_btn):
+                gates.refresh()
+                return
+        except Exception:
+            pass
+        self.save_btn.state(["disabled"] if self._save_block() else ["!disabled"])
 
     def _blank(self):
         for fig, canvas in ((self.fig, getattr(self, "canvas", None)),
@@ -297,7 +332,7 @@ class NeighborsWindow:
             self.note.set(words)
             return
         # the star's own period from the scan, when it found one; else the best period of its light curve
-        P, _source = scan_star_period(self.scan, self.scan_index)
+        P, _source = scan_star_period(self.scan, self.scan_index)   # None on a drifting star (P4-3): searched again
         res = nb.neighbor_check(target, [c for _g, c, _i in rows], period=P, min_period=0.02,
                                        max_period=max(0.05, float(np.ptp(target.jd))), min_points=8)
         for (g, c, info), row in zip(rows, res["rows"]):
@@ -308,11 +343,17 @@ class NeighborsWindow:
         r, i = self.scan, self.scan_index
         kind = "Suspect" if i in set(r.get("candidates") or []) else "Field-scan star"
         self.sub.set(f"{kind} · {r['labels'][i]} · mag {float(r['mag'][i]):.2f} · one night, {target.jd.size} frames · "
-                     + (f"P {res['period']:.5f} d" if res.get("period") else "no period"))
+                     + ("no period: compared at the night's trend" if res.get("drift") else
+                        f"P {res['period']:.5f} d" if res.get("period") else "no period"))
         self.bottom_line.set(("✓ " if res["n_measured"] and res["n_quiet"] == res["n_measured"] else
                               ("⚠ " if res["n_measured"] else "")) + res["bottom"])
-        self.note.set(("Close companions: " + str(len(close)) + " inside the sky ring. " if close else
-                       "No star inside the aperture plus sky ring. ")
+        # 2.4.0 Fable review P4-4: only MEASURED stars are known here (detection keeps stars at least 2 apertures
+        # apart, and crowded stars may be left out): say so, and say when Check first already flags a blend
+        blended = i in set(r.get("blended") or [])
+        self.note.set(("Close companions: " + str(len(close)) + " measured inside the sky ring. " if close else
+                       "No measured star inside the aperture plus sky ring. ")
+                      + ("A fainter star's light reaches the aperture (blended neighbor): it was not measured by "
+                         "itself, so look at the image. " if blended else "")
                       + "Power at P is each star's periodogram power at the star's period as a share of the star's "
                         "own; a star is quiet when that is under 50% and its amplitude under a third of the star's (or "
                         "2σ). The star is judged on this one night: Watch it to follow it on other nights.")
@@ -322,14 +363,17 @@ class NeighborsWindow:
         if c is None or c.jd.size == 0:
             return np.array([]), np.array([])
         y = nb.remove_medians(c.mag, c.night) * 1000.0
+        # P4-18 (c): every row folds and times from the TARGET's first point, so a neighbor missing the first
+        # frames is not drawn shifted in phase or time
+        t0 = float(self.curves["target"].jd.min()) if self.curves["target"].jd.size else float(c.jd.min())
         if view == "fold" and P:
-            ph = ((c.jd - c.jd.min()) / P) % 1.0
+            ph = ((c.jd - t0) / P) % 1.0
             edges = np.linspace(0, 1, self.PHASE_BINS + 1)
             k = np.digitize(ph, edges) - 1
             xs = 0.5 * (edges[1:] + edges[:-1])
             ys = np.array([np.median(y[k == j]) if np.any(k == j) else np.nan for j in range(self.PHASE_BINS)])
             return np.r_[xs, xs + 1], np.r_[ys, ys]
-        t = (c.jd - c.jd.min()) * 24.0
+        t = (c.jd - t0) * 24.0
         yy = y
         w = self.TIME_BIN_MIN / 60.0
         k = np.floor(t / w).astype(int)
@@ -345,7 +389,7 @@ class NeighborsWindow:
         res = self.result
         rows = [("target", self.curves["target"], None)]
         rows += [(g, c, r) for (g, c), r in zip(self.curves["rows"], res["rows"])]
-        order = {"target": 0, "close": 1, "look": 2, "comps": 3}
+        order = {"target": 0, "close": 1, "look": 2}
         rows.sort(key=lambda x: (order.get(x[0], 9), (x[2] or {}).get("sep") or (x[2] or {}).get("sep_px") or 0))
         out, prev = [], None
         for g, c, r in rows:
@@ -416,9 +460,6 @@ class NeighborsWindow:
                     bits.append(f"{src['sep_px']:.0f} px")
                 if src.get("dmag") is not None:
                     bits.append(f"ΔV {src['dmag']:+.2f}")
-                role = (r or {}).get("role")
-                if role in ROLE_WORDS:
-                    bits.append(ROLE_WORDS[role])
             shown = ((r or {}).get("display") or name) if g != "target" else name
             fig.text(0.005, yc + 0.18 * h, shown[:34], fontsize=8.5, fontweight="bold", va="center")
             fig.text(0.005, yc - 0.22 * h, " · ".join(bits), fontsize=7.5, color="#4a5568", va="center")
@@ -463,7 +504,7 @@ class NeighborsWindow:
         ax.set_yticks([])
         pts = np.asarray([v for v in pos.values() if v and all(map(math.isfinite, v))], float)
         ax.plot(pts[:, 0], pts[:, 1], ".", color="#9fb3cf", ms=2)
-        style = {"close": ("#e8710a", "o"), "look": ("#2fa84f", "o"), "comps": ("#7a8aa3", "s")}
+        style = {"close": ("#e8710a", "o"), "look": ("#2fa84f", "o")}
         for _k, g, c, r in rows:
             v = pos.get(c.name)
             if not v or not all(map(math.isfinite, v)):
@@ -480,7 +521,7 @@ class NeighborsWindow:
         ax.set_xlim(mid[0] - half, mid[0] + half)
         ax.set_ylim(mid[1] + half, mid[1] - half)
         ax.set_title("Field around the star", fontsize=8, color="#14294a")
-        fig.text(0.02, 0.02, "blue: the star · green: look-alikes\norange: close · grey: comps, check",
+        fig.text(0.02, 0.02, "blue: the star · green: look-alikes\norange: close",
                  fontsize=6.5, color="#4a5568")
         self.thumb_canvas.draw_idle()
 
@@ -495,14 +536,11 @@ class NeighborsWindow:
     def save(self):
         """Keep the check with the star in the night's suspects file (only Suspects are kept there)."""
         app = self.app
-        if not self.result or not self.result.get("period"):
-            return   # nothing was worked out (no points, or too few for a period): nothing to keep
+        if self._save_block():   # greyed with the reason on hover (P4-9, P4-18): a backstop only
+            self._gate_save()
+            return
         s = self.summary()
         r = self.scan
-        if self.scan_index not in set(r.get("candidates") or []):
-            self.note.set("Not saved: this star is not a Suspect. Add as suspect on the Field scan page first, "
-                          "then save again.")
-            return
         r.setdefault("neighbor_checks", {})[self.scan_index] = s
         path = app._save_suspects(r)
         where = os.path.basename(path) if path else ("this night's results only (no suspects file was written: see "

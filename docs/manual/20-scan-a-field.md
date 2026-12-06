@@ -14,7 +14,7 @@ This chapter covers:
 - the kinds of suspect and the "check first" warnings,
 - the night's suspects file and **Suspect again**.
 
-[21. Check a suspect](21-follow-a-candidate.md) covers what to do with a suspect next.
+[21. Check a suspect](21-check-a-suspect.md) covers what to do with a suspect next.
 
 > **Tip:** A suspect is a lead, not a discovery. Most are explained by something ordinary: a bright neighbor, a
 > bad pixel, saturation, a meridian flip. The scan tells you which to check first.
@@ -90,12 +90,13 @@ The **Scan settings** box on the right holds:
 | **Leave out crowded stars (neighbor in the aperture or sky ring)** | on | Skip stars where a neighbor's light reaching the aperture is 1 % or more of the star's own. |
 
 "Normal" means the typical scatter of stars of the same brightness in this field. A star at **× normal** 3 scatters
-three times as much as its neighbors in magnitude. Saturated stars and stars at the edge of the frame are measured
-but never listed as suspects.
+three times as much as its neighbors in magnitude. Saturated stars are measured but never listed as suspects. Stars
+at the edge of the reference frame (where the sky ring would be cut) are not measured at all; a star that drifts to
+the edge on later frames is measured and can be a suspect, with a caution (see "Stars at the frame edge" below).
 
-### The two Suspect tests
+### The three Suspect tests
 
-A star is a suspect when it passes **either** test:
+A star is a suspect when it passes **any one** of three tests:
 
 1. **× normal**: its scatter is at least 3 times the typical scatter of stars as bright. This is the scan's first test,
    and needs no error model.
@@ -104,10 +105,23 @@ A star is a suspect when it passes **either** test:
    the star's χ²ν: how much it scatters
    against its own error bars (1 = exactly as much as the error bars say). The star is then compared with stars as
    bright that night. At 2.5 or more, it is a suspect.
+3. **A run of points** (from 2.4.0): three or more points in a row all lie more than 3 σ from the star's middle value
+   on the same side (fainter: a dip, an eclipse; brighter: a flare), and together they are at least 0.01 mag off. σ
+   here is the larger of the star's own scatter and its error bars. The **Suspect by** column then reads, for example,
+   *run (dip, 5 points)*.
+
+The first test is robust against outliers: anything on under about a quarter of the frames hardly moves it, so an
+eclipse caught on a few frames does not raise **× normal**. The second test caps each point at 5 σ, so a few deep
+points add only a little to χ²ν. The third test is there for exactly that case: an ingress or egress at the start or
+end of the night, or a short eclipse in the middle of it. If you are after eclipsing stars, do not switch the second
+test off, and check the suspects listed by a run on the image and in their light curves. A star whose scatter is
+under 0.005 mag is judged by the third test only (the first two need at least that much scatter to mean anything);
+the near-miss list (~1, ~2 …) leaves such stars out too.
 
 The second test catches low-amplitude variables the first one misses. Its motivating case is S033 (APASS
-J024812.2+505255), a δ Scuti star found by eye on 13–14 Nov 2026 at only 2.06 × normal. Against its own error bars it
-scatters about 2.7 times as much as stars as bright, so the second test makes it a suspect. Because each star is judged
+J024812.2+505255), a δ Scuti star found by eye on 13–14 Nov 2026 at only 2.06 × normal (in 2.3.x, where the scan had
+the first test only). With 2.4.0 (the error floor below in) it reads 4.3 χ²ν × normal on that night, so the second
+test makes it a suspect. Because each star is judged
 against stars as bright on the same night, a night whose error bars read a little low (a camera gain that is somewhat
 off, haze) lifts every star alike and does not flood the list. One wild point (a cosmic ray, a satellite) counts at
 most as a 5 σ point, so it cannot make a star a suspect by itself. From 2.4.0 the 5 σ is measured against the noise
@@ -146,10 +160,10 @@ star needs at least 1 + 5 × √(2 / (n − 1)) on n points, which is 3.36 on 10
 often has 10 to 30); from 24 points up the level stays 2.5. The header under the page title says *(more on short
 runs)*.
 
-The error bars have no flat-field floor in them, so on the brightest stars they read low. Before 2.4.0 that let a
-bright star of low amplitude read under the level (each point was capped at 5 σ of the too-small error bar); the
-widening above fixes it. On the 13–14 Nov GSC 03308-00462 night it lists a few more bright stars than before (15
-instead of 9 in the tuning run), which you review like any other suspect.
+Before 2.4.0 the error bars had no floor, so on the brightest stars they read low, and a bright star of low amplitude
+could read under the level (each point was capped at 5 σ of the too-small error bar). The widening above and the
+error floor together fix it. On the 13–14 Nov GSC 03308-00462 night the scan lists a few more bright stars than
+before, which you review like any other suspect.
 
 **Saturated** means the star's raw core reached **raw sat ADU** on 2 or more frames (or it was near saturation on the
 reference frame). A star clipped on one frame only (a cosmic ray or a hot pixel can do that) is still a suspect,
@@ -157,8 +171,8 @@ with a caution. The log counts both.
 
 **Crowded** is worked out from how much of each neighbor's light falls inside the star's aperture, using every
 detected star and the catalog stars on the frame. At 1 % or more of the star's own light, the star is left out (when
-the box is ticked). At 0.2 % or more, a star that is kept (box unticked, or a watch star) gets a **blended neighbor:
-check** caution.
+the box is ticked). At 0.2 % or more, every star that is kept gets a **blended neighbor: check** caution: with the
+box ticked that is a star between 0.2 % and 1 %; with it unticked, or for a watch star, any star at 0.2 % or more.
 
 The **Period search (days)** range is Discovery's own; it does not change the Variables Output page's range. After a
 scan, change a box and press **Enter** (or click into another box): the suspects' periods are searched again over
@@ -295,12 +309,12 @@ Select a star and press **Check neighbors…** to see its light curve beside its
 the aperture plus sky ring) and its look-alikes (stars within ±0.5 mag, nearest first), all from this night's scan,
 with each one's power and amplitude at the suspect's period (the scan's own period when it found one). **Save to
 suspects file** keeps the result in the night's suspects file (a suspect only). A suspect whose neighbors share its
-signal is most likely instrumental. See [21. Check a suspect](21-follow-a-candidate.md#check-the-neighbors).
+signal is most likely instrumental. See [21. Check a suspect](21-check-a-suspect.md#check-the-neighbors).
 
 Press **Outside data…** to ask ZTF, TESS and ATLAS what they hold at the star's sky position. The answer says what
 each survey found and whether it agrees with the star's period (the same period within 1 %). The star needs a
 sky position (a solved field). Both buttons are grey until a star is selected. See
-[21. Check a suspect](21-follow-a-candidate.md#outside-data-ztf-tess-atlas).
+[21. Check a suspect](21-check-a-suspect.md#outside-data-ztf-tess-atlas).
 
 ### The suspect kinds
 
@@ -366,14 +380,14 @@ The **Results** row holds the buttons below. Before the first scan the page show
 - **Save CSV…**: one row per measured star (position, magnitude, scatter, expected scatter, excess, excess χ²ν,
   suspect rank and kind, period, VSX name).
 - **Export suspects CSV…**: one row per suspect, with both test values, why it is a suspect, its Gaia ID, how many
-  nights it was a suspect, color and VSX period, `field_scan_suspects.csv`.
+  nights it was a suspect, color and VSX period, `<field>_<filter>_<date>_SHOBS-P_scan_suspects.csv`.
 - **Export all light curves CSV…**: every star's light curve, one row per star per frame,
-  `field_scan_lightcurves.csv`.
+  `<field>_<filter>_<date>_SHOBS-P_scan_lightcurves.csv`.
 - **Back** returns to the Photometry page. (From 2.4.0 it is the only **Back** on this page; a second one under the
   Results row is gone.)
 
-See [21. Check a suspect](21-follow-a-candidate.md) for what to do with them.
+See [21. Check a suspect](21-check-a-suspect.md) for what to do with them.
 
 ---
 
-Previous: [19. Reports](19-transit-reports.md) · Next: [21. Check a suspect](21-follow-a-candidate.md)
+Previous: [19. Reports](19-transit-reports.md) · Next: [21. Check a suspect](21-check-a-suspect.md)

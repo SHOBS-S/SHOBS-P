@@ -277,9 +277,17 @@ mode, T = Transits, V = Variables)
      warnings; the fold and periodogram say it too. A longer night that is still short of two cycles of its best
      peak keeps "No reliable period yet", without the day-alias and search-edge marks.
 - T  The transit settings file also says the scintillation setting and the telescope aperture the night used.
-- D  Suspects: a star the field scan points out is a Suspect, by either of two tests: it scatters at least 3x
+- D  Suspects: a star the field scan points out is a Suspect, by any of three tests: it scatters at least 3x
      more than stars of the same brightness, or its scatter against its own error bars (chi2nu) is at least 2.5x
-     that of stars as bright (this catches a bright, low-amplitude variable). Add as suspect adds one by hand.
+     that of stars as bright (this catches a bright, low-amplitude variable), or it shows a run of 3 or more
+     points beyond 3 sigma on one side (an eclipse or flare caught on a few frames, which the first two tests
+     cannot see). Add as suspect adds one by hand. RESULTS CHANGE for Discovery: a few more suspects (runs),
+     every suspect gets its period (was the first 40), stars under 0.005 mag scatter are no near misses.
+- D  Outside data finds eclipsing binaries: ZTF light curves are cleaned of bright outliers only (the eclipses
+     stay in), and a survey that finds half or twice our period is named as support. A drifting star (no period)
+     is compared with no verdict. The busy bar says which survey is being asked; ZTF, TESS QLP and ATLAS are on
+     the Credits page.
+- D  Field scan page: buttons that cannot work are greyed and hovering says why (no "do X first" messages).
 - D  Suspect again: each night's suspects are kept in a file beside the night's results; a star that was a suspect
      on other nights of the same field says "Suspect again (N nights)".
 - D  Field scan page: the buttons sit in labelled groups (Marks, Suspects, Checks, Results). Checks holds two

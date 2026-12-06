@@ -13012,7 +13012,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # 2.4.0 step 7a (#91): the second Suspect test, the star's chi2nu against its own errors x normal
         self.scan_excess_chi2 = DoubleVar(value=core.SUSPECT_EXCESS_CHI2)
         self.scan_skip_crowded = BooleanVar(value=True)
-        self._field(settings, 0, "Faintest magnitude", self.scan_mag_limit, width=8, hint="blank = all")
+        self._field(settings, 0, "Faintest magnitude", self.scan_mag_limit, width=8, hint="blank = automatic")
         self._field(settings, 1, "Detection threshold (σ)", self.scan_sigma, width=8, hint="lower = fainter")
         self._field(settings, 2, "Suspect at (× normal)", self.scan_excess, width=8, hint="scatter")
         self._field(settings, 3, "or at (χ²ν × normal)", self.scan_excess_chi2, width=8, hint="own errors")
@@ -13055,10 +13055,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.disc_period_entries.append(entry)
         ttk.Checkbutton(settings, text="Leave out crowded stars (neighbor in the aperture or sky ring)",
                         variable=self.scan_skip_crowded).grid(row=6, column=0, columnspan=3, sticky=W, pady=(4, 0))
-        ttk.Label(settings, text="Saturated and edge stars are measured but never listed as suspects. "
+        ttk.Label(settings, text="Saturated stars are measured but never listed as suspects; stars at the edge of "
+                                 "the frame are not measured. "
                                  "\"× normal\" compares a star's scatter with stars as bright; \"χ²ν × normal\" "
                                  "compares its scatter against its own error bars with stars as bright. A star is a "
-                                 "suspect at either level. The period range applies to the suspects' periodograms "
+                                 "suspect at either level, or by a run of 3+ points beyond 3σ on one side (an "
+                                 "eclipse or flare). The period range applies to the suspects' periodograms "
                                  "(Enter refits a finished scan).",
                   style="Hint.TLabel", wraplength=440, justify=LEFT).grid(
             row=7, column=0, columnspan=3, sticky=W, pady=(4, 0))
@@ -13069,7 +13071,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         row = ttk.Frame(picks, style="Card.TFrame")
         row.pack(fill=X)
         ttk.Button(row, text="Remove selected", command=self._remove_disc_selected).pack(side=LEFT)
-        ttk.Button(row, text="Known variables in the field…", command=self._show_known_in_field).pack(side=RIGHT)
+        known_btn = ttk.Button(row, text="Known variables in the field…", command=self._show_known_in_field)
+        known_btn.pack(side=RIGHT)
+        # 2.4.0 Fable review P4-9: greyed with the reason on hover, not a "not yet" box
+        self.gate(known_btn, lambda: "" if self.variable_marks else
+                  "No known variables marked yet: the field check runs when the field is solved (VSX and SIMBAD "
+                  "must be reachable).", busy=False)
 
     def _update_discovery_panel(self):
         if not hasattr(self, "disc_box"):
@@ -13099,9 +13106,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def _show_known_in_field(self):
         if not self.variable_marks:
-            messagebox.showinfo(APP_TITLE, "No known variables marked yet: the field check runs when the field is "
-                                           "solved (VSX and SIMBAD must be reachable).")
-            return
+            return   # P4-9: greyed with the reason on hover (a backstop only)
         lines = [self._variable_hover(v).replace("\n", "  ") + f"   at ({x:.0f}, {y:.0f})" for x, y, v in self.variable_marks]
         messagebox.showinfo(APP_TITLE, f"{len(lines)} known or suspected variable(s) in the frame:\n\n"
                             + "\n".join(lines[:40]) + ("\n…" if len(lines) > 40 else ""))
@@ -21853,11 +21858,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     keep.append((x, y))
             found = keep
         labels, xy = [], []
-        marks = [] if discovery else [(role_label(r), xy) for r, xy in self._marked_roles()]
-        for label, pos in marks:
-            if pos is not None:
-                labels.append(label)
-                xy.append(pos)
+        # 2.4.0 Fable review P4-7: a field scan runs in Discovery mode only (the one Scan field button), where no
+        # Target/Comp/Check star is marked: the old non-Discovery path (marked stars as scan stars) is gone
         watched = []
         for name, pos in self.watch_xy.items():
             if all(math.hypot(pos[0] - px, pos[1] - py) > radius for px, py in xy):
@@ -21921,13 +21923,6 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if color and self._rgb_channel:
             color = False   # 2.2.18 (item 1): one channel of the color images per run
             self.log("Field scan: color not measured on color images (one channel per run).")
-        comp_name = self.comp_name.get().strip()
-        comp_mag = None
-        try:
-            comp_mag = mag_float(self.comp_mag.get()) if self.comp_mag.get().strip() else None
-        except ValueError:
-            comp_mag = None
-        comp_colors = self._colors_for("comp", comp_name)   # 2.2.14 (item 1)
         solution = dict(self.chart_solution) if (self.chart_solution and self.chart_placed) else None
         field_known = (list(self.field_variables), list(self.field_check_sources)) if self.field_check_sources else None
         # Catalog colors for scan stars that sit on a labeled chart star (for the color fit).
@@ -21944,10 +21939,6 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         value = core.catalog_color(star, key)[0]
                         if value is not None:
                             cat_color[key][k] = value
-        saved_cal = core.load_color_calibration() if color else None
-        # #121: the saved term only where it was made (not mono, same camera/pattern/binning)
-        saved_cal = core.saved_color_for(saved_cal, (self.preview_header or {}).get("INSTRUME", ""),
-                                         self.pattern.get(), self.binning.get())[0]
         # Catalog magnitudes for the scan stars that sit on a labeled (non-variable) chart star: the ensemble zero
         # point that puts the whole scan on the catalog's scale (2.2).
         cat_mag = np.full(n_xy, np.nan)
@@ -22189,10 +22180,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     ex2 = np.full(len(labels), np.nan)
                 offset = 0.0
                 zp = None
-                c1 = role_label("comp")
-                if c1 in labels and comp_mag is not None and math.isfinite(stats["median"][labels.index(c1)]):
-                    offset = comp_mag - stats["median"][labels.index(c1)]
-                else:
+                if True:   # P4-7: the comp-star zero point of the old non-Discovery scan is gone
                     use = np.asarray(stats["usable"], dtype=bool).copy()
                     for k in saturated:
                         use[k] = False
@@ -22214,6 +22202,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     "ref_path": ref_path,   # 2.2.19 (#14): the frame the positions belong to
                     "stack_frames": frame_recs,   # 2.3.0 (#54)
                     "limits": list(limits),   # 2.4.0 fit-in F3 (area K): what limited this scan
+                    "aperture": (float(radius), float(sky_in), float(sky_out)),   # P4-18 (b): what the scan used
                 }
                 too_faint = set()
                 limit = mag_limit
@@ -22241,12 +22230,21 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 result["edge_points"] = ({i: int(edge_pts[i]) for i in range(len(labels)) if int(edge_pts[i]) > 0}
                                          if edge_pts is not None else {})
                 why = {}
+                runs = stats.get("run")
+                if runs is None:
+                    runs = np.zeros(len(labels), dtype=int)
+                run_depth = stats.get("run_depth")
+                result["run"] = {i: (int(runs[i]), float(run_depth[i])) for i in range(len(labels))
+                                 if int(runs[i]) >= core.RUN_MIN_POINTS} if run_depth is not None else {}
+                # P4-13 (a): under 0.005 mag of scatter the first two tests stay off (near misses too); the run
+                # test (P4-1) still looks at such a star, so a deep eclipse of a quiet bright star is not lost
+                quiet = {i for i in range(len(labels)) if not stats["scatter"][i] >= 0.005}
                 for i in range(len(labels)):
-                    if (stats["usable"][i] and stats["scatter"][i] >= 0.005 and i not in saturated
-                            and i not in too_faint):
+                    if stats["usable"][i] and i not in saturated and i not in too_faint:
                         # Fable M1: short runs. F4 edge rule: the level follows the points the test judged
                         level = core.chi2_level(chi2_limit, n_judged[i])
-                        reason = core.suspect_reason(float(stats["excess"][i]), float(ex2[i]), excess_limit, level)
+                        reason = core.suspect_reason(float(stats["excess"][i]), float(ex2[i]), excess_limit, level,
+                                                     run=int(runs[i]), scatter_ok=i not in quiet)
                         if reason:
                             why[i] = reason
                 cand = list(why)
@@ -22254,8 +22252,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 result["chi2_limit"] = chi2_limit
 
                 def score(i):
-                    return core.suspect_score(float(stats["excess"][i]), float(ex2[i]), excess_limit,
-                                              core.chi2_level(chi2_limit, n_judged[i]))
+                    s = (core.suspect_score(float(stats["excess"][i]), float(ex2[i]), excess_limit,
+                                            core.chi2_level(chi2_limit, n_judged[i])) if i not in quiet
+                         else float("-inf"))
+                    return core.suspect_score_run(s, int(runs[i]))
                 result["saturated"] = sorted(saturated)
                 if saturated:
                     how = ("a flat-topped (clipped) core" if precal else
@@ -22279,7 +22279,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 result["n_flips"] = int(n_fl)
                 near = [i for i in range(len(labels))
                         if i not in cand and i not in saturated and i not in too_faint and stats["usable"][i]
-                        and math.isfinite(stats["excess"][i])]
+                        and i not in quiet and math.isfinite(stats["excess"][i])]   # P4-13 (a): the same 0.005 rule
                 near.sort(key=lambda i: -score(i))
                 result["near"] = near[:10]
                 # 2.2.2 cautions. Near saturation: the peak pixel reached 80% of the saturation level in some frame
@@ -22312,7 +22312,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     self.call_ui(self.log, f"  Cautions on suspects: {n_ns} near saturation, {n_fb} with a change or "
                                            "a jump in noise starting at a flip, rotator move, re-center or gap.")
                 periods = {}
-                for i in list(cand[:40]) + [k for k in watched if k not in cand[:40]]:
+                # 2.4.0 Fable review P4-13 (b): every suspect gets its period (was the first 40 only)
+                for i in list(cand) + [k for k in watched if k not in cand]:
                     good = np.isfinite(result["light_curves"][:, i])
                     try:
                         ls = core.lomb_scargle(jd[good], result["light_curves"][good, i], min_p, max_p)
@@ -22329,9 +22330,6 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     # Leave clouded frames (field zero point more than ~20% faint) out of the color fit.
                     zp = np.asarray(stats["zero_point"], dtype=float)
                     frame_ok = (zp - np.median(zp)) < 0.24
-                    ci = labels.index(role_label("comp")) if role_label("comp") in labels else None
-                    # 2.2.14 (item 1): the comp's colors, each from one catalog.
-                    comp_cat = {k: core.catalog_color(comp_colors, k)[0] for k in ("bv", "vr")}
                     for key, _b1, _b2, c1, c2 in core.COLOR_INDICES:
                         try:
                             inst, fit, calibrated = core.field_star_colors(stacks[c1], stacks[c2], cat_color[key], frame_ok)
@@ -22342,15 +22340,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                                    "the scan goes on without that color.")
                             result[key] = None
                             continue
-                        old = (saved_cal or {}).get(key)
                         result["color_fits"][key] = fit
                         if calibrated is not None:
                             values, method = calibrated, "field"
-                        elif ci is not None and comp_cat[key] is not None and core.color_fit_usable(old):
-                            values, method = comp_cat[key] + old["k"] * (inst - inst[ci]), "saved"
-                        elif ci is not None and comp_cat[key] is not None:
-                            values, method = comp_cat[key] + (inst - inst[ci]), "comps"
-                        else:
+                        else:   # P4-7: no comp in a Discovery scan, so no comp-based colors
                             values, method = inst, "relative"
                         result[key] = values
                         result["color_method"][key] = method
@@ -22358,8 +22351,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                             "B-V" if key == "bv" else "V-R", fit) + f"  -> {method}")
                 result["radec"] = None
                 result["vsx"] = None
+                # P4-19: what the Known variables window needs to say why a star was not measured, kept so a late
+                # field check (_scan_known_refresh) can fill the list too
+                result["known_why"] = (list(left_out), (h, w), float(edge), bool(cap_reached), int(cap))
                 if solution:
                     result["radec"] = [core.pixel_to_sky(x, y, solution) for x, y in result["xy"]]
+                    # 2.4.0 Fable review P4-20 (rule 11): only the network call is "not reached"; a fault in the merge
+                    # or matching below raises into the scan's own error path instead of reading as a server down
+                    known = sources = None
                     try:
                         half_diag_deg = math.hypot(w, h) / 2.0 * solution["scale"] / 3600.0 * 1.1
                         if field_known is not None and "VSX" in field_known[1]:   # 2.2.21 (#48): else ask again
@@ -22368,12 +22367,19 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                             known, sources = core.field_variables(solution["ra_deg"], solution["dec_deg"], half_diag_deg)
                         if not sources:
                             raise ConnectionError("VSX and SIMBAD could not be reached")
+                    except (ConnectionError, OSError, TimeoutError) as exc:
+                        known = None
+                        # 2.4.0 fit-in F4 (m368): the words of the 'VSX not reached' line, with what to do
+                        self.call_ui(self.log, f"  Variable-star check: not made ({exc}); the stars found are not "
+                                               "checked against VSX or SIMBAD. Scan again later before reporting "
+                                               "a new variable.")
+                    if known is not None:
                         result["vsx_sources"] = list(sources)
                         if "VSX" not in sources:   # 2.2.21 (#48): say so, never "not in SIMBAD" as if VSX was asked
                             self.call_ui(self.log, "  Variable-star check: VSX not reached"
                                          + (f" ({sources.vsx_error})" if getattr(sources, "vsx_error", "") else "")
                                          + "; only SIMBAD was checked. Scan again later before reporting a "
-                                           "candidate.")   # 2.4.0 fit-in F4 (sheet sweep, m367)
+                                           "new variable.")   # 2.4.0 fit-in F4 (sheet sweep, m367); P4-6 wording
                         tol = max(8.0, 3.0 * solution["scale"])
                         # 2.4.0 cleanup (F4 card 3, G): one entry per star: VSX and SIMBAD (or two VSX names) for the
                         # same position are merged, so the star is listed (and counted) once
@@ -22397,11 +22403,6 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                         best = (d, k)
                             matches.append(best[1] if best else None)
                         result["vsx"] = matches
-                    except Exception as exc:
-                        # 2.4.0 fit-in F4 (m368): the words of the 'VSX not reached' line, with what to do
-                        self.call_ui(self.log, f"  Variable-star check: not made ({exc}); the stars found are not "
-                                               "checked against VSX or SIMBAD. Scan again later before reporting "
-                                               "a candidate.")
                 self.call_ui(self._scan_done, result, None)
             except Exception as exc:
                 self.call_ui(self._scan_done, None, (str(exc), traceback.format_exc()))
@@ -22443,19 +22444,18 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         src = core.check_sources_text(result.get("vsx_sources") or ["VSX"])   # 2.2.21 (#48)
         by = result.get("suspect_by") or {}
         n_err = sum(1 for v in by.values() if v == "own errors")
+        n_run = sum(1 for v in by.values() if v == "run")   # P4-1
         limits = scan_limits_text(result)   # 2.4.0 fit-in F3 (area K): said with the result, not before the scan
         self.log(f"Field scan done: {len(result['labels'])} stars, {result['frames']} frames, {n} suspect(s)"
                  + (f" ({n_err} by their own error bars only)" if n_err else "")
+                 + (f" ({n_run} by a run of points only: a dip or a brightening)" if n_run else "")
                  + (f", {known} already known ({src})" if result.get("vsx") is not None
                     else ", no sky positions (run Solve for the VSX/SIMBAD check)")
                  + (f". Limits: {limits}." if limits else ""))
         self.status.set(f"Field scan: {n} suspect(s)." + (f" Limits: {limits}." if limits else "")
                         + (f" Suspects file not written ({saved_err})." if saved_err else ""))   # Fable N1
-        if self.mode_key == "discovery":
-            self._show_scan_on_output(result)
-            self.show_step(STEP_OUTPUT)
-        else:
-            ScanWindow(self, result)
+        self._show_scan_on_output(result)   # P4-7: Discovery only (the pop-up ScanWindow is gone)
+        self.show_step(STEP_OUTPUT)
 
     def _scan_no_crowding(self, limits: list, exc) -> None:
         """2.4.0 fit-in F3 (m353 / m352): the crowding test could not run: one Log line (the Log's own, keep_status)
@@ -22572,6 +22572,27 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if not r or not self.variable_marks or not r.get("xy") or r.get("ref_path") != self.preview_path:
             return   # no scan, or a scan of other frames
         reach = self._variable_reach()
+        if r.get("known") is None:
+            # 2.4.0 Fable review P4-19: the scan's own check failed and the field check came later: the Known
+            # variables window lists what the image's marks hold (one entry per star), with why each unmatched one
+            # was not measured, instead of "could not be reached"
+            known, seen = [], set()
+            why_in = r.get("known_why")
+            for vx, vy, v in self.variable_marks:
+                if id(v) in seen:
+                    continue
+                seen.add(id(v))
+                if why_in:
+                    lo, shape, edge, cap_reached, cap = why_in
+                    try:
+                        v["why_not"] = core.known_not_measured_why((vx, vy), lo, shape, edge, max(reach, 3.0),
+                                                                   cap_reached, cap)
+                    except Exception:
+                        pass
+                known.append(v)
+            r["known"] = known
+            if not r.get("vsx_sources"):
+                r["vsx_sources"] = list(self.field_check_sources or ["VSX"])
         vsx = list(r["vsx"]) if r.get("vsx") is not None else [None] * len(r["xy"])
         added = 0
         for i, (x, y) in enumerate(r["xy"]):
@@ -34775,16 +34796,6 @@ class ExportWindow:
         return path
 
 
-class ScanWindow:
-    """Field-scan results in their own window (used outside Discovery mode)."""
-
-    def __init__(self, app, result):
-        win = Toplevel(app)
-        win.title(f"{APP_TITLE} — field scan")
-        win.after_idle(lambda: fit_to_content(win))
-        self.view = ScanView(win, app, result, on_close=win.destroy)
-
-
 class KnownVariablesWindow:
     """Every known or suspected variable (VSX + SIMBAD) in the scanned frame, and what the scan saw for each."""
 
@@ -34940,8 +34951,6 @@ class ScanView:
         if zp:
             cal = (f"on the {result.get('zp_catalog', 'catalog')} scale (zero point from {zp['n']} field stars, "
                    f"± {zp['err']:.3f}; untransformed)")
-        elif result["calibrated"]:
-            cal = "calibrated to the comp star"
         else:
             cal = "instrumental (solve the field first to put them on a catalog scale)"
         # 2.2.9: on the Output page the title names the step ("Output – Field scan"); the pop-up keeps "Field scan".
@@ -35020,7 +35029,7 @@ class ScanView:
         self.mark_button = marks.add(ttk.Button(
             g, text="Clear suspect marks" if app.scan_marks else "Mark suspects on image", command=self.toggle_marks))
         # 2.2.19 (#12): the stars picked on the scatter plot (click, Ctrl+click, drag), or the selected star.
-        marks.add(ttk.Button(g, text="Mark on image", command=self.mark_picked), pad=12)
+        self.mark_picked_button = marks.add(ttk.Button(g, text="Mark on image", command=self.mark_picked), pad=12)
         # 2.2.5: leave the candidates already in VSX/SIMBAD out of the plot and the table (their numbers are kept, so
         # they still match the marks on the image).
         self.hide_known = BooleanVar(value=False)
@@ -35030,8 +35039,6 @@ class ScanView:
         self.hide_box = hide_box
         self.picked = []   # 2.2.19 (#12): stars picked on the scatter plot
         self._drag = None
-        if result.get("vsx") is None:
-            hide_box.state(["disabled"])
         self.hidden_text = StringVar(value="")
         marks.add(ttk.Label(g, textvariable=self.hidden_text, style="Hint.TLabel"))
         ttk.Separator(nav, orient="horizontal").pack(fill=X)
@@ -35040,11 +35047,12 @@ class ScanView:
         shared = group_row("suspects", "Suspects")
         suspects = self.groups["suspects"] = GroupView(shared)
         g = shared.frame
-        suspects.add(ttk.Button(g, text="Watch selected star", command=self.watch_selected))
+        self.watch_button = suspects.add(ttk.Button(g, text="Watch selected star", command=self.watch_selected))
         # 2.4.0 step 7a (#92): a star you judge suspect by eye joins tonight's Suspects (kept in the suspects file)
         self.add_suspect_button = suspects.add(ttk.Button(g, text="Add as suspect", command=self.add_suspect))
         # Fable re-review: a star added by hand by mistake can be taken off again (the scan's own suspects cannot)
-        suspects.add(ttk.Button(g, text="Remove added suspect", command=self.remove_added_suspect))
+        self.remove_suspect_button = suspects.add(ttk.Button(g, text="Remove added suspect",
+                                                             command=self.remove_added_suspect))
         suspects.add(ttk.Button(g, text="Known variables measured…", command=lambda: KnownVariablesWindow(self)))
 
         # ---- Checks: two plain tools on the selected star (2.4.0 step 7d). They report; you decide.
@@ -35055,24 +35063,33 @@ class ScanView:
         self.neighbors_button = checks.add(ttk.Button(g, text="Check neighbors…", command=self.check_neighbors))
         # ZTF, TESS and ATLAS at the selected star's sky position, against its scan period
         self.outside_button = checks.add(ttk.Button(g, text="Outside data…", command=self.outside_data))
-        self._update_check_buttons()
         try:
             app._add_tooltip(lab, "Checks: two tools for the selected star. Nothing here changes a number.")
-            app._add_tooltip(self.neighbors_button, "The selected star beside its close companions, look-alikes and "
-                                                    "the comps on this night: does a neighbor carry its period too?")
-            app._add_tooltip(self.outside_button, lambda: (
-                "Not available: this scan has no sky positions (the field was not solved)." if not result.get("radec")
-                else "What ZTF, TESS and ATLAS hold at the selected star's position, and whether they agree with its "
-                     "period." + ("" if self.selected is not None else " Select a star first.")))
         except Exception:
             pass
+        # 2.4.0 Fable review P4-9 (#79 item 6, house rule 8): every button here that cannot work is greyed, and
+        # hovering says why (no "do X first" on the status line)
+        try:
+            gate = app.gate
+            gate(self.mark_picked_button, self._why_mark_picked, busy=False)
+            gate(self.hide_box, self._why_hide, busy=False)
+            gate(self.watch_button, self._why_watch, busy=False)
+            gate(self.add_suspect_button, self._why_add, busy=False)
+            gate(self.remove_suspect_button, self._why_remove, busy=False)
+            gate(self.neighbors_button, self._why_selected, busy=False,
+                 tip="The selected star beside its close companions and look-alikes on this night: does a neighbor "
+                     "carry its period too?")
+            gate(self.outside_button, self._why_outside, busy=False,
+                 tip="What ZTF, TESS and ATLAS hold at the selected star's position, and whether they agree with its "
+                     "period.")
+        except Exception:
+            traceback.print_exc()
 
         # 2.2.19 (#19): known variables whose VSX period lies outside the period search, with a one-click fix.
         self.range_frame = ttk.Frame(top, style="Card.TFrame")
         self.range_text = StringVar(value="")
         # 2.4.0 fit-in F4 (8c): a plain line (the search follows the known period by itself): no ⚠ style, no button
         ttk.Label(self.range_frame, textvariable=self.range_text, style="Hint.TLabel").pack(side=LEFT)
-        self._range_fix = None
         self._range_packed = False
         self._range_before = nav
 
@@ -35139,6 +35156,7 @@ class ScanView:
             + f": stars that scatter at least {r.get('excess_limit', 3.0):g}x more than stars of the same brightness"
             + (f", or whose scatter against their own error bars (χ²ν) is at least {level:g}x that of stars as bright"
                " (more on short runs)" if level else "")
+            + ", or that show a run of 3 or more points beyond 3σ on one side (a dip or a brightening)"   # P4-1
             + (f"; the {len(r.get('near') or [])} nearest misses are listed as ~1, ~2 …"
                if not self._scan_suspects() and r.get("near") else "") + ". " + self._header_tail)
 
@@ -35238,7 +35256,7 @@ class ScanView:
             again = core.suspect_again_text(len((result.get("suspect_nights") or {}).get(i) or []))
             item = self.tree.insert("", END, values=(
                 rank, where, f"{result['mag'][i]:.2f}", f"{result['scatter'][i]:.3f}", f"{result['excess'][i]:.1f}",
-                f"{ex2_i:.1f}" if math.isfinite(ex2_i) else "", (result.get("suspect_by") or {}).get(i, ""), again,
+                f"{ex2_i:.1f}" if math.isfinite(ex2_i) else "", core.suspect_by_text(result, i), again,
                 period_cell(per) if per else "",
                 f"{bv:.2f}" if math.isfinite(bv) else "", "; ".join(self.cautions(i)), vsx_text,
             ))
@@ -35298,7 +35316,6 @@ class ScanView:
                                 self.tree.set(item, "period", period_cell(r["periods"][i]))
                             except Exception:
                                 pass
-        self._range_fix = None
         parts = []
         if widened:
             parts.append("Searched over a wider range to cover the VSX period: "
@@ -35316,10 +35333,6 @@ class ScanView:
         elif self._range_packed:
             frame.pack_forget()
             self._range_packed = False
-
-    def _apply_range_fix(self):
-        """Kept for old callers: since 2.4.0 fit-in F4 the search follows the known period by itself."""
-        return
 
     def cautions(self, i) -> list[str]:
         """2.2.2: reasons to doubt a candidate before celebrating."""
@@ -35613,8 +35626,7 @@ class ScanView:
         chosen = [i for i in (self.picked or ([self.selected] if self.selected is not None else []))
                   if i not in self._hidden()]
         if not chosen:
-            self.app.status.set("Pick stars on the scatter plot first (click, Ctrl+click, or drag a box).")
-            return
+            return   # P4-9: greyed with the reason on hover (a backstop only)
         self.app.mark_scan_candidates(self.r, only=chosen, picked=chosen, source="selection")
         self.mark_button.configure(text="Clear suspect marks")
         self.app.status.set(f"{len(chosen)} star(s) marked on the image. Click one there, or use Watch selected star.")
@@ -35632,15 +35644,63 @@ class ScanView:
                                           source="selection" if chosen else "all")
             self.mark_button.configure(text="Clear suspect marks")
 
-    def _update_check_buttons(self):
-        """The Checks group acts on the selected star: grey with none selected; Outside data… also on a scan with no
-        sky positions (an unsolved field)."""
-        if getattr(self, "outside_button", None) is None:
-            return
+    # ---- 2.4.0 Fable review P4-9: why each button on this page cannot work now ("" = it can) ----------------
+    def _sel_ok(self) -> bool:
         i = self.selected
-        on = i is not None and 0 <= i < len(self.r["labels"])
-        self.neighbors_button.state(["!disabled"] if on else ["disabled"])
-        self.outside_button.state(["!disabled"] if on and self.r.get("radec") else ["disabled"])
+        return i is not None and 0 <= i < len(self.r["labels"])
+
+    def _why_selected(self) -> str:
+        return "" if self._sel_ok() else "Select a star first (a row in the table or a point on the plot)."
+
+    def _why_outside(self) -> str:
+        if not self.r.get("radec"):
+            return "This scan has no sky positions (the field was not solved), so the surveys cannot be asked."
+        return self._why_selected()
+
+    def _why_watch(self) -> str:
+        why = self._why_selected()
+        if why:
+            return why
+        label = self.r["labels"][self.selected]
+        return f"{label} is already measured every run." if label in MARKED_LABELS else ""
+
+    def _add_choice(self) -> list:
+        r = self.r
+        chosen = list(self.picked) or ([self.selected] if self.selected is not None else [])
+        return [i for i in chosen if 0 <= i < len(r["labels"]) and r["labels"][i] not in MARKED_LABELS
+                and i not in r["candidates"]]
+
+    def _why_add(self) -> str:
+        return "" if self._add_choice() else "Select a star that is not a suspect yet."
+
+    def _remove_choice(self) -> list:
+        r = self.r
+        by = r.get("suspect_by") or {}
+        try:
+            rows = [self.rows[iid] for iid in self.tree.selection() if iid in self.rows]
+        except Exception:
+            rows = []
+        chosen = rows or list(self.picked) or ([self.selected] if self.selected is not None else [])
+        return [i for i in chosen if i in r["candidates"] and by.get(i) == "by hand"]
+
+    def _why_remove(self) -> str:
+        return "" if self._remove_choice() else "Select a suspect you added by hand."
+
+    def _why_mark_picked(self) -> str:
+        chosen = [i for i in (self.picked or ([self.selected] if self.selected is not None else []))
+                  if i not in self._hidden()]
+        return "" if chosen else "Pick stars on the scatter plot first (click, Ctrl+click, or drag a box)."
+
+    def _why_hide(self) -> str:
+        return "" if self.r.get("vsx") is not None else "No VSX/SIMBAD check on this scan (no sky positions, or the "\
+                                                         "check could not be made)."
+
+    def _update_check_buttons(self):
+        """P4-9: the buttons are gated (App.gate); a selection change re-checks them at once."""
+        try:
+            self.app.gates.refresh()
+        except Exception:
+            pass
 
     def _update_mark_button(self, _event=None):
         self._update_check_buttons()
@@ -35669,12 +35729,10 @@ class ScanView:
         i = self.selected
         r = self.r
         if i is None or not (0 <= i < len(r["labels"])):
-            self.app.status.set("Select a star first (a row in the table or a point on the plot).")
-            return
+            return   # P4-9: greyed with the reason on hover (a backstop only)
         label = r["labels"][i]
         if label in MARKED_LABELS:
-            self.app.status.set(f"{label} is already measured every run.")
-            return
+            return   # P4-9: greyed with the reason on hover
         xy = r["xy"][i]
         name = self.app.add_watch_at(tuple(xy))
         vsx = r["vsx"][i] if r.get("vsx") else None
@@ -35701,8 +35759,7 @@ class ScanView:
         i = self.selected
         r = self.r
         if i is None or not (0 <= i < len(r["labels"])):
-            self.app.status.set("Select a star first (a row in the table or a point on the plot).")
-            return
+            return   # P4-9: greyed with the reason on hover (a backstop only)
         self.app.check_neighbors_suspect(r, i)
 
     def outside_data(self):
@@ -35711,8 +35768,7 @@ class ScanView:
         i = self.selected
         r = self.r
         if i is None or not (0 <= i < len(r["labels"])):
-            self.app.status.set("Select a star first (a row in the table or a point on the plot).")
-            return
+            return   # P4-9: greyed with the reason on hover (a backstop only)
         label = str(r["labels"][i])
         radec = r.get("radec")
         try:
@@ -35727,15 +35783,18 @@ class ScanView:
             return
         # the period Check neighbors uses: the scan's own, else the best period of the star's light curve that night
         period, source = scan_star_period(r, i)
-        if not period:
+        if not period and source != "drift":
             messagebox.showinfo(APP_TITLE, f"{label} has too few measured points on this night for a period, so there "
                                            "is nothing to compare the surveys with.", parent=self.win)
             return
-        if source != "scan":
+        if source == "drift":   # 2.4.0 Fable review P4-3: the night's trend is not a period
+            self.app.log(f"Outside data for {label}: the scan lists no period for it and its light curve only drifts "
+                         "this night, so the surveys' periods are listed without a verdict.")
+        elif source != "scan":
             self.app.log(f"Outside data for {label}: the scan lists no period for it; using the best period of its "
                          f"light curve this night, {period:.5f} d (as Check neighbors does).")
         # the surveys' light curves are searched over the scan's own period range
-        if not self.app.outside_check(label, ra, dec, float(period), period_range=r.get("period_range"),
+        if not self.app.outside_check(label, ra, dec, period, period_range=r.get("period_range"),
                                       parent=self.win, period_source=source):
             messagebox.showinfo(APP_TITLE, f"The outside-data check for {label} is running already.", parent=self.win)
 
@@ -35748,9 +35807,7 @@ class ScanView:
         chosen = [i for i in chosen if 0 <= i < len(r["labels"]) and r["labels"][i] not in MARKED_LABELS]
         new = [i for i in chosen if i not in r["candidates"]]
         if not new:
-            self.app.status.set("Already a suspect." if chosen else
-                                "Select a star first (a point on the plot or a row in the table), then Add as suspect.")
-            return
+            return   # P4-9: greyed with the reason on hover (a backstop only)
         by = r.setdefault("suspect_by", {})
         for i in new:
             r["candidates"].append(i)
@@ -35788,8 +35845,7 @@ class ScanView:
         chosen = rows or list(self.picked) or ([self.selected] if self.selected is not None else [])
         gone = [i for i in chosen if i in r["candidates"] and by.get(i) == "by hand"]
         if not gone:
-            self.app.status.set("Only a suspect you added by hand can be removed (select its row first).")
-            return
+            return   # P4-9: greyed with the reason on hover (a backstop only)
         for i in gone:
             r["candidates"].remove(i)
             by.pop(i, None)
@@ -35875,13 +35931,14 @@ class ScanView:
             self.app.status.set(f"Wrote {path}")
 
     def export_candidates(self):
-        path = self.app.output_path("field_scan_suspects.csv", title="Save CSV", defaultextension=".csv",
+        # Fable review P4 (seen in passing): the scan's own name pattern, so two filters of one night do not collide
+        path = self.app.output_path(self._scan_stem() + "_suspects.csv", title="Save CSV", defaultextension=".csv",
                                             filetypes=[("CSV", "*.csv")], parent=self.win)
         if path and self.app.guarded_write(path, lambda: core.write_scan_candidates(path, self.r), self.win):
             self.app.status.set(f"Wrote {path}")
 
     def export_curves(self):
-        path = self.app.output_path("field_scan_lightcurves.csv", title="Save CSV", defaultextension=".csv",
+        path = self.app.output_path(self._scan_stem() + "_lightcurves.csv", title="Save CSV", defaultextension=".csv",
                                             filetypes=[("CSV", "*.csv")], parent=self.win)
         if path and self.app.guarded_write(path, lambda: core.write_scan_lightcurves(path, self.r), self.win):
             self.app.status.set(f"Wrote {path}")

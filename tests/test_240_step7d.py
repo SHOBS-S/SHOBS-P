@@ -453,7 +453,7 @@ class TestFieldScanChecks(m4.AppCase):
             names = [r["name"] for r in win.result["rows"]]
             self.assertEqual(names[0], "S040")    # the close companion first
             self.assertIn("S051", names)          # a look-alike
-            self.assertIn("Comp 1", names)        # comps and check
+            self.assertNotIn("Comp 1", names)     # Fable P4-7: no comps-and-check group in a Discovery scan
             self.assertAlmostEqual(win.result["period"], 0.1027)   # the scan's own period
             self.assertTrue(all(r["quiet"] for r in win.result["rows"]))
             self.assertIn("Neighbors quiet at P", win.bottom_line.get())
@@ -470,8 +470,6 @@ class TestFieldScanChecks(m4.AppCase):
             with mock.patch.object(self.app, "_save_suspects", lambda r: ""):
                 win.save()
             self.assertEqual(self.r["neighbor_checks"][0]["n_quiet"], win.result["n_quiet"])
-            self.assertEqual({r["name"]: r["role"] for r in win.result["rows"]}["Check"], "check")   # review N1
-            self.assertEqual(rows["Comp 1"]["role"], "comp")
             self.assertTrue(self.said("Check neighbors for S033: Neighbors quiet at P"))
             self.assertFalse(hasattr(win, "mode"))
         finally:
@@ -483,7 +481,8 @@ class TestFieldScanChecks(m4.AppCase):
             self.view.neighbors_button.invoke()   # grey: the click does nothing
             self.view.check_neighbors()
         spy.assert_not_called()
-        self.assertIn("Select a star first", self.app.status.get())
+        self.app.gates.refresh()   # Fable P4-9: greyed, and hovering says why
+        self.assertIn("Select a star first", self.app.gates.reason(self.view.neighbors_button))
 
     def test_a_star_with_no_points_says_so_and_cannot_be_saved(self):   # review S1
         self.r["light_curves"][:, 1] = np.nan
@@ -535,7 +534,9 @@ class TestFieldScanChecks(m4.AppCase):
         self.assertEqual(len(calls), 1)
         ra, dec, period, kw = calls[0]
         self.assertEqual((ra, dec, period), (42.05, 50.88, 0.1027))   # the star's scan position and scan period
-        self.assertEqual(kw, {"min_period": 0.02, "max_period": 2.0})   # the scan's own period range
+        self.assertEqual({k: kw[k] for k in ("min_period", "max_period")},
+                         {"min_period": 0.02, "max_period": 2.0})   # the scan's own period range
+        self.assertTrue(callable(kw.get("progress")))   # Fable P4-17: the bar's words follow the survey
         kind, args, _k = self.boxes[-1]
         self.assertEqual(kind, "showinfo")
         self.assertIn("Outside data for S033", args[1])
@@ -722,7 +723,7 @@ class Step7dNits(unittest.TestCase):
         self.assertEqual(od.relation(0.998, 0.9985), "same")       # our own period near 1 d still agrees
 
     def test_daily_alias_words(self):
-        res = {"surveys": {"ZTF": {"status": "ok", "period": 0.997816, "fap": 0.5, "relation": "daily"},
+        res = {"period": 0.206273, "surveys": {"ZTF": {"status": "ok", "period": 0.997816, "fap": 0.5, "relation": "daily"},
                            "TESS": {"status": "none"}, "ATLAS": {"status": "none"}}}
         text = od.summary(res)
         self.assertIn("No outside survey confirms the period.", text)

@@ -204,7 +204,7 @@ suggests N from the comps' noise and a time cap (chapter 8). A stack never spans
 **Suspect** — In Discovery mode, a star the field scan points out on one night: it scatters at least 3 × normal, or its
 χ²ν against its own error bars is at least 2.5 × that of stars as bright that night (**χ²ν × normal**), or you added it by
 hand. A lead, not a discovery; it lives on that night's results only. See
-[20. Scan a field](20-scan-a-field.md) and [21. Check a suspect](21-follow-a-candidate.md).
+[20. Scan a field](20-scan-a-field.md) and [21. Check a suspect](21-check-a-suspect.md).
 
 **Superpixel** — A way of turning a color camera's mosaic into an image: each 2×2 group of pixels becomes one pixel of
 the chosen color channel. The image has half the width and height of the sensor, and no colors are mixed.
@@ -219,7 +219,7 @@ system. SHOBS-P's magnitudes are untransformed; reports say so.
 targets and to warn when a comp, check or suspect star is a known variable.
 
 **Watch star** — A star you ask SHOBS-P to measure on every run, with its own light curve, without it being the
-target. See [21. Check a suspect](21-follow-a-candidate.md).
+target. See [21. Check a suspect](21-check-a-suspect.md).
 
 **× normal** — In a field scan: a star's scatter divided by the typical scatter of stars of the same brightness. 3 or
 more makes a suspect by default.
