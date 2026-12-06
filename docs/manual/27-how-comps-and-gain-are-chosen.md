@@ -56,7 +56,8 @@ Gaia DR4 star on a new night (with the catalog answer, at the same time) and sor
 
 - **Left out:** a star DR4 puts in a named class of variable star (an eclipsing binary, a long-period variable, a
   δ Scuti star, an RR Lyrae star and so on; whether it calls it *variable* or only *possibly variable*), or whose G brightness spread over those years (the middle half of its
-  measurements, Gaia's *interquartile range*) is **20 mmag or more**. Such a star is never an S ring or the CK ring.
+  measurements, Gaia's *interquartile range*) is **20 mmag or more**, or one Gaia's binary tables call an
+  *eclipsing* binary (it looks steady between eclipses). Such a star is never an S ring or the CK ring.
   The *Suggested comps* line names the ones of about the target's brightness: *Left out by the Gaia DR4 constancy
   check: … (variable, eclipsing binary, G spread 50 mmag).*
 - **Fill in last:** a star DR4 calls *possibly variable*, or variable with spots (*solar-like*), *short-timescale*
@@ -66,8 +67,16 @@ Gaia DR4 star on a new night (with the catalog answer, at the same time) and sor
   behave, and the survey still measures them tonight like every other star.) They come after every color band of
   the constant stars, but before the *any color* fill of noisy nights (above), which only takes constant stars
   first too.
+  One exception moves a star from *left out* to *fill in last*: a spread of 20 up to 100 mmag, no named class, and
+  Gaia's own signs that the spread comes from the instrument (its G measurements follow the way the satellite
+  scanned the star or the light of a neighbor in Gaia's small window, not time). The line then says *spread may be
+  instrumental*. A spread of 100 mmag or more stays out: those are crowded or blended stars.
+  A star in Gaia's binary tables that is not eclipsing (astrometric, spectroscopic, a resolved pair) keeps its place;
+  its line says so in plain words, for example *in Gaia's binary tables (spectroscopic)*.
 - **Constant:** everything else, including stars DR4 does not cover (the faint stars from DR3, or a night that used
-  DR3), which are judged as before.
+  DR3), which are judged as before. *Constant* means Gaia saw no variation it could prove: DR4's own papers say its
+  NON_VARIABLE stars still hold some low-amplitude δ Scuti stars, spotted stars and eclipsing binaries, so Comp health
+  after the run is still worth a look.
 
 Why tiered and not "any variable is out": in a typical 1° field (stars brighter than G 14) DR4 flags about a quarter
 of the stars as variable, most of them spotted stars varying by 5 to 10 mmag. Leaving them all out would leave too few

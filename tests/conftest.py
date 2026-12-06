@@ -166,3 +166,18 @@ def _a_saved_site():
 
     with mock.patch.object(ca.App, "__init__", init):
         yield
+
+
+@pytest.fixture(autouse=True)
+def _no_real_gaia_extra_post(monkeypatch):
+    """2.4.0 Fable G-2/G-10: the gate's second question (binaries, instrumental signal) is a POST to the ESA archive.
+    Tests that mock _http_get for the details would otherwise send it for real; here it answers 'not reachable' (the
+    gate then judges by class and spread alone). A test that wants an answer patches _http_post itself."""
+    try:
+        import photometry_core as core
+    except Exception:
+        return
+
+    def no_post(url, data, timeout=None):
+        raise OSError("no network in the tests")
+    monkeypatch.setattr(core, "_http_post", no_post)

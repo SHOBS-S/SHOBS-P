@@ -4628,6 +4628,16 @@ def _http_get(url: str, timeout: float = 45) -> bytes:
         return response.read()
 
 
+def _http_post(url: str, data: bytes, timeout: float = 45) -> bytes:
+    """2.4.0 Fable G-2/G-10: a form POST (a long source_id list does not fit in a URL)."""
+    import urllib.request
+
+    request = urllib.request.Request(url, data=data, headers={
+        "User-Agent": USER_AGENT, "Content-Type": "application/x-www-form-urlencoded"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read()
+
+
 # 2.2.20: SIMBAD and VizieR hosts, CDS first, then the mirrors (IDIA = Cape Town); (host, seconds to wait).
 SIMBAD_HOSTS = (("https://simbad.cds.unistra.fr", 15), ("https://simbad.idia.ac.za", 30))
 VIZIER_HOSTS = ("https://vizier.cds.unistra.fr", "https://vizier.cfa.harvard.edu", "https://vizier.idia.ac.za")
@@ -5370,6 +5380,7 @@ class CatalogRows(list):
     VizieR's '#' comment lines (an error, a time limit, a truncated answer). Such an answer is used but not cached."""
     incomplete = ""
     var_missing = ""   # 2.4.0 step 9c: why Gaia DR4's variability details are missing ('' when they came back)
+    var_extra_missing = ""   # 2.4.0 Fable G-2/G-10: why the binary / instrumental-signal answer is missing
 
 
 # "error" not after a dot or a letter: VizieR's column descriptions carry UCDs such as "stat.error" (APASS e_Vmag).
@@ -6007,6 +6018,8 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
                                    status)[0]
             if status is not None and getattr(got, "var_missing", ""):
                 status["var_missing"] = got.var_missing   # 2.4.0 step 9c: said in the catalog Log line
+            if status is not None and getattr(got, "var_extra_missing", ""):
+                status["var_extra_missing"] = got.var_extra_missing   # 2.4.0 Fable G-2/G-10
             return got
         except Exception as exc:
             # ESA archive slow or down (25 s, 2.2.13: so the fallback still fits in the solve's 45 s): same stars from
@@ -6092,7 +6105,8 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
         if h == "esa" and esa_release.get("r", release) != release:
             continue   # 2.4.0 step 9b: DR3 stars are never kept as this release's archive half
         if (h in half_keys and got and got[0] == "ok" and got[1] and not getattr(got[1], "incomplete", "")
-                and not getattr(got[1], "var_missing", "")):   # 2.4.0 step 9c
+                and not getattr(got[1], "var_missing", "")   # 2.4.0 step 9c
+                and not getattr(got[1], "var_extra_missing", "")):   # 2.4.0 Fable G-2/G-10
             saved_halves[h] = catalog_cache_save(half_keys[h], got[1])   # 2.2.16 (item 2): each half on its own
     esa = results.get("esa", ("error", TimeoutError("no answer")))
     viz_now = results.get("deep")   # 2.2.16 (review): read once, then decide whether it is still running
@@ -6102,6 +6116,8 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
         status.update(esa_status)   # the archive refused DR4 and answered DR3
     if status is not None and esa[0] == "ok" and getattr(esa[1], "var_missing", ""):
         status["var_missing"] = esa[1].var_missing   # 2.4.0 step 9c: said in the catalog Log line
+    if status is not None and esa[0] == "ok" and getattr(esa[1], "var_extra_missing", ""):
+        status["var_extra_missing"] = esa[1].var_extra_missing   # 2.4.0 Fable G-2/G-10
     if status is not None and esa[0] != "ok" and release != "DR3":
         # 2.4.0 step 9b: DR4's archive half did not answer: tonight's Gaia stars are the deep half's Gaia DR3
         status.update(release="DR3", fallback=f"Gaia {release} did not answer "
@@ -6232,6 +6248,22 @@ GAIA_CLASS_WORDS = {
 }
 GAIA_VAR_DETAILS_ROWS = 20000
 GAIA_VAR_AFTER_S = 8.0   # how long the details may come after the main answer (they usually come together)
+# 2.4.0 Fable review G-2 / G-10 (John 6 Dec 18:58): a second, short question about the flagged stars the gate would
+# otherwise keep or put out by spread alone (no named class): Gaia's own instrumental-signal indicators
+# (gaiadr4.spurious_signal: Spearman correlation of the G photometry with the IPD model and with the flux excess
+# factor; ESA: 16 % of VARIABLE sources have scan-law periods, treat as a flag) and its non-single-star bits
+# (gaiadr4.all_source_flags.non_single_star: 1 astrometric, 2 spectroscopic, 4 eclipsing, 8 resolved pair; checked
+# live 6 Dec on the S033 field: every eclipsing-bit star there is also VARIABLE / ECL).
+#   - a G spread of GAIA_GATE_IQR up to GAIA_SPURIOUS_MAX_IQR with |correlation| >= GAIA_SPURIOUS_CORR: "fill", not
+#     "out" ("spread may be instrumental"); a bigger spread stays out (live 6 Dec, S033 and HAT-P-32 b fields: those
+#     are 0.1-0.9 mag spreads, crowded or blended stars); about 3 stars a 1-degree field move;
+#   - the eclipsing bit: "out"; any other bit: a plain note in the words, the tier unchanged.
+# The 20 mmag spread cut stays as it is (John 6 Dec: comps are G 9-14, where it works).
+GAIA_SPURIOUS_CORR = 0.5
+GAIA_SPURIOUS_MAX_IQR = 0.100
+GAIA_NSS_ECLIPSING = 4
+GAIA_NSS_WORDS = {1: "astrometric", 2: "spectroscopic", 4: "eclipsing", 8: "resolved pair"}
+GAIA_EXTRA_TIMEOUT_S = 20.0
 
 
 def gaia_var_details_adql(ra_deg: float, dec_deg: float, radius_deg: float, glimit: float = 17.0) -> str:
@@ -6256,11 +6288,56 @@ def parse_gaia_var_details(text: str) -> dict:
     reader = csv.DictReader(io.StringIO(text))
     if "source_id" not in (reader.fieldnames or []):
         raise ValueError("Gaia archive (variability): " + (text.strip()[:200] or "an empty answer"))
-    out = {}
+    out = GaiaVarDetails()
     for row in reader:
         sid = str(row.get("source_id") or "").strip()
         if sid:
             out[sid] = (str(row.get("phot_variable_best_class") or "").strip(), _num(row.get("iqr_mag_g_fov")))
+    return out
+
+
+class GaiaVarDetails(dict):
+    """{source_id: (class, iqr)}; 2.4.0 Fable G-2/G-10: .extra {source_id: (non_single_star or None, ipd, exf)} from
+    gaia_var_extra_adql, .extra_why why it is missing ("" when asked and answered)."""
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.extra: dict = {}
+        self.extra_why = "not asked"
+
+
+def gaia_var_extra_ids(details) -> list:
+    """The flagged stars whose verdict the extra answer can change: no named class (or SOLARLIKE / S)."""
+    return [sid for sid, (cls, _iqr) in details.items() if str(cls or "").strip().upper() in GAIA_FILL_CLASSES]
+
+
+def gaia_var_extra_adql(source_ids) -> str:
+    """2.4.0 Fable G-2/G-10: non-single-star bits and the two instrumental correlations, by source_id (about 10 s
+    for 1,000 stars, live 6 Dec; a position join took 51 s)."""
+    ids = ",".join(str(int(x)) for x in source_ids)
+    return (
+        "SELECT f.source_id, f.non_single_star, s.phot_g_corr_ipd, s.phot_g_corr_exf "
+        "FROM gaiadr4.all_source_flags AS f LEFT OUTER JOIN gaiadr4.spurious_signal AS s ON s.source_id = f.source_id "
+        f"WHERE f.source_id IN ({ids})"
+    )
+
+
+def parse_gaia_var_extra(text: str) -> dict:
+    """{source_id: (non_single_star or None, ipd or None, exf or None)}; refuses a non-answer like the details."""
+    import csv
+    import io
+
+    reader = csv.DictReader(io.StringIO(text))
+    if "source_id" not in (reader.fieldnames or []):
+        raise ValueError("Gaia archive (binaries, instrumental signal): " + (text.strip()[:200] or "an empty answer"))
+    out = {}
+    for row in reader:
+        sid = str(row.get("source_id") or "").strip()
+        if not sid:
+            continue
+        nss = _num(row.get("non_single_star"))
+        out[sid] = (int(nss) if nss is not None else None, _num(row.get("phot_g_corr_ipd")),
+                    _num(row.get("phot_g_corr_exf")))
     return out
 
 
@@ -6278,9 +6355,15 @@ class _GaiaVarJob:
 
     def _run(self, fn):
         try:
-            self._out = (fn(), "")
+            self._out = (fn(self._partial), "")
         except Exception as exc:
-            self._out = (None, (str(exc).splitlines() or [exc.__class__.__name__])[0][:160])
+            if self._out[0] is None:
+                self._out = (None, (str(exc).splitlines() or [exc.__class__.__name__])[0][:160])
+
+    def _partial(self, details):
+        """2.4.0 Fable G-2/G-10: the details are kept as soon as they are in, so a slow extra question never costs
+        them (their .extra_why says the extra answer is still out)."""
+        self._out = (details, "")
 
     def result(self, timeout: float, after: float = GAIA_VAR_AFTER_S):
         """Waits until `timeout` from the start, and at most `after` seconds from now (review nit: the main answer
@@ -6290,6 +6373,8 @@ class _GaiaVarJob:
         left = float(timeout) - (_time.monotonic() - self._t0)
         self._thread.join(max(0.5, min(left, float(after))))
         if self._thread.is_alive():
+            if self._out[0] is not None:
+                return self._out   # the details are in; the extra answer is not (its .extra_why says so)
             return None, f"no answer within {_time.monotonic() - self._t0:.0f} s"
         return self._out
 
@@ -6299,7 +6384,7 @@ def _start_gaia_var_details(ra_deg, dec_deg, radius_deg, glimit, timeout):
 
     import urllib.error
 
-    def fetch():
+    def fetch(partial=lambda d: None):
         adql = gaia_var_details_adql(ra_deg, dec_deg, radius_deg, min(float(glimit), GAIA_ESA_G))
         query = urllib.parse.urlencode({"REQUEST": "doQuery", "LANG": "ADQL", "FORMAT": "csv", "QUERY": adql})
         try:
@@ -6314,9 +6399,39 @@ def _start_gaia_var_details(ra_deg, dec_deg, radius_deg, glimit, timeout):
         why = archive_answer_problem(body, None, "the Gaia ESA archive")
         if why:
             raise RuntimeError(why)
-        return parse_gaia_var_details(body.decode("utf-8", errors="replace"))
+        details = parse_gaia_var_details(body.decode("utf-8", errors="replace"))
+        ids = gaia_var_extra_ids(details)
+        if not ids:
+            details.extra_why = ""
+            return details
+        details.extra_why = "no answer yet"
+        partial(details)
+        _ask_gaia_var_extra(details, ids, min(float(timeout), GAIA_EXTRA_TIMEOUT_S))
+        return details
 
     return _GaiaVarJob(fetch)
+
+
+def _ask_gaia_var_extra(details, ids, timeout):
+    """2.4.0 Fable G-2/G-10: fills details.extra; on any failure leaves it empty with .extra_why in plain words (the
+    gate then judges by class and spread alone, as before: nothing gets in that would not have)."""
+    import urllib.error
+    import urllib.parse
+
+    data = urllib.parse.urlencode({"REQUEST": "doQuery", "LANG": "ADQL", "FORMAT": "csv",
+                                   "QUERY": gaia_var_extra_adql(ids)}).encode("ascii")
+    try:
+        body = _http_post("https://gea.esac.esa.int/tap-server/tap/sync", data, timeout=timeout)
+        why = archive_answer_problem(body, None, "the Gaia ESA archive")
+        if why:
+            raise RuntimeError(why)
+        details.extra = parse_gaia_var_extra(body.decode("utf-8", errors="replace"))
+        details.extra_why = ""
+    except urllib.error.HTTPError as exc:
+        details.extra_why = (archive_answer_problem(b"", exc.code, "the Gaia ESA archive")
+                             or f"the Gaia ESA archive answered HTTP {exc.code}")
+    except Exception as exc:
+        details.extra_why = (str(exc).splitlines() or [exc.__class__.__name__])[0][:160]
 
 
 def add_gaia_var_details(stars: list, answer) -> list:
@@ -6342,6 +6457,13 @@ def add_gaia_var_details(stars: list, answer) -> list:
             continue
         cls, iqr = details.get(sid, ("", None))
         gv.update(cls=cls, iqr=iqr, details=True)
+        extra = getattr(details, "extra", None)
+        if extra and sid in extra:   # 2.4.0 Fable G-2/G-10
+            nss, ipd, exf = extra[sid]
+            gv.update(nss=nss, ipd=ipd, exf=exf)
+    extra_why = getattr(details, "extra_why", "") if details is not None else ""
+    if extra_why and extra_why != "not asked":
+        out.var_extra_missing = extra_why   # 2.4.0 Fable G-2/G-10
     if details is None:
         out.var_missing = why or "no answer"
     elif missing:
@@ -6472,6 +6594,7 @@ def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCS
     out = type(stars)() if isinstance(stars, CatalogRows) else []
     if isinstance(stars, CatalogRows):
         out.incomplete, out.var_missing = stars.incomplete, stars.var_missing
+        out.var_extra_missing = stars.var_extra_missing
     for k, s_ in enumerate(stars):
         if k in drop:
             continue
@@ -6515,13 +6638,43 @@ def gaia_gate(star: dict | None) -> tuple[str, str]:
         bits.append(GAIA_CLASS_WORDS.get(cls, cls.lower()))
     if iqr is not None:
         bits.append(f"G spread {iqr * 1000:.0f} mmag" if iqr < 0.1 else f"G spread {iqr:.2f} mag")
+    nss = gv.get("nss")
+    try:
+        nss = int(nss) if nss is not None else 0
+    except (TypeError, ValueError):
+        nss = 0
+    if nss:
+        # 2.4.0 Fable G-10: Gaia's non-single-star tables
+        kinds = [w for b, w in GAIA_NSS_WORDS.items() if nss & b]
+        bits.append(f"in Gaia's binary tables ({', '.join(kinds)})" if kinds else "in Gaia's binary tables")
+    spurious = _gaia_spurious(gv)
+    if spurious and iqr is not None and GAIA_GATE_IQR <= iqr < GAIA_SPURIOUS_MAX_IQR:
+        bits.append("spread may be instrumental")
     words = "Gaia DR4: " + ", ".join(bits)
+    if nss & GAIA_NSS_ECLIPSING:
+        return "out", words   # 2.4.0 Fable G-10: an eclipsing binary passes the gate between eclipses otherwise
     if not gv.get("details", False) and flag == "VARIABLE":
         return "fill", words + " (class and spread not known tonight)"
     # John 4 Dec (review S11): a named class is out whatever the flag (POSSIBLE with ECL too)
-    if (iqr is not None and iqr >= GAIA_GATE_IQR) or cls not in GAIA_FILL_CLASSES:
+    if cls not in GAIA_FILL_CLASSES:
         return "out", words
+    if iqr is not None and iqr >= GAIA_GATE_IQR:
+        # 2.4.0 Fable G-2 (John 6 Dec): a spread up to GAIA_SPURIOUS_MAX_IQR that Gaia's own instrumental indicators
+        # explain only fills in; a bigger one stays out
+        return ("fill", words) if spurious and iqr < GAIA_SPURIOUS_MAX_IQR else ("out", words)
     return "fill", words
+
+
+def _gaia_spurious(gv: dict) -> bool:
+    """2.4.0 Fable G-2: |IPD| or |flux excess| correlation of the G photometry >= GAIA_SPURIOUS_CORR."""
+    for k in ("ipd", "exf"):
+        try:
+            v = float(gv.get(k))
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(v) and abs(v) >= GAIA_SPURIOUS_CORR:
+            return True
+    return False
 
 
 def gaia_gate_tier(star: dict | None) -> str:
@@ -7030,8 +7183,8 @@ def _cacheable(catalog: str, stars: list[dict], status: dict | None) -> bool:
     """2.2.16 (item 2): only a complete answer is kept: never Gaia with a half missing or the VizieR fallback."""
     if not stars or getattr(stars, "incomplete", ""):
         return False   # 2.2.16 (review): VizieR said the answer was cut short
-    if getattr(stars, "var_missing", ""):
-        return False   # 2.4.0 step 9c: DR4's variability details did not answer (asked again next time)
+    if getattr(stars, "var_missing", "") or getattr(stars, "var_extra_missing", ""):
+        return False   # 2.4.0 step 9c (+ Fable G-2/G-10): DR4's details did not all answer (asked again next time)
     if is_gaia(catalog):
         st = status or {}
         # (a deep answer's halves; 9b: status always carries "release", so a plain answer is told apart by "esa")

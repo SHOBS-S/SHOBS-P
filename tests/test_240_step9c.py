@@ -122,7 +122,7 @@ class TestQueries(unittest.TestCase):
         import threading
         import time
         gate = threading.Event()
-        job = core._GaiaVarJob(lambda: gate.wait(5) and {})
+        job = core._GaiaVarJob(lambda _partial=None: gate.wait(5) and {})
         t0 = time.monotonic()
         got, why = job.result(25.0, after=0.3)
         self.assertLess(time.monotonic() - t0, 1.5)

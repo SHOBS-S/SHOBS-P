@@ -19318,6 +19318,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     else:
                         text += (f" (Gaia DR4's variability details did not answer: {g['var_missing']}; the stars it "
                                  "flags only fill in tonight)")
+                elif g.get("var_extra_missing"):
+                    # 2.4.0 Fable G-2/G-10: class and spread came back, Gaia's binary / instrumental-signal answer
+                    # did not: judged by class and spread alone, as before
+                    text += (f" (Gaia DR4's binary and instrumental-signal answer did not come back: "
+                             f"{g['var_extra_missing']}; comps judged by class and spread alone tonight)")
 
                 def half(name, ok, secs, n):
                     if ok == "ok":
