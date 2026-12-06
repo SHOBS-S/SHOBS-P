@@ -12624,7 +12624,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
         def say(text, **kw):
             self._auto_target_why = text
-            say(text, **kw)
+            self.log(text, **kw)
         if (self.mode_key == "discovery" or self.target_xy is not None or not self.chart_solution
                 or self.preview is None or not self.preview_is_debayered or self._radec_is_fill()):
             return False
@@ -17498,7 +17498,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if not self.suggested_comps:
             # Fable review P1-6: the reason in the hover text itself, not "see the Log"
             dm = getattr(self, "_closest_dm", None)
-            if not self.chart_placed:
+            if not getattr(self, "chart_placed", None):
                 why = "no catalog stars are placed on this image"
             elif dm is None:
                 why = ("no catalog star with a magnitude sits far enough in from the frame edges over the whole night "
