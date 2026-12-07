@@ -609,6 +609,9 @@ fit uses. The **Results use** line on the Photometry page, and on the Output pag
 in magnitudes, the check star, the night table and the comp tools. **◀  Transit View** in the same corner brings you
 back. See [9. Reduce a variable-star night](09-reduce-a-variable-night.md) for that page.
 
+In Transits mode the period search ([13. Look for a period](13-look-for-a-period.md)) runs when you open Variable
+View, not each time the comps or nights change on the Transit fit page (from 2.4.0).
+
 ## Save and submit
 
 When the verdict is "detected" and you are happy with the fit:

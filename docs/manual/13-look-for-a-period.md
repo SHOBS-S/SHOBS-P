@@ -34,6 +34,10 @@ Choose a range that fits your star and your data:
 - A known period longer than half the span of your points cannot be tested by any range (a Mira's 332 d on three
   nights). The range is left alone and a plain line says **Range   VSX 332 d is outside the search: these points span
   3.0 d, under two cycles, too short to test it. Add nights.** On the periodogram, longer periods are shaded gray and labeled **longer than the data can test**. The search still runs there, but a peak in the gray zone is not to be trusted.
+- **Long series (from 2.4.0).** The search tries more periods the longer your series spans: about a hundred for one
+  night, about a million for two nights seven years apart. SHOBS-P tries every one of them, a hundred thousand at a
+  time, so a long series never needs much memory; it may take some seconds. The periodogram is drawn from a
+  screen's worth of points that keeps every peak.
 
 ### Period from
 

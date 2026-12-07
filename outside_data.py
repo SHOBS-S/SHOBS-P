@@ -43,6 +43,8 @@ from datetime import datetime, timezone
 
 import numpy as np
 
+import period_grid   # 2.4.0 (#134)
+
 try:
     from astropy.timeseries import LombScargle
 except Exception:   # pragma: no cover - astropy is a requirement
@@ -165,12 +167,12 @@ def search(t, y, dy=None, min_period: float = 0.02, max_period: float = 20.0) ->
     span = float(t.max() - t.min())
     pmax = min(float(max_period), max(span / 2.0, 2.0 * float(min_period)))
     ls = LombScargle(t, y, dy)
-    freq, power = ls.autopower(minimum_frequency=1.0 / pmax, maximum_frequency=1.0 / float(min_period),
-                               samples_per_peak=10)
+    # 2.4.0 (#134): capped grid (ZTF and Gaia span years: autopower's grid alone could be a million frequencies)
+    freq, power, _k = period_grid.search(ls, 1.0 / pmax, 1.0 / float(min_period), samples_per_peak=10)
     k = int(np.argmax(power))
     f = float(freq[k])
     # refine the peak (a long baseline makes the grid step matter)
-    df = (freq[1] - freq[0]) if freq.size > 1 else f * 1e-4
+    df = 1.0 / (10.0 * span) if span > 0 else f * 1e-4   # 2.4.0 (#134): the full grid's step (freq may be thinned)
     fine = np.linspace(f - df, f + df, 201)
     pf = ls.power(fine)
     j = int(np.argmax(pf))

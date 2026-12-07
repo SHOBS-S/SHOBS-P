@@ -65,6 +65,7 @@ from astropy.coordinates import AltAz, EarthLocation, SkyCoord
 from astropy.nddata import CCDData
 from astropy.stats import SigmaClip
 from astropy.timeseries import LombScargle
+import period_grid   # 2.4.0 (#134): the capped Lomb-Scargle grid
 from ccdproc import flat_correct, subtract_bias, subtract_dark
 from photutils.aperture import ApertureStats, CircularAnnulus, CircularAperture, aperture_photometry
 from photutils.centroids import centroid_com
@@ -8407,7 +8408,7 @@ def period_leave_one_out(jd: np.ndarray, values: np.ndarray, nights: list[str], 
         freqs = np.asarray(res["freqs"])
         power = np.asarray(res["power_spectrum"])
         order = np.argsort(freqs)
-        at_p = float(np.interp(f0, freqs[order], power[order]))
+        at_p = _power_at(res, f0, freqs[order], power[order])   # 2.4.0 (#134): exact (a long grid is thinned)
         moved = abs(res["period_days"] - p0) / p0 > 0.05
         if moved and at_p < 0.5 * p_power0:
             out["carried_by"].append(night)
@@ -8738,7 +8739,7 @@ def period_airmass_check(jd, values, nights, night_airmass: dict, best: dict, mi
         freqs = np.asarray(res["freqs"])
         power = np.asarray(res["power_spectrum"])
         order = np.argsort(freqs)
-        at_p = float(np.interp(f0, freqs[order], power[order]))
+        at_p = _power_at(res, f0, freqs[order], power[order])   # 2.4.0 (#134): exact (a long grid is thinned)
         return abs(res["period_days"] - p0) / p0 > 0.05 and at_p < 0.5 * power0
 
     shift = np.array([trend["slope"] * (night_am[n] - trend["ref_airmass"]) if n in night_am else 0.0
@@ -8774,6 +8775,18 @@ def period_airmass_check(jd, values, nights, night_airmass: dict, best: dict, mi
     return out
 
 
+def _power_at(res: dict, f: float, freqs_sorted, power_sorted) -> float:
+    """2.4.0 (#134): a search result's power at frequency f: exact from its LombScargle when it has one, else read
+    off its grid."""
+    fn = res.get("power_at")
+    if fn is not None:
+        try:
+            return float(np.asarray(fn(np.array([float(f)])), float)[0])
+        except Exception:
+            pass
+    return float(np.interp(f, freqs_sorted, power_sorted))
+
+
 def lomb_scargle(jd: np.ndarray, mag: np.ndarray, min_period: float, max_period: float, nfreq: int = 2000):
     """Astropy LombScargle. Power is the standard normalization."""
     t = np.asarray(jd, dtype=float)
@@ -8788,11 +8801,9 @@ def lomb_scargle(jd: np.ndarray, mag: np.ndarray, min_period: float, max_period:
         raise ValueError("the min period must be above 0 and below the max period; correct the two Period search "
                          "boxes")
     ls = LombScargle(t, y, normalization="standard")
-    frequency, power = ls.autopower(
-        minimum_frequency=1.0 / max_period,
-        maximum_frequency=1.0 / min_period,
-        samples_per_peak=8,
-    )
+    # 2.4.0 (#134): the same grid as before, searched 100,000 frequencies at a time, so a series spanning years cannot
+    # hold a million-frequency grid in memory; what comes back is thinned, with the best peak at full resolution.
+    frequency, power, _parts = period_grid.search(ls, 1.0 / max_period, 1.0 / min_period, samples_per_peak=8)
     best = int(np.argmax(power))
     period = 1.0 / float(frequency[best])
     # Fable P3-10: the peak is refined (a parabola through the top three grid points; the grid has 8 samples per
@@ -8842,6 +8853,7 @@ def lomb_scargle(jd: np.ndarray, mag: np.ndarray, min_period: float, max_period:
         "baseline_days": float(t.max() - t.min()),
         "freqs": np.asarray(frequency),
         "power_spectrum": np.asarray(power),
+        "power_at": ls.power,   # 2.4.0 (#134): the exact power at any frequency (a long grid comes back thinned)
     }
 
 
