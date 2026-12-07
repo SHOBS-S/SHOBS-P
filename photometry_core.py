@@ -9930,7 +9930,7 @@ READ_ERR_DISK = "the file can't be read (disk or network error)"
 READ_ERR_NO_IMAGE = "no image in the file"
 # review (2.4.0 step 1): a message that reading a damaged file can give, and so can the work on a frame after it
 # was read; without knowing which, no cause is claimed
-READ_ERR_UNSURE = "could not be read (see .shobs_p.log)"
+READ_ERR_UNSURE = "could not be read (the error does not show whether the file or the work on it was at fault)"   # independent review R4-7: no "see the log"
 READ_ERR_WORDS = (READ_ERR_DAMAGED, READ_ERR_EMPTY, READ_ERR_GONE, READ_ERR_LOCKED, READ_ERR_MEMORY, READ_ERR_DISK,
                   READ_ERR_NO_IMAGE, READ_ERR_UNSURE)
 _READ_ERR_TEXT = (   # (words found in the library's message, lower case; the plain reason)
@@ -13478,7 +13478,7 @@ CREDITS = [
          "Heinze, A. N. et al. 2018, AJ 156, 241; Tonry, J. L. et al. 2018, PASP 130, 064505.",
          "https://vizier.cds.unistra.fr/viz-bin/VizieR?-source=J/AJ/156/241"),
         ("VizieR (CDS)", "Access to APASS, Tycho-2, Gaia DR3, and VSX.",
-         "\"This research has made use of the VizieR catalog access tool, CDS, Strasbourg Astronomical Observatory, "
+         "\"This research has made use of the VizieR catalogue access tool, CDS, Strasbourg Astronomical Observatory, "
          "France (DOI : 10.26093/cds/vizier).\" Ochsenbein, F. et al. 2000, A&AS 143, 23.",
          "https://vizier.cds.unistra.fr"),
     ]),
@@ -13493,14 +13493,14 @@ CREDITS = [
          "Gaia DR3 documentation, section 5.5.1 (Carrasco, J. M. & Bellazzini, M.), Tables 5.8 and 5.10; Riello, M. et "
          "al. 2021, A&A 649, A3.",
          "https://gea.esac.esa.int/archive/documentation/GDR3/Data_processing/chap_cu5pho/cu5pho_sec_photSystem/cu5pho_ssec_photRelations.html"),
-        ("Gaia DR3 synthetic SDSS photometry", "Sloan magnitudes of Gaia stars (Gaia Synthetic Photometry Catalog).",
+        ("Gaia DR3 synthetic SDSS photometry", "Sloan magnitudes of Gaia stars (Gaia Synthetic Photometry Catalogue).",
          "Gaia Collaboration, Montegriffo, P. et al. 2023, A&A 674, A33.", ""),
         ("SDSS to primed Sloan system", "Puts SDSS-system magnitudes on the primed g', r', i', z' system of APASS "
          "and AAVSO sequences.", "Tucker, D. L. et al. 2006, Astron. Nachr. 327, 821.", ""),
         ("Sloan limb darkening", "Quadratic limb-darkening coefficients for transit fits in Sloan filters.",
          "Claret, A. 2004, A&A 428, 1001 (VizieR J/A+A/428/1001, table 4).", ""),
         ("Tycho BT, VT to Johnson B, V", "Johnson magnitudes for Tycho-2 stars.",
-         "ESA 1997, The Hipparcos and Tycho Catalogs, ESA SP-1200.", ""),
+         "ESA 1997, The Hipparcos and Tycho Catalogues, ESA SP-1200.", ""),
         ("HJD and BJD_TDB", "Heliocentric and barycentric times in exports (computed with Astropy).",
          "Eastman, J., Siverd, R. & Gaudi, B. S. 2010, PASP 122, 935.", ""),
         ("B-V to temperature", "Approximate temperature from color.", "Ballesteros, F. J. 2012, EPL 97, 34008.", ""),

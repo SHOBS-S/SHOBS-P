@@ -117,7 +117,7 @@ When they differ by more than 0.025 mag, you see a caution on the Output page (a
 
 The Log line names the comps that are far from the target's brightness and says which way, for example *In the chosen set 000-BMP-362 is more than 1 mag brighter than the target; comps far from the target's brightness can shift the zero point …* (before 2.4.0 it always said *Comps much fainter than the target*, even when the comp that moved the level was brighter).
 
-**On a Transits night** this is a plain Log note, with no ⚠ and no Findings panel (from 2.4.0, GitHub #121): *… the 3 chosen comps put the target 0.040 mag fainter than the comp(s) nearest its brightness (…) do. A plain note: a transit's depth and Tc are measured relative to the night's own level, so this changes neither.*
+**On a Transits night** this is a plain Log note, with no ⚠ and no Findings panel (from 2.4.0): *… the 3 chosen comps put the target 0.040 mag fainter than the comp(s) nearest its brightness (…) do. A plain note: a transit's depth and Tc are measured relative to the night's own level, so this changes neither.*
 
 What to do:
 

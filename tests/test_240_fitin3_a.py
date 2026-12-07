@@ -513,7 +513,7 @@ class TestInApp(unittest.TestCase):
         self.assertEqual([c[1] for c in choices], ["Color camera (RGGB)", "It is monochrome", "Cancel"])
         self.assertEqual(safe, "cancel")
         self.assertEqual(app.pattern.get(), core.MONO)
-        self.assertTrue(self.logged[-1].startswith("⚠ Calibration not started: pick the camera's Bayer pattern"))
+        self.assertTrue(self.logged[-1].startswith("Calibration not started: pick the camera's Bayer pattern"))
         # run_calibration stops on it before anything is built
         with mock.patch.object(ca, "ask_choice", answer("cancel")), \
                 mock.patch.object(app, "_typed_site_check"), mock.patch.object(app, "scan_folders"), \

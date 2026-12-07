@@ -517,7 +517,7 @@ candidates. When one aperture scatters at least 10 % less than the one in the bo
 the Log, with the whole trial: *Aperture trial on 30 of the night's frames, 6 stars like the target: r 2.6: 14.1 mmag,
 r 3.1: 12.5 mmag, r 4.6: 17.2 mmag, …. r 3.1, sky 7–10 px scatters 27% less than r 4.6 (12.5 mmag against 17.2 mmag),
 so it is set (Suggest… shows the FWHM rule's sizes).* This matters most for faint stars on a bright sky, where a
-smaller aperture collects less sky noise (Joanna's MicroObservatory WASP-43 b night: r 3 gave half the scatter of the
+smaller aperture collects less sky noise (a MicroObservatory WASP-43 b night: r 3 gave half the scatter of the
 suggested 4.6). It is never set on a loaded series (its nights keep one aperture), on defocused stars (the 95 % light
 rule decides), or when you changed the boxes while the survey ran; then the same line ends *… not set because a
 series is open and its nights keep one aperture. Type it in the Aperture boxes to use it.* When no aperture is clearly

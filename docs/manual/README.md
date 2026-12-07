@@ -33,7 +33,7 @@ Create shortcut.command) and for 2.3.3 (damaged catalog answers turned away; the
 3. **[A tour of the window](03-tour-of-the-window.md)**
    - The three modes and their colors: Variables (navy), Transits (green), Discovery (plum).
    - The five steps: Input → Blink → Calibrate → Photometry → Output.
-   - Page titles, the status bar and the busy bar, warnings and cautions, the Credits page.
+   - Page titles, the status strip and the busy bar, warnings and cautions, the Credits page.
    - Where settings are kept, and what is never saved (for example your site, unless you enter it).
 4. **[Before your first night](04-before-your-first-night.md)**
    - Your site and optics (Input page Site and Optics boxes), including the mount (German equatorial or alt-az).
@@ -73,7 +73,7 @@ Create shortcut.command) and for 2.3.3 (damaged catalog answers turned away; the
 ## Part 6 — Reference
 
 22. **[Files SHOBS-P writes](22-files-shobs-p-writes.md)** — names, folders, the "Created" line, series files.
-23. **[Messages explained](23-messages-explained.md)** — Part A: the warnings, questions and greyed-button notes that need you, what they mean, what to do; Part B (appendix): the plain notes in the log.
+23. **[Messages explained](23-messages-explained.md)** — Part A: the warnings, questions and grayed-button notes that need you, what they mean, what to do; Part B (appendix): the plain notes in the log.
 24. **[Troubleshooting](24-troubleshooting.md)** — the self-test, the log file, pip_log.txt, typical problems.
 25. **[Glossary](25-glossary.md)** — comp, check, ensemble, AUID, BJD_TDB, O − C, scintillation, superpixel, stack, dark flat, flip step, and more.
 26. **[Credits and how to cite SHOBS-P](26-credits-and-citing.md)** — the Copy button, DOI, CITATION.cff.

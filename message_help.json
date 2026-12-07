@@ -708,6 +708,55 @@
   {
    "section": "Calibrate",
    "patterns": [
+    "The saved master bias (dark, flat, dark flat) is not used: …"
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Calibrate",
+   "patterns": [
+    "The Dark folder holds darks of N exposures: the … at … s (the lights' exposure) make the master dark; the others (…) are left out."
+   ],
+   "todo": "Nothing, if that is the exposure you meant. To use other darks, put them in their own folder."
+  },
+  {
+   "section": "Calibrate",
+   "patterns": [
+    "This night is stored as JD…: the series already holds JD… for another evening (…, keyed by an older SHOBS-P), which is kept as it is."
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Calibrate",
+   "patterns": [
+    "The run test left out N frames on which many stars were off together (frame …): a move or a cloud edge says nothing about any one star."
+   ],
+   "todo": "Nothing. If it names many frames, look at the night for a pointing move or clouds."
+  },
+  {
+   "section": "Calibrate",
+   "patterns": [
+    "Your settings could not be saved (…); SHOBS-P keeps trying at each change."
+   ],
+   "todo": "Nothing usually: the next change saves them. If it comes every time, check that your home folder can be written to."
+  },
+  {
+   "section": "Calibrate",
+   "patterns": [
+    "Variable-star check failed (…); the scan is kept, but its stars are not checked against VSX or SIMBAD. Scan again before reporting a new variable."
+   ],
+   "todo": "Scan again; if it repeats, report it with the Log."
+  },
+  {
+   "section": "Calibrate",
+   "patterns": [
+    "Variable-star check: VSX's answer could not be read …; only SIMBAD was checked. Scan again later before reporting a new variable."
+   ],
+   "todo": "Scan again later."
+  },
+  {
+   "section": "Calibrate",
+   "patterns": [
     "Calibration failed: … is not a master SHOBS-P built …",
     "… is a master dark, not a master flat."
    ],
@@ -740,7 +789,7 @@
    "patterns": [
     "Calibration not started: pick the camera's Bayer pattern in the Camera box (Calibrate page), MONO for a monochrome camera, then press Calibrate again."
    ],
-   "todo": "Do what it says."
+   "todo": "Do what it says when you are ready."
   },
   {
    "section": "Calibrate",
@@ -891,7 +940,7 @@
    "patterns": [
     "Comp 2: 1 dead pixel (no value in the frame or the master flat) inside the aperture; filled from the pixels around it in every frame. Another star is safer if one is free."
    ],
-   "todo": "Use another star if one is free; otherwise nothing: the pixel is filled from its neighbours."
+   "todo": "Use another star if one is free; otherwise nothing: the pixel is filled from its neighbors."
   },
   {
    "section": "Photometry",
@@ -972,13 +1021,6 @@
     "The color fit could not be made (…), so the night goes on without the color term: the magnitudes are not color-corrected. Run photometry again; if it fails again, untick Also measure R and B."
    ],
    "todo": "Run again; if it fails again, untick Also measure R and B."
-  },
-  {
-   "section": "Photometry",
-   "patterns": [
-    "Could not save the color term for later nights (…). Tonight's results are not affected. Check that this file can be written: ….shiloh_photometry_colorcal.json."
-   ],
-   "todo": "Check the file is not read-only."
   },
   {
    "section": "Photometry",
@@ -1641,7 +1683,7 @@
   {
    "section": "Photometry",
    "patterns": [
-    "Centring (defocused stars): frame-to-frame jitter of each aperture's center (rms): … moves more than 0.5 px from frame to frame: the aperture cuts a different part of the donut each time, …"
+    "Centering (defocused stars): frame-to-frame jitter of each aperture's center (rms): … moves more than 0.5 px from frame to frame: the aperture cuts a different part of the donut each time, …"
    ],
    "todo": "Use a larger aperture (Suggest…), and run photometry again."
   },
@@ -2302,7 +2344,7 @@
     "Color term not kept for later nights (…): … could not be written. This night's colors are not affected.",
     "Could not save the color term"
    ],
-   "todo": "Nothing, unless a later night needs it: then reduce this night again when the folder can be written."
+   "todo": "Nothing, unless a later night needs it: then make the file writable (not read-only) and reduce this night again."
   },
   {
    "section": "Output, Variables mode",
@@ -2416,9 +2458,9 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "✓ Transit detected … ⚠ Size: depth … % is …σ deeper (shallower) than … (Rp/R*)² …: check the comps, dilution by a neighbour, and the detrend"
+    "✓ Transit detected … ⚠ Size: depth … % is …σ deeper (shallower) than … (Rp/R*)² …: check the comps, dilution by a neighbor, and the detrend"
    ],
-   "todo": "See 18. Inconclusive or none: check the comps, a neighbour in the aperture, another Detrend."
+   "todo": "See 18. Inconclusive or none: check the comps, a neighbor in the aperture, another Detrend."
   },
   {
    "section": "Output, Transits mode",
@@ -2605,7 +2647,7 @@
    "patterns": [
     "The per-point error bars are about …x larger than the real scatter …"
    ],
-   "todo": "Check the photometry log's Photon noise line."
+   "todo": "Check the gain line in the page's notes (it says which gain was used)."
   },
   {
    "section": "Output, Transits mode",
@@ -3001,9 +3043,10 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "MCMC: … steps, about … times its autocorrelation time (… steps; 50 or more is steady): the error bars may come out up to ~10 % low. Choose Thorough and fit again."
+    "MCMC: … steps, about … times its autocorrelation time (… steps; 50 or more is steady): the error bars may come out up to ~10 % low. Choose Thorough and fit again.",
+    "… This is already the longest chain SHOBS-P runs."
    ],
-   "todo": "Choose Thorough and press Fit nights again."
+   "todo": "Choose Thorough and press Fit nights again; when it already was Thorough, nothing more can be done here: quote the errors knowing they may be a little low."
   },
   {
    "section": "Output, Transits mode",
@@ -3714,7 +3757,7 @@
     "the file can't be opened (in use by another program, or no permission)",
     "the file can't be read (disk or network error)",
     "not enough memory to read this frame",
-    "could not be read (see .shobs_p.log)"
+    "could not be read (the error does not show whether the file or the work on it was at fault)"
    ],
    "todo": "Nothing has to be done: it is left out. Copy the frame again if you can."
   },
@@ -3843,6 +3886,20 @@
     "… were cut short: the answer left out … flagged stars; those stars only fill in tonight"
    ],
    "todo": "Nothing; Solve again later if you want the full check."
+  },
+  {
+   "section": "Notes: Photometry",
+   "patterns": [
+    "… (no G spreads on the ARI Heidelberg mirror: flagged stars with no named class only fill in tonight; a named class, the eclipsing mark or unreliable G keeps a star out)"
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Notes: Photometry",
+   "patterns": [
+    "… (Gaia DR3's B for the blue stars did not come back: …; those stars have no B tonight)"
+   ],
+   "todo": "Nothing; Solve again later on a B night."
   },
   {
    "section": "Notes: Photometry",

@@ -131,10 +131,6 @@ if BETA:
     _stack_core.STACK_CACHE_DIR = os.path.join(os.path.expanduser("~"), ".shobs_p_cache", "stacks_beta")
     import sky_gain as _sky_gain   # re-review S4: the remembered sky gain, which the 2.4.0 release will read
     _sky_gain.REMEMBER_FILE = "shobs_p_sky_gain_beta.json"
-    # re-review N6: the read-error words name the beta's own log
-    core.READ_ERR_WORDS = tuple(w if w != core.READ_ERR_UNSURE else "could not be read (see .shobs_p_beta.log)"
-                                for w in core.READ_ERR_WORDS)
-    core.READ_ERR_UNSURE = "could not be read (see .shobs_p_beta.log)"
 BETA_WHY = ("This is a 2.4.0 beta: submission files are switched off. Use SHOBS-P 2.3.6 for anything you submit "
             "to AAVSO, Exoplanet Watch, ExoFOP or ExoClock.")
 # 2.3.3 (#57): the GitHub repository whose releases the new-version check asks about (shobs_update.py)
@@ -2833,7 +2829,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # button shows the press itself: darker and pushed in while the mouse is down, so the user sees the click
         # landed before the job starts. Order matters: disabled wins over pressed, pressed over hover.
         style.map("Accent.TButton", **button_state_map(ACTION_GREEN, ACTION_GREEN_HOVER, "#ffffff",
-                                                       disabled_bg="#b9c9ba", disabled_fg="#eef3ee",
+                                                       disabled_bg="#c9d5ca", disabled_fg="#5c6e5f",   # review R4-11: readable gray text
                                                        disabled_border="#a7b8a8"))
         # plain buttons sit on the page color (#e7eef2)
         for name in ("TButton", "Compact.TButton"):
@@ -5054,8 +5050,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         """Fable review S-9 (John, 6 Dec): with the Output box empty, results go to an Output folder beside the
         Lights folder (<night>\\Lights -> <night>\\Output, the layout SHOBS-DATA's library uses). '' without lights."""
         lights = self.light_dir.get().strip()
-        if not lights:
-            return ""
+        if not lights or not os.path.isdir(lights):
+            return ""   # independent review R4-14: never made under a Lights path that does not exist (a typo)
         return os.path.join(os.path.dirname(os.path.normpath(lights)), "Output")
 
     def output_folder(self) -> str:
@@ -9040,7 +9036,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self._sensor_conflict_answered = folder
             self.log("Camera: monochrome (your answer). Bayer pattern left at MONO.", keep_status=True)
             return True
-        self.log("⚠ Calibration not started: pick the camera's Bayer pattern in the Camera box (Calibrate page), "
+        # independent review R4-8: the user's own Cancel is not a problem: a plain line
+        self.log("Calibration not started: pick the camera's Bayer pattern in the Camera box (Calibrate page), "
                  "MONO for a monochrome camera, then press Calibrate again.")
         return False
 
@@ -13434,6 +13431,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 or self._stars_why())
 
     def _site_why(self) -> str:
+        for var, box in ((self.lat, "Latitude"), (self.lon, "Longitude")):   # independent review R4-5
+            text = var.get().strip()
+            if text:
+                try:
+                    if not math.isfinite(float(text)):
+                        raise ValueError
+                except ValueError:
+                    return f"The {box} box is not a number ({text}): type it in decimal degrees on the Input page."
         if self.site_unknown.get() or (self.lat.get().strip() and self.lon.get().strip()):
             return ""
         return self.SITE_NEEDED
@@ -13455,6 +13460,44 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         dupes = sorted({n for n in names if names.count(n) > 1})
         if dupes:
             return f"Two comps have the same name ({', '.join(dupes)}). Give each its own name."
+        # independent review R4-5: the rest of what Run photometry refuses, before the click
+        if self.target_xy is None:
+            return "Mark the target (Target, then click the star)."
+        for r in roles:
+            text = getattr(self, f"{r}_mag").get().strip()
+            try:
+                if not math.isfinite(float(text)):
+                    raise ValueError
+            except ValueError:
+                return f"{role_label(r)} magnitude is not a number ({text}): type it again."
+        wrong = [role_label(r) for r in roles + (["check"] if self.check_xy is not None else [])
+                 if self._wrong_band_star(getattr(self, f"{r}_xy"))]
+        if wrong:
+            return (f"{', '.join(wrong)}: the labeled catalog is in another band than the comps' "
+                    f"{core.band_label(self._band())}. Press Solve again so the comps get "
+                    f"{core.band_label(self._band())} magnitudes.")
+        try:
+            radius = float(self.radius.get())
+        except (ValueError, TypeError, TclError):
+            radius = None
+        if radius and radius > 0:
+            tx, ty = self.target_xy
+            marked = [(role_label(r), getattr(self, f"{r}_xy")) for r in roles]
+            if self.check_xy is not None:
+                marked.append(("Check", self.check_xy))
+            for la, xy in marked:
+                if math.hypot(xy[0] - tx, xy[1] - ty) < radius:
+                    return f"{la} is marked on top of the target. Select it and click a different star."
+            for i in range(len(marked)):
+                for j in range(i + 1, len(marked)):
+                    (la, a), (lb, b) = marked[i], marked[j]
+                    if math.hypot(a[0] - b[0], a[1] - b[1]) < radius:
+                        return (f"{la} and {lb} are marked on the same star. Each one must be a different star; the "
+                                "check star in particular must not be one of the comparison stars.")
+        if self.check_xy is not None:
+            clash = self.check_clash_text()
+            if clash:
+                return clash
         return ""
 
     def _scan_why(self) -> str:
@@ -13767,7 +13810,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 rms.append((label, math.sqrt(float(np.mean(np.square(vals)))) if vals.size else float("nan")))
             bad = [(lab, v) for lab, v in rms if math.isfinite(v) and v > 0.5]
             if donut and any(math.isfinite(v) for _l, v in rms):
-                text = ("Centring (defocused stars): frame-to-frame jitter of each aperture's center (rms): "
+                text = ("Centering (defocused stars): frame-to-frame jitter of each aperture's center (rms): "
                         + ", ".join(f"{lab} {v:.2f} px" for lab, v in rms if math.isfinite(v)) + ".")
                 if bad:
                     text = ("⚠ " + text + " " + ", ".join(lab for lab, _v in bad)
@@ -14848,7 +14891,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         except Exception:
             drift = None
         regs = [reg for _lab, reg in (drift or {}).get("regs") or []]
-        key = (shape[:2], float(so), id(drift), len(regs), getattr(self, "_preview_token", 0))
+        # independent review R4-6: keyed on the registrations themselves (a rebuilt dict can get the old one's id)
+        key = (shape[:2], float(so), hash(repr(regs)), getattr(self, "_preview_token", 0))
         hit = getattr(self, "_comp_band_cache", None)
         if hit is not None and hit[0] == key:
             return hit[1]
@@ -28267,9 +28311,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 core.save_color_calibration(saved)
                 self.log(f"  Saved the color term for nights without enough labeled stars ({core.COLOR_CAL_FILE}).")
             except OSError as exc:
-                # 2.4.0 fit-in F4 (m519): a plain note (tonight is unaffected) with what to do
-                self.log(f"  ⚠ Could not save the color term for later nights ({exc}). Tonight's results are not "
-                         f"affected. Check that this file can be written: {core.COLOR_CAL_FILE}.")
+                # 2.4.0 fit-in F4 (m519); independent review R4-8: a plain note (tonight is unaffected), one wording
+                self.log(f"  Color term not kept for later nights ({exc}): {core.COLOR_CAL_FILE} could not be written. "
+                         "This night's colors are not affected.")
 
     @staticmethod
     def _version_tuple(text) -> tuple:
@@ -33112,6 +33156,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.sky_in.set(7)
         self.sky_out.set(11)
         self._update_pick_label()
+        # independent review R4-1: a new install has no site; the practice night ticks Site unknown (never saved), so
+        # Run photometry is not grayed at the very first run
+        no_site = not (self.lat.get().strip() and self.lon.get().strip())
+        if no_site:
+            self.site_unknown.set(True)
         self.status.set("Demo set written. On the debayered frame: target (35, 45), comp (70, 50), check (55, 75).")
         messagebox.showinfo(
             APP_TITLE,
@@ -33119,7 +33168,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             "After Calibrate (which also debayers), they sit at\n"
             "target (35, 45), comparison (70, 50), check (55, 75)\n"
             "because superpixel debayer halves the coordinates.\n\n"
-            f"The demo variable has a {demo['period_days']} d period.",
+            f"The demo variable has a {demo['period_days']} d period."
+            + ("\n\nYour site is not set yet, so Site unknown is ticked for this practice night. Fill in your site "
+               "on the Input page before your own nights." if no_site else ""),
         )
 
 
@@ -33927,8 +33978,11 @@ class ExtremumWindow:
         nav.pack(fill=X, side="bottom", pady=(6, 0))
         self.measure_button = ttk.Button(nav, text="Measure", style="Accent.TButton", command=self.measure)
         self.measure_button.pack(side=LEFT)
-        self.save_button = ttk.Button(nav, text="Save to times CSV", command=self.save, state="disabled")
+        self.save_button = ttk.Button(nav, text="Save to times CSV", command=self.save)
         self.save_button.pack(side=LEFT, padx=6)
+        # independent review R4-11: grayed with its reason on hover
+        app.gate(self.save_button, lambda: ("" if getattr(self, "results", None) and not getattr(self, "_measuring", False)
+                                            else "Press Measure first: there is no time to save yet."), busy=False)
         ttk.Button(nav, text="Choose times CSV…", command=self.choose_csv).pack(side=LEFT)
         ttk.Button(nav, text="Close", command=win.destroy).pack(side=RIGHT)
         ttk.Label(top, text="Time of maximum / minimum", font=(core.UI_FONT, 15, "bold"),
@@ -34329,7 +34383,6 @@ class ExtremumWindow:
         self._measuring = True
         try:
             self._measure_state()
-            self.save_button.configure(state="disabled")
         except Exception:
             pass
         self.result_text.set(f"Measuring the time of {self.kind.get()}…")
@@ -34428,7 +34481,6 @@ class ExtremumWindow:
         self.results = results
         self.night_key = night
         self.measured_job = {k: job.get(k) for k in ("kind", "use_bjd", "var_type", "values_words")}   # P3-3
-        self.save_button.configure(state="normal" if results else "disabled")
         # Fable S1: the words are the job's (Type and system as they were when Measure was pressed)
         self.result_text.set(self._result_lines(results, problems, kind, period, epoch,
                                                 system="BJD" if job["use_bjd"] else "HJD") if results or problems

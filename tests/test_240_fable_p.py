@@ -1313,11 +1313,11 @@ class S_InTheApp(unittest.TestCase):
         app.lat.set("35.37")
         app.lon.set("-81.96")
         with mock.patch.object(app, "_masters_why", return_value=""), \
-                mock.patch.object(app, "_aperture_problems", return_value=[""]), \
+                mock.patch.object(app, "_aperture_problems", return_value=("", [])), \
                 mock.patch.object(app, "_comp_roles_marked", return_value=[]):
             self.assertIn("Mark at least one comparison star", app._run_why())
         with mock.patch.object(app, "_masters_why", return_value=""), \
-                mock.patch.object(app, "_aperture_problems", return_value=[""]), \
+                mock.patch.object(app, "_aperture_problems", return_value=("", [])), \
                 mock.patch.object(app, "_comp_roles_marked", return_value=["comp", "comp2"]):
             app.comp_mag.set("10.1")
             app.comp2_mag.set("")

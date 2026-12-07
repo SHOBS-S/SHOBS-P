@@ -230,7 +230,7 @@ SHOBS-P tells you about problems in a few ways, from mild to serious:
   each choice does.
 - **Errors** open a window with only **OK**. Nothing was done; the message says what to fix.
 
-![A caution in a message window, with the same text in the log and status line](img/23-edge-caution.png)
+![The Findings list after a photometry run: each caution says what to do](img/23-edge-caution.png)
 
 While a job runs (calibration, photometry, a solve), the busy bar (above) says what it is doing, and the window stays
 live (the pointer does not change). The buttons that would start a second job are grayed until it

@@ -373,8 +373,8 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         # 2.4.0 fit-in F2 (#79 item 6): greyed while a job runs. Not while a report's ephemeris is looked up: a press
         # then waits for it (m787).
         # Fable review S-2: also greyed with no planet (no "Enter the planet first" box after the press)
-        _gate(app, self.fit_button, lambda: self._job_why() or ("" if self.current_planet() else NO_PLANET_WHY),
-              busy=False)
+        _gate(app, self.fit_button, lambda: self._job_why() or ("" if self.current_planet() else NO_PLANET_WHY)
+              or self._site_fit_why(), busy=False)
         groups.add("fit", ttk.Button(g, text="Cancel", command=app.cancel_job))
         # 2.4.0 fit-in F4 (#93): fit again with the priors stored in a fit's settings file. While they are in use
         # the button reads "Fit with the current priors" and takes them off again.
@@ -1174,6 +1174,19 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             self.app.status.set(text)
         except Exception:
             pass
+
+    def _site_fit_why(self) -> str:
+        """Independent review R4-5: a fit of the photometry needs the site for its BJD times (Site unknown measures the
+        night; the fit waits for the site). A report brings its own times."""
+        if self.report is not None:
+            return ""
+        try:
+            if self.app.lat.get().strip() and self.app.lon.get().strip():
+                return ""
+        except Exception:
+            return ""
+        return ("Fill in the Site box on the Input page: the transit fit needs your latitude and longitude for its "
+                "BJD times.")
 
     def current_planet(self) -> dict | None:
         """The planet this page fits: an open report's (unless the Input page holds the same planet with a period),

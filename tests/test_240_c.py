@@ -140,7 +140,7 @@ class TestLooseReadWords(unittest.TestCase):
             exc = self._from_processing(ValueError(text))
             self.assertEqual(core.plain_read_error(exc), core.READ_ERR_UNSURE, text)
             self.assertEqual(core.plain_read_error(text), core.READ_ERR_UNSURE, text)     # a saved text: unknown
-        self.assertEqual(core.READ_ERR_UNSURE, "could not be read (see .shobs_p.log)")
+        self.assertEqual(core.READ_ERR_UNSURE, "could not be read (the error does not show whether the file or the work on it was at fault)")
         self.assertIn(core.READ_ERR_UNSURE, core.READ_ERR_WORDS)
         self.assertEqual(core.plain_read_error(core.READ_ERR_UNSURE), core.READ_ERR_UNSURE)
 

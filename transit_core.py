@@ -2902,8 +2902,8 @@ def transit_flags(r: dict) -> list[tuple[str, str]]:
         ratio = 1.0 / math.sqrt(max(r["rchi2"], 1e-6))
         flags.append(("warn", f"The per-point error bars are about {ratio:.1f}x larger than the real scatter (reduced "
                               f"χ² {r['rchi2']:.2f}). That is the error model, not the data: most often the camera "
-                              "gain (EGAIN missing or wrong in the headers; the photometry log's Photon noise line says what "
-                              "was used), or frames "
+                              "gain (EGAIN missing or wrong in the headers; the gain line in these notes says what was used), "
+                              "or frames "
                               "calibrated elsewhere whose values are not camera units. Bad darks, bias or flats would "
                               "make the scatter larger, not the error bars. The fit keeps the larger error bars, so "
                               "its uncertainties are on the safe side (too wide)."))

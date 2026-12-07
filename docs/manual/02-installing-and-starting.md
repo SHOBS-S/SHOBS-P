@@ -210,7 +210,9 @@ Before you open your own frames, try a practice night. It shows every step witho
 2. On the Input page, press **Try it with sample data…** (bottom of the page).
 3. Pick the empty folder. SHOBS-P writes a small synthetic night into it: bias, darks, flats and 40 lights of a
    made-up variable star.
-4. All the folder boxes, the target, the comparison and check stars are filled in for you.
+4. All the folder boxes, the target, the comparison and check stars are filled in for you. When your site is not
+   set yet, **Site unknown** on the Input page is ticked for this practice night (it is not kept for later
+   sessions); fill in your site before your own nights.
 5. Press the steps on the left in turn: **2 Blink**, **3 Calibrate**, **4 Photometry**, **5 Output**. On the
    Calibrate page press **Build masters and calibrate**; on the Photometry page press **Run photometry**.
 

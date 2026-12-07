@@ -135,7 +135,8 @@ The **Output** row chooses where every Save button writes: reports, light curves
 - **Without one** (from 2.4.0), results go to an **Output** folder beside the Lights folder: for lights in
   `…\13Nov26\Lights` that is `…\13Nov26\Output`, made the first time something is saved (the layout SHOBS-DATA's
   library uses). The row says **empty: results go to the Output folder beside Lights (…)**. With no Lights folder
-  either, every Save asks where to put the file.
+  either (or one that does not exist on the disk, such as a loaded series whose frames have moved), every Save asks
+  where to put the file.
 - **A folder that cannot be used** (2.4.0): SHOBS-P checks the folder when you choose it, or a moment after you
   stop typing, without creating anything. A network folder (`\\server\share`, or a mapped network drive) is not
   checked then (a drive that is offline could keep the window waiting): the row says **checked when you save**. When
@@ -478,7 +479,7 @@ their site, focal length and frame size. The optics are focal length 560 mm and
 solve then multiplied by the header's binning again: 10″ per pixel, and the frames did not solve unless you typed
 6.8 µm yourself. Older MicroObservatory files that name no binning still get 13.6 µm, which is right for them.)
 The site comes from the header too, including its elevation (`HEIGHT`, 1268 m at Whipple Observatory's base camp;
-from 2.4.0, GitHub #108, before which SHOBS-P used an approximate 2340 m). Files with no elevation still get 2340 m.
+from 2.4.0; before, SHOBS-P used an approximate 2340 m). Files with no elevation still get 2340 m.
 The elevation goes into the scintillation part of the error bars (thinner air above a higher site, less
 scintillation), so on MicroObservatory nights that part is about 14 % larger than in 2.3.x: a results change, not a
 mistake. If you open a series saved before 2.4.0 over current MicroObservatory frames, its Pixel size of 13.6 µm (the
@@ -517,7 +518,7 @@ more nights has never been saved: **Yes** saves first, **No** closes without sav
 ## Try it with sample data…
 
 **Try it with sample data…** writes a small practice night into an empty folder you choose and fills in every box.
-See chapter 2.
+With no site set yet it ticks **Site unknown** for that night (not kept for later sessions). See chapter 2.
 
 ---
 

@@ -8,7 +8,8 @@ Quick start
 1. Install Python 3.11 or newer (python.org, "Add python.exe to PATH" ticked; Anaconda also works). Double-click "Create shortcuts.bat"
    in this folder, then "Run self-test.bat" (it should end with "Self-test passed").
 2. Try it first: on the Input page press "Try it with sample data…" and pick an empty folder; every box is filled and
-   the stars are marked. Then Blink, Calibrate, Photometry, Output.
+   the stars are marked (with no site set yet, "Site unknown" is ticked for that night). Then Blink, Calibrate,
+   Photometry, Output.
 3. Your own frames: Input (folders, Scan folders, site and optics once, the target's name then Enter), Blink (reject bad
    frames), Calibrate (camera pattern or MONO; Build masters and calibrate), Photometry (the image solves itself;
    click the target, comps and check star, Run photometry), Output (light curve and AAVSO report; transit fit; or field scan).
@@ -27,7 +28,7 @@ Process flow
    and the app goes straight to Photometry.
 4. Photometry: mark the target, one to ten comparison stars (C1-C10), and the check star. The image is solved on
    its own when the page opens (from the plate solution in the FITS header, or against the catalogs), and every
-   catalog is asked at once: the AAVSO sequence, Gaia DR3, APASS DR9 and Tycho-2, merged into one list (one entry
+   catalog is asked at once: the AAVSO sequence, Gaia DR4 (DR3 when DR4 does not answer), APASS DR9 and Tycho-2, merged into one list (one entry
    per star, high proper-motion stars moved to the night's date). With Comps or Check selected, clicking any star
    fills in its ID and magnitude, whichever circles are shown. Names: Tycho, then APASS, then Gaia (the other names
    are kept, and typing any of them finds the star). Magnitudes: the AAVSO sequence first, then APASS, Gaia, Tycho;
@@ -78,7 +79,8 @@ names it. Input, Blink, and Calibrate are shared, and calibrated frames and mark
 - Discovery (plum): Scan field is the main button on the Photometry page, and the scan results fill the Output page.
 A series file records its mode. Loading one switches to its mode; series from different modes are never merged.
 
-New in 2.4.0 (S = shared by every mode; GitHub issue numbers in brackets)
+New in 2.4.0 (S = shared by every mode, T = Transits, V = Variables, D = Discovery; GitHub issue numbers in
+brackets; [Fable review] = from the independent review of all four SHOBS apps, December 2026)
 - S  Gain from the night's sky [104]: with no EGAIN in the headers (MicroObservatory and others) the camera gain is
      now MEASURED from the night's own frames instead of estimated as a lower limit: a smooth background model
      and a source mask on up to 24 pairs of neighboring frames, the frames' difference (fixed pattern cancels),
@@ -100,6 +102,70 @@ New in 2.4.0 (S = shared by every mode; GitHub issue numbers in brackets)
      fit held the window up and the busy bar froze. If the helper cannot start, the fits run as before and the
      Transit page says so while a fit runs.
 - V  A re-center step that looks like an aperture problem holds the series' automatic save, as a flip step does.
+- D  Suspects: a star the field scan points out is a Suspect, by any of three tests: it scatters at least 3x
+     more than stars of the same brightness, or its scatter against its own error bars (chi2nu) is at least 2.5x
+     that of stars as bright (this catches a bright, low-amplitude variable), or it shows a run of 3 or more
+     points beyond 3 sigma on one side (an eclipse or flare caught on a few frames, which the first two tests
+     cannot see). Add as suspect adds one by hand. RESULTS CHANGE for Discovery: a few more suspects (runs),
+     every suspect gets its period (was the first 40), stars under 0.005 mag scatter are no near misses.
+- D  Outside data finds eclipsing binaries: ZTF light curves are cleaned of bright outliers only (the eclipses
+     stay in), and a survey that finds half or twice our period is named as support. A drifting star (no period)
+     is compared with no verdict. The busy bar says which survey is being asked; ZTF, TESS QLP and ATLAS are on
+     the Credits page.
+- D  Field scan page: buttons that cannot work are grayed and hovering says why (no "do X first" messages).
+- D  Suspect again: each night's suspects are kept in a file beside the night's results; a star that was a suspect
+     on other nights of the same field says "Suspect again (N nights)".
+- D  Field scan page: the buttons sit in labelled groups (Marks, Suspects, Checks, Results). Checks holds two
+     tools for the selected star; both report and change nothing. Check neighbors: the star beside its close
+     companions and look-alikes on that night, each one quiet or not at the star's period. Outside data: what
+     ZTF, TESS, ATLAS and Gaia DR4 hold at the star's position, and whether they find the same period (within 1 %).
+     Confirming a variable and reporting it to VSX stays the observer's job.
+- T  Faster, exact transit model: the transit curve is now worked out with the exact formula for quadratic limb
+     darkening (Mandel & Agol 2002) instead of adding up 200 rings of the star. Same curve (the two agree to under
+     1 part per million for planets up to 0.15 of the star's size; the formula is the more exact one), several
+     times faster: a 300-frame Auto (BIC) fit takes about a third of the time. RESULTS CHANGE, slightly: fitted
+     values move by a small fraction of their error bars (under 0.2 sigma on a test night), because the MCMC's
+     random steps fall a little differently. Multi-night uses the same exact formula for every night (it read
+     the curve off a 126-point table before, about 1.3 parts per million off); its values move as little
+     (under 0.25 sigma on a four-night test).
+- S  Gaia DR4 for comparison stars: Gaia DR4 from ESA's archive is the Gaia catalog (Gaia DR3 from VizieR when
+     DR4 does not answer; its ARI Heidelberg mirror is asked first when ESA is busy, said in the log). Comps are
+     checked against Gaia's own variability answer: a star Gaia flags as variable with a named class, an eclipsing
+     binary, a transit candidate, or unreliable G photometry is never suggested; a 20-100 mmag spread that Gaia ties
+     to the instrument only fills in. Each series remembers what Gaia said of its comps when they were chosen (never
+     changes a comp). Magnitudes outside Gaia's validated color range are noted; DR4's bluest stars get B from Gaia
+     DR3. RESULTS CHANGE: which comps are suggested, and the V/B of some Gaia stars.
+- D  Outside data asks Gaia DR4 too (a fourth survey): Gaia's class and its period, else a search of its own epoch
+     photometry; a Gaia answer tied to the instrument never counts, and Gaia's TCB times are never used as timings.
+- S  Calibration masters [Fable review]: 9-15 frames (or any count not a multiple of 8) are now a true median (the
+     last frames counted at up to half weight, unrejected); such masters, everything built on them, and every
+     master at Binning 2 or more are rebuilt once, with the reason in the log. A Dark folder holding several
+     exposures uses only the group nearest the lights'. RESULTS CHANGE on those nights.
+- S  The night key of a series is the observing night (local noon to local noon from the site longitude) instead of
+     the JD day; older series keep their keys. Same keys as before in the Americas and Europe.
+- S  Site required [Fable review]: Run photometry is grayed until the Site box is filled, or Site unknown is ticked
+     (the sample night ticks it for you). Results go to an Output folder beside the Lights folder when the Output box
+     is empty (no save dialog). A new night is added to the series without a question unless there is something to
+     weigh. An orange band on the Photometry image shows where a comp would run off the frame on some frame.
+- S  Buttons [Fable review]: every final-action button is green in all four SHOBS apps; a button that cannot work
+     is grayed with the reason on hover instead of a message after the press.
+- S  Photon noise: the SHOBS-FLUX camera profile's bench gain is used after tonight's sky gain (EGAIN still first).
+     RESULTS CHANGE (error bars only) on nights without EGAIN that have a FLUX profile.
+- S  Hot pixels and cosmic rays beside a star no longer flag frames "sat" or drop a comp; a star's own peak is
+     always kept. Plate solve with a true tangent-plane projection (wide fields, high declination).
+- T  [Fable review] Multi-night step 1 uses the measured errors; a SHOBS-P report is refitted with its own priors
+     and its measured errors; joint MCMC at least 150 steps per free parameter (up to 8,000), with an
+     autocorrelation note; a published T0 in UTC is moved to BJD_TDB (+69.184 s); series nights take the Transit
+     page's trims; the ExoClock file has a kept flip step taken out; two observers or two filters of one transit
+     are both fitted. RESULTS CHANGE: Tc and error bars on those fits.
+- V  [Fable review] Period search and fold on HJD (with the site and RA/Dec), refined peak with a ± ; binned HJD/BJD
+     exports get each bin's own light time; time of max/min errors no longer count red noise twice (about 3x
+     smaller on long nights) and never use lined-up segment values; a pulsator's minimum is counted from the
+     maximum before it. AAVSO report: KMAG of an ensemble is the check star's calculated magnitude, CNAME/KNAME at
+     most 20 characters, each night's own comps. RESULTS CHANGE: period ±, time-of-extremum errors, O-C of a
+     pulsator's minima.
+- D  [Fable review] Discovery: a third Suspect test (a run of points), frame-wide events left out of it; Gaia DR4
+     notes on suspects; the scan of a field with no flats measures the sky without whole-number steps.
 
 New in 2.3.6 (messages, from the 14 Nov 2026 message review [79]; screen and file text only: every measured
 number is the same as in 2.3.5; S = shared by every mode, T = Transits)
@@ -277,32 +343,6 @@ mode, T = Transits, V = Variables)
      warnings; the fold and periodogram say it too. A longer night that is still short of two cycles of its best
      peak keeps "No reliable period yet", without the day-alias and search-edge marks.
 - T  The transit settings file also says the scintillation setting and the telescope aperture the night used.
-- D  Suspects: a star the field scan points out is a Suspect, by any of three tests: it scatters at least 3x
-     more than stars of the same brightness, or its scatter against its own error bars (chi2nu) is at least 2.5x
-     that of stars as bright (this catches a bright, low-amplitude variable), or it shows a run of 3 or more
-     points beyond 3 sigma on one side (an eclipse or flare caught on a few frames, which the first two tests
-     cannot see). Add as suspect adds one by hand. RESULTS CHANGE for Discovery: a few more suspects (runs),
-     every suspect gets its period (was the first 40), stars under 0.005 mag scatter are no near misses.
-- D  Outside data finds eclipsing binaries: ZTF light curves are cleaned of bright outliers only (the eclipses
-     stay in), and a survey that finds half or twice our period is named as support. A drifting star (no period)
-     is compared with no verdict. The busy bar says which survey is being asked; ZTF, TESS QLP and ATLAS are on
-     the Credits page.
-- D  Field scan page: buttons that cannot work are grayed and hovering says why (no "do X first" messages).
-- D  Suspect again: each night's suspects are kept in a file beside the night's results; a star that was a suspect
-     on other nights of the same field says "Suspect again (N nights)".
-- D  Field scan page: the buttons sit in labelled groups (Marks, Suspects, Checks, Results). Checks holds two
-     tools for the selected star; both report and change nothing. Check neighbors: the star beside its close
-     companions and look-alikes on that night, each one quiet or not at the star's period. Outside data: what
-     ZTF, TESS, ATLAS and Gaia DR4 hold at the star's position, and whether they find the same period (within 1 %).
-     Confirming a variable and reporting it to VSX stays the observer's job.
-- T  Faster, exact transit model: the transit curve is now worked out with the exact formula for quadratic limb
-     darkening (Mandel & Agol 2002) instead of adding up 200 rings of the star. Same curve (the two agree to under
-     1 part per million for planets up to 0.15 of the star's size; the formula is the more exact one), several
-     times faster: a 300-frame Auto (BIC) fit takes about a third of the time. RESULTS CHANGE, slightly: fitted
-     values move by a small fraction of their error bars (under 0.2 sigma on a test night), because the MCMC's
-     random steps fall a little differently. Multi-night uses the same exact formula for every night (it read
-     the curve off a 126-point table before, about 1.3 parts per million off); its values move as little
-     (under 0.25 sigma on a four-night test).
 
 New in 2.3.0 (S = shared by every mode, T = Transits, V = Variables, D = Discovery; GitHub issue numbers in brackets)
 - S  Stacking when comps are weak [#54]: after a run, the Photometry page's Stack row compares the comp ensemble's
@@ -1307,6 +1347,9 @@ binned, debayered image. If you change binning, rebuild the masters. "raw sat AD
 A single night cannot pin down a long period; the Output page warns under 1.5 cycles.
 
 History
+2.4.0  Gaia DR4 and its constancy check; gain from the night's sky; one edge rule for comps; Discovery's
+       suspects, Outside data and Check neighbors; the exact transit model; the Fable review's fixes (true-median
+       masters, the observing-night key, the site required, green buttons, HJD periods). Results change: see above.
 2.3.6  Messages (numbers as 2.3.5): one ⚠ / ✖ / ✔ vocabulary, plain notes plain; leveled log and job
        summary; findings in reports and settings files; skipped frames ⚠ only above 10 % of the night (#79).
 2.3.5  Safety and bugs (numbers as 2.3.0 except the comp-choice check with a part-time comp): safe default
@@ -1520,7 +1563,7 @@ ExoFOP (TESS)
 
 VizieR (CDS)
   Used for: Access to APASS, Tycho-2, Gaia DR3, and VSX.
-  "This research has made use of the VizieR catalog access tool, CDS, Strasbourg Astronomical Observatory, France (DOI : 10.26093/cds/vizier)." Ochsenbein, F. et al. 2000, A&AS 143, 23.
+  "This research has made use of the VizieR catalogue access tool, CDS, Strasbourg Astronomical Observatory, France (DOI : 10.26093/cds/vizier)." Ochsenbein, F. et al. 2000, A&AS 143, 23.
   https://vizier.cds.unistra.fr
 
 METHODS
@@ -1539,7 +1582,7 @@ Gaia G, BP-RP to SDSS g, r, i, z
   https://gea.esac.esa.int/archive/documentation/GDR3/Data_processing/chap_cu5pho/cu5pho_sec_photSystem/cu5pho_ssec_photRelations.html
 
 Gaia DR3 synthetic SDSS photometry
-  Used for: Sloan magnitudes of Gaia stars (Gaia Synthetic Photometry Catalog).
+  Used for: Sloan magnitudes of Gaia stars (Gaia Synthetic Photometry Catalogue).
   Gaia Collaboration, Montegriffo, P. et al. 2023, A&A 674, A33.
 
 SDSS to primed Sloan system
@@ -1552,7 +1595,7 @@ Sloan limb darkening
 
 Tycho BT, VT to Johnson B, V
   Used for: Johnson magnitudes for Tycho-2 stars.
-  ESA 1997, The Hipparcos and Tycho Catalogs, ESA SP-1200.
+  ESA 1997, The Hipparcos and Tycho Catalogues, ESA SP-1200.
 
 HJD and BJD_TDB
   Used for: Heliocentric and barycentric times in exports (computed with Astropy).

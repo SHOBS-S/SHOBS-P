@@ -65,9 +65,6 @@ class TestD5SettingsFormat(unittest.TestCase):
                 ca.SETTINGS_FILE = old
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class TestD10BusyBars(unittest.TestCase):
     def test_spacer_lets_the_words_come_back(self):
@@ -184,3 +181,7 @@ class TestX17ActionGreen(unittest.TestCase):
         self.assertEqual(ca.ACTION_GREEN, "#2e7d32")
         src = open(os.path.join(HERE, "clearv_app.py"), encoding="utf-8").read()
         self.assertNotIn('style.configure("Accent.TButton", padding=(12, 6), background="#c47a2c"', src)
+
+
+if __name__ == "__main__":
+    unittest.main()
