@@ -34,6 +34,7 @@ import http.client
 import importlib
 import io
 import math
+import re
 import ssl
 import urllib.error
 import urllib.parse
@@ -249,13 +250,25 @@ def parse_ztf_csv(text: str) -> dict:
     return bands
 
 
+# 7 Dec 2026 (John): a bright-side clip that would drop more than this is not clipping outliers (10 % first; raised
+# to 20 % the same morning: S033's Gaia file has 5 of 49 part-blended visits)
+CLIP_MAX_FRACTION = 0.20
+
+
 def _clip(t, m, e, k: float = 4.0):
     """2.4.0 Fable review P4-2: only the BRIGHT side is clipped (cosmic rays and bad subtractions brighten a point;
-    eclipses dim it). The symmetric clip removed every in-eclipse point of an Algol, so ZTF could never confirm one."""
+    eclipses dim it). The symmetric clip removed every in-eclipse point of an Algol, so ZTF could never confirm one.
+    7 Dec 2026 (John): when more than CLIP_MAX_FRACTION of the points lie beyond the cut they are part of the light
+    curve, not outliers (S033's Gaia DR4 G sits on two levels, 29 of 78 points bright): nothing is clipped and the
+    returned note says so. Returns (t, m, e, note); note is "" when the clip ran normally."""
     med = np.median(m)
     mad = 1.4826 * np.median(np.abs(m - med))
     keep = (m - med) > -k * mad if mad > 0 else np.ones(m.size, bool)
-    return t[keep], m[keep], e[keep]
+    out = int(m.size - np.count_nonzero(keep))
+    if m.size and out > CLIP_MAX_FRACTION * m.size:
+        return t, m, e, (f"bright points kept: {out} of {m.size} lie past the outlier cut, too many to be "
+                         "outliers")
+    return t[keep], m[keep], e[keep], ""
 
 
 def alias_k(found: float | None, ours: float | None) -> int | None:
@@ -289,13 +302,19 @@ def ztf(ra: float, dec: float, period: float | None, min_period: float, max_peri
         if t.size < MIN_POINTS:
             rows.append(f"{fc} {t.size} points (too few)")
             continue
-        t, m, e = _clip(t, m, e)
+        t, m, e, cnote = _clip(t, m, e)
+        if t.size < MIN_POINTS:   # 7 Dec 2026 review: a normal clip can take a band under the floor
+            rows.append(f"{fc} {t.size} points (too few after cleaning)")
+            continue
         r = search(t, m, e, min_period, max_period)
         if r["period"]:
-            rows.append(f"{fc} {r['n']} points: P {r['period']:.6f} d (power {r['power']:.2f})")
+            rows.append(f"{fc} {r['n']} points: P {r['period']:.6f} d (power {r['power']:.2f})"
+                        + (f" ({cnote})" if cnote else ""))
             r["band"] = fc
             if best is None or r["power"] > best["power"]:
                 best = r
+        else:   # 7 Dec 2026 review: a band with no period is still named, never left out of the line
+            rows.append(f"{fc} {r.get('n') or t.size} points: no period found" + (f" ({cnote})" if cnote else ""))
     if best is None:
         return {"status": "none", "detail": "; ".join(rows) if rows else "no usable ZTF points"}
     return {"status": "ok", "period": best["period"], "power": best["power"], "fap": best["fap"], "n": best["n"],
@@ -523,9 +542,35 @@ def gaia_class_period(row: dict):
     return None, ""
 
 
+GAIA_CCD_REJECT_BITS = 0xC0   # DR4 phot_ccd_proc_flags bit 6 (pre-filtered out) and bit 7 (rejected in accumulation)
+
+
+def gaia_transit_rejected(flags) -> bool:
+    """True when a DR4 phot_ccd_proc_flags array ("(SM, AF1, ..., AF9, BP, RP)") marks more than half of the AF1-AF9
+    CCDs as left out of Gaia's own mean G (bit 6 or 7). A missing or unreadable field rejects nothing."""
+    try:
+        vals = [int(float(x)) for x in re.split(r"[,\s]+", str(flags or "").strip().strip("()[]{}")) if x.strip()]
+    except (ValueError, OverflowError):
+        return False
+    af = vals[1:10]
+    if len(af) < 9:
+        return False
+    return 2 * sum(1 for v in af if v & GAIA_CCD_REJECT_BITS) > len(af)
+
+
 def parse_gaia_epoch_csv(text: str):
-    """(time d, G mag, G mag error or None) from DataLink's epoch photometry CSV (DATAMODEL_STANDARD). Rows Gaia
-    rejected (any rejected_by_* column true) and rows without a G magnitude are dropped."""
+    """(time d, G mag, G mag error or None): parse_gaia_epoch_counted() without the counts."""
+    t, m, err, _rej, _all = parse_gaia_epoch_counted(text)
+    return t, m, err
+
+
+def parse_gaia_epoch_counted(text: str):
+    """(time d, G mag, G mag error or None) from DataLink's epoch photometry CSV (DATAMODEL_STANDARD). Rows without a
+    G magnitude are dropped, and so are the transits Gaia itself rejected: a rejected_by_* column true (older files),
+    or, in the DR4 file (live 7 Dec 2026, no rejected_by_* columns), a transit whose phot_ccd_proc_flags mark more
+    than half of its AF1-AF9 CCDs bit 6 (excluded by pre-filtering) or bit 7 (rejected in the source accumulation).
+    S033's faint DR4 component: 29 of 78 transits, all on the bright level, are Gaia-rejected (the 0.20" split).
+    Returns (t, m, err, visits Gaia rejected, visits in the file)."""
     import csv
     reader = csv.DictReader(io.StringIO(text))
     head = reader.fieldnames or []
@@ -533,8 +578,12 @@ def parse_gaia_epoch_csv(text: str):
         raise BadAnswer("Gaia's epoch photometry came back without g_obs_time / g_mag: " + ",".join(head)[:80])
     rej = [h for h in head if h.startswith("rejected_by")]
     t, m, e = [], [], []
+    n_all = n_rej = 0
     for row in reader:
-        if any(str(row.get(h) or "").strip().lower() in ("true", "1", "t") for h in rej):
+        n_all += 1
+        if any(str(row.get(h) or "").strip().lower() in ("true", "1", "t") for h in rej) \
+                or gaia_transit_rejected(row.get("phot_ccd_proc_flags")):
+            n_rej += 1
             continue
         ti, mi = _f(row.get("g_obs_time")), _f(row.get("g_mag"))
         if ti is None or mi is None:
@@ -545,7 +594,7 @@ def parse_gaia_epoch_csv(text: str):
         e.append(1.0857 * fe / fl if fl and fe and fl > 0 else None)
     t, m = np.asarray(t, float), np.asarray(m, float)
     err = None if any(x is None for x in e) or not e else np.asarray(e, float)
-    return t, m, err
+    return t, m, err, n_rej, n_all
 
 
 def gaia(ra: float, dec: float, period: float | None, min_period: float, max_period: float, get=http_get,
@@ -614,14 +663,25 @@ def gaia(ra: float, dec: float, period: float | None, min_period: float, max_per
                                     "DATA_STRUCTURE": "DATAMODEL_STANDARD", "FORMAT": "csv"})
         raw = get(f"{GAIA_DATALINK}?{q}")
         if raw:
-            t, m, e = parse_gaia_epoch_csv(raw.decode("utf-8", "replace"))
+            t, m, e, n_rej, n_all = parse_gaia_epoch_counted(raw.decode("utf-8", "replace"))
+            # 7 Dec 2026 review: the line says how many visits Gaia's own rejects took out
+            notes_ep = [f"{n_rej} of {n_all} visits left out: Gaia's own rejects"] if n_rej else []
             if t.size >= MIN_POINTS:
-                t, m, e2 = _clip(t, m, e if e is not None else np.ones(t.size))
-                ls = search(t, m, e2 if e is not None else None, min_period, max_period)
-                if ls.get("period"):
-                    ep_words = f"epoch photometry {ls['n']} points: P {ls['period']:.6f} d (power {ls['power']:.2f})"
+                t, m, e2, cnote = _clip(t, m, e if e is not None else np.ones(t.size))
+                notes_ep += [cnote] if cnote else []
+                tail = f" ({'; '.join(notes_ep)})" if notes_ep else ""
+                if t.size < MIN_POINTS:
+                    ep_words = f"epoch photometry {t.size} points (too few after cleaning){tail}"
+                else:
+                    ls = search(t, m, e2 if e is not None else None, min_period, max_period)
+                    if ls.get("period"):
+                        ep_words = (f"epoch photometry {ls['n']} points: P {ls['period']:.6f} d "
+                                    f"(power {ls['power']:.2f}){tail}")
+                    else:   # 7 Dec 2026 review: said, never silent
+                        ep_words = f"epoch photometry {ls.get('n') or t.size} points: no period found{tail}"
             else:
-                ep_words = f"epoch photometry {t.size} points (too few)"
+                tail = f" ({'; '.join(notes_ep)})" if notes_ep else ""
+                ep_words = f"epoch photometry {t.size} points (too few){tail}"
         else:
             ep_words = "no epoch photometry"
     except ServiceDown as exc:

@@ -437,7 +437,9 @@ class TestIersOffTkThread(unittest.TestCase):
         saved = tab.meta.get("predictive_mjd")
         try:
             tab.meta["predictive_mjd"] = Time.now().mjd - 60
-            a = core.airmass(23.25, 57.17, 35.36, -81.96, Time.now().jd - 1)
+            # 7 Dec 2026: a star at Dec +89 is always ~35 deg up here; Dec +57 dips to ~2 deg near 11 UTC, where
+            # airmass is not finite: the test failed by time of day, not by IERS
+            a = core.airmass(23.25, 89.0, 35.36, -81.96, Time.now().jd - 1)
             b = core.convert_times(np.array([Time.now().jd - 1]), "BJD_TDB", 348.3, 57.17, 35.36, -81.96)
         finally:
             tab.meta["predictive_mjd"] = saved

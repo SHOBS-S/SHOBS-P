@@ -146,7 +146,13 @@ one line per survey.
   period.
 - A survey that finds half or twice your period is named as support: *ZTF finds half our period (…): usual for an
   eclipsing binary*. With no survey agreeing outright, the summary then reads *Outside data supports the period: …*.
-  ZTF's light curves are cleaned of bright outliers only, so an eclipsing binary's eclipses stay in.
+- ZTF's light curves and Gaia's epoch photometry are cleaned of bright outliers only, so an eclipsing binary's
+  eclipses stay in. When more than a fifth of the points lie past that cut they are part of the light curve, not
+  outliers: nothing is cleaned and the line says *bright points kept: … too many to be outliers*. Before that,
+  Gaia's own rejects are left out: the visits Gaia itself kept out of the star's mean G (often light from a close
+  neighbor); the line says how many (*29 of 78 visits left out: Gaia's own rejects*). A band or star whose search
+  finds no period says *… points: no period found*; one left under 40 points by the cleaning says *too few after
+  cleaning*.
 - *did not answer* means the service was down; try again later. ✖ (in the box and the log) means it answered with
   something SHOBS-P cannot read. When no survey could be asked at all the summary says *No outside survey could be
   asked: try again later.*

@@ -1004,7 +1004,8 @@ class P4_2_3_15_16_OutsideData(unittest.TestCase):
         ph = (t / P) % 1.0
         m = 14 + rng.normal(0, 0.02, t.size) + np.where(np.abs(ph - 0.5) < 0.05, 0.55, 0.0)
         m[:3] -= 1.0                              # three bright outliers
-        tt, mm, _ = self.od._clip(t, m, np.full(t.size, 0.02))
+        tt, mm, _, note = self.od._clip(t, m, np.full(t.size, 0.02))
+        self.assertEqual(note, "")
         self.assertEqual(int(np.sum(mm > 14.3)), int(np.sum(m > 14.3)))   # every eclipse point kept
         self.assertEqual(int(np.sum(mm < 13.5)), 0)                         # bright outliers gone
         self.assertEqual(self.od.relation(P / 2, P), "harmonic")
