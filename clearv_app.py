@@ -62,6 +62,7 @@ import shobs_data_link as data_link   # 2.4.0 step 9 (SHOBS-DATA M6): the librar
 import star_record   # 2.4.0 step 4 (#72): the per-star record of a series' comps and check (same star within 1")
 from group_rows import LABEL_WIDTH as GROUP_LABEL_WIDTH, FlowBox, GroupRows, GroupView   # 2.4.0 (#98)
 import photometry_core as core
+import period_grid   # 2.4.0 (#134): the periodogram drawn from a screen's worth of points
 import transit_core as tcore
 import stack_core   # 2.3.0 (#54)
 from stack_ui import StackMixin, load_frame as stack_load_frame   # 2.3.0 (#54)
@@ -26113,6 +26114,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         usable = self._usable()
         self.period = None
         self._usable_count = len(usable)   # 2.4.0 fit-in F3 (F2-c): the Refit period gate reads it
+        # 2.4.0 (#134): in Transits mode the period is only seen in Variable View, so it is searched when Variable View
+        # opens (show_variables_view), not on every comp change or Load series (Joanna: Use comps > Apply on a
+        # two-night series seven years apart ran it on the Tk thread and closed SHOBS-P)
+        self._period_stale = self.mode_key == "transits" and not getattr(self, "_variable_view", False)
+        if self._period_stale:
+            self._period_error = ""
+            return None
         if len(usable) < 8:
             return None
         corrected = self._analysis_values(usable)
@@ -28186,6 +28194,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def show_variables_view(self):
         """Transits mode: the light-curve details page (the Variables Output page) for the open series."""
         self._variable_view = True   # 2.2.17 (item 4)
+        if getattr(self, "_period_stale", False):   # 2.4.0 (#134): searched now, not on each change in Transit View
+            self._refresh_period()
         self._raise_page(self.page_frames[STEP_OUTPUT])
         self.back_to_transit.pack(side=RIGHT, anchor="n", padx=(8, 0), before=self.output_back)
         self.draw_output()
@@ -28897,7 +28907,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 for m in marked:
                     f = 1.0 / m
                     if freqs.min() <= f <= freqs.max():
-                        period_lines.append(f"Marked  {m:g} d → power {np.interp(f, freqs[order], power[order]):.2f}")
+                        at_m = core._power_at(self.period, f, freqs[order], power[order])   # 2.4.0 (#134): exact
+                        period_lines.append(f"Marked  {m:g} d → power {at_m:.2f}")
                     else:
                         period_lines.append(f"Marked  {m:g} d (outside the search)")
         elif getattr(self, "_period_error", ""):
@@ -29018,8 +29029,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
         ax = self.out_ax4
         if self.period:
-            period_axis = 1.0 / self.period["freqs"]
-            ax.plot(period_axis, self.period["power_spectrum"], color="#c0c6cc" if too_short else "#0067c0", lw=0.8)
+            # 2.4.0 (#134): drawn and hovered from a screen's worth of points (each bucket's lowest and highest, so
+            # every peak stays); a long series' grid can be hundreds of thousands of frequencies
+            f_sorted = np.asarray(self.period["freqs"], float)
+            order_f = np.argsort(f_sorted)
+            thin_f, thin_p = period_grid.thin(f_sorted[order_f], np.asarray(self.period["power_spectrum"], float)[order_f])
+            period_axis = 1.0 / thin_f
+            ax.plot(period_axis, thin_p, color="#c0c6cc" if too_short else "#0067c0", lw=0.8)
             shade_long_periods(ax, span_used, period_axis)
             if getattr(self, "_period_hopeless", False):   # 2.3.1 (nit): no best peak to point at
                 ax.text(0.5, 0.5, "Too short for a period search:\nadd nights",
@@ -29029,7 +29045,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 ax.text(0.5, 0.5, "Periods longer than half the night\ncannot be told apart yet",
                         transform=ax.transAxes, ha="center", va="center", fontsize=9, color="#5d6d76",
                         bbox=dict(boxstyle="round", fc="#ffffff", ec="#c9d6de", alpha=0.9))
-            pw = np.asarray(self.period["power_spectrum"])
+            pw = thin_p
             self._hover_sets.append((ax, period_axis, pw, [f"P = {pp:.5f} d ({pp * 24:.3f} h)\npower {vv:.3f}"
                                                            for pp, vv in zip(period_axis, pw)], 0.0))
             if not getattr(self, "_period_hopeless", False):
@@ -35887,7 +35903,10 @@ class ScanView:
                 per = None
         if per:
             ls = per["ls"]
-            ax.plot(1.0 / ls["freqs"], ls["power_spectrum"], color="#0067c0", lw=0.8)
+            order_f = np.argsort(np.asarray(ls["freqs"], float))   # 2.4.0 (#134): a screen's worth of points
+            thin_f, thin_p = period_grid.thin(np.asarray(ls["freqs"], float)[order_f],
+                                              np.asarray(ls["power_spectrum"], float)[order_f])
+            ax.plot(1.0 / thin_f, thin_p, color="#0067c0", lw=0.8)
             jd_ok = np.asarray(r["jd"], dtype=float)[good]
             shade_long_periods(ax, float(np.ptp(jd_ok)) if jd_ok.size else 0.0, 1.0 / np.asarray(ls["freqs"]))
             ax.axvline(per["period"], color="#d62828", lw=0.8)

@@ -21,6 +21,8 @@ from datetime import datetime, timezone
 
 import numpy as np
 
+import period_grid   # 2.4.0 (#134)
+
 try:
     from astropy.timeseries import LombScargle
 except Exception:   # pragma: no cover - astropy is a requirement
@@ -127,8 +129,9 @@ class Periodogram:
         self.y = np.asarray(y, float)
         self.min_period, self.max_period = float(min_period), float(max_period)
         self.ls = LombScargle(self.t, self.y, normalization="standard")
-        self.freq, self.power = self.ls.autopower(minimum_frequency=1.0 / self.max_period,
-                                                  maximum_frequency=1.0 / self.min_period, samples_per_peak=10)
+        # 2.4.0 (#134): capped grid (a series spanning years could otherwise build a million frequencies)
+        self.freq, self.power, _k = period_grid.search(self.ls, 1.0 / self.max_period, 1.0 / self.min_period,
+                                                       samples_per_peak=10)
         k = int(np.argmax(self.power))
         self.best_f = float(self.freq[k])
         self.best_power = float(self.power[k])
