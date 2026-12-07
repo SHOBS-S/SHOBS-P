@@ -271,13 +271,8 @@ class ExtremumCsv(unittest.TestCase):
 
 
 class UpdateModule(unittest.TestCase):
-    def test_same_as_sched_copy(self):
-        sched = os.path.join(os.path.dirname(os.path.dirname(HERE)), "shobs-sched", "shobs_update.py")
-        if not os.path.exists(sched):
-            self.skipTest("SHOBS-SCHED checkout not beside this one")
-        with open(sched, encoding="utf-8") as a, open(os.path.join(os.path.dirname(HERE), "shobs_update.py"),
-                                                       encoding="utf-8") as b:
-            self.assertEqual(a.read(), b.read())
+    # shobs-build-kit roll-out: the sibling compare with SHOBS-SCHED is retired (SCHED now carries the kit's copy,
+    # whose header differs); shared_check.check() against shared_manifest.json covers shobs_update.py instead
 
     def test_note_for_newer(self):
         st = {}
