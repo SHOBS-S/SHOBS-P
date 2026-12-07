@@ -220,7 +220,7 @@ class TestMessageHelp(unittest.TestCase):
         self.assertIn("Pixel size set to 6.8 µm, the MicroObservatory camera's own pixel.", ch23)
         self.assertIn("units per stack of 4 frames (from the darks, added up over the 4 frames)", ch8)
         self.assertNotIn("a second or two on small frames", ch8)
-        self.assertIn("GitHub #108", ch5)
+        self.assertIn("from 2.4.0; before, SHOBS-P used an approximate 2340 m", ch5)   # review R4-10: no issue numbers
         self.assertIn("about 14 % larger", ch5)
         readme = " ".join(_read("README.txt").split())
         self.assertIn("MicroObservatory elevation from the header [108]", readme)

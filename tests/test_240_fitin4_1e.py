@@ -285,7 +285,7 @@ class TestSweepWording(unittest.TestCase):
                 "No light frames found: the Lights folder is empty",                # m177
                 "is reported as \"",                                                # m113 (see below)
                 "The scan of the stacks was skipped",                               # m371
-                "Check that this file can be written",                              # m519
+                "This night's colors are not affected",                             # m519 (review R4-8 wording)
                 "Cloud limit on the Output page changes",                           # m476
                 "The step may not have finished: run it ",                          # m014
                 "Choose another folder",                                            # m617

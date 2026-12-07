@@ -25412,7 +25412,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                                                   "the pre-2.2.17 error model is used."}
         _sky_gain_remember(header, setup, meas, binning, pattern, mode, flat, all_lights or lights,
                            precalibrated=precalibrated,   # F4 (8g); review S3: never from pre-calibrated frames
-                           lon_east_deg=self._site_lon_deg())   # independent review R1-12
+                           lon_east_deg=getattr(self, "_site_lon_deg", lambda: 0.0)())   # review R1-12
         self._noise_model = {"source": setup.get("source", ""), "e_per_adu": setup.get("e_per_adu"),
                              "k": setup.get("k_median")}
         for key_ in ("egain_ignored", "remembered", "flux_profile"):   # 2.4.0 fit-in F4 (m473, 8g), Fable D12

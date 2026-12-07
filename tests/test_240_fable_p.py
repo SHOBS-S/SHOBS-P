@@ -1281,7 +1281,7 @@ class S_Source(unittest.TestCase):
     def test_s4_promoted_and_s5(self):
         self.assertIn("⚠ the cloud / transmission-loss check failed", self.src)
         self.assertIn("⚠ Variable-star check: not made", self.src)
-        self.assertIn("⚠ Calibration not started", self.src)
+        self.assertIn("Calibration not started: pick the camera's Bayer", self.src)   # review R4-8: plain
         self.assertNotIn("(see the log for why)", self.src)
 
     def test_s8_questions(self):
@@ -1327,6 +1327,7 @@ class S_InTheApp(unittest.TestCase):
             app.comp2_name.set("A")
             self.assertIn("Two comps have the same name (A)", app._run_why())
             app.comp2_name.set("B")
+            app.target_xy, app.comp_xy, app.comp2_xy, app.check_xy = (10.0, 10.0), (60.0, 60.0), (90.0, 30.0), None
             self.assertEqual(app._run_why(), "")
             app.lat.set("")
             self.assertEqual(app._run_why(), app.SITE_NEEDED)
