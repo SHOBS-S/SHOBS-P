@@ -13466,10 +13466,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if not box:
             return self.CALIBRATE_NEEDS_LIGHTS
         # Fable close-out review (nit 8): a single file in the box (the press then said "the Lights folder is
-        # empty"); one stat per new value, remembered, as the gates run four times a second
+        # empty"); at most one stat per 2 s, as the gates run four times a second
         memo = getattr(self, "_cal_box_memo", None)
-        if memo is None or memo[0] != box:
-            memo = (box, os.path.isfile(box))
+        now = time.monotonic()
+        if memo is None or memo[0] != box or now - memo[2] > 2.0:   # verify V8: looked at again every 2 s
+            memo = (box, os.path.isfile(box), now)
             self._cal_box_memo = memo
         return self.CALIBRATE_LIGHTS_IS_FILE if memo[1] else ""
 

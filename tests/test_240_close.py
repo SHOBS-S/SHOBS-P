@@ -214,6 +214,41 @@ class TestSameObservationTwice(unittest.TestCase):
         a["exptime"] = b["exptime"] = None
         self.assertFalse(mn.same_observation(a, b), "no exposure known: no offset allowed")
 
+    def _regular(self, n, cad_s, start_s=0.0, exptime=None, obscode="", filt="CV"):
+        import multinight as mn
+        t0 = 2460000.5
+        t = t0 + (start_s + cad_s * np.arange(n)) / 86400.0
+        return mn._finish_night({"kind": "report", "path": "", "source": f"cad{cad_s}", "planet": "TOI-2046 b",
+                                 "host": "", "filter": filt, "obsdate": "", "software": "", "t": t,
+                                 "flux": np.ones(n), "err": np.full(n, 0.002), "err_raw": None, "airmass": None,
+                                 "t_flip": None, "single_tc": None, "time_note": "", "report_planet": {},
+                                 "notes": [], "obscode": obscode, "exptime": exptime})
+
+    def test_fast_cadence_is_not_a_twin(self):
+        """Verify V1: two telescopes at 4 s and 4.28 s (3 s exposures) were called the same frames."""
+        import multinight as mn
+        for c1, c2 in ((4.0, 4.28), (6.0, 6.42), (7.0, 7.49)):
+            for ex in (None, 3.0):
+                a, b = self._regular(600, c1, exptime=ex), self._regular(600, c2, start_s=1.3, exptime=ex)
+                self.assertFalse(mn.same_observation(a, b), (c1, c2, ex))
+        # the same fast frames reduced twice are still caught
+        a, b = self._regular(600, 4.0, exptime=3.0), self._regular(600, 4.0, start_s=0.1, exptime=3.0)
+        self.assertTrue(mn.same_observation(a, b))
+
+    def test_two_observer_codes_need_agreeing_stamps(self):
+        """Verify V2: another observer's like setup (60 s, 62 s cadence, 20 s later) is not a twin; shared frames are."""
+        import multinight as mn
+        a = self._regular(200, 62.0, exptime=60.0, obscode="JABA")
+        b = self._regular(200, 62.0, start_s=20.0, exptime=60.0, obscode="PJOO")
+        self.assertFalse(mn.same_observation(a, b))
+        c = self._regular(200, 62.0, start_s=0.5, exptime=60.0, obscode="PJOO")   # the same MOBS frames
+        self.assertTrue(mn.same_observation(a, c))
+
+    def test_other_exposure_is_other_frames(self):
+        import multinight as mn
+        a, b = self._regular(100, 62.0, exptime=60.0), self._regular(100, 62.0, exptime=30.0)
+        self.assertFalse(mn.same_observation(a, b))
+
     def test_other_data_still_fitted(self):
         import multinight as mn
         a = self._night("A.txt", 1)
@@ -369,6 +404,9 @@ class TestSameObservationWindow(unittest.TestCase):
         w.toggle_selected()
         self.root.update()
         self.assertTrue(w._stale)
+        self.assertIn("reduced again: left out so the transit counts once", twin["status"][1],
+                      "verify V4: back to its default status, not 'left out by you'")
+        self.assertFalse(twin.get("user_off"))
 
 
 if __name__ == "__main__":

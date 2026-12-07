@@ -770,8 +770,9 @@ A Variables-mode series never offers **Fit the series' nights…**.
    the timing, so the one further down the list is left out: *"— the same observation as … (the same frame times,
    observer …, CV, 60 s), reduced again: left out so the transit counts once"*. To keep that one instead, leave out
    (or remove) the first: the second then comes in by itself. **Leave out / put back** puts it back too if you know
-   they are separate data; the status then says the transit counts twice, and so do the reading under the timing
-   table and the timing CSV's header. A
+   they are separate data (two like telescopes of one observer, with the same cadence and clocks that agree to the
+   second, can look the same); the status then says the transit counts twice, and so do the reading under the timing
+   table and the timing CSV's header. Press it again to leave it out as before. A
    night with fewer than 20 points, or no transit predicted during the data, is left out with **✖** and the reason. A
    night in another filter than most, or one whose file has no airmass, is still **✔ ready**, with the fact in
    brackets (see *Nights in more than one filter* and *Nights with no airmass* below). **Leave out / put

@@ -548,33 +548,45 @@ def same_observation(a: dict, b: dict) -> bool:
     MOBS night of 17-18 Nov, 63 of 68 points on the other's frame times within 3 s at a 180 s cadence): two nights
     that are not the same data (same_data: other comps, other software, other frames left out) but whose time stamps
     are the same frames are one observation reduced twice; fitting both would count one transit twice in the timing.
-    Known by the frame times alone (Fable close-out review M1), so it also holds for the Transit fit page's night, a
-    fit CSV, a series night and two observers reducing the same shared frames (MicroObservatory) under other codes;
-    two telescopes on one observer code are not caught, their clocks never agree to seconds frame after frame. A
-    common offset of up to half an exposure (one file stamps the start, the other the middle of each exposure) is
-    allowed when either night says its exposure. Filters must agree
-    when both are known (a color camera's channels share their time stamps)."""
+    Known by the frame times (Fable close-out review M1), so it holds for any kind of night (the Transit fit page's,
+    a fit CSV, a series night, a report) and for two observers' reductions of the same shared frames
+    (MicroObservatory) under other codes. The tolerance is TWIN_TOL_S, or a tenth of the cadence when that is smaller
+    (verify V1: at a few seconds' cadence any two clocks land within 3 s of some frame). A common offset of up to half
+    an exposure (one file stamps the start, the other the middle) is allowed when a night says its exposure, unless
+    that would reach a whole half-cadence (then no offset at all), and not between two different observer codes
+    (another observer's telescope with a like cadence: verify V2). Two setups of one observer code with the same
+    regular cadence and stamps within the tolerance can still look alike: the status says why, and Leave out / put
+    back puts it back. Filters must agree when both are known (a color camera's channels share their stamps); a fit
+    CSV that names no filter is compared on its times alone. A reduction binned in time is not caught."""
     fa, fb = str(a.get("filter") or "").strip().upper(), str(b.get("filter") or "").strip().upper()
     if fa and fb and fa != fb:
         return False
+    ea, eb = a.get("exptime"), b.get("exptime")
+    if ea is not None and eb is not None and float(ea) > 0 and float(eb) > 0 and abs(float(ea) - float(eb)) > 0.5:
+        return False                                   # verify V5: other exposures are other frames
     ta, tb = np.asarray(a.get("t"), dtype=float), np.asarray(b.get("t"), dtype=float)
     ta, tb = ta[np.isfinite(ta)], tb[np.isfinite(tb)]
     if len(ta) < 10 or len(tb) < 10:
         return False
     small, big = (np.sort(ta), np.sort(tb)) if len(ta) <= len(tb) else (np.sort(tb), np.sort(ta))
-    cad = float(np.median(np.diff(big))) if len(big) > 2 else 0.0
-    if cad <= 0:
+    cad_s = float(np.median(np.diff(big))) * 86400.0 if len(big) > 2 else 0.0
+    if cad_s <= 0:
         return False
+    tol = min(TWIN_TOL_S, 0.1 * cad_s)
     j = np.clip(np.searchsorted(big, small), 1, len(big) - 1)
     near = np.where(np.abs(big[j - 1] - small) <= np.abs(big[j] - small), big[j - 1], big[j])
     dt = (small - near) * 86400.0
     off = float(np.median(dt))
-    # the offset one file's stamps may have against the other's: half an exposure (start vs mid-exposure) when either
-    # night says its exposure, else none; past it, a clock that only shares the cadence (another telescope)
-    exps = [float(x) for x in (a.get("exptime"), b.get("exptime")) if x is not None and float(x) > 0]
-    if abs(off) > (0.5 * max(exps) if exps else 0.0) + TWIN_TOL_S:
+    exps = [float(x) for x in (ea, eb) if x is not None and float(x) > 0]
+    max_off = (0.5 * max(exps) if exps else 0.0) + tol
+    if max_off >= 0.45 * cad_s:
+        max_off = tol                                  # an offset could be any frame's: none allowed
+    oa, ob = str(a.get("obscode") or "").strip().upper(), str(b.get("obscode") or "").strip().upper()
+    if oa and ob and oa != ob:
+        max_off = tol                                  # two observers: only stamps that agree (shared frames)
+    if abs(off) > max_off:
         return False
-    return float(np.mean(np.abs(dt - off) <= TWIN_TOL_S)) >= TWIN_MIN_SHARE
+    return float(np.mean(np.abs(dt - off) <= tol)) >= TWIN_MIN_SHARE
 
 
 def _twin_words(n: dict) -> str:
@@ -2787,6 +2799,8 @@ class MultiNightWindow:
         for n in self._selected():
             if n.get("kind") == "current":
                 self._current_off = not getattr(self, "_current_off", False)
+            elif n.get("use") and n.get("twin_on") and n.get("twin_of"):
+                n["twin_on"] = False                           # back to its default: left out as a second reduction
             elif n.get("use"):
                 n["user_off"], n["twin_on"] = True, False      # leave it out
             else:

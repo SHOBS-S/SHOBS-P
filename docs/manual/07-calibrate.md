@@ -190,7 +190,9 @@ To measure another color of a color camera, choose it in **Channel** and press *
 image is split again with the new color and you go back to the Photometry page. Nothing is recalibrated, so this is
 quick. The image is solved again, because it is a new picture. **Apply channel to the preview** is grayed until the
 frames are calibrated (2.4.0), and **Build masters and calibrate** is grayed while a job runs and while the **Lights**
-box on the Input page is empty (hover over it for the reason: *Choose the Lights folder on the Input page first.*).
+box on the Input page is empty or names a single file instead of a folder (hover over it for the reason: *Choose the
+Lights folder on the Input page first.*, or *The Lights box names a file: choose the folder that holds the lights on
+the Input page.*).
 
 ## Already-debayered color images
 
