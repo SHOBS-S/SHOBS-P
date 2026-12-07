@@ -128,6 +128,8 @@ def fake_get(down=()):
             return json.dumps({"data": [{"ID": 428049570, "Tmag": 12.9, "ra": 42.05, "dec": 50.88}]}).encode()
         if "hlsp_qlp" in url:
             return qlp if "s0058" in url else b""
+        if "gea.esac.esa.int" in url:   # 2.4.0 Fable G-5: Gaia is the fourth survey; these tests leave it down
+            raise od.ServiceDown("HTTP 503")
         raise AssertionError(url)
     return get
 

@@ -10,6 +10,12 @@ finds the same period is good evidence for it.
   (QLP) light curves of those sectors (MAST HLSP); one search over every sector. TESS pixels are 21", so a
   neighbor's light shares the pixel: TESS can confirm a period, not which star carries it (Check neighbors does).
 - ATLAS: the ATLAS variable-star catalog (Heinze et al. 2018, VizieR J/AJ/156/241): its periods and class.
+- Gaia (2.4.0 Fable G-5): the Gaia DR4 star at the position (ESA archive): its variability flag, class and the
+  class table's period, then its epoch G photometry (about 80 transits over 5.5 years) searched like ZTF. Gaia
+  resolves stars far below an arcsecond, so it answers what TESS cannot: which star varies. A star whose G variation
+  Gaia's own indicators tie to the instrument (|IPD| or |flux excess| correlation >= 0.5) never counts. Gaia's times
+  are TCB, about 20 s from TDB: harmless for a period, never used as timings. John 6 Dec: Gaia's answer is a note,
+  the scan's "possible new" mark is not changed by it (new means new to VSX).
 
 A survey agrees when it answered, its peak is significant (ZTF, TESS) and it finds the same period within 1%. A star
 ATLAS classes "dubious" never counts as agreement.
@@ -55,7 +61,17 @@ TESSCUT_SECTORS = "https://mast.stsci.edu/tesscut/api/v0.1/sector"
 QLP_URL = ("https://archive.stsci.edu/hlsps/qlp/s{s:04d}/{a}/{b}/{c}/{d}/"
            "hlsp_qlp_tess_ffi_s{s:04d}-{tic:016d}_tess_v01_llc.fits")
 TESS_NOTE = "TESS pixels are 21″: a neighbor's light shares them, so TESS confirms the period, not which star has it."
-SURVEYS = ("ZTF", "TESS", "ATLAS")
+SURVEYS = ("ZTF", "TESS", "ATLAS", "Gaia")
+GAIA_TAP = "https://gea.esac.esa.int/tap-server/tap/sync"
+GAIA_DATALINK = "https://gea.esac.esa.int/data-server/data"
+GAIA_MATCH_ARCSEC = 2.0
+GAIA_SPURIOUS_CORR = 0.5   # as photometry_core.GAIA_SPURIOUS_CORR
+GAIA_TCB_NOTE = "Gaia's times are TCB (about 20 s from TDB): fine for a period, never used as timings."
+# class table -> (column, "freq" (cycles/day) or "period" (days))
+GAIA_CLASS_PERIODS = (("vari_short_timescale", "frequency", "freq"), ("vari_eclipsing_binary", "frequency", "freq"),
+                      ("vari_rrlyrae", "fund_freq1", "freq"), ("vari_cepheid", "fund_freq1", "freq"),
+                      ("vari_long_period_variable", "model_phot_frequency", "freq"),
+                      ("vari_rotation_modulation", "best_rotation_period", "period"))
 
 
 class ServiceDown(Exception):
@@ -439,6 +455,165 @@ def _first_line(exc) -> str:
     return (str(exc).strip().splitlines() or [""])[0].rstrip(".")
 
 
+# ---- Gaia DR4 (2.4.0 Fable G-5) ---------------------------------------------------------------------------------
+def _tap(adql: str, get=http_get) -> list[dict]:
+    import csv
+    data = urllib.parse.urlencode({"REQUEST": "doQuery", "LANG": "ADQL", "FORMAT": "csv",
+                                   "QUERY": adql}).encode("ascii")
+    raw = get(GAIA_TAP, data=data)
+    text = raw.decode("utf-8", "replace") if raw else ""
+    reader = csv.DictReader(io.StringIO(text))
+    if "source_id" not in (reader.fieldnames or []):
+        if "Server overloaded" in text or "Service Unavailable" in text:
+            raise ServiceDown("the archive is overloaded")
+        raise BadAnswer("the Gaia archive's reply is not a table: " + (text.strip()[:80] or "an empty answer"))
+    return list(reader)
+
+
+def gaia_star_adql(ra: float, dec: float) -> str:
+    r = GAIA_MATCH_ARCSEC / 3600.0
+    return ("SELECT TOP 5 g.source_id, g.phot_g_mean_mag, g.phot_variable_flag, g.phot_variable_best_class, "
+            f"DISTANCE(POINT('ICRS', g.ra, g.dec), POINT('ICRS', {ra:.7f}, {dec:.7f})) AS dist "
+            "FROM gaiadr4.gaia_source AS g "
+            f"WHERE 1 = CONTAINS(POINT('ICRS', g.ra, g.dec), CIRCLE('ICRS', {ra:.7f}, {dec:.7f}, {r:.7f})) "
+            "ORDER BY dist")
+
+
+def gaia_details_adql(source_id) -> str:
+    """By source_id (fast; the same joins by position took 42 s, live 6 Dec): spread, instrumental indicators and
+    every class table's period."""
+    sid = int(source_id)
+    cols = ", ".join(f"t{k}.{c} AS p{k}" for k, (_t, c, _u) in enumerate(GAIA_CLASS_PERIODS))
+    joins = " ".join(f"LEFT OUTER JOIN gaiadr4.{t} AS t{k} ON t{k}.source_id = g.source_id"
+                     for k, (t, _c, _u) in enumerate(GAIA_CLASS_PERIODS))
+    return ("SELECT g.source_id, v.iqr_mag_g_fov, sp.phot_g_corr_ipd, sp.phot_g_corr_exf, " + cols + " "
+            "FROM gaiadr4.gaia_source AS g "
+            "LEFT OUTER JOIN gaiadr4.vari_summary AS v ON v.source_id = g.source_id "
+            "LEFT OUTER JOIN gaiadr4.spurious_signal AS sp ON sp.source_id = g.source_id " + joins +
+            f" WHERE g.source_id = {sid}")
+
+
+def _f(v):
+    try:
+        x = float(str(v).strip())
+        return x if math.isfinite(x) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def gaia_class_period(row: dict):
+    """(period in days, class table) from the details row, or (None, "")."""
+    for k, (t, _c, unit) in enumerate(GAIA_CLASS_PERIODS):
+        v = _f(row.get(f"p{k}"))
+        if v and v > 0:
+            return (1.0 / v if unit == "freq" else v), t.replace("vari_", "").replace("_", " ")
+    return None, ""
+
+
+def parse_gaia_epoch_csv(text: str):
+    """(time d, G mag, G mag error or None) from DataLink's epoch photometry CSV (DATAMODEL_STANDARD). Rows Gaia
+    rejected (any rejected_by_* column true) and rows without a G magnitude are dropped."""
+    import csv
+    reader = csv.DictReader(io.StringIO(text))
+    head = reader.fieldnames or []
+    if "g_obs_time" not in head or "g_mag" not in head:
+        raise BadAnswer("Gaia's epoch photometry came back without g_obs_time / g_mag: " + ",".join(head)[:80])
+    rej = [h for h in head if h.startswith("rejected_by")]
+    t, m, e = [], [], []
+    for row in reader:
+        if any(str(row.get(h) or "").strip().lower() in ("true", "1", "t") for h in rej):
+            continue
+        ti, mi = _f(row.get("g_obs_time")), _f(row.get("g_mag"))
+        if ti is None or mi is None:
+            continue
+        t.append(ti)
+        m.append(mi)
+        fl, fe = _f(row.get("g_flux")), _f(row.get("g_flux_error"))
+        e.append(1.0857 * fe / fl if fl and fe and fl > 0 else None)
+    t, m = np.asarray(t, float), np.asarray(m, float)
+    err = None if any(x is None for x in e) or not e else np.asarray(e, float)
+    return t, m, err
+
+
+def gaia(ra: float, dec: float, period: float | None, min_period: float, max_period: float, get=http_get,
+         held=None) -> dict:
+    """Gaia DR4 at the position: catalog answer (flag, class, class period) and its own epoch-photometry search.
+    held(): seconds the busy ESA archive is still left alone (photometry_core.gaia_archive_held); asked then = down."""
+    if held is None:
+        try:
+            import photometry_core as core
+            held = core.gaia_archive_held
+        except Exception:
+            held = None
+    if held is not None and held() > 0:
+        return {"status": "down", "detail": "the Gaia archive is busy (too many requests): asked again later"}
+    try:
+        rows = _tap(gaia_star_adql(ra, dec), get)
+    except ServiceDown as exc:
+        return {"status": "down", "detail": f"the Gaia archive did not answer ({exc})"}
+    if not rows:
+        return {"status": "none", "detail": f"no Gaia DR4 star within {GAIA_MATCH_ARCSEC:.0f}″"}
+    star = rows[0]
+    sid = str(star.get("source_id") or "").strip()
+    gmag = _f(star.get("phot_g_mean_mag"))
+    flag = str(star.get("phot_variable_flag") or "").strip()
+    cls = str(star.get("phot_variable_best_class") or "").strip()
+    sep = (_f(star.get("dist")) or 0.0) * 3600.0
+    head = f"Gaia DR4 {sid}" + (f", G {gmag:.2f}" if gmag is not None else "") + f", {sep:.2f}″ off"
+    others = [f"Gaia DR4 {r.get('source_id')} ({(_f(r.get('dist')) or 0) * 3600:.2f}″)" for r in rows[1:]]
+    words = [flag.lower().replace("_", " ") or "no variability flag"]
+    if cls:
+        words.append("class " + cls)
+    try:
+        det = _tap(gaia_details_adql(sid), get)
+    except ServiceDown as exc:
+        return {"status": "down", "detail": f"{head}: the Gaia archive did not answer the details ({exc})"}
+    det = det[0] if det else {}
+    iqr = _f(det.get("iqr_mag_g_fov"))
+    if iqr is not None:
+        words.append(f"G spread {iqr * 1000:.0f} mmag")
+    cat_p, table = gaia_class_period(det)
+    if cat_p:
+        words.append(f"{table} period {cat_p:.6g} d")
+    instrumental = any(abs(_f(det.get(k)) or 0.0) >= GAIA_SPURIOUS_CORR for k in ("phot_g_corr_ipd", "phot_g_corr_exf"))
+    notes = [GAIA_TCB_NOTE]
+    if others:
+        notes.insert(0, "Gaia lists more stars here: " + ", ".join(others) + "; the nearest is the one asked.")
+    if instrumental:
+        notes.insert(0, "Gaia's own indicators tie this star's G variation to the instrument (scan pattern or a "
+                        "neighbor's light), so it does not count.")
+    # the epoch photometry and our own search
+    ls, ep_words = None, ""
+    try:
+        q = urllib.parse.urlencode({"ID": f"Gaia DR4 {sid}", "RETRIEVAL_TYPE": "EPOCH_PHOTOMETRY",
+                                    "DATA_STRUCTURE": "DATAMODEL_STANDARD", "FORMAT": "csv"})
+        raw = get(f"{GAIA_DATALINK}?{q}")
+        if raw:
+            t, m, e = parse_gaia_epoch_csv(raw.decode("utf-8", "replace"))
+            if t.size >= MIN_POINTS:
+                t, m, e2 = _clip(t, m, e if e is not None else np.ones(t.size))
+                ls = search(t, m, e2 if e is not None else None, min_period, max_period)
+                if ls.get("period"):
+                    ep_words = f"epoch photometry {ls['n']} points: P {ls['period']:.6f} d (power {ls['power']:.2f})"
+            else:
+                ep_words = f"epoch photometry {t.size} points (too few)"
+        else:
+            ep_words = "no epoch photometry"
+    except ServiceDown as exc:
+        ep_words = f"epoch photometry not reached ({exc})"
+    detail = head + ": " + ", ".join(words) + (f"; {ep_words}" if ep_words else "")
+    # the period that answers: Gaia's own class period first (its classification used every band), else our search
+    found, fap = (cat_p, None) if cat_p else ((ls or {}).get("period"), (ls or {}).get("fap"))
+    if not found:
+        return {"status": "none", "detail": detail, "note": " ".join(notes), "counts": not instrumental,
+                "gaia_class": cls, "source_id": sid}
+    out = {"status": "ok", "period": found, "relation": relation(found, period), "detail": detail,
+           "note": " ".join(notes), "counts": not instrumental, "gaia_class": cls, "source_id": sid}
+    if not cat_p:
+        out.update(power=ls.get("power"), fap=fap, n=ls.get("n"))   # a search: its FAP must be significant
+    return out
+
+
 # ---- the whole check -------------------------------------------------------------------------------------------
 def check(ra: float, dec: float, period: float | None, *, min_period: float = 0.02, max_period: float = 20.0,
           surveys=SURVEYS, get=http_get, vizier=None, progress=None) -> dict:
@@ -458,6 +633,8 @@ def check(ra: float, dec: float, period: float | None, *, min_period: float = 0.
                 r = tess(ra, dec, period, min_period, max_period, get)
             elif s == "ATLAS":
                 r = atlas(ra, dec, period, vizier)
+            elif s == "Gaia":
+                r = gaia(ra, dec, period, min_period, max_period, get)   # 2.4.0 Fable G-5
             else:
                 continue
         except Exception as exc:   # an answer we cannot read (or a bug): said as ✖, never passed as "none", and
@@ -499,7 +676,9 @@ def summary(res: dict) -> str:
         elif st == "error":
             parts.append(f"{s}: unreadable answer ({r.get('detail')})")
         elif not counts(r) and r.get("period"):
-            why = "dubious in ATLAS" if r.get("counts") is False else "peak not significant"
+            why = ("dubious in ATLAS" if r.get("counts") is False and s == "ATLAS" else
+                   "Gaia ties its variation to the instrument" if r.get("counts") is False else
+                   "peak not significant")
             parts.append(f"{s} finds {r['period']:.6g} d, not counted ({why})")
         elif st == "none":
             parts.append(f"{s}: nothing usable")

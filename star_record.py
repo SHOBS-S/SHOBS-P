@@ -89,7 +89,10 @@ def same_star(a, b, tol_arcsec: float = SAME_STAR_ARCSEC) -> bool:
 #   v         every catalog magnitude with its source, {"APASS DR9": 8.728, "Gaia DR3": 8.704}
 #   v_used    the magnitude the series uses; v_source: where it came from ("" when not known)
 #   band      the band of those magnitudes ("V" unless the series is in another band)
-#   constant  reserved for Gaia DR4: None, or {"value": True/False, "source": "..."}
+#   constant  Gaia DR4's verdict on the night the star was first chosen (2.4.0 Fable G-4): None (DR4 said nothing:
+#             no DR4 entry, a DR3 series), or {"value": True/False, "tier", "words", "flag", "cls", "iqr",
+#             "source": "Gaia DR4 <id>", "asked": "YYYY-MM-DD"} (photometry_core.gaia_constant_record). Set once,
+#             never changed by a later night: it is the record of what was known when the comp was picked.
 #   xy        [x, y] on the series' reference frame when known, else None
 FORMAT = 1
 META_KEY = "stars"

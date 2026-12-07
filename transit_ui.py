@@ -1635,6 +1635,12 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             cal += f"; dark EXPTIME {dexp:g} s"
         rep["calibration"] = cal
         rep["gaia"] = setup.get("gaia_release") or "DR3 (measured before 2.4.0)"   # 2.4.0 step 9b (#69)
+        try:
+            g_words = app.series_gaia_words()   # 2.4.0 Fable G-4
+        except Exception:
+            g_words = []
+        if g_words:
+            rep["gaia_comps"] = "; ".join(g_words)
         rep["gain"] = meta["gain"]
         if sky_check_line(pn):
             rep["gain_check"] = sky_check_line(pn)   # 2.4.0 (#104)
@@ -1665,6 +1671,8 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                  f"Calibration: {rep.get('calibration', '')}", rep.get("gain") or "Gain: not recorded"]
         if rep.get("gaia"):
             lines.append(f"Gaia release: {rep['gaia']}")   # 2.4.0 step 9b (#69)
+        if rep.get("gaia_comps"):
+            lines.append(f"Gaia DR4 on the comps when chosen: {rep['gaia_comps']}")   # 2.4.0 Fable G-4
         if rep.get("gain_check"):
             lines.append(rep["gain_check"])   # 2.4.0 (#104): EGAIN nights, the sky's own measurement
         if rep.get("flux_check"):

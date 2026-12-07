@@ -22152,6 +22152,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         cat_mag = np.full(n_xy, np.nan)
         cat_name = [""] * n_xy
         gaia_name = [""] * n_xy   # 2.4.0 step 7a (#92): a Suspect's lasting ID, from the closest catalog star
+        gaia_var = [""] * n_xy    # 2.4.0 Fable G-5: what Gaia DR4 says of it (a note; the mark is not changed)
         if self.chart_placed and n_xy:
             # 2.2.13 (review): each scan star takes its CLOSEST labeled star (the brighter one on a tie); with Gaia
             # always merged in, a faint neighbor later in the list used to overwrite a bright star's name and mag.
@@ -22171,6 +22172,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     cat_mag[k] = m if not star.get("variable") else np.nan
                     gaia_name[k] = next((n for c_ in core.GAIA_CATALOGS for n in core.star_names(star)
                                          if n.startswith(c_ + " ")), "")   # 9b: DR4's ID first
+                    gaia_var[k] = core.gaia_scan_words(star)   # 2.4.0 Fable G-5
         catalog_used = f"catalog {core.band_label(self._band())} (best of AAVSO, APASS, Gaia, Tycho per star)"
         scan_electrons = self._scan_electrons(lights, binning, pattern, mode, masters, precal)   # 2.4.0 step 7a (#91)
         scan_floor_setup = self._scan_floor_setup()   # 2.4.0 fit-in F4 (#115): scintillation + flat-field floor
@@ -22405,7 +22407,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     "excess": stats["excess"], "usable": stats["usable"], "n_good": stats["n_good"],
                     "chi2nu": stats.get("chi2nu"), "excess_chi2": ex2,   # 2.4.0 step 7a (#91)
                     "calibrated": offset != 0.0, "frames": len(rows), "zp": zp, "zp_catalog": catalog_used,
-                    "watched": watched, "names": cat_name, "gaia": gaia_name, "suspects_where": suspects_where,
+                    "watched": watched, "names": cat_name, "gaia": gaia_name, "gaia_var": gaia_var,   # G-5
+                    "suspects_where": suspects_where,
                     "blended": list(blended), "clipped_some": clipped_some,   # 2.2.19 (#25, #26)
                     "ref_path": ref_path,   # 2.2.19 (#14): the frame the positions belong to
                     "stack_frames": frame_recs,   # 2.3.0 (#54)
@@ -29836,6 +29839,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         for cat, mags in (star.get("cat_mags") or {}).items():
             if isinstance(mags, dict) and mags.get(band) is not None:
                 star_record.add_v(rec, f"{cat} (pair counted as one)" if cat in paired else cat, mags[band])
+        if rec.get("constant") is None:
+            # 2.4.0 Fable G-4: what Gaia DR4 said of the star when it was chosen (once; a DR3 series stays None)
+            try:
+                rec["constant"] = core.gaia_constant_record(star)
+            except Exception:
+                rec["constant"] = None
         if star.get("ra") is not None and star.get("dec") is not None and (
                 star_record.position(rec) is None or (star.get("pm") and not rec.get("pm"))):
             try:
@@ -30610,6 +30619,20 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             except ValueError:
                 pass
             out.append(f"check {check} {bw} {text}" + (f" ({src})" if src else ""))
+        return out
+
+    def series_gaia_words(self) -> list:
+        """2.4.0 Fable G-4: what Gaia DR4 said of each comp in use and of the check when they were chosen ("TYC …:
+        constant (Gaia DR4, asked 2026-12-06)"); [] when no record holds a verdict (a DR3 series)."""
+        out = []
+        names = [(n, "") for n in list(self.active_comps or self.comps_used or [])]
+        if self.check_used:
+            names.append((self.check_used, "check "))
+        for name, pre in names:
+            rec = self._series_star_for(name)
+            words = core.gaia_constant_words((rec or {}).get("constant"))
+            if words:
+                out.append(f"{pre}{name}: {words}")
         return out
 
     def _series_v_lines(self, width: int = 50) -> list:
@@ -32040,6 +32063,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         v_words = self.series_v_words()   # 2.4.0 step 4 (#56): which magnitude and source the series uses
         if v_words:
             lines.append("Series magnitudes (value and source): " + "; ".join(v_words))
+        g_words = self.series_gaia_words()   # 2.4.0 Fable G-4
+        if g_words:
+            lines.append("Gaia DR4 on the comps when chosen: " + "; ".join(g_words))
         lines.append("Scintillation (this report's error bars): " + self._scint_note())
         lines.append("Flagged points: " + ("left out" if self.skip_flagged.get() else "kept"))
         for name, var in (("Check-star zero point", "use_check_zp"), ("Segments lined up", "norm_segments"),

@@ -129,6 +129,11 @@ If you type another magnitude into the box of a series star yourself, the same h
 
 The Output page's Series box shows what the series uses in its **Mags** line, in the order of the comps, then the check, for example `Mags    V 8.728 (APASS DR9), check V 9.786 (APASS DR9)`. The same is written in a report's settings file (**Series magnitudes (value and source): …**). A source of *typed* means you typed the value; *from the series file* means an older series held it without saying where it came from.
 
+From 2.4.0 the series also remembers what Gaia DR4 said of each comp and the check on the night they were first chosen
+(chapter 27, "The Gaia DR4 constancy check"). A report's settings file says so in one line, for example **Gaia DR4 on
+the comps when chosen: TYC 4006-1008-1: constant (Gaia DR4, asked 2026-12-06)**. It is a record, set once: a later
+night never changes it, and it never changes a comp. A series made with Gaia DR3 has no such line.
+
 ## Comps you clear stay cleared
 
 The comp slots on the Photometry page are what the series saves. If you clear a comp with its **✕** (or **Clear selected**) and it was one of the series' **Use comps…** stars, the next save of the series (your own **Save series**, or the save after a night is added) asks once, with the same buttons as the Load question: *… is in the series' comps in use, but you cleared its comp box.*

@@ -279,3 +279,166 @@ class TestG14(unittest.TestCase):
     def test_cache_version_dr4_only(self):
         self.assertEqual(core.CATALOG_CACHE_VERSION_BY.get("Gaia DR4"), 2)
         self.assertEqual(core.CATALOG_CACHE_VERSION_BY.get("APASS DR9", core.CATALOG_CACHE_VERSION), 1)
+
+
+class TestG4Constant(unittest.TestCase):
+    def _star(self, **kw):
+        st = {"auid": "TYC 1-2-3", "catalog": "Tycho-2",
+              "sources": {"Gaia DR4": {"auid": "Gaia DR4 77", "gaia_var": {"flag": "NON_VARIABLE", "release": "DR4"}}}}
+        st["sources"]["Gaia DR4"]["gaia_var"].update(kw)
+        return st
+
+    def test_clean(self):
+        c = core.gaia_constant_record(self._star(), asked="2026-12-06")
+        self.assertEqual(c["value"], True)
+        self.assertEqual(c["tier"], "clean")
+        self.assertEqual(c["source"], "Gaia DR4 77")
+        self.assertEqual(core.gaia_constant_words(c), "constant (Gaia DR4, asked 2026-12-06)")
+
+    def test_fill(self):
+        c = core.gaia_constant_record(self._star(flag="VARIABLE", cls="SOLARLIKE", iqr=0.008, details=True),
+                                      asked="2026-12-06")
+        self.assertFalse(c["value"])
+        self.assertEqual(c["tier"], "fill")
+        self.assertIn("solar-like", core.gaia_constant_words(c))
+
+    def test_dr3_or_nothing(self):
+        self.assertIsNone(core.gaia_constant_record({"auid": "x", "gaia_var": {"flag": "VARIABLE", "release": "DR3"}}))
+        self.assertIsNone(core.gaia_constant_record(None))
+        self.assertEqual(core.gaia_constant_words(None), "")
+
+    def test_record_roundtrip(self):
+        import star_record
+        rec = star_record.new_record("TYC 1-2-3", 42.0, 50.9)
+        rec["constant"] = core.gaia_constant_record(self._star(), asked="2026-12-06")
+        recs, conv = star_record.from_meta({star_record.META_KEY: star_record.to_meta([rec])})
+        self.assertFalse(conv)
+        self.assertEqual(recs[0]["constant"]["source"], "Gaia DR4 77")
+
+
+try:
+    import tkinter
+    tkinter.Tk().destroy()
+    import clearv_app as ca
+    HAVE_TK = True
+except Exception:
+    HAVE_TK = False
+
+
+@unittest.skipUnless(HAVE_TK, "needs Tk")
+class TestG4Learn(unittest.TestCase):
+    def test_set_once(self):
+        rec = {"band": "V"}
+        star = {"auid": "Gaia DR4 5", "catalog": "Gaia DR4", "cat_mags": {"Gaia DR4": {"V": 12.0}},
+                "gaia_var": {"flag": "NON_VARIABLE", "release": "DR4"}, "sources": {}}
+        ca.App._record_learn(type("F", (), {})(), rec, star)
+        self.assertTrue(rec["constant"]["value"])
+        star["gaia_var"] = {"flag": "VARIABLE", "release": "DR4", "cls": "ECL", "iqr": 0.05, "details": True}
+        ca.App._record_learn(type("F", (), {})(), rec, star)
+        self.assertTrue(rec["constant"]["value"], "never changed by a later night")
+
+    def test_dr3_series_stays_none(self):
+        rec = {"band": "V"}
+        star = {"auid": "Gaia DR3 5", "catalog": "Gaia DR3", "cat_mags": {"Gaia DR3": {"V": 12.0}},
+                "gaia_var": {"flag": "VARIABLE", "release": "DR3"}, "sources": {}}
+        ca.App._record_learn(type("F", (), {})(), rec, star)
+        self.assertIsNone(rec.get("constant"))
+
+
+import numpy as np  # noqa: E402
+
+import outside_data as od  # noqa: E402
+
+
+def gaia_get(cls="DSCT|SXPHE", st_freq="", eb_freq="", ipd="0.05", exf="0.1", epoch=True, P=0.1029705, extra_rows=""):
+    def get(url, timeout=60, data=None):
+        if "tap-server" in url:
+            q = data.decode()
+            if "CONTAINS" in q:
+                return ("source_id,phot_g_mean_mag,phot_variable_flag,phot_variable_best_class,dist\n"
+                        f"440531844917447552,13.63,VARIABLE,{cls},2.4e-5\n" + extra_rows).encode()
+            return ("source_id,iqr_mag_g_fov,phot_g_corr_ipd,phot_g_corr_exf,p0,p1,p2,p3,p4,p5\n"
+                    f"440531844917447552,0.03,{ipd},{exf},{st_freq},{eb_freq},,,,\n").encode()
+        if "data-server" in url:
+            if not epoch:
+                return b""
+            rng = np.random.default_rng(3)
+            t = np.sort(rng.uniform(1700, 3660, 90))
+            m = 13.6 + 0.02 * np.sin(2 * np.pi * t / P) + rng.normal(0, 0.002, t.size)
+            rows = ["source_id,transit_id,g_obs_time,g_flux,g_flux_error,g_mag,rejected_by_photometry"]
+            rows += [f"1,{k},{ti:.6f},10000,10,{mi:.5f},{'true' if k < 3 else 'false'}" for k, (ti, mi)
+                     in enumerate(zip(t, m))]
+            return "\n".join(rows).encode()
+        raise AssertionError(url)
+    return get
+
+
+class TestG5Gaia(unittest.TestCase):
+    def test_in_surveys(self):
+        self.assertEqual(od.SURVEYS[-1], "Gaia")
+
+    def test_class_period_counts(self):
+        r = od.gaia(42.05083, 50.88189, 0.0146123, 0.01, 1.0, get=gaia_get(cls="S", st_freq="68.43515"), held=lambda: 0)
+        self.assertEqual(r["status"], "ok")
+        self.assertAlmostEqual(r["period"], 1 / 68.43515)
+        self.assertEqual(r["relation"], "same")
+        self.assertTrue(od.counts(r))
+        self.assertIn("short timescale period", r["detail"])
+        self.assertIn("TCB", r["note"])
+
+    def test_epoch_search(self):
+        r = od.gaia(42.05083, 50.88189, 0.1029705, 0.05, 1.0, get=gaia_get(), held=lambda: 0)
+        self.assertEqual(r["status"], "ok")
+        self.assertEqual(r["n"], 87)   # 3 rejected transits dropped
+        self.assertEqual(r["relation"], "same")
+        self.assertIn("epoch photometry 87 points", r["detail"])
+
+    def test_instrumental_never_counts(self):
+        r = od.gaia(42.05083, 50.88189, 0.0146123, 0.01, 1.0,
+                    get=gaia_get(cls="S", st_freq="68.43515", exf="0.918"), held=lambda: 0)
+        self.assertFalse(od.counts(r))
+        self.assertIn("instrument", r["note"])
+        res = od.check(42.05083, 50.88189, 0.0146123, min_period=0.01, max_period=1.0,
+                       get=gaia_get(cls="S", st_freq="68.43515", exf="0.918"), surveys=("Gaia",))
+        self.assertEqual(res["agree"], [])
+        self.assertIn("Gaia ties its variation to the instrument", res["summary"])
+
+    def test_none_and_down_and_held(self):
+        def empty(url, timeout=60, data=None):
+            return b"source_id,phot_g_mean_mag,phot_variable_flag,phot_variable_best_class,dist\n"
+        self.assertEqual(od.gaia(1.0, 2.0, 0.1, 0.05, 1.0, get=empty, held=lambda: 0)["status"], "none")
+
+        def down(url, timeout=60, data=None):
+            raise od.ServiceDown("HTTP 503")
+        self.assertEqual(od.gaia(1.0, 2.0, 0.1, 0.05, 1.0, get=down, held=lambda: 0)["status"], "down")
+        r = od.gaia(1.0, 2.0, 0.1, 0.05, 1.0, get=down, held=lambda: 120)
+        self.assertEqual(r["status"], "down")
+        self.assertIn("busy", r["detail"])
+
+    def test_overloaded_page_is_down_not_error(self):
+        def page(url, timeout=60, data=None):
+            return b"<html>Server overloaded: synchronous job rejected</html>"
+        self.assertEqual(od.gaia(1.0, 2.0, 0.1, 0.05, 1.0, get=page, held=lambda: 0)["status"], "down")
+
+    def test_more_stars_named(self):
+        r = od.gaia(42.05083, 50.88189, 0.1029705, 0.05, 1.0,
+                    get=gaia_get(extra_rows="440531844917447424,13.35,POSSIBLE,,5.8e-5\n"), held=lambda: 0)
+        self.assertIn("Gaia lists more stars here: Gaia DR4 440531844917447424 (0.21″)", r["note"])
+
+    def test_epoch_parse_refuses_wrong_table(self):
+        with self.assertRaises(od.BadAnswer):
+            od.parse_gaia_epoch_csv("a,b\n1,2\n")
+
+    def test_scan_note_keeps_new_mark(self):
+        result = {"vsx": [None], "vsx_sources": ["VSX", "SIMBAD"], "gaia_var": ["Gaia DR4: variable, short-timescale"],
+                  "xy": [(1, 1)], "labels": ["S033"]}
+        with mock.patch.object(core, "scan_cautions", return_value=[]):
+            kind, why = core.scan_candidate_kind(result, 0)
+        self.assertEqual(kind, "new")
+        self.assertIn("Gaia DR4: variable, short-timescale (Outside data gives its period)", why)
+
+    def test_scan_words(self):
+        st = {"gaia_var": {"flag": "VARIABLE", "cls": "S", "release": "DR4"}}
+        self.assertEqual(core.gaia_scan_words(st), "Gaia DR4: variable, short-timescale")
+        self.assertEqual(core.gaia_scan_words({"gaia_var": {"flag": "NON_VARIABLE", "release": "DR4"}}), "")
+        self.assertEqual(core.gaia_scan_words(None), "")

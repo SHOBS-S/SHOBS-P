@@ -6728,6 +6728,39 @@ def gaia_variability(star: dict | None) -> dict | None:
     return None
 
 
+def gaia_constant_record(star: dict | None, asked: str | None = None) -> dict | None:
+    """2.4.0 Fable G-4: what the constancy gate said of a star on the night it was chosen, for the star record's
+    `constant` slot: {"value": clean?, "tier", "words", "flag", "cls", "iqr", "source": "Gaia DR4 <id>", "asked"};
+    None when Gaia DR4 says nothing of it (no DR4 entry, a DR3 night)."""
+    gv = gaia_variability(star)
+    if gv is None and not _gaia_unreliable_g(star):
+        return None
+    tier, words = gaia_gate(star)
+    src = ""
+    if str((star or {}).get("catalog") or "") == "Gaia DR4":
+        src = str(star.get("auid") or "")
+    for cat, rec in ((star or {}).get("sources") or {}).items():
+        if not src and cat == "Gaia DR4" and isinstance(rec, dict):
+            src = str(rec.get("auid") or "")
+    if asked is None:
+        import datetime as _dt
+        asked = _dt.date.today().isoformat()
+    gv = gv or {}
+    return {"value": tier == "clean", "tier": tier, "words": words, "flag": str(gv.get("flag") or ""),
+            "cls": str(gv.get("cls") or ""), "iqr": gv.get("iqr"), "source": src or "Gaia DR4", "asked": asked}
+
+
+def gaia_constant_words(rec_constant: dict | None) -> str:
+    """2.4.0 Fable G-4: a star record's constant slot in a report's words: "constant" / the gate's words, and when
+    it was asked."""
+    c = rec_constant if isinstance(rec_constant, dict) else None
+    if not c:
+        return ""
+    what = "constant" if c.get("value") else (str(c.get("words") or "").replace("Gaia DR4: ", "")
+                                              or str(c.get("tier") or "not constant"))
+    return f"{what} (Gaia DR4, asked {c.get('asked') or 'when chosen'})"
+
+
 def _gaia_unreliable_g(star: dict | None) -> bool:
     """2.4.0 Fable G-14 (7): DR4's unreliable_g_photometry on the star or on its Gaia DR4 source record."""
     if not star:
@@ -12671,7 +12704,27 @@ def scan_candidate_kind(result: dict, i: int) -> tuple[str, str]:
         return "caution", "Check first: " + "; ".join(cautions)
     if vsx is None:
         return "unchecked", "no sky positions, so not checked against VSX/SIMBAD (solve the field first)"
-    return "new", not_in_sources_text(result.get("vsx_sources"))   # 2.2.21 (#48): "VSX not reached" when it was not
+    text = not_in_sources_text(result.get("vsx_sources"))   # 2.2.21 (#48): "VSX not reached" when it was not
+    gv = (result.get("gaia_var") or [])
+    if i < len(gv) and gv[i]:
+        # 2.4.0 Fable G-5 (John 6 Dec): what Gaia DR4 says, as a note; the mark stays "possible new" (new to VSX)
+        text += f"; {gv[i]} (Outside data gives its period)"
+    return "new", text
+
+
+def gaia_scan_words(star: dict | None) -> str:
+    """2.4.0 Fable G-5: "Gaia DR4: variable, short-timescale" for a field-scan star Gaia DR4 flags; "" otherwise."""
+    gv = gaia_variability(star)
+    if not gv:
+        return ""
+    flag = str(gv.get("flag") or "").upper()
+    if flag not in ("VARIABLE", "POSSIBLE"):
+        return ""
+    cls = str(gv.get("cls") or "").strip().upper()
+    words = ["variable" if flag == "VARIABLE" else "possibly variable"]
+    if cls:
+        words.append(GAIA_CLASS_WORDS.get(cls, cls.lower()))
+    return "Gaia DR4: " + ", ".join(words)
 
 
 def scan_period_value(per: dict):
