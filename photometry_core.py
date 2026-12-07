@@ -5980,7 +5980,9 @@ def _gaia_esa(ra_deg: float, dec_deg: float, radius_deg: float, band: str, glimi
 # 2.4.0 Fable G-7 (live 6 Dec): of ESA's DR4 partner centres, ARI Heidelberg's TAP serves gaiadr4.gaia_source,
 # vari_summary, spurious_signal, all_source_flags and dr3_neighbourhood, but no synthetic photometry (so every V is
 # from G and BP-RP, as the VizieR DR3 fallback's already were) and its ADQL wants an unqualified ORDER BY; AIP's
-# answered 502. A mirror answer keeps the night on DR4 (and the constancy gate on) but is never cached: the next solve
+# answered 502. Its vari_summary does not answer by source_id within a minute (no G spreads there), while
+# all_source_flags + spurious_signal answer 106 stars in about 1 s: so the class comes with the stars and the binary /
+# instrumental answer by source_id; a flagged star with no named class only fills in (its spread is not known). A mirror answer keeps the night on DR4 (and the constancy gate on) but is never cached: the next solve
 # asks ESA again for the synthetic magnitudes.
 GAIA_MIRROR_TAP = "https://gaia.ari.uni-heidelberg.de/tap/sync"
 GAIA_MIRROR_NAME = "ARI Heidelberg mirror"
@@ -5989,21 +5991,15 @@ GAIA_MIRROR_TIMEOUT_S = 15.0
 
 def gaia_mirror_adql(ra_deg, dec_deg, radius_deg, glimit, max_rows) -> str:
     return (f"SELECT TOP {int(max_rows)} source_id, ra, dec, pmra, pmdec, ref_epoch, phot_g_mean_mag, bp_rp, "
-            "phot_variable_flag, phot_variable_score, unreliable_g_photometry FROM gaiadr4.gaia_source "
+            "phot_variable_flag, phot_variable_score, phot_variable_best_class, unreliable_g_photometry "
+            "FROM gaiadr4.gaia_source "
             f"WHERE 1 = CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', {ra_deg:.6f}, {dec_deg:.6f}, {radius_deg:.4f})) "
             f"AND phot_g_mean_mag < {glimit:.2f} ORDER BY phot_g_mean_mag")
 
 
-def gaia_mirror_var_adql(source_ids) -> str:
-    ids = ",".join(str(int(x)) for x in source_ids)
-    return ("SELECT g.source_id, g.phot_variable_best_class, v.iqr_mag_g_fov FROM gaiadr4.gaia_source AS g "
-            "LEFT OUTER JOIN gaiadr4.vari_summary AS v ON v.source_id = g.source_id "
-            f"WHERE g.source_id IN ({ids})")
-
-
 def gaia_dr4_mirror(ra_deg, dec_deg, radius_deg, band, glimit, max_rows, timeout):
-    """Gaia DR4 from the ARI mirror: the stars (V from G), then their variability details and the binary /
-    instrumental answer by source_id (a position join there took over 60 s). The list's .mirror names it."""
+    """Gaia DR4 from the ARI mirror: the stars with their variability class (V from G), then the binary /
+    instrumental answer by source_id. No G spreads (see above). The list's .mirror names it."""
     import time as _time
     import urllib.parse
 
@@ -6029,23 +6025,23 @@ def gaia_dr4_mirror(ra_deg, dec_deg, radius_deg, band, glimit, max_rows, timeout
         st["service"] = str(st.get("service") or "").replace("ESA Gaia archive (DR4)",
                                                              f"Gaia DR4 ({GAIA_MIRROR_NAME})")
     stars.mirror = GAIA_MIRROR_NAME
-    flagged = [str(st["auid"]).rsplit(" ", 1)[-1] for st in stars
-               if (st.get("gaia_var") or {}).get("flag") not in (None, "", "NON_VARIABLE", "NOT_AVAILABLE")]
-    details, why = None, ""
-    if flagged:
-        try:
-            details = parse_gaia_var_details(ask(gaia_mirror_var_adql(flagged)))
-            ids = gaia_var_extra_ids(details)
-            if ids:
-                _ask_gaia_var_extra(details, ids, left(), url=GAIA_MIRROR_TAP)
-            else:
-                details.extra_why = ""
-        except Exception as exc:
-            details, why = None, (str(exc).splitlines() or [exc.__class__.__name__])[0][:160]
+    details = GaiaVarDetails()
+    for st in stars:
+        gv = st.get("gaia_var") or {}
+        if gv.get("flag") not in (None, "", "NON_VARIABLE", "NOT_AVAILABLE"):
+            details[str(st["auid"]).rsplit(" ", 1)[-1]] = (str(gv.get("cls") or "").strip(), None)
+    ids = gaia_var_extra_ids(details)
+    if ids:
+        _ask_gaia_var_extra(details, ids, left(), url=GAIA_MIRROR_TAP)
     else:
-        details = GaiaVarDetails()
         details.extra_why = ""
-    out = add_gaia_var_details(stars, (details, why))
+    out = add_gaia_var_details(stars, (details, ""))
+    for st in out:
+        gv = st.get("gaia_var") or {}
+        if gv.get("flag") == "VARIABLE" and str(gv.get("cls") or "").upper() in GAIA_FILL_CLASSES:
+            gv["details"] = False   # its G spread is not known here: it only fills in
+    if details:
+        out.var_missing = f"the {GAIA_MIRROR_NAME} gives no G spreads"
     out.mirror = GAIA_MIRROR_NAME
     return out
 
@@ -6910,7 +6906,7 @@ def gaia_gate(star: dict | None) -> tuple[str, str]:
     if nss & GAIA_NSS_ECLIPSING:
         return "out", words   # 2.4.0 Fable G-10: an eclipsing binary passes the gate between eclipses otherwise
     if not gv.get("details", False) and flag == "VARIABLE":
-        return "fill", words + " (class and spread not known tonight)"
+        return "fill", words + (" (spread not known tonight)" if cls else " (class and spread not known tonight)")
     # John 4 Dec (review S11): a named class is out whatever the flag (POSSIBLE with ECL too)
     if cls not in GAIA_FILL_CLASSES:
         return "out", words

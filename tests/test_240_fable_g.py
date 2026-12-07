@@ -446,12 +446,13 @@ class TestG5Gaia(unittest.TestCase):
 
 class TestG7Mirror(unittest.TestCase):
     MAIN = ('source_id,ra,dec,pmra,pmdec,ref_epoch,phot_g_mean_mag,bp_rp,phot_variable_flag,phot_variable_score,'
-            'unreliable_g_photometry\n'
-            '11,42.0,50.9,1,1,2017.5,12.0,0.8,"NON_VARIABLE",0.01,0\n'
-            '12,42.01,50.9,1,1,2017.5,12.5,0.9,"VARIABLE",0.6,0\n'
-            '13,42.02,50.9,1,1,2017.5,13.0,0.9,"NON_VARIABLE",0.01,1\n')
-    VAR = "source_id,phot_variable_best_class,iqr_mag_g_fov\n12,,0.045\n"
-    EXTRA = "source_id,non_single_star,phot_g_corr_ipd,phot_g_corr_exf\n12,0,-0.8,0.1\n"
+            'phot_variable_best_class,unreliable_g_photometry\n'
+            '11,42.0,50.9,1,1,2017.5,12.0,0.8,"NON_VARIABLE",0.01,,0\n'
+            '12,42.01,50.9,1,1,2017.5,12.5,0.9,"VARIABLE",0.6,,0\n'
+            '13,42.02,50.9,1,1,2017.5,13.0,0.9,"NON_VARIABLE",0.01,,1\n'
+            '14,42.03,50.9,1,1,2017.5,13.2,0.9,"VARIABLE",0.9,"ECL",0\n'
+            '15,42.04,50.9,1,1,2017.5,13.4,0.9,"POSSIBLE",0.1,,0\n')
+    EXTRA = "source_id,non_single_star,phot_g_corr_ipd,phot_g_corr_exf\n12,0,-0.8,0.1\n15,4,0.0,0.0\n"
 
     def _post(self, url, data, timeout=None):
         self.assertEqual(url, core.GAIA_MIRROR_TAP)
@@ -459,19 +460,25 @@ class TestG7Mirror(unittest.TestCase):
         if "CONTAINS" in q:
             self.assertNotIn("ORDER+BY+g.", q)   # ARI's ADQL wants an unqualified ORDER BY
             return self.MAIN.encode()
-        if "all_source_flags" in q:
-            return self.EXTRA.encode()
-        return self.VAR.encode()
+        self.assertIn("all_source_flags", q)
+        self.assertNotIn("vari_summary", q)   # ARI's does not answer by source_id
+        return self.EXTRA.encode()
 
     def test_mirror_answer(self):
         with mock.patch.object(core, "_http_post", side_effect=self._post):
             stars = core.gaia_dr4_mirror(42.0, 50.9, 0.2, "V", 17.0, 3000, 15.0)
         self.assertEqual(stars.mirror, core.GAIA_MIRROR_NAME)
-        self.assertEqual(len(stars), 3)
+        self.assertEqual(len(stars), 5)
         self.assertIn("ARI Heidelberg mirror", stars[0]["service"])
         self.assertIn("V from G", stars[0]["service"])
-        self.assertEqual(core.gaia_gate(stars[1]), ("fill", core.gaia_gate(stars[1])[1]))   # instrumental 45 mmag
+        self.assertEqual(core.gaia_gate(stars[0])[0], "clean")
+        tier, words = core.gaia_gate(stars[1])
+        self.assertEqual(tier, "fill")   # unclassified, spread not known: fills in only
+        self.assertIn("not known tonight", words)
         self.assertEqual(core.gaia_gate(stars[2])[0], "out")    # unreliable G (1)
+        self.assertEqual(core.gaia_gate(stars[3])[0], "out")    # a named class
+        self.assertEqual(core.gaia_gate(stars[4])[0], "out")    # eclipsing bit
+        self.assertIn("ARI", stars.var_missing)
         self.assertFalse(core._cacheable("Gaia DR4", stars, {}))   # never cached
 
     def test_esa_busy_asks_mirror(self):
