@@ -92,6 +92,18 @@ can differ: a stacked night carries its stack size and effective exposure, a per
 
 > **Tip:** If the Input page says **No series loaded — this run will be a single night**, you forgot to load the series. You can still add the night afterwards: save tonight as its own series, load the main series, and use **Add series file…** (below).
 
+### How a night is named in the series
+
+Each night in a series has a key such as `JD2461336`, shown in **Remove night…**'s question and in AAVSO report notes.
+From 2.4.0 the key is the observing night: the night runs from local noon to local noon (local time from the
+**Longitude** box; UTC when it is blank), and the number is the Julian Day that holds 6 pm local on its evening. For
+an observer in the Americas or Europe this is the same key older versions gave. Further east (Asia, Australia, New
+Zealand), older versions keyed by the Julian Day itself, so one night could be split in two or two nights joined.
+A series made by an older SHOBS-P keeps its keys: a night added for an evening already in the series joins it. If an
+old key of a morning session happens to be the key a new evening would get, the new evening takes that key with a
+letter added (for example `JD2461001b`), so no later night is shifted, and the Log says so: *This night is stored as JD…: the series already holds JD… for another evening (…, keyed by an
+older SHOBS-P), which is kept as it is.*
+
 ## The warnings in the add-night question
 
 The add-night question may carry one or more warnings. Each one is about something that can put a step between nights that is not the star.
@@ -131,8 +143,11 @@ The Output page's Series box shows what the series uses in its **Mags** line, in
 
 From 2.4.0 the series also remembers what Gaia DR4 said of each comp and the check on the night they were first chosen
 (chapter 27, "The Gaia DR4 constancy check"). A report's settings file says so in one line, for example **Gaia DR4 on
-the comps when chosen: TYC 4006-1008-1: constant (Gaia DR4, asked 2026-12-06)**. It is a record, set once: a later
-night never changes it, and it never changes a comp. A series made with Gaia DR3 has no such line.
+the comps when chosen: TYC 4006-1008-1: not flagged variable (Gaia DR4, asked 2026-12-06)**. The words are Gaia's:
+*not flagged variable* (Gaia found no variability, which is not a guarantee), *not assessed* (Gaia had too few good
+measurements to judge), or what Gaia flagged, for example *variable, solar-like*. It is a record, set once, on the
+first night Gaia's full answer is in (on a night its details are late, nothing is written yet): a later night never
+changes it, and it never changes a comp. A series made with Gaia DR3 has no such line.
 
 ## Comps you clear stay cleared
 

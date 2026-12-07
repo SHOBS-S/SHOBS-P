@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import copy
 import json
 import re as _re
 import math
@@ -506,12 +507,7 @@ def mid_jd(header: dict) -> float:
             return float(header["JD"]) + half
         except (TypeError, ValueError):
             pass
-    for key in ("MJD-MID",):
-        try:
-            if header.get(key) is not None:
-                return float(header[key]) + 2400000.5
-        except (TypeError, ValueError):
-            pass
+    no_time = None
     for key in ("DATE-OBS", "DATE_OBS", "DATEOBS"):
         val = header.get(key)
         if isinstance(val, str) and val.strip():
@@ -530,7 +526,9 @@ def mid_jd(header: dict) -> float:
                 # Old-style header: date in DATE-OBS, time in TIME-OBS or UT.
                 clock = header.get("TIME-OBS") or header.get("UT") or header.get("UTSTART")
                 if not isinstance(clock, str) or not clock.strip():
-                    raise ValueError("DATE-OBS has a date but no time, and there is no TIME-OBS or UT")
+                    # independent review R1-11: MJD-OBS is still tried before this is said
+                    no_time = "DATE-OBS has a date but no time, and there is no TIME-OBS, UT or MJD-OBS"
+                    break
                 text = f"{text}T{clock.strip()}"
             try:
                 return Time(text, format="isot", scale="utc").jd - offset_h / 24.0 + half
@@ -545,6 +543,16 @@ def mid_jd(header: dict) -> float:
                 return float(header[key]) + 2400000.5 + half
         except (TypeError, ValueError):
             pass
+    for key in ("MJD-MID",):
+        # independent review R1-11: a mid-time only when neither DATE-OBS nor MJD-OBS is there (DATE-OBS keeps
+        # winning, as in 2.3.x)
+        try:
+            if header.get(key) is not None:
+                return float(header[key]) + 2400000.5
+        except (TypeError, ValueError):
+            pass
+    if no_time:
+        raise ValueError(no_time)
     raise ValueError("No DATE-OBS, MJD-OBS or JD in the FITS header")
 
 
@@ -1003,6 +1011,25 @@ def _old_batches(header: dict) -> bool:
     return header.get("SHSTACK") is None and n > MEDIAN_BATCH and n % MEDIAN_BATCH != 0
 
 
+# 2.4.0 (independent review R1-1): reasons a saved master's pixels are refused although its raw frames are the same.
+# A master built on such a master (dark on bias, flat on bias/dark/dark flat) holds the OLD one's pixels and must be
+# rebuilt with it, or the lights get L - B_new - (D - B_old).
+_METHOD_REASONS = ("built with the older batch median", "built for a ", "made before the sensor type",
+                   "built by a beta", "built by a release")
+
+
+def _method_changed(reason) -> bool:
+    return isinstance(reason, str) and reason.startswith(_METHOD_REASONS)
+
+
+def _rebuild_reason_line(kind: str, reason) -> str | None:
+    """2.4.0 (independent review R1-6): the Log line saying why a saved master is not used (None: nothing to say)."""
+    if not isinstance(reason, str) or reason in ("no frames", "none saved yet", "rebuild asked"):
+        return None
+    words = {"darkflat": "dark flat"}.get(kind, kind)
+    return f"  The saved master {words} is not used: {reason}."
+
+
 def sensor_stamp() -> str:
     """2.4.0 (Fable review P1-2): how the frames were binned: MONO (plain) or CFA (per Bayer position)."""
     return "MONO" if _SENSOR.get("mono") else "CFA"
@@ -1431,6 +1458,15 @@ def master_mismatches(master_header: dict, kind: str, light_header: dict, light_
     mp, lp = header_bayer(master_header), header_bayer(light_header)
     if mp and lp and mp != lp:
         warns.append(f"master {kind} Bayer pattern {mp}, lights {lp}")
+    sensor = str(master_header.get("SHSENSOR", "") or "")
+    try:
+        if int(binning) >= 2 and sensor and sensor != sensor_stamp():
+            # independent review R1-9: a chosen master binned for the other sensor type has the right shape and
+            # the wrong pixels
+            errors.append(f"master {kind} was binned for a {'monochrome' if sensor == 'MONO' else 'color'} sensor, "
+                          f"the lights are {'monochrome' if sensor_stamp() == 'MONO' else 'color'}")
+    except (TypeError, ValueError):
+        pass
     for key, label, tol in (("GAIN", "gain", 0.5), ("OFFSET", "offset", 0.5), ("CCD-TEMP", "sensor temperature", 3.0)):
         try:
             a, b = float(master_header.get(key)), float(light_header.get(key))
@@ -1492,7 +1528,8 @@ def darks_at_exposure(paths: list[str], want: float | None, min_frames: int = 3)
         if not has_exptime(h):
             return list(paths), ""
         e = header_exptime(h)
-        key = next((k for k in groups if abs(e / k - 1.0) <= 0.03), e) if e > 0 else e
+        # independent review R1-7: a 0 s frame (a bias saved as a "dark") is its own group, never divided by
+        key = next((k for k in groups if k > 0 and abs(e / k - 1.0) <= 0.03), e) if e > 0 else 0.0
         groups.setdefault(key, []).append(p)
     if len(groups) <= 1:
         return list(paths), ""
@@ -1503,7 +1540,7 @@ def darks_at_exposure(paths: list[str], want: float | None, min_frames: int = 3)
     pick = next((k for k in order if len(groups[k]) >= min_frames), order[0])
     rest = ", ".join(f"{len(groups[k])} at {k:g} s" for k in sorted(groups) if k != pick)
     note = (f"The Dark folder holds darks of {len(groups)} exposures: the {len(groups[pick])} at {pick:g} s"
-            + (" (the lights' exposure)" if want and abs(pick / want - 1.0) <= 0.03 else
+            + (" (the lights' exposure)" if want and pick > 0 and abs(pick / want - 1.0) <= 0.03 else
                " (nearest the lights' exposure)" if want else " (the most frames)")
             + f" make the master dark; the others ({rest}) are left out.")
     return [p for p in paths if p in set(groups[pick])], note
@@ -1564,6 +1601,7 @@ def prepare_masters(bias_paths: list[str], dark_paths: list[str], flat_paths: li
 
     # Bias
     bias_fp = "none"
+    stale = {}   # 2.4.0 (independent review R1-1): masters rebuilt this run because their METHOD changed
     if files.get("bias"):
         h = read_header(files["bias"])
         masters.bias = load("bias", files["bias"], h, "chosen")
@@ -1575,6 +1613,9 @@ def prepare_masters(bias_paths: list[str], dark_paths: list[str], flat_paths: li
         if found:
             masters.bias = load("bias", found, hdr, "saved")
         else:
+            stale["bias"] = _method_changed(hdr)
+            if _rebuild_reason_line("bias", hdr):
+                log(_rebuild_reason_line("bias", hdr))
             log(f"Median-combining {len(bias_paths)} bias frames")
             masters.bias, hs = stack(bias_paths)
             masters.used["bias"] = f"bias built from {len(bias_paths)} frames"
@@ -1601,6 +1642,9 @@ def prepare_masters(bias_paths: list[str], dark_paths: list[str], flat_paths: li
         if found:
             masters.darkflat = load("darkflat", found, hdr, "saved")
         else:
+            stale["darkflat"] = _method_changed(hdr)
+            if _rebuild_reason_line("darkflat", hdr):
+                log(_rebuild_reason_line("darkflat", hdr))
             log(f"Median-combining {len(darkflat_paths)} dark flat frames")
             masters.darkflat, hs = stack(darkflat_paths)
             masters.used["darkflat"] = f"dark flat built from {len(darkflat_paths)} frames"
@@ -1613,6 +1657,7 @@ def prepare_masters(bias_paths: list[str], dark_paths: list[str], flat_paths: li
         masters.bias = masters.darkflat
         masters.pedestal = "darkflat"
         bias_fp = "DF:" + dflat_fp   # a saved dark built on the dark flats is not reused with a real bias, and back
+        stale["bias"] = stale.get("darkflat", False)
         masters.notes.append("dark flat used as the pedestal (no bias)")
 
     # Dark
@@ -1650,9 +1695,14 @@ def prepare_masters(bias_paths: list[str], dark_paths: list[str], flat_paths: li
         dark_fp = frames_fingerprint(dark_paths)
         deps = {"BIASFP": bias_fp}
         found, hdr = (None, "rebuild asked") if rebuild else find_saved_master(dark_paths, "dark", binning, deps, exptime)
+        if found and stale.get("bias"):
+            found, hdr = None, "built on the bias master that was just rebuilt"   # R1-1
         if found:
             masters.dark = load("dark", found, hdr, "saved")
         else:
+            stale["dark"] = _method_changed(hdr) or stale.get("bias", False)
+            if _rebuild_reason_line("dark", hdr):
+                log(_rebuild_reason_line("dark", hdr))
             log(f"Median-combining {len(dark_paths)} dark frames")
             masters.dark, hs = stack(dark_paths, prep_dark)
             masters.used["dark"] = f"dark built from {len(dark_paths)} frames"
@@ -1694,10 +1744,14 @@ def prepare_masters(bias_paths: list[str], dark_paths: list[str], flat_paths: li
             deps["DFLATFP"] = dflat_fp   # 2.3.0 (item 11): a flat built with dark flats is reused only with them
         found, hdr = (None, "rebuild asked") if rebuild else find_saved_master(flat_paths, "flat", binning, deps)
         if found and "DFLATFP" not in deps and str(hdr.get("DFLATFP", "none")) not in ("", "none"):
-            found = None   # 2.3.0 (item 11): built with dark flats that are no longer given
+            found, hdr = None, "built with dark flats that are no longer given"   # 2.3.0 (item 11)
+        if found and not flats_calibrated and any(stale.get(k) for k in ("bias", "dark", "darkflat")):
+            found, hdr = None, "built on a bias, dark or dark flat master that was just rebuilt"   # R1-1
         if found:
             masters.flat = load("flat", found, hdr, "saved")
         else:
+            if _rebuild_reason_line("flat", hdr):
+                log(_rebuild_reason_line("flat", hdr))
             log(f"Median-combining {len(flat_paths)} flat frames")
             raw, hs = stack(flat_paths, prep_flat)
             masters.flat = normalize_flat(raw)
@@ -2123,7 +2177,7 @@ def _lattice_sky(img: np.ndarray, annuli, fallback) -> np.ndarray:
 
 def fill_dead_in_aperture(img: np.ndarray, x: float, y: float, radius: float, inplace: bool = False):
     """2.4.0 (Fable P1c-4): (image, count): dead (NaN) pixels within an aperture filled from their finite
-    neighbours (mean of the touching pixels, repeated inwards for a cluster). A masked pixel left out of the sum
+    neighbors (mean of the touching pixels, repeated inwards for a cluster). A masked pixel left out of the sum
     while the sky is taken off for the whole area read a star faint by 13-93 mmag with no flag. The image is
     copied only when there is something to fill."""
     h, w = img.shape[:2]
@@ -2139,7 +2193,7 @@ def fill_dead_in_aperture(img: np.ndarray, x: float, y: float, radius: float, in
     n = int(dead.sum())
     if n == 0:
         return img, 0
-    # pad one pixel of real neighbours where the frame has them
+    # pad one pixel of real neighbors where the frame has them
     px0, px1, py0, py1 = max(0, x0 - 1), min(w, x1 + 1), max(0, y0 - 1), min(h, y1 + 1)
     work = np.array(img[py0:py1, px0:px1], dtype=np.float64)
     todo = np.zeros(work.shape, dtype=bool)
@@ -2203,7 +2257,7 @@ def measure_aperture(
         "variance": variance,
         "x": float(x),
         "y": float(y),
-        "dead_filled": n_dead,   # 2.4.0 (Fable P1c-4): dead pixels inside the aperture filled from neighbours
+        "dead_filled": n_dead,   # 2.4.0 (Fable P1c-4): dead pixels inside the aperture filled from neighbors
     }
 
 
@@ -3496,25 +3550,34 @@ def edge_clearance(xy, shape: tuple[int, int], regs: list) -> tuple[np.ndarray, 
     return best, where
 
 
-HOT_PIXEL_SHARE = 0.1   # 2.4.0 (Fable P1c-3): a pixel whose brightest touching neighbour carries < this share of its
+HOT_PIXEL_SHARE = 0.1   # 2.4.0 (Fable P1c-3): a pixel whose brightest touching neighbor carries < this share of its
 # excess over the box's median is a lone spike (hot pixel, cosmic ray), not part of a star
 
 
-def star_peak(box) -> float:
+def star_peak(box, center=None, keep: float = 0.0) -> float:
     """2.4.0 (Fable P1c-3): the brightest raw pixel in a box around a star that belongs to a star. A lone spike
-    (hot pixel or cosmic ray: its brightest touching neighbour holds under HOT_PIXEL_SHARE of its excess; on a
-    Bayer frame a star lights the other colors' pixels beside its peak too) counts at its neighbours' level instead, so one hot
+    (hot pixel or cosmic ray: its brightest touching neighbor holds under HOT_PIXEL_SHARE of its excess; on a
+    Bayer frame a star lights the other colors' pixels beside its peak too) counts at its neighbors' level instead, so one hot
     pixel beside a star no longer flags every frame "sat" or puts a good comp out for the night. A clipped star
     has several pixels at the limit and keeps its peak."""
     a = np.asarray(box, dtype=np.float64)
     if a.size == 0 or not np.isfinite(a).any():
         return float("nan")
-    return float(np.max(despike(a)))
+    d = despike(a)
+    if center is not None and keep > 0:
+        # independent review R1-4: a pixel within `keep` px of the star's own center is the star, never a hot pixel:
+        # an undersampled star (FWHM < 1 px) or a red star on a color camera behind a red or narrowband filter lights
+        # its touching pixels under HOT_PIXEL_SHARE and would otherwise lose its peak (no "sat", no linear limit).
+        cy, cx = center
+        yy, xx = np.ogrid[:a.shape[0], :a.shape[1]]
+        near = (yy - cy) ** 2 + (xx - cx) ** 2 <= keep * keep
+        d = np.where(near, np.where(np.isfinite(a), a, -np.inf), d)
+    return float(np.max(d))
 
 
 def despike(a: np.ndarray, background: float | None = None) -> np.ndarray:
     """2.4.0 (Fable P1c-3): a copy of a raw frame or box with each lone spike (see star_peak) lowered to its
-    brightest neighbour; NaN becomes -inf. background: the level spikes are judged against (default the median)."""
+    brightest neighbor; NaN becomes -inf. background: the level spikes are judged against (default the median)."""
     a = np.asarray(a)
     filled = np.where(np.isfinite(a), a, -np.inf).astype(np.float32 if a.dtype == np.float32 else np.float64)
     if a.ndim != 2 or a.shape[0] < 3 or a.shape[1] < 3:
@@ -3545,7 +3608,7 @@ def raw_peak_near(raw: np.ndarray, star: "Star", radius: float, total_bin: int) 
     y0, y1 = max(0, int(ry - r)), min(raw.shape[0], int(ry + r) + 1)
     if x1 <= x0 or y1 <= y0:
         return float("nan")
-    return star_peak(raw[y0:y1, x0:x1])   # 2.4.0 (Fable P1c-3): not a lone hot pixel
+    return star_peak(raw[y0:y1, x0:x1], (ry - y0, rx - x0), total_bin)   # P1c-3 / R1-4
 
 
 def raw_peak_in_file(path: str, star: "Star", radius: float, total_bin: int) -> float:
@@ -3566,7 +3629,7 @@ def raw_peak_in_file(path: str, star: "Star", radius: float, total_bin: int) -> 
                     if x1 <= x0 or y1 <= y0:
                         return float("nan")
                     win = np.asarray(hdu.section[y0:y1, x0:x1], dtype=np.float32)
-                    return star_peak(win)   # 2.4.0 (Fable P1c-3)
+                    return star_peak(win, (ry - y0, rx - x0), total_bin)   # P1c-3 / R1-4
         except Exception:
             pass
     raw, _h = read_fits(path)
@@ -3601,12 +3664,26 @@ def raw_block_max(raw: np.ndarray, block: int = RAW_BLOCK) -> np.ndarray:
     hb, wb = -(-h // block), -(-w // block)
     pad = np.full((hb * block, wb * block), np.nan, dtype=np.float32)
     pad[:h, :w] = raw
+    plain = None
     if h >= 3 and w >= 3:   # 2.4.0 (Fable P1c-3): a lone hot pixel is not a star's peak
+        with np.errstate(invalid="ignore"), __import__("warnings").catch_warnings():
+            __import__("warnings").simplefilter("ignore", RuntimeWarning)
+            plain = np.nanmax(pad.reshape(hb, block, wb, block), axis=(1, 3))
         d = despike(raw)
         pad[:h, :w] = np.where(np.isfinite(d), d, np.nan)
     with np.errstate(invalid="ignore"), __import__("warnings").catch_warnings():
         __import__("warnings").simplefilter("ignore", RuntimeWarning)
-        return np.nanmax(pad.reshape(hb, block, wb, block), axis=(1, 3))
+        out = np.nanmax(pad.reshape(hb, block, wb, block), axis=(1, 3)).view(_Blocks)
+    out.plain = plain   # independent review R1-4: the tiles before despiking, for the star's own center
+    return out
+
+
+class _Blocks(np.ndarray):
+    """raw_block_max's tiles (despiked), with .plain: the same tiles before despiking (or None)."""
+    plain = None
+
+    def __array_finalize__(self, obj):
+        self.plain = getattr(obj, "plain", None)
 
 
 def raw_peak_from_blocks(blocks: np.ndarray, star: "Star", radius: float, total_bin: int,
@@ -3622,8 +3699,17 @@ def raw_peak_from_blocks(blocks: np.ndarray, star: "Star", radius: float, total_
     by0, by1 = y0 // block, min(blocks.shape[0], -(-y1 // block))
     if bx1 <= bx0 or by1 <= by0:
         return float("nan")
-    win = blocks[by0:by1, bx0:bx1]
-    return float(np.nanmax(win)) if np.isfinite(win).any() else float("nan")
+    win = np.asarray(blocks[by0:by1, bx0:bx1])
+    best = float(np.nanmax(win)) if np.isfinite(win).any() else float("nan")
+    plain = getattr(blocks, "plain", None)
+    if plain is not None:
+        # independent review R1-4: the tiles within one final-image pixel of the star's center keep their peak
+        cx0, cx1 = max(0, int((rx - total_bin) // block)), min(plain.shape[1], int((rx + total_bin) // block) + 1)
+        cy0, cy1 = max(0, int((ry - total_bin) // block)), min(plain.shape[0], int((ry + total_bin) // block) + 1)
+        core_ = np.asarray(plain[cy0:cy1, cx0:cx1])
+        if core_.size and np.isfinite(core_).any():
+            best = float(np.nanmax(core_)) if not math.isfinite(best) else max(best, float(np.nanmax(core_)))
+    return best
 
 
 def star_under(img: np.ndarray, x: float, y: float, radius: float, sigma: float = 5.0) -> bool:
@@ -3712,7 +3798,7 @@ def raw_peaks_many(raw: np.ndarray, pos, radius: float, total_bin: int) -> np.nd
         y0, y1 = max(0, int(ry - r)), min(h, int(ry + r) + 1)
         if x1 > x0 and y1 > y0:
             with np.errstate(all="ignore"):
-                out[k] = star_peak(raw[y0:y1, x0:x1])   # 2.4.0 (Fable P1c-3)
+                out[k] = star_peak(raw[y0:y1, x0:x1], (ry - y0, rx - x0), total_bin)   # P1c-3 / R1-4
     return out
 
 
@@ -4063,7 +4149,7 @@ def photon_noise_setup(header: dict | None, binning: int, pattern: str, mode: st
     electrons per pixel, where read noise cannot explain it) says EGAIN is too large for the stored values (12/14-bit
     data scaled to 16 bits with EGAIN per native ADU, or a software-summed binned frame).
     2.4.0 (#104): sky_meas = sky_gain.measure_night's result (the gain MEASURED from the night's sky: background model,
-    source mask, neighbouring-frame differences, read noise from the darks; idea by Mike Fitzgerald). When it is ok it
+    source mask, neighboring-frame differences, read noise from the darks; idea by Mike Fitzgerald). When it is ok it
     takes the place of sky_k everywhere: as the gain without EGAIN, in the camera-binning choice, and in the EGAIN
     cross-check, which then compares with a measurement and is tighter (1.5x either way, beyond the measurement's own
     16-84 % spread, instead of 2x up / 0.5x down). Without it, sky_k (the single-frame lower limit) is used as before
@@ -5971,6 +6057,8 @@ def _gaia_esa(ra_deg: float, dec_deg: float, radius_deg: float, band: str, glimi
               timeout: float, release: str = "DR3") -> list[dict]:
     """The ESA archive's answer; 2.4.0 Fable G-7: for DR4, when the archive is busy or does not answer (not when it
     refuses the query), its ARI Heidelberg mirror is asked before the night drops to DR3 (gaia_dr4_mirror)."""
+    import time as _time
+    t0 = _time.monotonic()
     try:
         return _gaia_esa_main(ra_deg, dec_deg, radius_deg, band, glimit, max_rows, timeout, release)
     except GaiaQueryRefused:
@@ -5978,8 +6066,12 @@ def _gaia_esa(ra_deg: float, dec_deg: float, radius_deg: float, band: str, glimi
     except Exception as exc:
         if release != "DR4":
             raise
+        left = GAIA_ESA_BUDGET_S - (_time.monotonic() - t0)
+        if left < GAIA_MIRROR_MIN_S:
+            raise   # independent review R1-5: a slow archive leaves no time for the mirror; VizieR's DR3 answers
         try:
-            return gaia_dr4_mirror(ra_deg, dec_deg, radius_deg, band, glimit, max_rows, GAIA_MIRROR_TIMEOUT_S)
+            return gaia_dr4_mirror(ra_deg, dec_deg, radius_deg, band, glimit, max_rows,
+                                   min(GAIA_MIRROR_TIMEOUT_S, left))
         except Exception:
             raise exc   # the archive's own failure (its type says busy or down); the mirror did not answer either
 
@@ -5994,6 +6086,10 @@ def _gaia_esa(ra_deg: float, dec_deg: float, radius_deg: float, band: str, glimi
 GAIA_MIRROR_TAP = "https://gaia.ari.uni-heidelberg.de/tap/sync"
 GAIA_MIRROR_NAME = "ARI Heidelberg mirror"
 GAIA_MIRROR_TIMEOUT_S = 15.0
+# independent review R1-5: the ESA archive and its mirror together leave the VizieR DR3 fallback its 18 s inside the
+# solve's 45 s (CATALOG_TIMEOUT_S); the mirror is asked only when at least GAIA_MIRROR_MIN_S of that is left
+GAIA_ESA_BUDGET_S = 45.0 - 18.0
+GAIA_MIRROR_MIN_S = 5.0
 
 
 def gaia_mirror_adql(ra_deg, dec_deg, radius_deg, glimit, max_rows) -> str:
@@ -6055,8 +6151,10 @@ def gaia_dr4_mirror(ra_deg, dec_deg, radius_deg, band, glimit, max_rows, timeout
 
 def _gaia_esa_main(ra_deg: float, dec_deg: float, radius_deg: float, band: str, glimit: float, max_rows: int,
                    timeout: float, release: str = "DR3") -> list[dict]:
+    import time as _time
     import urllib.parse
 
+    t_main = _time.monotonic()
     held = gaia_archive_held()
     if held > 0:
         raise GaiaArchiveBusy(f"the Gaia ESA archive was busy (too many requests); it is asked again in about "
@@ -6088,7 +6186,8 @@ def _gaia_esa_main(ra_deg: float, dec_deg: float, radius_deg: float, band: str, 
     text = body.decode("utf-8", errors="replace")
     stars = parse_gaia_csv(text, band, release=release)
     if release == "DR4":
-        stars = add_dr3_b(stars, min(float(timeout), GAIA_DR3_B_TIMEOUT_S))   # 2.4.0 Fable G-3 (b)
+        # 2.4.0 Fable G-3 (b); independent review R1-5: inside what is left of this query's own timeout
+        stars = add_dr3_b(stars, min(GAIA_DR3_B_TIMEOUT_S, max(2.0, float(timeout) - (_time.monotonic() - t_main))))
     if var_job is not None:
         stars = add_gaia_var_details(stars, var_job.result(timeout))
     return stars
@@ -6197,6 +6296,8 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
                 status["var_extra_missing"] = got.var_extra_missing   # 2.4.0 Fable G-2/G-10
             if status is not None and getattr(got, "mirror", ""):
                 status["mirror"] = got.mirror   # 2.4.0 Fable G-7
+            if status is not None and getattr(got, "b_missing", ""):
+                status["b_missing"] = got.b_missing   # independent review R1-5: said in the catalog Log line
             return got
         except Exception as exc:
             # ESA archive slow or down (25 s, 2.2.13: so the fallback still fits in the solve's 45 s): same stars from
@@ -6302,6 +6403,8 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
         status["var_extra_missing"] = esa[1].var_extra_missing   # 2.4.0 Fable G-2/G-10
     if status is not None and esa[0] == "ok" and getattr(esa[1], "mirror", ""):
         status["mirror"] = esa[1].mirror   # 2.4.0 Fable G-7
+    if status is not None and esa[0] == "ok" and getattr(esa[1], "b_missing", ""):
+        status["b_missing"] = esa[1].b_missing   # independent review R1-5
     if status is not None and esa[0] != "ok" and release != "DR3":
         # 2.4.0 step 9b: DR4's archive half did not answer: tonight's Gaia stars are the deep half's Gaia DR3
         status.update(release="DR3", fallback=f"Gaia {release} did not answer "
@@ -6506,6 +6609,24 @@ GAIA_TRANSITS_DAYS = 180.0
 _GAIA_TRANSITS: dict = {}
 
 
+GAIA_TRANSITS_RETRY_S = 3600.0   # independent review R1-5: a failed fetch is tried again after an hour, not every solve
+
+
+def gaia_transit_table_in_background() -> None:
+    """independent review R1-5: gaia_transit_table(fetch=True) on a daemon thread, one at a time."""
+    import threading
+    if _GAIA_TRANSITS.get("busy"):
+        return
+    _GAIA_TRANSITS["busy"] = True
+
+    def run():
+        try:
+            gaia_transit_table(fetch=True)
+        finally:
+            _GAIA_TRANSITS["busy"] = False
+    threading.Thread(target=run, daemon=True).start()
+
+
 def gaia_transit_table(fetch: bool = True, timeout: float = 15.0) -> dict | None:
     """{source_id: (period d, depth mmag)} from memory, the file, or (fetch=True) the ESA archive; None when not
     known (a failed fetch is not remembered as "no candidates")."""
@@ -6513,19 +6634,22 @@ def gaia_transit_table(fetch: bool = True, timeout: float = 15.0) -> dict | None
     if "t" in _GAIA_TRANSITS:
         return _GAIA_TRANSITS["t"]
     if not fetch and _time.monotonic() - _GAIA_TRANSITS.get("looked", -1e9) < 60.0:
-        return None   # (the gate asks for every star: the file is looked at once a minute at most)
+        return _GAIA_TRANSITS.get("old")   # (the gate asks for every star: the file is looked at once a minute at most)
     _GAIA_TRANSITS["looked"] = _time.monotonic()
     try:
         with open(GAIA_TRANSITS_FILE, encoding="utf-8") as fh:
             payload = json.load(fh)
+        table = {str(k): (float(v[0]), float(v[1])) for k, v in (payload.get("rows") or {}).items()}
         if _time.time() - float(payload.get("created", 0)) <= GAIA_TRANSITS_DAYS * 86400.0:
-            table = {str(k): (float(v[0]), float(v[1])) for k, v in (payload.get("rows") or {}).items()}
             _GAIA_TRANSITS["t"] = table
             return table
+        # independent review R1-5: an expired file is kept in use until a new table is in (a release table does not
+        # change; the refresh only picks up a corrected release)
+        _GAIA_TRANSITS["old"] = table
     except Exception:
         pass
-    if not fetch:
-        return None
+    if not fetch or _time.monotonic() - _GAIA_TRANSITS.get("failed", -1e9) < GAIA_TRANSITS_RETRY_S:
+        return _GAIA_TRANSITS.get("old")
     import csv
     import io
     import urllib.parse
@@ -6536,16 +6660,17 @@ def gaia_transit_table(fetch: bool = True, timeout: float = 15.0) -> dict | None
         body = _http_post("https://gea.esac.esa.int/tap-server/tap/sync", data, timeout=timeout)
         reader = csv.DictReader(io.StringIO(body.decode("utf-8", errors="replace")))
         if "source_id" not in (reader.fieldnames or []):
-            return None
+            raise ValueError("no table")
         table = {}
         for row in reader:
             p_, d_ = _num(row.get("transit_period")), _num(row.get("transit_depth"))
             if str(row.get("source_id") or "").strip() and p_ is not None and d_ is not None:
                 table[str(row["source_id"]).strip()] = (p_, d_)
+        if len(table) < 100:
+            raise ValueError("cut short")   # a cut-off answer is never kept as the whole table
     except Exception:
-        return None
-    if len(table) < 100:
-        return None   # a cut-off answer is never kept as the whole table
+        _GAIA_TRANSITS["failed"] = _time.monotonic()   # independent review R1-5: not asked again at every solve
+        return _GAIA_TRANSITS.get("old")
     _GAIA_TRANSITS["t"] = table
     try:
         os.makedirs(os.path.dirname(GAIA_TRANSITS_FILE), exist_ok=True)
@@ -6558,9 +6683,22 @@ def gaia_transit_table(fetch: bool = True, timeout: float = 15.0) -> dict | None
     return table
 
 
+GAIA_EXTRA_MAX_IDS = 1000   # independent review R1-5: about 10 s live (6 Dec); the rest are judged as before
+
+
 def gaia_var_extra_ids(details) -> list:
-    """The flagged stars whose verdict the extra answer can change: no named class (or SOLARLIKE / S)."""
-    return [sid for sid, (cls, _iqr) in details.items() if str(cls or "").strip().upper() in GAIA_FILL_CLASSES]
+    """The flagged stars whose verdict the extra answer can change: no named class (or SOLARLIKE / S). At most
+    GAIA_EXTRA_MAX_IDS: those the answer can rescue (G spread 20 to 100 mmag) first, then the rest."""
+    ids = [sid for sid, (cls, _iqr) in details.items() if str(cls or "").strip().upper() in GAIA_FILL_CLASSES]
+
+    def rescuable(sid):
+        iqr = details[sid][1]
+        try:
+            return GAIA_GATE_IQR <= float(iqr) < GAIA_SPURIOUS_MAX_IQR
+        except (TypeError, ValueError):
+            return False
+    ids.sort(key=lambda sid: not rescuable(sid))
+    return ids[:GAIA_EXTRA_MAX_IDS]
 
 
 def gaia_var_extra_adql(source_ids) -> str:
@@ -6657,15 +6795,15 @@ def _start_gaia_var_details(ra_deg, dec_deg, radius_deg, glimit, timeout):
             details.extra_why = ""
         else:
             details.extra_why = "no answer yet"
-            partial(details)
+            # independent review R1-13: the solve thread gets a copy, never the object the extra answer fills
+            partial(copy.copy(details))
             _ask_gaia_var_extra(details, ids, min(float(timeout), GAIA_EXTRA_TIMEOUT_S))
-        if gaia_transit_table(fetch=False) is None:
-            # 2.4.0 Fable G-9 (a): once, last (it never holds the details), then from the file for 180 days; a
-            # table that comes later than tonight's answer is used from the next solve on
-            partial(details)
-            gaia_transit_table(fetch=True)
         return details
 
+    if gaia_transit_table(fetch=False) is None:
+        # 2.4.0 Fable G-9 (a); independent review R1-5: on its own thread, so it never holds the details or the solve;
+        # a table that comes later than tonight's answer is used from the next solve on
+        gaia_transit_table_in_background()
     return _GaiaVarJob(fetch)
 
 
@@ -6862,6 +7000,15 @@ def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCS
             new["gaia_var"] = dict(worst["gaia_var"])
             if worst is not head:
                 new["gaia_var"]["of"] = str(worst.get("auid") or "")   # Fable r1 N4
+                # independent review R1-2: a transit candidate found by the worst member's OWN source_id (a cached
+                # field) is carried, not looked up again under the head's id
+                if not isinstance(new["gaia_var"].get("transit"), dict):
+                    sid = _gaia_dr4_sid(worst)
+                    hit = (gaia_transit_table(fetch=False) or {}).get(sid) if sid else None
+                    if hit:
+                        new["gaia_var"]["transit"] = {"period": hit[0], "depth": hit[1]}
+        if any(_gaia_unreliable_g(m) for m in members):
+            new["gaia_unreliable_g"] = True   # independent review R1-2: the flag sits on the star, not in gaia_var
         widest = max(sky_separation_arcsec(head["ra"], head["dec"], m["ra"], m["dec"]) for m in members[1:])
         others = [str(m.get("auid") or "") for m in members[1:]]
         new["pair"] = {"names": others, "sep": widest}
@@ -6932,7 +7079,16 @@ def gaia_constant_record(star: dict | None, asked: str | None = None) -> dict | 
         import datetime as _dt
         asked = _dt.date.today().isoformat()
     gv = gv or {}
-    return {"value": tier == "clean", "tier": tier, "words": words, "flag": str(gv.get("flag") or ""),
+    if "not known tonight" in words:
+        return None   # independent review R1-3: never frozen half-known; asked again at the next solve
+    flag = str(gv.get("flag") or "").upper()
+    value = tier == "clean"
+    if tier == "clean" and flag != "NON_VARIABLE":
+        # independent review R1-3: NOT_AVAILABLE (fewer than 5 clean G transits) or no flag = Gaia gave no verdict
+        value, words = None, "not assessed by Gaia DR4"
+    elif tier == "clean":
+        words = "not flagged variable by Gaia DR4"
+    return {"value": value, "tier": tier, "words": words, "flag": flag,
             "cls": str(gv.get("cls") or ""), "iqr": gv.get("iqr"), "source": src or "Gaia DR4", "asked": asked}
 
 
@@ -6942,8 +7098,14 @@ def gaia_constant_words(rec_constant: dict | None) -> str:
     c = rec_constant if isinstance(rec_constant, dict) else None
     if not c:
         return ""
-    what = "constant" if c.get("value") else (str(c.get("words") or "").replace("Gaia DR4: ", "")
-                                              or str(c.get("tier") or "not constant"))
+    words = str(c.get("words") or "")
+    if c.get("value") is True:
+        # independent review R1-3: NON_VARIABLE is "not flagged", not a guarantee (older records said "constant")
+        what = "not flagged variable"
+    elif c.get("value") is None:
+        what = "not assessed"
+    else:
+        what = words.replace("Gaia DR4: ", "") or str(c.get("tier") or "flagged variable")
     return f"{what} (Gaia DR4, asked {c.get('asked') or 'when chosen'})"
 
 
@@ -8431,7 +8593,7 @@ def in_night_changes(jd, values, nights, min_points: int = 20, chunks: int = 6, 
     """2.4.0 fit-in F4 (nit, MP UMa 17 Nov): nights on which the star clearly changes, though no period is
     significant. The Period box said "the star looks constant at this precision" for a W UMa star that moved
     0.08 mag in one night, because two short nights cannot pin its period down. For each night with min_points or
-    more points: the point-to-point noise (from the differences of neighbours, so a slow change does not count as
+    more points: the point-to-point noise (from the differences of neighbors, so a slow change does not count as
     noise), the night cut into `chunks` parts in time, and the range of their means. A night changes when that
     range is over nsigma times the error of a difference of two such means, and over min_mag.
     Returns [{"night", "range", "noise"}] (largest range first); [] when no night qualifies. Display only."""
@@ -9879,7 +10041,7 @@ def flip_like_turns(angles: list[float], labels: list[str], times: list[float] |
     more than the night's own field rotation explains for that gap (the median rate of the other gaps, in degrees per
     day, times the gap's length; times = each frame's JD, in the same order as angles). A real alt-az field turns
     smoothly (well under a degree per frame; tens of degrees only over long gaps or right at the zenith), so a
-    half-turn in one gap that its neighbours do not share is a meridian flip. The frames are sorted by time when times
+    half-turn in one gap that its neighbors do not share is a meridian flip. The frames are sorted by time when times
     are given (ASIAIR restarts its numbering after a flip). Returns [{"before": label, "after": label, "turn": deg}]."""
     n = min(len(angles), len(labels))
     idx = list(range(n))
@@ -11595,7 +11757,7 @@ def measure_many(img: np.ndarray, xy: np.ndarray, radius: float, sky_inner: floa
     detection test."""
     xy = np.asarray(xy, dtype=float)
     bad = ~np.isfinite(img)
-    if bad.any():   # 2.4.0 (Fable P1c-4): dead pixels inside an aperture are filled from neighbours, as measure_aperture
+    if bad.any():   # 2.4.0 (Fable P1c-4): dead pixels inside an aperture are filled from neighbors, as measure_aperture
         img = np.array(img, dtype=np.float64 if img.dtype.kind != "f" else img.dtype, copy=True)
         for x_, y_ in xy.reshape(-1, 2):
             if math.isfinite(x_) and math.isfinite(y_):
@@ -11710,7 +11872,7 @@ def parse_coordinates(text: str):
 def drop_far_faint_nights(obs, mags, limit: float = 2.5):
     """2.4.0 step 9a: a watch star's points night by night (obs carry .night); a night whose median magnitude is more
     than `limit` fainter than the median of the star's OTHER nights' medians is left out (a wrong spot measured sky
-    or a faint neighbour). Needs 3 nights or more. Returns (obs, mags, [(night, mag difference)])."""
+    or a faint neighbor). Needs 3 nights or more. Returns (obs, mags, [(night, mag difference)])."""
     if not obs or limit is None or not limit > 0:
         return list(obs), list(mags), []
     by = {}
@@ -12500,7 +12662,7 @@ def channel_inst_mags(img: np.ndarray, stars: list["Star"], radius: float, sky_i
     stars from index ring_rule_from on follow the one edge rule (the target, index 0 of a target + comps list, keeps
     the old aperture test: ring_rule_from=1). 2.4.0 (Fable P1c-5): on aligned frames a centering that moves a star
     more than recenter_jump_limit found another star, so the star is measured at its aligned position, as the
-    comps are in reduce_frame (a spare or watch star walked onto a neighbour 9 px away, 1.3 mag bright)."""
+    comps are in reduce_frame (a spare or watch star walked onto a neighbor 9 px away, 1.3 mag bright)."""
     out = []
     jump_limit = recenter_jump_limit(radius) if aligned else float("inf")
     for i_star, star in enumerate(stars):
@@ -13352,7 +13514,7 @@ CREDITS = [
          "Merline, W. J. & Howell, S. B. 1995, Experimental Astronomy 6, 163.", ""),
         # 2.4.0 (#104): the gain measured from the night's sky.
         ("Gain from the night's sky", "The camera gain when the headers give none (and a check of EGAIN): a smooth "
-         "background model and a source mask on each sampled frame, the difference of neighbouring frames, and "
+         "background model and a source mask on each sampled frame, the difference of neighboring frames, and "
          "the read noise from the darks first (idea by Mike Fitzgerald, EXOTIC, 2026); a photon-transfer line over "
          "the night as the cross-check.",
          "Janesick, J. R. 2007, Photon Transfer, SPIE Press (doi:10.1117/3.725073); background and segmentation "

@@ -436,7 +436,7 @@ class TestManual(unittest.TestCase):
             with open(os.path.join(HERE, "docs", "manual", ch_), encoding="utf-8") as fh:
                 ch8 += " " + " ".join(fh.read().split())
         self.assertIn("at least twice the read noise", ch8)
-        self.assertIn("neighbouring pixels", ch8)
+        self.assertIn("neighboring pixels", ch8)
         self.assertIn("more than 5 % larger", ch8)
         self.assertIn("single frames that went into the stacks", ch8)
         self.assertIn("stacks", ch8.split("### The gain behind the error bars")[1].split("### Comps near")[0])

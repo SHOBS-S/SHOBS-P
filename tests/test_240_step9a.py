@@ -284,7 +284,7 @@ class TestBestCheckStar(unittest.TestCase):
         a = self._app(chart)
         star_of = {n: {"mag": 11.0} for n in names}
         got, why = App._best_check_star(a, sv, cands, {"C1"}, set(names), star_of, {}, -10.0, 0.6, 60000.0, 4.0, 15.0)
-        # C1 is a comp; K1 has a neighbour inside its sky ring; K2 is past 75 % of the linear limit; K4 differs in
+        # C1 is a comp; K1 has a neighbor inside its sky ring; K2 is past 75 % of the linear limit; K4 differs in
         # colour by 0.9 -> K3
         self.assertEqual(got[0], "K3")
         self.assertIn("isolated", why)

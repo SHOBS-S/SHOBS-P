@@ -140,7 +140,7 @@ class TestEstimatorSynthetic(unittest.TestCase):
         self.assertTrue(math.isnan(sg.pair_stats(a, b)[0]))   # 40 % brighter: a cloud or twilight jump
         m = sg.measure_night(list(frames), frames.__getitem__, floor_var=25.0, floor_source="darks",
                              skip={"f003"})
-        self.assertEqual(m["pairs_tried"], 6)   # 7 kept frames, 6 neighbouring pairs
+        self.assertEqual(m["pairs_tried"], 6)   # 7 kept frames, 6 neighboring pairs
 
     def test_pick_pairs_spread(self):
         self.assertEqual(sg.pick_pairs(1), [])

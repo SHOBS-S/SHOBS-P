@@ -177,9 +177,6 @@ class P1b_3_MixedDarks(unittest.TestCase):
             self.assertEqual((len(got), note), (3, ""))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 def _tan_field(dec0, n=400, w=1600, h=1100, scale=1.06, angle=23.0, seed=4):
     """Stars put on a frame by an exact tangent-plane projection (rotated, scale arcsec/px), the field centered on
@@ -345,7 +342,7 @@ class P1c_5_SpareJumpLimit(unittest.TestCase):
         rng = np.random.default_rng(9)
         yy, xx = np.mgrid[0:160, 0:160]
         img = 100.0 + rng.normal(0, 5, (160, 160))
-        img += 30000.0 * np.exp(-((xx - 89) ** 2 + (yy - 80) ** 2) / (2 * 1.5 ** 2))   # neighbour 9 px away
+        img += 30000.0 * np.exp(-((xx - 89) ** 2 + (yy - 80) ** 2) / (2 * 1.5 ** 2))   # neighbor 9 px away
         star = core.Star("S", 80.0, 80.0)
         aligned = core.channel_inst_mags(img, [star], 8, 12, 18, 10.0)
         free = core.channel_inst_mags(img, [star], 8, 12, 18, 10.0, aligned=False)
@@ -1323,3 +1320,7 @@ class S_InTheApp(unittest.TestCase):
         self.assertTrue(mask[0, 0])                                   # the corner: inside the band
         self.assertFalse(mask[mask.shape[0] // 2, mask.shape[1] // 2])   # the middle: a comp is safe there
         app.preview = None
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -571,15 +571,15 @@ class TestWiderRecenterKeepsToItsStar(N.PlaceBase):
         self.app.series_path = ""
         self.app.findings.clear()
 
-    def test_never_onto_a_brighter_neighbour(self):
+    def test_never_onto_a_brighter_neighbor(self):
         # review v3: the series comp (V 12.0) is not in tonight's catalogs; a V 10.5 catalog star is 12 px away; the
-        # solve is 6.3 px out, so the stored position falls nearer the neighbour
+        # solve is 6.3 px out, so the stored position falls nearer the neighbor
         app, c1, placed, lines = self._series_comp(
             6.3, extra=[(300.0, 300.0, 12.0), (312.0, 300.0, 10.5)],
             chart_extra=[(312.0, 300.0, {"auid": "TYC 9-9-9", "label": "10.5", "mag": 10.5, "mags": {"V": 10.5}})])
         xy = getattr(app, f"{c1}_xy")
         if xy is not None:
-            self.assertGreater(math.hypot(xy[0] - 312.0, xy[1] - 300.0), 4.0, "not on the neighbour")
+            self.assertGreater(math.hypot(xy[0] - 312.0, xy[1] - 300.0), 4.0, "not on the neighbor")
             self.assertLess(math.hypot(xy[0] - 306.3, xy[1] - 300.0), 0.01, "left where the position falls")
         self.assertEqual(getattr(app, f"{c1}_name").get(), self.NAME)
         self.assertEqual(getattr(app, f"{c1}_mag").get(), "12.000")
@@ -591,7 +591,7 @@ class TestWiderRecenterKeepsToItsStar(N.PlaceBase):
         self.assertEqual(len(app.findings), 1)
 
     def test_the_lone_catalog_star_is_not_excused_when_the_position_is_known(self):
-        # the same with the neighbour of the comp's own brightness: position, not brightness, tells them apart
+        # the same with the neighbor of the comp's own brightness: position, not brightness, tells them apart
         app, c1, placed, lines = self._series_comp(
             6.3, extra=[(300.0, 300.0, 12.0), (312.0, 300.0, 12.1)],
             chart_extra=[(312.0, 300.0, {"auid": "TYC 9-9-9", "label": "12.1", "mag": 12.1, "mags": {"V": 12.1}})])
@@ -643,8 +643,8 @@ class TestWiderRecenterKeepsToItsStar(N.PlaceBase):
         self.assertEqual(len(app.findings), 0)
 
     # ---- second review (items 5, 6, 7) ----
-    def test_r2_a_neighbour_1p2_mag_brighter_does_not_win_the_wide_hop(self):
-        # the comp (V 12.0) and an uncatalogued neighbour 1.2 mag brighter are both in reach; the #77 window let it in
+    def test_r2_a_neighbor_1p2_mag_brighter_does_not_win_the_wide_hop(self):
+        # the comp (V 12.0) and an uncatalogued neighbor 1.2 mag brighter are both in reach; the #77 window let it in
         app, c1, placed, lines = self._series_comp(6.3, extra=[(300.0, 300.0, 12.0), (312.0, 300.0, 10.8)])
         xy = getattr(app, f"{c1}_xy")
         self.assertLess(math.hypot(xy[0] - 306.3, xy[1] - 300.0), 0.01, "the marker stays where the position falls")

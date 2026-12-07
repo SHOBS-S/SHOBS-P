@@ -42,7 +42,11 @@ def norm_key(text) -> str:
     """Case, spaces and dashes don't matter: 'TrES-3 b', 'tres 3b' and 'TRES-3B' are one key.
     2.4.0 (Fable review P1-4): a sign in front of a digit does ('BD+30 2611' and 'BD-30 2611', 'J0248+5052' and
     'J0248-5052' are other stars): it is kept as p / m. A dash between letters and digits ('TrES-3') is not a sign."""
+    import re
     t = str(text or "").lower().replace("\u2212", "-")
+    # independent review R1-8: the Durchmusterung zones (BD, CD, CPD, SD) are signed: 'BD-30' is the minus zone,
+    # and an unsigned 'BD 30' is the plus zone (as SIMBAD reads it)
+    t = re.sub(r"\b(bd|cd|cpd|sd)\s*([+-]?)\s*(\d)", lambda m: f"{m.group(1)} {m.group(2) or '+'}{m.group(3)}", t)
     out = []
     for i, ch in enumerate(t):
         if ch.isalnum():

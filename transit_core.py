@@ -3461,13 +3461,13 @@ def size_check(r: dict) -> dict | None:
     if out.get("both"):
         out.update(state="outside", text=(f"depth {depth * 100:.2f} ± {err * 100:.2f} % is {sig:.1f}σ {which} than "
                                           f"the nearest published value {v * 100:.2f} % ({out['both_text']}): check "
-                                          "the comps, dilution by a neighbour, and the detrend"))
+                                          "the comps, dilution by a neighbor, and the detrend"))
         return out
     where = (f"the published (Rp/R*)² {v * 100:.2f} %" + (f" ({ref})" if ref else "")
              if len(rng["values"]) == 1 else f"the nearest published (Rp/R*)² {v * 100:.2f} %" + (f" ({ref})" if ref else "")
              + f"; range {range_text(rng)}")
     out.update(state="outside", text=(f"depth {depth * 100:.2f} ± {err * 100:.2f} % is {sig:.1f}σ {which} than "
-                                      f"{where}: check the comps, dilution by a neighbour, and the detrend"))
+                                      f"{where}: check the comps, dilution by a neighbor, and the detrend"))
     return out
 
 

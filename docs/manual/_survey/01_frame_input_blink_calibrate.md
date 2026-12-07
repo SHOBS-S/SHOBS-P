@@ -174,7 +174,7 @@ Heading `"Blink"`; hint: `"Raw lights, before calibration. Reject trails, clouds
 
 **Rejected row** (l.2838-2852): label `"Rejected frames: none"` / `"Rejected frames (3): 63, 64, 65"` (`"Rejected flats …"` when showing flats; long lists end `" … (+n more)"`); on the right: label `"Rejected frame"`, read-only `Combobox` of rejected frame numbers, `"Show"` (jumps Blink to that frame, stops play), `"Keep this one"` (un-rejects the picked frame without showing it) (`show_listed_frame`, `keep_listed_frame`, l.3203-3219). With nothing picked: status `"Pick a rejected frame in the list first."` or `"No rejected frames."`
 
-**Image**: a Matplotlib canvas (grey, nearest-neighbour, about 1000 px wide downsample, binned per the Optics Binning value). Title above the image: `"Frame 222  21:53:12   <file>"`, or in red bold `"REJECTED — Frame 222  21:53:12"`.
+**Image**: a Matplotlib canvas (grey, nearest-neighbor, about 1000 px wide downsample, binned per the Optics Binning value). Title above the image: `"Frame 222  21:53:12   <file>"`, or in red bold `"REJECTED — Frame 222  21:53:12"`.
 
 **Bottom nav**: `"Back"` (→ Input), `"Next: Calibrate"`.
 

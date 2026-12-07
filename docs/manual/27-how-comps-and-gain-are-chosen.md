@@ -271,7 +271,7 @@ electrons one image unit holds. When the headers give it (EGAIN, written by NINA
 other capture programs), that is used. When they don't (MicroObservatory frames, some older software), SHOBS-P
 **measures the gain from the night's own sky** at the start of the run, before the frames are measured:
 
-1. It takes up to 24 pairs of neighbouring frames spread through the night (12 pairs on frames over 8 megapixels),
+1. It takes up to 24 pairs of neighboring frames spread through the night (12 pairs on frames over 8 megapixels),
    calibrated just as the run calibrates them, and looks at a central part of each (about 360,000 pixels; a whole
    MicroObservatory frame).
 2. On each frame it fits a smooth background (the sky with its gradients) and takes it off, then finds the stars and
@@ -282,13 +282,13 @@ other capture programs), that is used. When they don't (MicroObservatory frames,
 3. It subtracts the two frames of each pair. The sky's photon noise is different in the two frames, but everything
    fixed on the sensor (hot pixels, each pixel's own sensitivity, the master dark and flat) is the same in both and
    cancels. Half the variance of the difference is then the sky's photon noise plus the read noise. As a check that
-   what is left really is plain noise, SHOBS-P compares that variance with the one from differences of neighbouring
+   what is left really is plain noise, SHOBS-P compares that variance with the one from differences of neighboring
    pixels: for plain noise the two agree, while a passing cloud, moonlight or other structure the background missed
    adds to the first and hardly to the second. Stars too faint to be masked that moved between the two frames (a
    crowded field that drifts) do the same. A pair where the first is more than 5 % larger is dropped, and the log
    says how many were (*"3 pairs dropped: the sky had structure the background model missed (cloud, moonlight, or
    faint stars that moved between the frames)"*). Frames that other software aligned or registered before SHOBS-P
-   have been resampled, which makes neighbouring pixels alike, so nearly every pair is dropped even on a clear night;
+   have been resampled, which makes neighboring pixels alike, so nearly every pair is dropped even on a clear night;
    when most pairs are dropped the line says the frames may be resampled or the field very crowded. This check is
    Mike Fitzgerald's too.
 4. The read noise comes from two raw darks at the lights' exposure in the **Dark** folder: their difference holds

@@ -81,7 +81,7 @@ A series file records its mode. Loading one switches to its mode; series from di
 New in 2.4.0 (S = shared by every mode; GitHub issue numbers in brackets)
 - S  Gain from the night's sky [104]: with no EGAIN in the headers (MicroObservatory and others) the camera gain is
      now MEASURED from the night's own frames instead of estimated as a lower limit: a smooth background model
-     and a source mask on up to 24 pairs of neighbouring frames, the frames' difference (fixed pattern cancels),
+     and a source mask on up to 24 pairs of neighboring frames, the frames' difference (fixed pattern cancels),
      and the read noise from two darks at the lights' exposure (else bias frames, else a photon-transfer line).
      Idea by Mike Fitzgerald (EXOTIC), credited in the manual and on the Credits page. On Joanna Puszkarska's
      WASP-50 b MicroObservatory night: 39.3 e- per image unit (the old lower limit was 28.7), so its photon-noise

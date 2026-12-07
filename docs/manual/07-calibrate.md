@@ -79,6 +79,23 @@ rebuilt and replaced.
 - **One master file**: on the Input page, **Master file…** points a row at one master SHOBS-P built earlier, instead
   of a folder of frames.
 
+**What 2.4.0 changes in your masters.** Three things can change the numbers you get from frames you reduced before:
+
+- *True median for 9 to 15 frames (and other counts that are not a multiple of 8).* Big stacks are combined in batches
+  of up to 8 frames. Before 2.4.0 the last batch could be short, so with 9 to 15 frames the last frames counted at up
+  to half weight and a cosmic ray in them was not rejected. 2.4.0 makes the batches equal. A master saved by an older
+  SHOBS-P from such a count is rebuilt once, and so is every master built on it (a dark on that bias, a flat on that
+  bias or dark). The log says why, for example *The saved master bias is not used: built with the older batch median
+  (rebuilt once).* Counts of 1 to 8, 16, 24 … are not affected.
+- *Binning 2 or more.* Each master now records whether it was binned for a monochrome or a color sensor, so a master
+  made before 2.4.0 at Binning 2 or more is rebuilt once (*made before the sensor type was stamped*), and a master
+  for the other kind of sensor is never used.
+- *A Dark folder with several exposures.* When the darks in one folder have different exposure times, only the group
+  nearest the lights' exposure makes the master dark (the group with the most frames when the lights' exposure is
+  not known; a group of fewer than 3 falls to the next nearest). The log says which: *The Dark folder holds darks of
+  2 exposures: the 20 at 120 s (the lights' exposure) make the master dark; the others (10 at 60 s) are left out.*
+  Before, all of them were stacked into one master.
+
 Before using a master, SHOBS-P checks it against the lights. A master of the wrong size or binning cannot be used, and
 calibration stops with a message ending "Pick the matching frames, or tick Rebuild masters." Smaller differences are
 noted as cautions in the log: a different Bayer pattern, gain, offset, a sensor temperature more than 3 °C apart, a
@@ -272,7 +289,7 @@ common messages:
 | Message | What to do |
 |---|---|
 | **No light frames found: the Lights folder is empty (or holds no FITS files), or every frame is rejected in Blink.** | Check the **Lights** row on the Input page, that the frames are FITS or XISF, and the Blink page. |
-| **The masters do not fit these lights: …** | A master of another size or binning. Pick the matching calibration frames, set **Binning** back, or tick **Rebuild masters (ignore saved ones)**. |
+| **The masters do not fit these lights: …** | A master of another size or binning, or (at Binning 2 or more) a master you chose that was binned for the other kind of sensor (monochrome or color). Pick the matching calibration frames, set **Binning** back, or tick **Rebuild masters (ignore saved ones)**. |
 | **… is not a master SHOBS-P built.** | A row points at another program's master. Choose the folder of raw frames instead. |
 | **… is a master dark, not a master flat.** (or similar) | A row points at the wrong kind of master. Pick the right one with **Master file…**. |
 

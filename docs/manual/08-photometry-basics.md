@@ -581,7 +581,7 @@ health shows an **Over linear limit** column and says so in the verdict (chapter
 ### How a star's peak, sky and pixels are read (2.4.0)
 
 - **Raw peak.** The saturation and linear-limit tests use the star's brightest raw pixel. From 2.4.0 a lone bright
-  pixel next to a star, whose neighbours are dark (a hot pixel or a cosmic ray), does not count as the star's peak;
+  pixel next to a star, whose neighbors are dark (a hot pixel or a cosmic ray), does not count as the star's peak;
   a clipped star still counts, because it always has several pixels at the limit. Before, one hot pixel beside a
   star flagged every frame *sat*, or put a good comp out for the night.
 - **Sky level on frames with no flat.** The sky under a star is the median of its sky ring. When the frame has no
@@ -640,7 +640,7 @@ done in 0:12. Canceled; nothing was added."
 Each point's error bar counts the photons the star and the sky gave, so SHOBS-P needs the camera gain: how many
 electrons one image unit holds. When the headers give it (EGAIN, written by NINA, ASIAIR, SharpCap, MaxIm and most
 other capture programs), that is used. When they don't (MicroObservatory frames, some older software), SHOBS-P
-**measures the gain from the night's own sky** at the start of the run, from pairs of neighbouring frames (a few
+**measures the gain from the night's own sky** at the start of the run, from pairs of neighboring frames (a few
 seconds; the log says *"Measuring the gain from the night's sky (24 frame pairs)…"*). Darks at the lights' exposure
 in the **Dark** folder make that measurement better: they give the read noise. The background model and source mask
 it uses are **Mike Fitzgerald's idea** (EXOTIC).

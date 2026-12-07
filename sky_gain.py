@@ -10,7 +10,7 @@ WASP-50 MicroObservatory night). This module measures it instead:
    smooth 2-D background model (photutils Background2D, a sigma-clipped median mesh about 1/12 of the window's short
    side, at least 16 px) taken off; the stars are found on the smoothed residual (photutils segmentation at 2 sigma)
    and masked with a few pixels to spare, with saturated / non-finite pixels and the window's edge.
-2. Two NEIGHBOURING frames are subtracted (each minus its own background, masks OR'd). The sky's photon noise is
+2. Two NEIGHBORING frames are subtracted (each minus its own background, masks OR'd). The sky's photon noise is
    independent in the two, so var(difference) / 2 = sky / g + floor; everything fixed on the sensor (hot pixels,
    pixel-to-pixel sensitivity, the master dark and flat themselves) is the same in both and cancels. That is why no
    extra term is added for the masters' own noise. A pair whose sky levels differ by more than 20 %, or whose frames
@@ -30,7 +30,7 @@ WASP-50 MicroObservatory night). This module measures it instead:
 
 Whiteness guard (Mike Fitzgerald's review of the method): the estimator assumes the masked, background-subtracted
 difference is white noise. A passing cloud, reflected moonlight or other structure the background mesh misses adds
-variance and makes the gain LOW. Each pair's var(difference) is compared with the variance from neighbouring-pixel
+variance and makes the gain LOW. Each pair's var(difference) is compared with the variance from neighboring-pixel
 differences (var(d[:, 1:] - d[:, :-1]) / 2, and the same along y; both pixels unmasked): white noise gives 1, smooth
 structure more. The smaller of the x and y ratios is used (a camera's readout pattern can push one direction alone:
 MicroObservatory darks give x 0.88, y 0.98); a pair over WHITE_MAX is dropped and the count is said.
@@ -303,7 +303,7 @@ def _pair_diff(a: dict, b: dict):
 
 
 def pair_stats(a: dict, b: dict) -> tuple:
-    """Two prepared neighbouring frames -> (sky level S, var(difference) / 2) in image units; NaN when unusable."""
+    """Two prepared neighboring frames -> (sky level S, var(difference) / 2) in image units; NaN when unusable."""
     s, d = _pair_diff(a, b)
     if d is None:
         return s, float("nan")
@@ -311,14 +311,14 @@ def pair_stats(a: dict, b: dict) -> tuple:
 
 
 def whiteness(a: dict, b: dict, d: np.ndarray | None = None, v: float | None = None) -> float:
-    """Mike Fitzgerald's whiteness ratio of a prepared pair: var(difference) / (var(neighbouring-pixel differences) / 2),
+    """Mike Fitzgerald's whiteness ratio of a prepared pair: var(difference) / (var(neighboring-pixel differences) / 2),
     the smaller of x and y (masks OR'd for both pixels; sigma-clipped). About 1 for white noise; NaN when unusable.
     d, v: the pair's difference and its clipped variance when already worked out (pair_measure), so they are not
     worked out twice."""
     if d is None:
         if a["resid"].shape != b["resid"].shape:
             return float("nan")
-        d = a["resid"] - b["resid"]   # NaN where either is masked, so a neighbour difference is NaN when either is
+        d = a["resid"] - b["resid"]   # NaN where either is masked, so a neighbor difference is NaN when either is
     if v is None:
         v = clipped_var(d)
     vx, vy = clipped_var(d[:, 1:] - d[:, :-1]), clipped_var(d[1:, :] - d[:-1, :])
@@ -344,13 +344,13 @@ def pair_measure(a: dict, b: dict) -> tuple:
 def structure_words(n: int, most: bool = False) -> str:
     """The whiteness guard's words. Fable re-review N2: besides cloud and moonlight, faint stars below the source
     mask that moved between the two frames (a crowded field that drifts) raise the ratio too; and frames resampled
-    by other software (aligned or registered before SHOBS-P) have neighbouring pixels alike, so nearly every pair is
+    by other software (aligned or registered before SHOBS-P) have neighboring pixels alike, so nearly every pair is
     dropped even on a clear night (most=True: most of the pairs were dropped)."""
     text = (f"{n} pair{'s' if n != 1 else ''} dropped: the sky had structure the background model missed (cloud, "
             "moonlight, or faint stars that moved between the frames)")
     if most:
         text += (". With most pairs dropped, the frames may have been resampled (aligned or registered by other "
-                 "software, which makes neighbouring pixels alike), or the field is very crowded")
+                 "software, which makes neighboring pixels alike), or the field is very crowded")
     return text
 
 
@@ -409,7 +409,7 @@ def floor_combine(values, errors=()) -> tuple:
 
 
 def pick_pairs(n: int, max_pairs: int = MAX_PAIRS) -> list:
-    """Neighbouring frame pairs (i, i+1) spread through a night of n frames, at most max_pairs."""
+    """Neighboring frame pairs (i, i+1) spread through a night of n frames, at most max_pairs."""
     if n < 2:
         return []
     if n - 1 <= max_pairs:
@@ -509,7 +509,7 @@ def night_gain(levels, variances, floor_var: float | None = None, floor_source: 
 
 def measure_night(paths, load, sat: float | None = None, floor_var: float | None = None, floor_source: str = "",
                   max_pairs: int = MAX_PAIRS, skip=None, floor_err: float | None = None) -> dict:
-    """The night's gain from up to max_pairs neighbouring pairs of `paths` (in time order). load(path) -> the
+    """The night's gain from up to max_pairs neighboring pairs of `paths` (in time order). load(path) -> the
     calibrated image window (raises on a frame it cannot read). skip: paths never used (bad frames). Each frame is
     read and prepared once. Returns night_gain's dict plus "pairs_tried" and "pairs_read" (pairs whose two frames
     could be read)."""

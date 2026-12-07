@@ -233,7 +233,7 @@ if HAVE_TK:
 
     @unittest.skipUnless(S.fits is not None, "needs astropy")
     class TestIsolatedComps(unittest.TestCase):
-        """On test_240_s's made-up night: a catalog neighbour 2.5 FWHM from STEADY A."""
+        """On test_240_s's made-up night: a catalog neighbor 2.5 FWHM from STEADY A."""
         setUpClass = S.TestSurveyInTheApp.__dict__["setUpClass"]
         tearDownClass = S.TestSurveyInTheApp.__dict__["tearDownClass"]
         _wait = S.TestSurveyInTheApp._wait
@@ -241,7 +241,7 @@ if HAVE_TK:
         def _setup(self, dmag=0.5, dist=10.0, **kw):
             app = S.TestSurveyInTheApp._setup(self, linear=1e9, **kw)
             x, y = next((x, y) for x, y, st in app.chart_placed if st["label"] == "STEADY A")
-            app.chart_placed.append((x + dist, y, {"label": "NEIGHBOUR", "mag": 12.0 + dmag, "band": "V",
+            app.chart_placed.append((x + dist, y, {"label": "NEIGHBOR", "mag": 12.0 + dmag, "band": "V",
                                                    "catalog": "Gaia DR4", "ra": 30.0, "dec": 0.0,
                                                    "mags": {"V": 12.0 + dmag},
                                                    # a known variable: never a candidate, never in the
@@ -258,12 +258,12 @@ if HAVE_TK:
             self.assertIn(" Left out as not isolated: STEADY A (a star 0.5 mag fainter ", said)
             self.assertIn(" away adds light in its aperture).", said)
 
-        def test_faint_neighbour_ignored(self):
+        def test_faint_neighbor_ignored(self):
             app = self._setup(dmag=3.2)
             self.assertIn("STEADY A", self._wait(app))
             self.assertEqual(app._suggest_blend_out, {})
 
-        def test_neighbour_beyond_reach_ignored(self):
+        def test_neighbor_beyond_reach_ignored(self):
             app = self._setup(dist=5 + 2 * 4.5 + 1.0)   # aperture 5 + 2 FWHM (4.5) = 14 px; 15 px away
             self.assertIn("STEADY A", self._wait(app))
 
@@ -286,7 +286,7 @@ if HAVE_TK:
             app = self._setup()
             placed = list(app.chart_placed)
             for x, y, st in placed:
-                if st["label"] not in ("T", "NEIGHBOUR"):
+                if st["label"] not in ("T", "NEIGHBOR"):
                     app.chart_placed.append((x + 9.0, y, {"label": "N " + st["label"], "mag": st["mag"] + 0.2,
                                                           "band": "V", "catalog": "Gaia DR4", "ra": 30.0, "dec": 0.0,
                                                           "mags": {"V": st["mag"] + 0.2},

@@ -114,7 +114,7 @@ program folder.
 - **Gain from the night's sky** (2.4.0): fitting a smooth background, masking the stars, and taking the read noise
   from the darks first, so the camera gain can be measured when the headers give none, is **Mike Fitzgerald's**
   idea (EXOTIC, Exoplanet Watch), from the November 2026 discussion of Joanna Puszkarska's WASP-50 b MicroObservatory
-  night. SHOBS-P adds the difference of neighbouring frames and a photon-transfer check (Janesick 2007). See "The
+  night. SHOBS-P adds the difference of neighboring frames and a photon-transfer check (Janesick 2007). See "The
   gain behind the error bars" in [8. Photometry basics](08-photometry-basics.md).
 
 ## How SHOBS-P was made

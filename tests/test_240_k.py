@@ -49,7 +49,7 @@ class TestWhitenessWords(unittest.TestCase):
 
     def test_resampled_frames_are_all_dropped_and_said(self):
         # frames another program registered: each shifted by a fraction of a pixel with interpolation, so
-        # neighbouring pixels are alike and the whiteness ratio is well over 1.05 on a clear night
+        # neighboring pixels are alike and the whiteness ratio is well over 1.05 on a clear night
         from scipy.ndimage import shift
         rng = np.random.default_rng(3)
         frames = {}

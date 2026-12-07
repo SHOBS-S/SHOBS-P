@@ -299,7 +299,20 @@ class TestG4Constant(unittest.TestCase):
         self.assertEqual(c["value"], True)
         self.assertEqual(c["tier"], "clean")
         self.assertEqual(c["source"], "Gaia DR4 77")
-        self.assertEqual(core.gaia_constant_words(c), "constant (Gaia DR4, asked 2026-12-06)")
+        self.assertEqual(core.gaia_constant_words(c), "not flagged variable (Gaia DR4, asked 2026-12-06)")
+
+    def test_not_assessed_is_not_constant(self):
+        # independent review R1-3: NOT_AVAILABLE / no flag = Gaia gave no verdict
+        for flag in ("NOT_AVAILABLE", ""):
+            c = core.gaia_constant_record(self._star(flag=flag), asked="2026-12-06")
+            self.assertIsNone(c["value"])
+            self.assertEqual(core.gaia_constant_words(c), "not assessed (Gaia DR4, asked 2026-12-06)")
+
+    def test_half_known_is_not_frozen(self):
+        # independent review R1-3: a flagged star whose details did not come back is asked again next solve
+        st = self._star(flag="VARIABLE", details=False)
+        self.assertIn("not known tonight", core.gaia_gate(st)[1])
+        self.assertIsNone(core.gaia_constant_record(st, asked="2026-12-06"))
 
     def test_fill(self):
         c = core.gaia_constant_record(self._star(flag="VARIABLE", cls="SOLARLIKE", iqr=0.008, details=True),
@@ -558,6 +571,7 @@ class TestG8G9(unittest.TestCase):
                 mock.patch.object(core, "GAIA_TRANSITS_FILE", os.path.join(d, "t.json")):
             self.assertIsNone(core.gaia_transit_table(fetch=False))
             self.assertIsNone(core.gaia_transit_table(fetch=True))   # conftest: no POST: not remembered as empty
+            core._GAIA_TRANSITS.pop("failed", None)   # (review R1-5: a failed fetch waits an hour; not in this test)
             with mock.patch.object(core, "_http_post", return_value=rows.encode()):
                 t = core.gaia_transit_table(fetch=True)
             self.assertEqual(len(t), 120)

@@ -55,7 +55,7 @@ Both … Untick …"*.)
 The fit cannot tell when the transit happened. This usually means ingress or egress (or both) were not observed,
 or the noise is as large as the dip. More baseline and full coverage on the next night is the fix.
 
-### "⚠ Size: depth … % is …σ deeper than the nearest published (Rp/R\*)² … %; range …: check the comps, dilution by a neighbour, and the detrend" (2.4.0)
+### "⚠ Size: depth … % is …σ deeper than the nearest published (Rp/R\*)² … %; range …: check the comps, dilution by a neighbor, and the detrend" (2.4.0)
 
 The transit is detected (the dip beats a flat line and Tc is pinned), but its depth is more than 3σ outside the whole
 range of published (Rp/R\*)² values (σ is your fit's error and the nearest published value's error together). Inside
@@ -67,7 +67,7 @@ Example: TOI-2046 b, an EXOTIC report of 3 Sep 2026 fitted with airmass: depth 2
 published (Rp/R\*)², 1.47 % (Kabáth et al. 2022), 3.8σ. The same report with **Auto** detrend (airmass + time slope)
 gives 1.62 %, within the published value: a trend was making the dip deeper.
 
-- Check the comps (**Comp health…**, the comp check on this page), a neighbour inside the aperture (a deeper dip
+- Check the comps (**Comp health…**, the comp check on this page), a neighbor inside the aperture (a deeper dip
   from a shallower one, or the other way round), and try another **Detrend**.
 - The report's NOTES carry *"detected; size caution: …"*.
 

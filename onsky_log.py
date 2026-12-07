@@ -127,7 +127,7 @@ def electron_scale(noise: dict | None) -> dict:
     out["note"] = ("from the header EGAIN" if src == "EGAIN" else
                    "from the SHOBS-FLUX camera profile's bench gain (no EGAIN, and no measurement this night; "
                    "SHOBS-P 2.4.0)" if src == "FLUX" else
-                   "measured from the night's sky (no EGAIN): background model, source mask and neighbouring-frame "
+                   "measured from the night's sky (no EGAIN): background model, source mask and neighboring-frame "
                    "differences, with the read noise taken off (SHOBS-P 2.4.0)" if noise.get("sky_method") == "measured"
                    else "the gain the sky measured with this camera on earlier nights (no EGAIN, and no measurement "
                         "this night; SHOBS-P 2.4.0)" if noise.get("sky_method") == "remembered"

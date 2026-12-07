@@ -354,7 +354,7 @@ def designation_coords(text):
 
 
 # 2.4.0 step 9a: a watch star's night this much fainter (mag) than the median of its other nights is a wrong spot
-# (sky or a faint neighbour), not the star: left out of its light curve (needs 3 nights or more to judge).
+# (sky or a faint neighbor), not the star: left out of its light curve (needs 3 nights or more to judge).
 WATCH_FAINT_NIGHT_MAG = 2.5
 # 2.4.0 step 9a: a watch star whose spot on the image is this many apertures from where its sky position falls (on
 # a solved frame) is put back on its sky position before the run.
@@ -13718,7 +13718,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 text = ("⚠ " + text + " That is a large share of the night: frames in a run at the start point to "
                         "the pointing (the telescope had not reached the target); scattered ones to tracking or clouds.")
             lines.append(text)
-        # 2.4.0 (Fable P1c-4): dead (NaN) pixels inside an aperture were filled from their neighbours: say so once
+        # 2.4.0 (Fable P1c-4): dead (NaN) pixels inside an aperture were filled from their neighbors: say so once
         dead = {}
         for o in night_points:
             dp = getattr(o, "dead_px", None) or {}
@@ -16852,7 +16852,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         found must read (through the field zero point) like the star meant: `mag` (the slot's series magnitude),
         else the matched catalog star's, within the #77 window. Otherwise the marker is not moved.
         Re-review 2: for this wide hop only (never the normal centering, never the naming of a click) the slot's
-        series magnitude must fit within WIDE_FIT_MAG (the #77 window let a neighbour 1.2 mag brighter win), and
+        series magnitude must fit within WIDE_FIT_MAG (the #77 window let a neighbor 1.2 mag brighter win), and
         without a field zero point there is no brightness check, so the hop is refused (why "nocheck"). A lone
         rival that carries the slot's own name (`name`) is this star catalogued off the stored position: said so
         (out["own_sep"], arcsec)."""
@@ -19314,7 +19314,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     # 2.4.0 Fable G-7: the ESA archive did not answer, its mirror did: still DR4
                     text += (f" (the ESA Gaia archive did not answer: Gaia DR4 from the {g['mirror']}, V from G and "
                              "BP−RP for every star; the archive is asked again at the next solve)")
-                if g.get("var_missing"):
+                if g.get("var_missing") and g.get("mirror"):
+                    # independent review R1-15: the mirror has no G spreads (not "did not answer")
+                    text += (f" (no G spreads on the {g['mirror']}: flagged stars with no named class only fill in "
+                             "tonight; a named class, the eclipsing mark or unreliable G keeps a star out)")
+                elif g.get("var_missing"):
                     # 2.4.0 step 9c: the constancy gate's details (class, G spread) did not come back (or not all)
                     if str(g["var_missing"]).startswith("the answer "):
                         text += (f" (Gaia DR4's variability details were cut short: {g['var_missing']}; those stars "
@@ -19327,6 +19331,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     # did not: judged by class and spread alone, as before
                     text += (f" (Gaia DR4's binary and instrumental-signal answer did not come back: "
                              f"{g['var_extra_missing']}; comps judged by class and spread alone tonight)")
+                if g.get("b_missing"):
+                    # independent review R1-5: the DR3 B for DR4's blue stars did not come back
+                    text += (f" (Gaia DR3's B for the blue stars did not come back: {g['b_missing']}; those stars "
+                             "have no B tonight)")
 
                 def half(name, ok, secs, n):
                     if ok == "ok":
@@ -21119,7 +21127,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         out = {}
         # #121 (Fable r6 S1): with a whole small-frame night read, one bad frame (thin cloud, trailing) where most
         # stars come out unmeasured must not remove them all: such frames are set aside for the "not measured" test
-        # (the edge rule is unchanged: a star near the edge is missing on frames where its neighbours are not)
+        # (the edge rule is unchanged: a star near the edge is missing on frames where its neighbors are not)
         win_cols = [cols[k] for k in range(len(cands)) if cols[k] is not None and window[k]]
         bad_frames = set()
         if len(idx) > cs.SURVEY_MAX and win_cols:
@@ -25173,7 +25181,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                  if getattr(p, "_stack_reg", None)]
         # 2.4.0 fit-in F4 (step 8 nit N3): the added frames' registrations are against the image on the page now.
         # When that is another frame than the night's run used (a new reference since), the two sets of shifts do
-        # not compare: each added frame then joins the segment of its neighbour in time (the fallback below).
+        # not compare: each added frame then joins the segment of its neighbor in time (the fallback below).
         was_ref = (getattr(self, "_night_ref_frame", None) or {}).get(night)
         if known and was_ref is not None and was_ref != getattr(self, "_run_ref_frame", was_ref):
             known = []
@@ -25334,7 +25342,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             setup = {"electrons": None, "source": "old", "note": f"Photon noise: gain not worked out ({exc}); "
                                                                   "the pre-2.2.17 error model is used."}
         _sky_gain_remember(header, setup, meas, binning, pattern, mode, flat, all_lights or lights,
-                           precalibrated=precalibrated)   # F4 (8g); review S3: never from pre-calibrated frames
+                           precalibrated=precalibrated,   # F4 (8g); review S3: never from pre-calibrated frames
+                           lon_east_deg=self._site_lon_deg())   # independent review R1-12
         self._noise_model = {"source": setup.get("source", ""), "e_per_adu": setup.get("e_per_adu"),
                              "k": setup.get("k_median")}
         for key_ in ("egain_ignored", "remembered", "flux_profile"):   # 2.4.0 fit-in F4 (m473, 8g), Fable D12
@@ -25371,7 +25380,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def _sky_gain_measure(self, lights, binning, pattern, mode, masters, precalibrated, stacks, header,
                           inputs=None, log=None) -> dict:
-        """2.4.0 (#104): the gain measured from the night's sky (sky_gain.measure_night) on up to 24 neighbouring frame
+        """2.4.0 (#104): the gain measured from the night's sky (sky_gain.measure_night) on up to 24 neighboring frame
         pairs (12 on frames over 8 Mpx), each read and calibrated only in a central window, with the noise floor from
         two raw darks of the lights' exposure (else two bias frames, else the photon-transfer line). Kept for the same
         frames, calibration and channel, so a second run (or Measure skipped frames) gives the same number.
@@ -28224,7 +28233,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             cam_keep = cam_now or str(saved.get("camera", ""))   # Fable r2 N4: no INSTRUME tonight keeps the stored one
             saved.update(good)
             saved.update({
-                "date": core.jd_to_datetime_utc(float(night[2:])).strftime("%Y-%m-%d") if night[2:].isdigit() else "",
+                "date": (core.jd_to_datetime_utc(float(night[2:].rstrip("bcdefgh"))).strftime("%Y-%m-%d")
+                         if night[2:].rstrip("bcdefgh").isdigit() else ""),
                 "night": night, "star": self.star_id.get(), "camera": cam_keep,
                 "pattern": self.pattern.get(), "binning": int(self.binning.get() or 1), "app_version": APP_VERSION,
             })
@@ -29865,7 +29875,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return None
         pos = star_record.position(rec)
         if pos is None:
-            # no saved position yet: only a catalog star right under the marker (a neighbour is another star)
+            # no saved position yet: only a catalog star right under the marker (a neighbor is another star)
             return self._chart_star_at(xy, reach=2.0) if xy is not None else None
         best = None
         for _x, _y, star in self.chart_placed:
@@ -31064,7 +31074,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # sky, 5 mag too faint): in the Watch stars window only (drop_faint), a night whose median is far fainter than
         # the star's other nights is left out of the plot and the table and named in the plot's title as possibly a
         # wrong spot (Fable 9a S3: a Mira near minimum can also do this, so the export and the Transit page's
-        # neighbour check keep every night)
+        # neighbor check keep every night)
         if drop_faint:
             out_obs, out_mag, left = core.drop_far_faint_nights(out_obs, out_mag, WATCH_FAINT_NIGHT_MAG)
             self.__dict__.setdefault("_watch_dropped_nights", {})[name] = left
@@ -32714,9 +32724,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if same:
             return sorted(same)[0]
         if night in firsts:
-            base = int(night[2:])
-            for step in (1, -1, 2, -2, 3, -3):
-                free = f"JD{base + step}"
+            # independent review R1-12: the key with a letter added (JD2461001b), never a neighboring number: that
+            # number is another evening's own key, so every later night would shift one day ahead
+            for letter in "bcdefgh":
+                free = f"{night}{letter}"
                 if free not in firsts:
                     self.log(f"This night is stored as {free}: the series already holds {night} for another evening "
                              f"({self.night_label(night)}, keyed by an older SHOBS-P), which is kept as it is.")
@@ -32735,7 +32746,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if jd is None:
             pts = [o.jd for o in self.observations if o.night == night and o.jd is not None and math.isfinite(o.jd)]
             try:
-                jd = min(pts) if pts else float(str(night)[2:]) + 0.5
+                jd = min(pts) if pts else float(str(night)[2:].rstrip("bcdefgh")) + 0.5
             except ValueError:
                 return str(night)
         try:
@@ -33406,13 +33417,15 @@ def _sky_gain_recall(header) -> dict | None:
         return None
 
 
-def _sky_gain_night(jd: float) -> str:
-    """The night's date (the local evening's, as the on-sky log names it) for the remembered gain."""
+def _sky_gain_night(jd: float, lon_east_deg: float = 0.0) -> str:
+    """The night's date (the local evening's, as the on-sky log names it) for the remembered gain. Independent review
+    R1-12: from the site longitude, so a night east of about 100° E is not counted as two."""
     import onsky_log as ol
-    return ol.night_of(jd)
+    return ol.night_of(jd, lon_east_deg)
 
 
-def _sky_gain_remember(header, setup, meas, binning, pattern, mode, flat, lights, precalibrated=False) -> bool:
+def _sky_gain_remember(header, setup, meas, binning, pattern, mode, flat, lights, precalibrated=False,
+                       lon_east_deg: float = 0.0) -> bool:
     """2.4.0 fit-in F4 (#79 item 8g): after a night whose sky measured the gain, keep it for this camera (e-/ADU of
     the stored values), so a later night that cannot measure it has a better fallback than the one-frame lower limit.
     Never stops a run. F4 review S3: not from pre-calibrated lights (their values may be rescaled, so the use side
@@ -33426,7 +33439,7 @@ def _sky_gain_remember(header, setup, meas, binning, pattern, mode, flat, lights
         g = sg.stored_e_per_adu(meas["k"], core.electrons_per_unit(1.0, binning, pattern, mode, flat))
         night = ""
         try:
-            night = _sky_gain_night(core.mid_jd(core.read_header(lights[0]))) if lights else ""
+            night = _sky_gain_night(core.mid_jd(core.read_header(lights[0])), lon_east_deg) if lights else ""
         except Exception:
             night = ""
         return sg.remember(header, g, night=night, n_pairs=int(meas.get("n_pairs") or 0))
