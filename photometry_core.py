@@ -5737,6 +5737,13 @@ def gaia_adql(ra_deg: float, dec_deg: float, radius_deg: float, glimit: float = 
     )
 
 
+# 2.4.0 Fable G-8: Gaia DR4 Content and Properties paper: the archive's magnitudes are on passband v3.4; the
+# recommended v3.5 is G + 0.0036, BP + 0.0060, RP + 0 (so BP-RP + 0.0060). NOT applied: v_from_gaia_g is still the DR3
+# relation (Riello et al. 2021) and says so ("V from G, DR3 relation"); about 4-5 mmag, under its 0.03 mag scatter.
+# Apply them only together with a published DR4 relation (then a DR3 and a DR4 series of one star stay comparable).
+GAIA_DR4_V35_OFFSETS = {"G": 0.0036, "BP": 0.0060, "RP": 0.0}
+
+
 def v_from_gaia_g(g: float | None, bp_rp: float | None) -> float | None:
     """Johnson V from Gaia G and BP-RP (Riello et al. 2021): G - V = -0.02704 + 0.01424 C - 0.2156 C^2 + 0.01426 C^3,
     good to about 0.03 mag, for -0.5 < BP-RP < 5. None outside."""
@@ -6490,6 +6497,67 @@ class GaiaVarDetails(dict):
         self.extra_why = "not asked"
 
 
+# 2.4.0 Fable G-9 (a): Gaia DR4's transit candidates (gaiadr4.vari_planetary_transit, 1,007 stars, live 6 Dec): kept
+# whole on disk (48 kB; a release table, asked again after GAIA_TRANSITS_DAYS), so a comp candidate that Gaia lists as
+# a transit candidate is named and left out. Never used as an ephemeris (the reference times are 2016-2018 and the
+# table has no errors: G-9 (b)).
+GAIA_TRANSITS_FILE = os.path.join(os.path.expanduser("~"), ".shobs_p_cache", "gaia_dr4_transits.json")
+GAIA_TRANSITS_DAYS = 180.0
+_GAIA_TRANSITS: dict = {}
+
+
+def gaia_transit_table(fetch: bool = True, timeout: float = 15.0) -> dict | None:
+    """{source_id: (period d, depth mmag)} from memory, the file, or (fetch=True) the ESA archive; None when not
+    known (a failed fetch is not remembered as "no candidates")."""
+    import time as _time
+    if "t" in _GAIA_TRANSITS:
+        return _GAIA_TRANSITS["t"]
+    if not fetch and _time.monotonic() - _GAIA_TRANSITS.get("looked", -1e9) < 60.0:
+        return None   # (the gate asks for every star: the file is looked at once a minute at most)
+    _GAIA_TRANSITS["looked"] = _time.monotonic()
+    try:
+        with open(GAIA_TRANSITS_FILE, encoding="utf-8") as fh:
+            payload = json.load(fh)
+        if _time.time() - float(payload.get("created", 0)) <= GAIA_TRANSITS_DAYS * 86400.0:
+            table = {str(k): (float(v[0]), float(v[1])) for k, v in (payload.get("rows") or {}).items()}
+            _GAIA_TRANSITS["t"] = table
+            return table
+    except Exception:
+        pass
+    if not fetch:
+        return None
+    import csv
+    import io
+    import urllib.parse
+    data = urllib.parse.urlencode({"REQUEST": "doQuery", "LANG": "ADQL", "FORMAT": "csv", "QUERY":
+                                   "SELECT source_id, transit_period, transit_depth FROM gaiadr4.vari_planetary_transit"
+                                   }).encode("ascii")
+    try:
+        body = _http_post("https://gea.esac.esa.int/tap-server/tap/sync", data, timeout=timeout)
+        reader = csv.DictReader(io.StringIO(body.decode("utf-8", errors="replace")))
+        if "source_id" not in (reader.fieldnames or []):
+            return None
+        table = {}
+        for row in reader:
+            p_, d_ = _num(row.get("transit_period")), _num(row.get("transit_depth"))
+            if str(row.get("source_id") or "").strip() and p_ is not None and d_ is not None:
+                table[str(row["source_id"]).strip()] = (p_, d_)
+    except Exception:
+        return None
+    if len(table) < 100:
+        return None   # a cut-off answer is never kept as the whole table
+    _GAIA_TRANSITS["t"] = table
+    try:
+        os.makedirs(os.path.dirname(GAIA_TRANSITS_FILE), exist_ok=True)
+        tmp = GAIA_TRANSITS_FILE + f".{os.getpid()}.part"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump({"created": _time.time(), "rows": {k: list(v) for k, v in table.items()}}, fh)
+        os.replace(tmp, GAIA_TRANSITS_FILE)
+    except Exception:
+        pass
+    return table
+
+
 def gaia_var_extra_ids(details) -> list:
     """The flagged stars whose verdict the extra answer can change: no named class (or SOLARLIKE / S)."""
     return [sid for sid, (cls, _iqr) in details.items() if str(cls or "").strip().upper() in GAIA_FILL_CLASSES]
@@ -6587,10 +6655,15 @@ def _start_gaia_var_details(ra_deg, dec_deg, radius_deg, glimit, timeout):
         ids = gaia_var_extra_ids(details)
         if not ids:
             details.extra_why = ""
-            return details
-        details.extra_why = "no answer yet"
-        partial(details)
-        _ask_gaia_var_extra(details, ids, min(float(timeout), GAIA_EXTRA_TIMEOUT_S))
+        else:
+            details.extra_why = "no answer yet"
+            partial(details)
+            _ask_gaia_var_extra(details, ids, min(float(timeout), GAIA_EXTRA_TIMEOUT_S))
+        if gaia_transit_table(fetch=False) is None:
+            # 2.4.0 Fable G-9 (a): once, last (it never holds the details), then from the file for 180 days; a
+            # table that comes later than tonight's answer is used from the next solve on
+            partial(details)
+            gaia_transit_table(fetch=True)
         return details
 
     return _GaiaVarJob(fetch)
@@ -6627,12 +6700,15 @@ def add_gaia_var_details(stars: list, answer) -> list:
     if isinstance(stars, CatalogRows):
         out.incomplete = stars.incomplete
     missing = 0
+    transits = gaia_transit_table(fetch=False) or {}   # 2.4.0 Fable G-9 (a)
     for st in out:
         gv = st.get("gaia_var")
         if not gv or gv.get("release") != "DR4":
             continue
         flagged = gv.get("flag") not in ("NON_VARIABLE", "NOT_AVAILABLE", "")
         sid = str(st.get("auid") or "").rsplit(" ", 1)[-1]
+        if sid in transits:
+            gv["transit"] = {"period": transits[sid][0], "depth": transits[sid][1]}
         if details is None or (flagged and sid not in details):
             # review M3: a flagged star the answer does not list (cut short) is never taken as "no class, no spread"
             if flagged:
@@ -6824,6 +6900,20 @@ def gaia_variability(star: dict | None) -> dict | None:
     return None
 
 
+def _gaia_dr4_sid(star: dict | None) -> str:
+    """The Gaia DR4 source_id of a (merged) catalog star, or ""."""
+    if not star:
+        return ""
+    names = [str(star.get("auid") or "")] if str(star.get("catalog") or "") == "Gaia DR4" else []
+    rec = (star.get("sources") or {}).get("Gaia DR4")
+    if isinstance(rec, dict):
+        names.append(str(rec.get("auid") or ""))
+    for n in names:
+        if n.startswith("Gaia DR4 "):
+            return n.rsplit(" ", 1)[-1]
+    return ""
+
+
 def gaia_constant_record(star: dict | None, asked: str | None = None) -> dict | None:
     """2.4.0 Fable G-4: what the constancy gate said of a star on the night it was chosen, for the star record's
     `constant` slot: {"value": clean?, "tier", "words", "flag", "cls", "iqr", "source": "Gaia DR4 <id>", "asked"};
@@ -6876,6 +6966,20 @@ def gaia_gate(star: dict | None) -> tuple[str, str]:
     if not gv:
         return "clean", ""
     flag = str(gv.get("flag") or "").upper()
+    tr = gv.get("transit") if isinstance(gv.get("transit"), dict) else None
+    if tr is None:
+        # (a cached field's stars were saved before the table was known: looked up here, by the DR4 source_id)
+        sid = _gaia_dr4_sid(star)
+        hit = (gaia_transit_table(fetch=False) or {}).get(sid) if sid else None
+        tr = {"period": hit[0], "depth": hit[1]} if hit else None
+    if tr:
+        # 2.4.0 Fable G-9 (a): a Gaia DR4 transit candidate (whatever its flag): its dips would show in every
+        # comparison it touches
+        try:
+            return "out", (f"Gaia DR4: transit candidate (P {float(tr['period']):.4g} d, depth "
+                           f"{float(tr['depth']):.0f} mmag)")
+        except (TypeError, ValueError, KeyError):
+            return "out", "Gaia DR4: transit candidate"
     if flag in ("", "NON_VARIABLE", "NOT_AVAILABLE"):
         return "clean", ""
     cls = str(gv.get("cls") or "").strip().upper()

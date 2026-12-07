@@ -16,9 +16,10 @@ To see every source SHOBS-P uses:
      from its latitude and longitude; MIT License. Its time zone boundaries come from timezone-boundary-builder,
      built from OpenStreetMap data, © OpenStreetMap contributors, under the Open Database License (ODbL)).
    - **CATALOGS AND SERVICES**: Gaia DR4 and DR3 (with a link to ESA's DR4 page, whose papers to cite), APASS, Tycho-2, AAVSO VSX, the AAVSO Variable Star Plotter, SIMBAD,
-     the NASA Exoplanet Archive (planet values and TESS TOI status), ExoFOP, ExoClock (planet priorities), the three
-     surveys **Outside data…** asks (ZTF light curves from IRSA, TESS Quick-Look Pipeline light curves from MAST, and
-     the ATLAS variable-star catalog; 2.4.0) and VizieR.
+     the NASA Exoplanet Archive (planet values and TESS TOI status), ExoFOP, ExoClock (planet priorities), the
+     surveys **Outside data…** asks (ZTF light curves from IRSA, TESS Quick-Look Pipeline light curves from MAST, the
+     ATLAS variable-star catalog, and Gaia DR4's variability tables and epoch photometry; 2.4.0), the ARI Heidelberg
+     copy of Gaia DR4 (asked when ESA's archive does not answer) and VizieR.
    - **METHODS**: the published methods behind the period search, the color transformations, the transit model,
      the MCMC sampler, the red-noise estimate, the error bars, the gain measured from the night's sky (2.4.0; see
      below), the timing methods, the Sun's position (for the approximate BJD_TDB of a report that has no site) and
@@ -47,7 +48,7 @@ Include the quoted acknowledgement and reference of each source your result actu
 - a light curve with comparison stars from the AAVSO sequence: the AAVSO Variable Star Plotter;
 - a transit fit: the NASA Exoplanet Archive (for the planet's parameters) and the transit and limb-darkening
   methods; ExoClock too if you used its priority list or ephemeris;
-- a field scan: VSX and SIMBAD (for the known-variable check); ZTF, TESS QLP and ATLAS when you quote what
+- a field scan: VSX and SIMBAD (for the known-variable check); ZTF, TESS QLP, ATLAS and Gaia DR4 when you quote what
   **Outside data…** found.
 
 When in doubt, include the whole list from the saved text file in an appendix or a data note.

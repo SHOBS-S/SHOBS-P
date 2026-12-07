@@ -110,21 +110,28 @@ again from the new scan).
 The window judges one night. To see whether the neighbors stay quiet on other nights, scan those nights and check
 again.
 
-## Outside data (ZTF, TESS, ATLAS)
+## Outside data (ZTF, TESS, ATLAS, Gaia)
 
 From one site a short-period star's best peak and its ±1 cycle/day alias can be nearly equal, and one night cannot
 settle that. A survey with other sampling can. **Outside data…** (from 2.4.0), beside **Check neighbors…** in the
-**Checks** group, asks three surveys about the selected star's sky position and compares what they find with the
+**Checks** group, asks four surveys about the selected star's sky position and compares what they find with the
 star's scan period:
 
 - **ZTF** (IRSA light curves, within 2″): each filter searched over the scan's period range;
 - **TESS** (the TIC star within 5″, the sectors that covered it, the Quick-Look Pipeline light curves): one search
   over all sectors. TESS pixels are 21″, so TESS confirms the period, not which star has it (Check neighbors does);
 - **ATLAS** (the ATLAS variable-star catalog): its periods and class.
+- **Gaia** (the Gaia DR4 star within 2″, from 2.4.0): Gaia's variability flag and class, the period of its class
+  table when it has one, else a search of its own epoch G photometry (about 80 measurements over 5½ years). Gaia
+  separates stars well under an arcsecond apart, so it answers what TESS cannot: which star varies. When Gaia lists
+  more than one star there, the box names them. When Gaia's own indicators tie the star's G variation to the
+  instrument (the way the satellite scanned it, or a neighbor's light in its small window), Gaia's answer is shown but
+  never counts. Gaia's times are TCB, about 20 s from the TDB of SHOBS-P's timings: fine for a period, never used as a
+  timing.
 
-ZTF and the ATLAS catalog cover the sky north of about Dec −30° only; from the far south only TESS can answer.
+ZTF and the ATLAS catalog cover the sky north of about Dec −30° only; from the far south TESS and Gaia can answer.
 
-It runs in the background; the busy bar says which survey is being asked (*asking ZTF (1 of 3)…*). The ZTF lookup
+It runs in the background; the busy bar says which survey is being asked (*asking ZTF (1 of 4)…*). The ZTF lookup
 alone can take a minute. The answer comes in a message box and in the log: a summary, then
 one line per survey.
 

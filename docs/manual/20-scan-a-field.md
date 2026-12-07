@@ -311,10 +311,10 @@ with each one's power and amplitude at the suspect's period (the scan's own peri
 suspects file** keeps the result in the night's suspects file (a suspect only). A suspect whose neighbors share its
 signal is most likely instrumental. See [21. Check a suspect](21-check-a-suspect.md#check-the-neighbors).
 
-Press **Outside data…** to ask ZTF, TESS and ATLAS what they hold at the star's sky position. The answer says what
+Press **Outside data…** to ask ZTF, TESS, ATLAS and Gaia DR4 what they hold at the star's sky position. The answer says what
 each survey found and whether it agrees with the star's period (the same period within 1 %). The star needs a
 sky position (a solved field). Both buttons are gray until a star is selected. See
-[21. Check a suspect](21-check-a-suspect.md#outside-data-ztf-tess-atlas).
+[21. Check a suspect](21-check-a-suspect.md#outside-data-ztf-tess-atlas-gaia).
 
 ### The suspect kinds
 
@@ -322,7 +322,9 @@ sky position (a solved field). Both buttons are gray until a star is selected. S
 selected in the table, it marks only those (**Mark N selected on image**). The style of each square says its kind;
 hover over it for the reason:
 
-- **Possible new variable** (bright magenta): not in VSX or SIMBAD, and nothing to check first.
+- **Possible new variable** (bright magenta): not in VSX or SIMBAD, and nothing to check first. When Gaia DR4 flags
+  the star as variable, the reason says so, for example *Gaia DR4: variable, short-timescale (Outside data gives its
+  period)*. It stays a possible new variable: new means new to VSX, and **Outside data…** shows what Gaia found.
 - **Known variable (VSX/SIMBAD)** (pale purple).
 - **Suspect to check first** (tan): it has a **Check first** warning.
 - **Unchecked (no sky positions)** (gray): the field was not solved.

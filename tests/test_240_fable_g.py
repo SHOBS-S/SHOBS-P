@@ -81,6 +81,12 @@ class TestG10Binaries(unittest.TestCase):
 
 
 class TestExtraQuestion(unittest.TestCase):
+    def setUp(self):
+        core._GAIA_TRANSITS["t"] = {}   # G-9 (a): the transit table known (empty), so it is not fetched here
+
+    def tearDown(self):
+        core._GAIA_TRANSITS.clear()
+
     DETAILS = ("source_id,phot_variable_best_class,iqr_mag_g_fov\n"
                "11,,0.045\n12,ECL,0.05\n13,SOLARLIKE,0.008\n")
     EXTRA = ("source_id,non_single_star,phot_g_corr_ipd,phot_g_corr_exf\n"
@@ -515,3 +521,62 @@ class TestG7Mirror(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 core._gaia_esa(42.0, 50.9, 0.2, "V", 15.0, 3000, 5.0, "DR3")
         mir.assert_not_called()
+
+
+class TestG8G9(unittest.TestCase):
+    def test_offsets_named_not_applied(self):
+        self.assertEqual(core.GAIA_DR4_V35_OFFSETS, {"G": 0.0036, "BP": 0.0060, "RP": 0.0})
+        self.assertAlmostEqual(core.v_from_gaia_g(12.0, 0.8), 12.0 + 0.02704 - 0.01424 * 0.8 + 0.2156 * 0.64
+                               - 0.01426 * 0.512)
+
+    def setUp(self):
+        core._GAIA_TRANSITS.clear()
+
+    def tearDown(self):
+        core._GAIA_TRANSITS.clear()
+
+    def test_transit_candidate_out_even_if_constant(self):
+        st = {"gaia_var": {"flag": "NON_VARIABLE", "release": "DR4", "transit": {"period": 3.2, "depth": 8.4}}}
+        tier, words = core.gaia_gate(st)
+        self.assertEqual(tier, "out")
+        self.assertIn("transit candidate (P 3.2 d, depth 8 mmag)", words)
+
+    def test_table_attached_from_memory(self):
+        core._GAIA_TRANSITS["t"] = {"77": (3.2, 8.4)}
+        stars = core.CatalogRows([{"auid": "Gaia DR4 77", "gaia_var": {"flag": "NON_VARIABLE", "release": "DR4"}},
+                                  {"auid": "Gaia DR4 78", "gaia_var": {"flag": "NON_VARIABLE", "release": "DR4"}}])
+        details = core.GaiaVarDetails()
+        details.extra_why = ""
+        out = core.add_gaia_var_details(stars, (details, ""))
+        self.assertEqual(out[0]["gaia_var"]["transit"], {"period": 3.2, "depth": 8.4})
+        self.assertNotIn("transit", out[1]["gaia_var"])
+
+    def test_table_file_and_fetch(self):
+        import tempfile
+        rows = "source_id,transit_period,transit_depth\n" + "".join(f"{k},{1 + k / 1000:.4f},5.0\n" for k in range(120))
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(core, "GAIA_TRANSITS_FILE", os.path.join(d, "t.json")):
+            self.assertIsNone(core.gaia_transit_table(fetch=False))
+            self.assertIsNone(core.gaia_transit_table(fetch=True))   # conftest: no POST: not remembered as empty
+            with mock.patch.object(core, "_http_post", return_value=rows.encode()):
+                t = core.gaia_transit_table(fetch=True)
+            self.assertEqual(len(t), 120)
+            core._GAIA_TRANSITS.clear()
+            self.assertEqual(len(core.gaia_transit_table(fetch=False)), 120)   # from the file
+            core._GAIA_TRANSITS.clear()
+            with mock.patch.object(core, "_http_post", return_value=rows[:200].encode()):
+                os.remove(os.path.join(d, "t.json"))
+                self.assertIsNone(core.gaia_transit_table(fetch=True))   # cut short: never the whole table
+
+
+class TestG9Lookup(unittest.TestCase):
+    def tearDown(self):
+        core._GAIA_TRANSITS.clear()
+
+    def test_cached_star_looked_up_in_gate(self):
+        core._GAIA_TRANSITS["t"] = {"77": (3.2, 8.4)}
+        st = {"auid": "TYC 1", "catalog": "Tycho-2",
+              "sources": {"Gaia DR4": {"auid": "Gaia DR4 77", "gaia_var": {"flag": "NON_VARIABLE", "release": "DR4"}}}}
+        self.assertEqual(core.gaia_gate(st)[0], "out")
+        core._GAIA_TRANSITS["t"] = {}
+        self.assertEqual(core.gaia_gate(st)[0], "clean")

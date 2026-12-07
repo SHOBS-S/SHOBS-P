@@ -69,7 +69,13 @@ keeps **Gaia DR3** where your earlier work used it:
   (*Gaia DR4 + DR3 star*).
 - **When the Gaia archive refuses the DR4 query** (it answers, but not for DR4), its DR3 is asked at once, so the
   night still has Gaia's B, V and R.
-- **When DR4 does not answer,** the night uses DR3 instead, and the catalog timing line in the Log says so
+- **When the ESA archive is busy or does not answer,** SHOBS-P first asks a copy of Gaia DR4 kept at ARI Heidelberg
+  (one of ESA's partner data centers), so the night stays DR4. That copy has no synthetic photometry, so every V is
+  worked out from G and BP−RP (as the DR3 fallback's always was), and it has no G spreads, so a star DR4 flags
+  variable without a named class only fills in. The catalog line in the Log says so (*… (the ESA Gaia archive did not
+  answer: Gaia DR4 from the ARI Heidelberg mirror, V from G and BP−RP for every star; the archive is asked again at the
+  next solve)*). Such an answer is never kept, so the next solve asks ESA again.
+- **When neither answers,** the night uses DR3 instead, and the catalog timing line in the Log says so
   (*… (Gaia DR4 did not answer (…): Gaia DR3 used tonight)*). Such an answer is not kept as the field's DR4 stars.
   When the archive says it is **busy** (too many requests, as on DR4's release day), it is left alone for 5
   minutes (30 when it is busy again within 2 hours): every solve in that time takes DR3 from VizieR at once instead
