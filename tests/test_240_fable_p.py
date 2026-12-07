@@ -535,8 +535,43 @@ class P2_5_McmcLength(unittest.TestCase):
         self.assertAlmostEqual(tau, (1 + phi) / (1 - phi), delta=3.0)   # 19 for phi 0.9
 
     def test_steps_scale_with_parameters(self):
+        # independent review R2-10/R2-2: through joint_fit itself (the chain runner patched to record its length)
         import multinight as mn
-        self.assertGreaterEqual(mn.MCMC_STEPS_PER_PARAM * 29, 4000)
+        import transit_core as tc
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import test_2220_multinight as t20
+        nights = []
+        for i, nn in enumerate(range(100, 100 + 18)):
+            t, f, e, am = t20.synth_night(nn, 10 + i, npts=80)
+            nights.append(mn._finish_night({"kind": "csv", "source": f"n{i}", "planet": "TOI-2046 b", "filter": "CV",
+                                            "obsdate": f"{i + 1:02d}-OCT-2026", "t": t, "flux": f, "err": e,
+                                            "airmass": am, "t_flip": None, "single_tc": None, "notes": []}))
+        mn.check_nights(nights, "TOI-2046 b")
+        seen = {}
+        real = tc.run_mcmc
+
+        def short(prob, x, n_walkers=20, n_burn=500, n_steps=1500, **kw):
+            seen["steps"] = n_steps
+            seen["nfree"] = len(prob.free)
+            return real(prob, x, n_walkers=n_walkers, n_burn=20, n_steps=40, **kw)
+        with mock.patch.object(tc, "run_mcmc", short):
+            fit = mn.joint_fit(nights, dict(t20.PLANET, ld_band="CV"), mcmc_steps=1500)
+        want = min(mn.MCMC_STEPS_PER_PARAM * seen["nfree"], mn.MCMC_MAX_STEPS)
+        self.assertGreater(seen["nfree"], 54)   # 18 nights: the floor would pass Thorough
+        self.assertEqual(seen["steps"], want)
+        self.assertEqual(want, mn.MCMC_MAX_STEPS)
+        self.assertTrue(fit["mcmc"]["longest"])
+        eph = {"t0": t20.PLANET["t0"], "t0_err": t20.PLANET["t0_err"], "period": t20.PLANET["period"],
+               "period_err": t20.PLANET["period_err"], "source": "test"}
+        a = mn.timing_analysis(fit["nights"], eph, None, fit["period"])
+        fit["mcmc"].update(short=True, tau=1000.0)   # a 40-step chain cannot say; force the short case
+        notes = " ".join(t_ for _k, t_ in mn.summary_lines(fit, a))
+        self.assertIn("already the longest chain", notes)
+        self.assertNotIn("Choose Thorough", notes)
+
+    def test_short_note_words(self):
+        import multinight as mn
+        self.assertIn("Thorough", list(mn.MN_MCMC_CHOICES)[-1])
 
 
 class P2_6_EphemerisTimeSystem(unittest.TestCase):
@@ -734,7 +769,14 @@ class P3_13_HalfCycles(unittest.TestCase):
     def test_pulsator_minimum_whole_cycles(self):
         row = {"type": "min", "hjd": 2461000.0 + 10.5 * 0.15}
         self.assertAlmostEqual(core.extremum_row_oc(row, 0.15, 2461000.0, var_type="EA"), 0.0, places=6)
-        self.assertAlmostEqual(abs(core.extremum_row_oc(row, 0.15, 2461000.0, var_type="RRAB")), 0.075 * 1440, 3)
+        self.assertAlmostEqual(core.extremum_row_oc(row, 0.15, 2461000.0, var_type="RRAB"), 0.075 * 1440, 3)
+
+    def test_pulsator_minimum_does_not_flip(self):
+        # independent review R2-1: phase 0.49 and 0.51 give nearby O-C, not +P/2 and -P/2
+        a = core.extremum_row_oc({"type": "min", "hjd": 2461000.0 + 40.49 * 0.15}, 0.15, 2461000.0, var_type="DSCT")
+        b = core.extremum_row_oc({"type": "min", "hjd": 2461000.0 + 40.51 * 0.15}, 0.15, 2461000.0, var_type="DSCT")
+        self.assertAlmostEqual(b - a, 0.02 * 0.15 * 1440, 3)
+        self.assertGreater(a, 0)
 
 
 class P3_15_SiteHeight(unittest.TestCase):

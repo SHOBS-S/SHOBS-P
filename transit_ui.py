@@ -1252,10 +1252,16 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         writer = report_software(h) or "the report"
         self.draw(placeholder=f"{name}, {self._report_date()}, {len(rep['t'])} points from {writer}: {what}")
         extra = ""
-        if tc.report_error_scale(h) or (rep.get("planet") or {}).get("saved_priors"):
-            # 2.4.0 (Fable P2-2): say how a SHOBS-P report is refitted
-            extra = (" A SHOBS-P report is refitted with its own priors (b, a/R*, limb darkening) and its measured "
-                     "errors (ERR ÷ the S in its NOTES), so the refit can reproduce the reported numbers.")
+        own = (rep.get("planet") or {}).get("saved_priors") and self.current_planet() is rep.get("planet")
+        if tc.report_error_scale(h) or own:
+            # 2.4.0 (Fable P2-2): say how a SHOBS-P report is refitted; independent review R2-7: whose priors
+            if own:
+                extra = (" A SHOBS-P report is refitted with its own priors (b, a/R*, limb darkening) and its "
+                         "measured errors (ERR ÷ the S in its NOTES), so the refit can reproduce the reported numbers.")
+            else:
+                extra = (" A SHOBS-P report is refitted with its measured errors (ERR ÷ the S in its NOTES); the "
+                         "priors are the Input page's for this planet (the report's own are used when the Input "
+                         "page holds another planet or none).")
         self._notes_text([("info", "Report loaded. Set the detrend and press Fit transit: SHOBS-P refits its light "
                                    f"curve and lists the report's own results ({writer}) beside SHOBS-P's." + extra)])
         if need_pos:
@@ -4038,7 +4044,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         return ["".join(ch if ch not in '<>:"/\\|?*' else "_" for ch in n) for n in names]
 
     # ---- files -----------------------------------------------------------------------------
-    def _file_meta(self) -> dict:
+    def _file_meta(self, package: bool = False) -> dict:
         meta = dict(self.meta_for_files)
         meta["version"] = getattr(self.app, "app_version", "")
         meta["plot_bin_min"] = self._plot_bin_min_for(self.result)   # 2.4.0 (#125)
@@ -4082,19 +4088,37 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         o = tc.oc_summary(self.result or {})
         if o is not None and state != "none" and not own:
             add(2, "SHOBS-P " + tc.oc_text(o, ascii_only=True))   # 2.2.19 (#29): Tc against the prediction
-        if tc.curve_depth_note(self.result or {}, ascii_only=True):
-            moved.append("time-curve depth")   # 2.4.0 (John 19 Nov): in the settings file (Fit input detrend note)
+        # independent review R2-6: moved to the settings file only when that file is written and holds it: never for
+        # the ExoFOP package (it has no settings file), and the robustness check / two error terms only with the
+        # run's settings (a report's refit has none)
+        with_settings = not package
+        with_repro = with_settings and bool(meta.get("repro"))
+        cnote = tc.curve_depth_note(self.result or {}, ascii_only=True)
+        if cnote and with_settings:
+            moved.append("the time-curve depth")   # 2.4.0 (John 19 Nov): in the settings file (Fit input detrend note)
+        elif cnote:
+            add(5, ascii_("SHOBS-P: " + cnote))
         add(5, ascii_(tc.detrend_report_note(self.result or {})))   # 2.4.0 (#103)
         enote = tc.err_scaled_note(self.result or {})
         if enote:   # 2.4.0 fit-in F4 (nit): the report's ERR column is the scaled error; Multi-night reads S back
             add(3, ascii_("SHOBS-P: " + enote))
-        if tc.two_term_text(self.result or {}, ascii_only=True):
+        two = tc.two_term_text(self.result or {}, ascii_only=True)
+        if two and with_repro:
             moved.append("the two error terms")   # 2.4.0 fit-in F4 (#35): in the settings file
-        if (self.result or {}).get("robust"):
+        elif two:
+            ref = tc.comp_reference_text((self.result or {}).get("comp_loo"), ascii_only=True)
+            add(6, ascii_("SHOBS-P: " + two + (f" ({ref})" if ref else "")))
+        rob = (self.result or {}).get("robust")
+        if rob and with_repro:
             moved.append("the robustness check")   # 2.4.0 step 6b (#35): in the settings file
+        elif rob:
+            add(6, ascii_("SHOBS-P " + tc.robustness_text(rob, ascii_only=True)))
         add(1, ascii_(tc.flip_report_note(self.result or {})))
-        if self.settings_note(meta, self.result or {}):
-            moved.append("settings and gain")   # 2.2.19 (#39, #40): in the settings file
+        snote = self.settings_note(meta, self.result or {})
+        if snote and with_settings:
+            moved.append("the settings and gain")   # 2.2.19 (#39, #40): in the settings file
+        elif snote:
+            add(5, ascii_(snote))   # independent review R2-6: the package keeps the compact settings item
         for bf in [f for f in (self.result or {}).get("bound_flags") or [] if f.get("level", "warn") == "warn"]:
             add(5, ascii_("SHOBS-P: " + bf["text"]))   # 2.2.19 (#31): a parameter pinned by its allowed range
         if state == "detected" and v and v.get("size_caution"):   # 2.4.0 (#70)
@@ -4105,7 +4129,9 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             label = "INCONCLUSIVE" if state == "inconclusive" else "NO TRANSIT MEASURED"
             add(0, ascii_(f"SHOBS-P verdict {label}: " + v["reason"].replace("\n", " ")))
         if moved:
-            add(9, "SHOBS-P: " + ", ".join(moved) + " are in the settings file saved beside this report")
+            words = moved[0] if len(moved) == 1 else ", ".join(moved[:-1]) + " and " + moved[-1]
+            add(9, "SHOBS-P: " + words + (" is" if len(moved) == 1 else " are")
+                + " in the settings file saved beside this report")
         parts = ([meta["notes"]] if meta.get("notes") else []) + [t for _r, _i, t in sorted(items)]
         meta["notes"] = " | ".join(parts)
         return meta
@@ -4599,7 +4625,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         if not folder:
             return
         r = self.result
-        meta = self._file_meta()
+        meta = self._file_meta(package=True)   # independent review R2-6: no settings file in the package
         planet = _file_planet(r["planet"].get("name"))
         from datetime import datetime, timezone
         t_first = float(r["t"].min())

@@ -1285,7 +1285,9 @@ New in 1.5
 
 AAVSO report
 Extended format (TYPE=Extended, DATE=JD, OBSTYPE=CCD, DELIM=comma). Filter follows the channel: TG, TR, TB, or CV.
-TRANS is NO, MTYPE is STD. CMAG and KMAG are instrumental. Two comps are reported as CNAME=ENSEMBLE with CMAG=na.
+TRANS is NO, MTYPE is STD. With one comp, CMAG and KMAG are instrumental; with two or more comps CNAME=ENSEMBLE,
+CMAG=na and KMAG is the check star's calculated (standard) magnitude. CNAME and KNAME are at most 20 characters
+(the full name goes in NOTES).
 GROUP is na; the night and any QC flag go in NOTES. The app warns if the observer code, chart ID, or star ID is
 blank. Confirm the observer code, chart ID, and comparison magnitude before uploading with WebObs. Not transformed.
 

@@ -78,7 +78,7 @@ on the Star ID."*
   ephemerides, ±3 min now"* (*"under 1 min now"* for a very precise one). This is the ephemeris your O − C is measured against later.
   From 2.4.0 the line also says the T0's time system: *"T0 in BJD_TDB"*; *"T0's time standard not stated in the
   Archive; taken as BJD_TDB"* (the Archive says only "BJD", as for most entries); or *"T0 published in UTC; 69.2 s
-  added for BJD_TDB"* for an older paper's HJD or BJD_UTC. A T0 in another system (TCB) is not used. Before 2.4.0 a
+  added for BJD_TDB"* for an older paper's HJD or BJD_UTC. A T0 in another system (TCB, or a plain JD) is not used while another published T0 is usable; when none is, it is used and the source says *"T0 published in another time system (TCB or JD) and no other usable: taken as BJD_TDB, possibly off by 20 s or more"*. Before 2.4.0 a
   UTC T0 was taken as BJD_TDB, which put O − C about 1.1 min late.
 - **A star with several planets.** If you type a star (or the Star ID is a star) with more than one known planet,
   a window asks *"… has N known planets. Which one did you observe?"*. Click the planet. Planets that do not

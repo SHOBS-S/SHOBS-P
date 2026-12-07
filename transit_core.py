@@ -3298,7 +3298,7 @@ def lookup_nea(name: str) -> dict:
         "vmag": _f(row.get("sy_vmag")), "tmag": _f(row.get("sy_tmag")),
         "ra": _f(row.get("ra")), "dec": _f(row.get("dec")), "source": "NASA Exoplanet Archive",
         "tic": str(row.get("tic_id") or "").strip(),   # 2.2.15 (item 9): "TIC 468574941", for its ExoFOP page
-        "reference": ("ephemeris: " + refs[0] if refs[0] else "") + eph_note,
+        "reference": (("ephemeris: " + refs[0] if refs[0] else "") + eph_note).lstrip("; "),   # review R2-8
         # 2.2.6: what was typed, and the planet's other names, so the Input page can say what it resolved to.
         "typed": clean, "aliases": list((info or {}).get("aliases") or []) if info and info.get("resolved") == pl_name else [],
     }
@@ -3487,8 +3487,10 @@ def time_system_kind(ref) -> tuple[str, float]:
     JD-UTC: TT_MINUS_UTC_S is added), "unstated" ("BJD" or nothing: taken as BJD_TDB, as most modern papers use),
     "other" (TCB and the like: not used)."""
     t = str(ref or "").strip().upper().replace("/", "-").replace("_", "-").replace(" ", "")
-    if t in ("", "BJD", "JD"):
+    if t in ("", "BJD"):
         return "unstated", 0.0
+    if t == "JD":
+        return "other", 0.0   # independent review R2-14: a geocentric JD can be 8 min off: not taken as BJD_TDB
     if "TCB" in t or "TCG" in t:
         return "other", 0.0
     if "TDB" in t or "TBD" in t or t.endswith("-TT"):
@@ -3502,7 +3504,10 @@ def time_system_words(kind: str) -> str:
     """The ephemeris source's words for its T0's time system (Fable P2-6)."""
     return {"tdb": "T0 in BJD_TDB",
             "unstated": "T0's time standard not stated in the Archive; taken as BJD_TDB",
-            "utc": f"T0 published in UTC; {TT_MINUS_UTC_S:.1f} s added for BJD_TDB"}.get(kind, "")
+            "utc": f"T0 published in UTC; {TT_MINUS_UTC_S:.1f} s added for BJD_TDB",
+            # independent review R2-8: only when no other published T0 is usable
+            "other": "T0 published in another time system (TCB or JD) and no other usable: taken as BJD_TDB, "
+                     "possibly off by 20 s or more"}.get(kind, "")
 
 
 def most_precise_ephemeris(pl_name: str, when_jd: float, composite=None) -> dict | None:
@@ -3537,12 +3542,13 @@ def most_precise_ephemeris(pl_name: str, when_jd: float, composite=None) -> dict
         cands.append((sigma, {"period": period, "period_err": perr, "t0": t0, "t0_err": terr,
                               "reference": _strip_tags(row.get("pl_refname", "")), "time_system": kind}))
     if not cands:
-        if comp_kind is not None and comp_kind[0] in ("utc", "tdb", "unstated") and composite is not None:
+        if comp_kind is not None and composite is not None:
+            # independent review R2-8: a TCB / JD composite with nothing else usable is used, and said
             return _composite_moved(composite, comp_kind, when_jd, 1)
         return None
     cands.sort(key=lambda c: c[0])
     sigma, best = cands[0]
-    if composite is not None:
+    if composite is not None and not (comp_kind is not None and comp_kind[0] == "other"):
         base = _predicted_sigma_days(composite[0], composite[1], composite[2], composite[3], when_jd)
         if base <= sigma * 1.05:
             if comp_kind is not None and comp_kind[0] in ("utc", "tdb", "unstated"):

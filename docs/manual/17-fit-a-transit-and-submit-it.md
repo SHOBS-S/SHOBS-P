@@ -553,9 +553,10 @@ again. A left-out point is recorded in the
 report's NOTES (`SHOBS-P: left out of the fit as single-point outlier (the user's choice): …`), in the settings file
 (**Single points left out of the fit as outliers**) and in the fit CSV, as a row flagged `trimmed outlier`. The
 Multi-night window leaves that row out when it loads the fit CSV. From 2.4.0 a night it takes straight from the
-series leaves out the same points too (trims and single points): the page's own when the page shows that night,
-else the rows its saved fit CSV marks `trimmed`. The night's status then says *"N points left out as on the Transit
-fit page (trim or outlier, from …)"*. Before, the joint fit put them back without a word.
+series leaves out the same points too (trims and single points): the page's own when the page shows that night
+(none, if you took them off there), else the rows its saved fit CSV marks `trimmed`. The night's status then says
+*"N points left out as on the Transit fit page (trim or outlier, from …)"*, naming "the page now" or the fit CSV and
+when it was saved. Before, the joint fit put them back without a word.
 
 > **Caution:** Trim to remove bad data, not to make a result look better. Never trim the ingress, egress or the
 > bottom of the transit because they disagree with the model.
@@ -797,11 +798,14 @@ A Variables-mode series never offers **Fit the series' nights…**.
 
    **MCMC length (2.4.0).** A joint fit has many more free parameters than one night (each night has its own Tc and
    baseline), and a chain that is short for them gives error bars that wobble. So the window runs at least 150 steps
-   per free parameter, whatever the menu says: 8 nights (about 29 parameters) run about 4,350 steps on **Quick**, and
-   the Summary says *"MCMC: 4,350 steps, not 1,500: at least 150 per free parameter …"*. After the fit SHOBS-P
-   measures how far apart the chain's samples must be to be independent (its autocorrelation time). When the chain is
-   under 50 times that, the Summary says *"MCMC: … steps, about … times its autocorrelation time (…): the error bars
-   may come out up to ~10 % low. Choose Thorough and fit again."*
+   per free parameter, up to Thorough's 8,000; the menu here reads **Quick (≥1,500 steps)**, **Standard (≥3,000
+   steps)** and **Thorough (8,000 steps)**. 8 nights (about 29 parameters) run about 4,350 steps on **Quick**, and the
+   Summary says *"MCMC: 4,350 steps, not 1,500: at least 150 per free parameter …"*. A fit of many nights therefore
+   takes several times longer than one night's. After the fit SHOBS-P measures how far apart the chain's samples must
+   be to be independent (its autocorrelation time). When the chain is under 50 times that, the Summary says *"MCMC: …
+   steps, about … times its autocorrelation time (…): the error bars may come out up to ~10 % low."* It adds *"Choose
+   Thorough and fit again."* when a longer chain is possible, or *"This is already the longest chain SHOBS-P runs."*
+   when it is not. A very long chain is kept thinned (every few steps), which does not change the results.
 
 ### Nights with no airmass
 

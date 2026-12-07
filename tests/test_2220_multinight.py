@@ -147,7 +147,7 @@ class TestJointPlotsAndCorner(unittest.TestCase):
                                             "obsdate": f"0{i + 1}-OCT-2026", "t": t, "flux": f, "err": e,
                                             "airmass": am, "t_flip": None, "single_tc": None, "notes": []}))
         mn.check_nights(nights, "TOI-2046 b")
-        cls.fit = mn.joint_fit(nights, dict(PLANET, ld_band="CV"), mcmc_steps=300)
+        cls.fit = mn.joint_fit(nights, dict(PLANET, ld_band="CV"), mcmc_steps=300, min_steps_per_param=False)
         eph = {"t0": PLANET["t0"], "t0_err": PLANET["t0_err"], "period": PLANET["period"],
                "period_err": PLANET["period_err"], "source": "a test ephemeris with a long name " * 3}
         cls.a = mn.timing_analysis(cls.fit["nights"], eph, None, PLANET["period"])

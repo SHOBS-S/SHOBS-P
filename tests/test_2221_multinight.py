@@ -234,7 +234,7 @@ class TestSeriesInApp(unittest.TestCase):
         self.assertEqual(msgs, [])
         mn.check_nights(nights, "TOI-2046 b")
         self.assertEqual([n["use"] for n in nights], [True, True])
-        fit = mn.joint_fit(nights, dict(PLANET, ld_band="CV"), mcmc_steps=200)
+        fit = mn.joint_fit(nights, dict(PLANET, ld_band="CV"), mcmc_steps=200, min_steps_per_param=False)
         eph = {"t0": PLANET["t0"], "t0_err": PLANET["t0_err"], "period": PLANET["period"],
                "period_err": PLANET["period_err"], "source": "NASA Exoplanet Archive (Ivshina & Winn 2022)"}
         a = mn.timing_analysis(fit["nights"], eph, None, fit["period"])

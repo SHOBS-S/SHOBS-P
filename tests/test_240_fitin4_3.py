@@ -118,7 +118,7 @@ class JointFitAuto(unittest.TestCase):
         cls.nights = [night(0, curve=-2.5), night(1, am_slope=0.02), night(2, with_am=False)]
         mn.check_nights(cls.nights, "T b", None, True)
         cls.logs = []
-        cls.fit = mn.joint_fit(cls.nights, dict(PLANET), mcmc_steps=120, detrend="auto", log=cls.logs.append)
+        cls.fit = mn.joint_fit(cls.nights, dict(PLANET), mcmc_steps=120, min_steps_per_param=False, detrend="auto", log=cls.logs.append)
 
     def test_each_night_keeps_its_own_bic_choice(self):
         got = [n["detrend"] for n in self.fit["nights"]]
@@ -151,7 +151,7 @@ class JointFitAuto(unittest.TestCase):
 
     def test_without_the_curve_the_night_fits_badly(self):
         """The same nights with 'airmass' for all: the curved night's raw χ²ν is far worse than with Auto."""
-        fit = mn.joint_fit(self.nights, dict(PLANET), mcmc_steps=60, detrend="airmass")
+        fit = mn.joint_fit(self.nights, dict(PLANET), mcmc_steps=60, min_steps_per_param=False, detrend="airmass")
         self.assertGreater(fit["nights"][0]["rchi2_raw"], 2 * self.fit["nights"][0]["rchi2_raw"])
         # a night without airmass gets a time slope for the airmass term
         self.assertEqual(fit["nights"][2]["detrend"], ["time"])
@@ -191,7 +191,7 @@ class JointFitAuto(unittest.TestCase):
 
     def test_unknown_choice(self):
         with self.assertRaises(ValueError):
-            mn.joint_fit(self.nights, dict(PLANET), mcmc_steps=10, detrend="cubic")
+            mn.joint_fit(self.nights, dict(PLANET), mcmc_steps=10, min_steps_per_param=False, detrend="cubic")
 
     def test_quadratic_is_the_most(self):
         self.assertEqual({c[0] for c in tc.DETREND_CHOICES},
@@ -205,7 +205,7 @@ class LegacyFlagsUnchanged(unittest.TestCase):
         'detrend' list."""
         nights = [night(0, am_slope=0.02), night(1, am_slope=0.02)]
         mn.check_nights(nights, "T b")
-        fit = mn.joint_fit(nights, dict(PLANET), True, False, mcmc_steps=40)
+        fit = mn.joint_fit(nights, dict(PLANET), True, False, mcmc_steps=40, min_steps_per_param=False)
         self.assertEqual(fit["detrend"], ["airmass"])
         self.assertIsNone(fit["detrend_mode"])
         self.assertFalse(any(nm.startswith("c_t") for nm in fit["free"]))
@@ -254,7 +254,7 @@ class MixedFilters(unittest.TestCase):
     def test_unknown_filter_joins_the_main_group(self):
         ns = [night(0), night(1), night(2, filt="SR"), dict(night(3), filter="")]
         mn.check_nights(ns, "T b")
-        fit = mn.joint_fit(ns, dict(PLANET), per_filter=True, mcmc_steps=30, detrend="none")
+        fit = mn.joint_fit(ns, dict(PLANET), per_filter=True, mcmc_steps=30, min_steps_per_param=False, detrend="none")
         self.assertEqual(fit["groups"], ["CV", "SR"])
         self.assertEqual([n["group"] for n in fit["nights"]], ["CV", "CV", "SR", "CV"])
 

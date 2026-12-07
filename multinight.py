@@ -15,6 +15,7 @@ from __future__ import annotations
 import shobs_data_link as data_link   # 2.4.0 step 9 (SHOBS-DATA M6)
 import csv
 import math
+import time
 import os
 import re
 import threading
@@ -35,6 +36,10 @@ OUTLIER_SIGMA = 3.0
 DEFAULT_STEPS = 1500
 MCMC_STEPS_PER_PARAM = 150   # 2.4.0 (Fable P2-5): the joint MCMC runs at least this many steps per free parameter
 MCMC_TAU_FACTOR = 50         # ... and says so when the chain is shorter than this many autocorrelation times
+MCMC_MAX_STEPS = 8000        # independent review R2-2: ... but never more than Thorough's 8,000
+MCMC_KEEP_SAMPLES = 100_000  # ... and the stored chain is thinned to about this many samples before it is kept
+# independent review R2-2/R2-14: the Multi-night window's menu (the joint fit raises a short choice by itself)
+MN_MCMC_CHOICES = {"Quick (≥1,500 steps)": 1500, "Standard (≥3,000 steps)": 3000, "Thorough (8,000 steps)": 8000}
 
 
 def norm_name(name) -> str:
@@ -457,20 +462,61 @@ def check_nights(nights: list, planet_name: str, eph: dict | None = None, detren
         n["status"] = ("ok", _ready_with(n["status"][1], NO_AIRMASS_STATUS))
 
 
+def _nearest_within(ta: np.ndarray, tb: np.ndarray, tol: float):
+    """independent review R2-15: for each time in ta, the index of the nearest time in tb and whether it is within
+    tol (searchsorted on sorted tb: no len(ta) x len(tb) matrix)."""
+    order = np.argsort(tb)
+    sb = tb[order]
+    i = np.clip(np.searchsorted(sb, ta), 1, max(len(sb) - 1, 1))
+    lo = sb[i - 1] if len(sb) > 1 else sb[np.zeros(len(ta), int)]
+    hi = sb[np.minimum(i, len(sb) - 1)]
+    pick = np.where(np.abs(ta - lo) <= np.abs(hi - ta), i - 1, np.minimum(i, len(sb) - 1))
+    if len(sb) == 1:
+        pick = np.zeros(len(ta), int)
+    near = np.abs(ta - sb[pick]) <= tol
+    return order[pick], near
+
+
 def same_data(a: dict, b: dict) -> bool:
     """2.4.0 (Fable P2-9): two nights hold the same data: the same file, or 90 % of the smaller one's points at the
-    other's times (within a quarter of the cadence). Overlap in time alone no longer counts as the same night."""
+    other's times (within a quarter of the cadence). Overlap in time alone no longer counts as the same night.
+    Independent review R2-4: matching times are not enough: the filter must be the same (a one-shot-color camera's
+    channels share their time stamps) and the fluxes must agree (median |difference| under half the median error):
+    two observers on one cadence, or two channels of the same frames, are both fitted."""
     if a.get("path") and a.get("path") == b.get("path"):
         return True
+    fa, fb = str(a.get("filter") or "").strip().upper(), str(b.get("filter") or "").strip().upper()
+    if fa and fb and fa != fb:
+        return False
     ta, tb = np.asarray(a.get("t"), dtype=float), np.asarray(b.get("t"), dtype=float)
     if not len(ta) or not len(tb):
         return False
-    if len(ta) > len(tb):
-        ta, tb = tb, ta   # the smaller set (a fit CSV without its trimmed rows) is matched into the other
+    small, big = (a, b) if len(ta) <= len(tb) else (b, a)
+    ta, tb = np.asarray(small.get("t"), dtype=float), np.asarray(big.get("t"), dtype=float)
     cad = [float(np.median(np.diff(np.sort(x)))) for x in (ta, tb) if len(x) > 2]
     tol = max(2.0 / 86400.0, 0.25 * min(cad)) if cad else 2.0 / 86400.0   # mid-exposure conventions differ a little
-    near = np.min(np.abs(ta[:, None] - tb[None, :]), axis=1) <= tol
-    return float(near.mean()) >= 0.9
+    idx, near = _nearest_within(ta, tb, tol)
+    if float(near.mean()) < 0.9:
+        return False
+    try:
+        fs, fbig = np.asarray(small.get("flux"), float), np.asarray(big.get("flux"), float)
+        es, ebig = np.asarray(small.get("err"), float), np.asarray(big.get("err"), float)
+        if len(fs) == len(ta) and len(fbig) == len(tb):
+            # each night's flux to its own median, so two normalizations of the same data still agree
+            ds = fs[near] / np.nanmedian(fs) - fbig[idx[near]] / np.nanmedian(fbig)
+            err = np.nanmedian(np.concatenate([es[near] / abs(np.nanmedian(fs)),
+                                               ebig[idx[near]] / abs(np.nanmedian(fbig))])) \
+                if len(es) == len(ta) and len(ebig) == len(tb) else np.nan
+            # the same data agree point by point up to at most a smooth trend (a detrended copy); other data carry
+            # their own noise: the point-to-point jitter of the difference shows which
+            dd = np.diff(ds[np.isfinite(ds)])
+            if np.isfinite(err) and err > 0 and len(dd) >= 5:
+                jitter = 1.4826 * float(np.median(np.abs(dd - np.median(dd)))) / math.sqrt(2.0)
+                if jitter > 0.3 * err:
+                    return False   # other fluxes at the same times: other data
+    except (TypeError, ValueError):
+        pass
+    return True
 
 
 def _ready_with(status: str, words: str) -> str:
@@ -719,8 +765,8 @@ def per_filter_default(nights) -> bool:
 
 def joint_fit(nights: list, planet: dict, detrend_airmass: bool = True, detrend_time: bool = False,
               per_filter: bool = False, mcmc_steps: int = DEFAULT_STEPS, progress=None, cancel=None, log=None,
-              seed: int = 11, detrend: str | None = None) -> dict:
-    """The joint fit of the nights marked "use". planet: the period (and the shape priors, as for one night: a/R*
+              seed: int = 11, detrend: str | None = None, min_steps_per_param: bool = True) -> dict:
+    """The joint fit of the nights marked "use". min_steps_per_param=False (tests only) runs mcmc_steps as given. planet: the period (and the shape priors, as for one night: a/R*
     and b from the published values, limb darkening from Teff and the filter). Steps:
     1. each night alone (transit_core.lsq_fit) for start values;
     2. the joint least-squares fit on the files' errors;
@@ -848,18 +894,26 @@ def joint_fit(nights: list, planet: dict, detrend_airmass: bool = True, detrend_
     # 2.4.0 (Fable P2-5): the chain grows with the number of free parameters (at least MCMC_STEPS_PER_PARAM each):
     # an 8-night fit (29 parameters) at 1,500 steps had R-hat 1.2 and error bars ~10 % low
     asked = int(mcmc_steps)
-    mcmc_steps = max(asked, MCMC_STEPS_PER_PARAM * len(prob.free))
+    floor = min(MCMC_STEPS_PER_PARAM * len(prob.free), MCMC_MAX_STEPS) if min_steps_per_param else 0
+    mcmc_steps = max(asked, floor)
     n_burn = max(500, mcmc_steps // 3)
     say(f"  MCMC: {max(2 * len(prob.free) + 2, 20)} walkers, {n_burn} burn-in + {mcmc_steps} steps…"
-        + (f" (raised from {asked:,}: at least {MCMC_STEPS_PER_PARAM} per free parameter, {len(prob.free)} here)"
-           if mcmc_steps > asked else ""))
+        + (f" (raised from {asked:,}: at least {MCMC_STEPS_PER_PARAM} per free parameter, {len(prob.free)} here, "
+           f"at most {MCMC_MAX_STEPS:,})" if mcmc_steps > asked else ""))
     chain = tc.run_mcmc(prob, x, n_walkers=20, n_burn=n_burn, n_steps=mcmc_steps, seed=seed, progress=progress,
                         cancel=cancel)
     tau = float(chain.get("tau", float("nan")))
-    mcmc_info = {"asked": asked, "steps": mcmc_steps, "tau": tau,
+    mcmc_info = {"asked": asked, "steps": mcmc_steps, "tau": tau, "longest": mcmc_steps >= MCMC_MAX_STEPS,
                  "short": bool(math.isfinite(tau) and mcmc_steps < MCMC_TAU_FACTOR * tau)}
     if math.isfinite(tau):
-        say(f"  MCMC autocorrelation time about {tau:.0f} steps ({mcmc_steps / tau:.0f} per chain)")
+        say(f"  MCMC autocorrelation time about {tau:.0f} steps (the chain is {mcmc_steps / tau:.0f} times as long)")
+    flat_all = np.asarray(chain["flat"])
+    if len(flat_all) > MCMC_KEEP_SAMPLES:
+        # independent review R2-2: every k-th step of every walker, so a many-night chain is not carried whole
+        walkers = int(chain.get("walkers") or 1)
+        k = -(-len(flat_all) // MCMC_KEEP_SAMPLES)
+        chain = dict(chain, flat=flat_all.reshape(-1, walkers, flat_all.shape[1])[::k].reshape(-1, flat_all.shape[1]),
+                     thinned=k)
     flat = chain["flat"]
     summ = {}
     for i, nm in enumerate(prob.free):
@@ -1765,7 +1819,7 @@ def apply_page_cuts(n: dict, spans=(), times=(), source: str = "") -> dict:
         keep &= ~((t >= float(lo)) & (t <= float(hi)))
     tt = np.asarray(times, dtype=float)
     if tt.size:
-        keep &= ~(np.min(np.abs(t[:, None] - tt[None, :]), axis=1) <= 2.0 / 86400.0)
+        keep &= ~_nearest_within(t, np.asarray(tt, dtype=float), 2.0 / 86400.0)[1]   # review R2-15
     cut = int((~keep).sum())
     if not cut:
         return n
@@ -1833,14 +1887,18 @@ def nights_from_series(app) -> tuple:
                            and page.night.get() == key)
             except Exception:
                 on_page = False
-            if on_page and (getattr(page, "_trims", None) or getattr(page, "_left_out", None)):
-                n = apply_page_cuts(n, list(page._trims or []),
-                                    [rec["t"] for rec in (page._left_out or []) if rec.get("t") is not None],
+            if on_page:
+                # independent review R2-5: the page's own cuts, even none (taken off since the last fit CSV)
+                n = apply_page_cuts(n, list(getattr(page, "_trims", None) or []),
+                                    [rec["t"] for rec in (getattr(page, "_left_out", None) or [])
+                                     if rec.get("t") is not None],
                                     "the page now")
             elif FIT_CSV_KEY in present:
                 try:
-                    n = apply_page_cuts(n, (), fit_csv_cut_times(present[FIT_CSV_KEY], radec),
-                                        os.path.basename(present[FIT_CSV_KEY]))
+                    fcsv = present[FIT_CSV_KEY]
+                    when = time.strftime("%d %b %Y %H:%M", time.localtime(os.path.getmtime(fcsv)))
+                    n = apply_page_cuts(n, (), fit_csv_cut_times(fcsv, radec),
+                                        f"{os.path.basename(fcsv)}, saved {when}")
                 except Exception:
                     pass
             for kind in (FIT_CSV_KEY, "exoplanet"):   # the single-night fit's Tc, for the Single-night Tc column
@@ -2073,8 +2131,8 @@ class MultiNightWindow:
         tui._gate(app, self.per_filter_check, lambda: "" if len(known_filters(getattr(self, "_shown", []))) > 1 else
                   "The nights in use are all in one filter.", busy=False)
         ttk.Label(opts, text="MCMC", style="Card.TLabel").pack(side=LEFT, padx=(14, 4))
-        self.mcmc = StringVar(value="Quick (1,500 steps)")
-        ttk.Combobox(opts, textvariable=self.mcmc, values=list(tui.MCMC_CHOICES), width=22,
+        self.mcmc = StringVar(value=next(iter(MN_MCMC_CHOICES)))
+        ttk.Combobox(opts, textvariable=self.mcmc, values=list(MN_MCMC_CHOICES), width=22,
                      state="readonly").pack(side=LEFT)
         self.fit_button = ttk.Button(opts, text="Fit nights", style="Accent.TButton", command=self.run_fit)
         self.fit_button.pack(side=LEFT, padx=10)
@@ -2377,6 +2435,10 @@ class MultiNightWindow:
             if self.planet is None and night.get("planet"):
                 rp = night.get("report_planet") or {"name": night["planet"]}
                 self.planet = dict(rp) if rp.get("period") else None
+                if self.planet is not None:
+                    # independent review R2-11: one night's saved priors (its filter's limb darkening, its b) are
+                    # never the whole joint fit's
+                    self.planet.pop("saved_priors", None)
                 if self.planet is None:
                     self.planet = {"name": night["planet"]}
         self._show_planet()
@@ -2685,7 +2747,7 @@ class MultiNightWindow:
         self._saves_state()   # 2.4.0 step 9d (Fable): greyed while the new fit runs
         token = object()
         self._token = token
-        steps = tui.MCMC_CHOICES.get(self.mcmc.get(), DEFAULT_STEPS)
+        steps = MN_MCMC_CHOICES.get(self.mcmc.get(), DEFAULT_STEPS)
         key, pf = self.detrend_key(), bool(self.per_filter.get())
         self._pending_sig = fit_inputs_sig(use, key, pf, self.planet)   # 2.4.0 step 9d (#127)
         filt = _majority_filter(use)
@@ -2799,7 +2861,7 @@ class MultiNightWindow:
             ns = f" ({r['nsigma']:+.1f}σ)" if math.isfinite(r["nsigma"]) else ""
             return f"{r['oc_min']:+.2f} ± {r['sigma_min']:.2f}{ns}"
         for i, n in enumerate(nights):
-            self.ttree.insert("", END, tags=(("warn",) if flags[i] else ()), values=(
+            self.ttree.insert("", END, tags=(("warn",) if str(flags[i]).startswith("⚠") else ()), values=(
                 int(a["epochs"][i]), n["label"], f"{a['tc'][i]:.5f} ± {a['sig'][i] * 1440:.2f}",
                 cell(a.get("input"), i), cell(a.get("alt"), i), cell(a.get("own"), i), flags[i]))
         try:
@@ -3361,9 +3423,12 @@ def summary_lines(fit: dict, a: dict, looked_up: str | None = None) -> list:
     mc = fit.get("mcmc") or {}
     if mc.get("short"):
         # 2.4.0 (Fable P2-5): a chain short for its autocorrelation time gives error bars that wobble
+        # independent review R2-2: "Choose Thorough" only when it is not already the longest chain
         notes.insert(0, ("info", f"MCMC: {mc['steps']:,} steps, about {mc['steps'] / mc['tau']:.0f} times its "
                                  f"autocorrelation time ({mc['tau']:.0f} steps; {MCMC_TAU_FACTOR} or more is steady): "
-                                 "the error bars may come out up to ~10 % low. Choose Thorough and fit again."))
+                                 "the error bars may come out up to ~10 % low."
+                                 + (" This is already the longest chain SHOBS-P runs." if mc.get("longest")
+                                    else " Choose Thorough and fit again.")))
     elif mc.get("steps", 0) > mc.get("asked", 0):
         notes.insert(0, ("info", f"MCMC: {mc['steps']:,} steps, not {mc['asked']:,}: at least "
                                  f"{MCMC_STEPS_PER_PARAM} per free parameter, so the chain settles with many nights."))

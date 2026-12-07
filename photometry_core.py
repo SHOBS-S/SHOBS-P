@@ -13733,6 +13733,13 @@ def extremum_half_cycles(kind, var_type=None) -> bool:
     return not vt or extremum_kind_for(vt) == "min"
 
 
+def extremum_cycle_args(kind, var_type=None) -> dict:
+    """o_minus_c's cycle rule for a time of maximum or minimum: half cycles for a minimum of an eclipsing star (or a
+    star of unknown type); for a pulsator's minimum, the cycle of the maximum before it (independent review R2-1)."""
+    half = extremum_half_cycles(kind, var_type)
+    return {"half_cycles": half, "after_max": str(kind or "").strip().lower() == "min" and not half}
+
+
 def _running_median(t: np.ndarray, m: np.ndarray, width: float) -> np.ndarray:
     lo = np.searchsorted(t, t - width / 2.0, side="left")
     hi = np.searchsorted(t, t + width / 2.0, side="right")
@@ -14260,11 +14267,17 @@ def parse_epoch(text):
     return v if math.isfinite(v) else None
 
 
-def o_minus_c(t_obs: float, period: float, epoch: float, half_cycles: bool = False) -> dict:
+def o_minus_c(t_obs: float, period: float, epoch: float, half_cycles: bool = False, after_max: bool = False) -> dict:
     """Cycle count E (nearest whole cycle, or half cycle for a secondary minimum), calculated time epoch + E x P and
-    O-C in days and minutes. t_obs and epoch must be in the same time system (VSX epochs are HJD)."""
+    O-C in days and minutes. t_obs and epoch must be in the same time system (VSX epochs are HJD).
+    Independent review R2-1: after_max (a pulsator's minimum against the elements of its maxima): E is the cycle of
+    the maximum BEFORE it, so the O-C is the minimum's phase offset (0 to P), continuous from night to night, never
+    flipping between +P/2 and -P/2."""
     e = (float(t_obs) - float(epoch)) / float(period)
-    cycle = round(e * 2.0) / 2.0 if half_cycles else float(round(e))
+    if after_max:
+        cycle = float(math.floor(e))
+    else:
+        cycle = round(e * 2.0) / 2.0 if half_cycles else float(round(e))
     calc = float(epoch) + cycle * float(period)
     oc = float(t_obs) - calc
     return {"cycle": cycle, "calc": calc, "oc_d": oc, "oc_min": oc * 1440.0}
@@ -14398,7 +14411,7 @@ def extremum_row_oc(row: dict, period: float, epoch: float, system: str = "HJD",
         t = num("jd_utc")
     if t is None or not period or not epoch:
         return None
-    return o_minus_c(t, period, epoch, half_cycles=extremum_half_cycles(row.get("type"), var_type))["oc_min"]
+    return o_minus_c(t, period, epoch, **extremum_cycle_args(row.get("type"), var_type))["oc_min"]
 
 
 def extremum_times_lines(rows: list[dict], limit: int = 8, elements=None, var_type=None) -> list[str]:
@@ -14571,7 +14584,7 @@ def rewrite_extremum_oc(path: str, star: str, period: float, epoch: float, syste
             t = r.get("jd_utc")
         if not (isinstance(t, float) and math.isfinite(t)):
             continue
-        oc = o_minus_c(t, period, epoch, half_cycles=extremum_half_cycles(r.get("type"), var_type))
+        oc = o_minus_c(t, period, epoch, **extremum_cycle_args(r.get("type"), var_type))
         r.update(cycle=float(oc["cycle"]), o_c_d=float(oc["oc_d"]), o_c_min=float(oc["oc_min"]),
                  period_d=float(period), epoch=float(epoch), elements=f"{source} {sysw}")
         changed += 1

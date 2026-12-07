@@ -163,7 +163,7 @@ class TestMultiNightFlip(unittest.TestCase):
             nights.append({"t": tt, "flux": f / np.median(f), "err": e, "airmass": None,
                            "t_flip": 0.5 * (tt[~af].max() + tt[af].min()), "use": True, "source": f"n{k}",
                            "filter": "V", "kind": "csv", "group": "all"})
-        fit = multinight.joint_fit(nights, PLANET, detrend_airmass=False, mcmc_steps=200)
+        fit = multinight.joint_fit(nights, PLANET, detrend_airmass=False, mcmc_steps=200, min_steps_per_param=False)
         a, b = fit["nights"]
         self.assertTrue(a["flip"])
         self.assertIsNotNone(a["flip_step"])

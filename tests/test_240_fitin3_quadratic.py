@@ -316,7 +316,7 @@ class MultiNightExact(unittest.TestCase):
                                             "err": np.full(npts, 0.002), "airmass": am, "t_flip": None,
                                             "single_tc": None, "notes": []}))
         mn.check_nights(nights, "TOI-2046 b")
-        cls.fits = {pf: mn.joint_fit(nights, dict(cls.PLANET, ld_band="CV"), per_filter=pf, mcmc_steps=60)
+        cls.fits = {pf: mn.joint_fit(nights, dict(cls.PLANET, ld_band="CV"), per_filter=pf, mcmc_steps=60, min_steps_per_param=False)
                     for pf in (False, True)}
 
     def _direct(self, prob, x, j, t=None):

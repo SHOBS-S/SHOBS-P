@@ -79,9 +79,11 @@ camera pixels per measured pixel)`.
 SHOBS-P adds to the NOTES line, automatically, anything a reader should know. From 2.4.0 the most important items
 come first (the verdict and any caution, the flip time, times left in JD_UTC, the O − C, what the ERR column holds),
 and the long diagnostics (the reduction settings and gain, the two error terms, the robustness check, the time-curve
-depth) are in the settings file saved beside the report, with one pointer in NOTES: `SHOBS-P: settings and gain, the
-two error terms are in the settings file saved beside this report`. On a flip night with everything on, the one
-NOTES line had grown past 2,000 characters. The items:
+depth) are in the settings file saved beside the report, with one pointer in NOTES: `SHOBS-P: the settings and gain
+and the two error terms are in the settings file saved beside this report`. On a flip night with everything on, the
+one NOTES line had grown past 2,000 characters. A report of another program's fit has no reduction settings, so its
+robustness check and two error terms stay in NOTES; so does everything in the ExoFOP package's fit text, which has no
+settings file beside it. The items:
 
 - the verdict, when it is not "detected" (for example `SHOBS-P verdict INCONCLUSIVE: …`),
 - "timing usable, depth unreliable", with the reason,
@@ -285,8 +287,9 @@ To open a report:
    is kept; choose its night above (or Close report) to go back."*
    A report SHOBS-P wrote is refitted as its fit was made (from 2.4.0): with its own priors from `#PRIORS` (a/R*,
    b and the limb darkening) and its measured errors (ERR divided by the S its NOTES give), so the refit can
-   reproduce the reported numbers; the page's note says so. Before, b was left free, the limb darkening came from a
-   default star, and the scaled errors were scaled again.
+   reproduce the reported numbers; the page's note says so. When the Input page holds the same planet, its priors
+   are used instead (the errors are still the measured ones), and the note says that. Before, b was left free, the
+   limb darkening came from a default star, and the scaled errors were scaled again.
 3. When the fit is done, the table has a fourth column with the report's own values (headed with its software, for
    example **EXOTIC 4.3.2 report**), and the plot shows the report's model as a pink dashed line.
 

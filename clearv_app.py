@@ -28665,7 +28665,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if self.period.get("hjd") and self.period.get("epoch_hjd") is not None:
                 # Fable P3-10: folded on the same HJD the period was found on
                 coords = self._period_coords()
-                key = (coords, int(u_jd.size), float(u_jd.min()), float(u_jd.max()))
+                # independent review R2-12: keyed on the times themselves (a trim that keeps count and ends)
+                key = (coords, int(u_jd.size), hash(np.ascontiguousarray(u_jd).tobytes()))
                 cached = getattr(self, "_fold_hjd_cache", None)
                 if cached and cached[0] == key:
                     u_hjd = cached[1]
@@ -34385,7 +34386,7 @@ class ExtremumWindow:
                     t_sys = r["t"]   # no RA/Dec: JD against the elements (said in the text)
                 # A minimum may be a secondary eclipse (half a cycle).
                 r["oc"] = core.o_minus_c(t_sys, period, epoch,
-                                         half_cycles=core.extremum_half_cycles(kind, job.get("var_type")))
+                                         **core.extremum_cycle_args(kind, job.get("var_type")))
         return results, problems
 
     def _measure_done(self, job, out, tok):
@@ -34668,7 +34669,7 @@ class ExtremumWindow:
                 t_ = tm["bjd_tdb" if system == "BJD" else "hjd"]
                 if not (isinstance(t_, float) and math.isfinite(t_)):
                     t_ = tm["jd_utc"]
-                oc = core.o_minus_c(t_, period, epoch, half_cycles=core.extremum_half_cycles(kind, self._var_type()))
+                oc = core.o_minus_c(t_, period, epoch, **core.extremum_cycle_args(kind, self._var_type()))
             kvw, poly, fo = r.get("kvw") or {}, r["poly"], r.get("fourier") or {}
             row = {"star": self._star(), "type": kind, "hjd": tm["hjd"], "bjd_tdb": tm["bjd_tdb"],
                    "jd_utc": tm["jd_utc"], "error_d": r["err"], "error_min": r["err"] * 1440.0,
@@ -34775,7 +34776,7 @@ class ExtremumWindow:
                 continue
             if period and epoch:
                 oc = core.o_minus_c(tt, period, epoch,
-                                    half_cycles=core.extremum_half_cycles(r.get("type"), self._var_type()))
+                                    **core.extremum_cycle_args(r.get("type"), self._var_type()))
                 pts_oc.append((oc["cycle"], oc["oc_min"], r.get("error_min", float("nan")), r.get("type"), False))
             elif isinstance(r.get("cycle"), float) and math.isfinite(r["cycle"]):
                 pts_oc.append((r["cycle"], r.get("o_c_min", float("nan")), r.get("error_min", float("nan")),
