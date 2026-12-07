@@ -580,3 +580,25 @@ class TestG9Lookup(unittest.TestCase):
         self.assertEqual(core.gaia_gate(st)[0], "out")
         core._GAIA_TRANSITS["t"] = {}
         self.assertEqual(core.gaia_gate(st)[0], "clean")
+
+
+class TestG14HighPM(unittest.TestCase):
+    """G-14 pitfall 3: a fast star (1"/yr) listed by DR4 at J2017.5 and by the deep DR3 half at J2016.0 is one star once
+    both are moved to tonight (combine_gaia), never a twin pair 1.5" apart."""
+
+    def test_fast_star_is_one(self):
+        head = ("source_id,ra,dec,pmra,pmdec,ref_epoch,phot_g_mean_mag,bp_rp,phot_variable_flag,phot_variable_score\n")
+        dec = 50.9
+        ra17 = 42.0
+        pm = 1000.0   # mas/yr in RA*cos(dec)
+        ra16 = ra17 - pm * 1.5 / (3_600_000.0 * math.cos(math.radians(dec)))
+        dr4 = core.parse_gaia_csv(head + f"1,{ra17},{dec},{pm},0,2017.5,12.0,0.8,NON_VARIABLE,0.01\n", "V",
+                                  release="DR4")
+        dr3 = core.parse_gaia_vizier_rows([{"Source": "2", "RA_ICRS": str(ra16), "DE_ICRS": str(dec), "pmRA": str(pm),
+                                            "pmDE": "0", "Gmag": "12.01", "BP-RP": "0.8"}], "V", 17.0, 3000)
+        self.assertLess(core.sky_separation_arcsec(dr4[0]["ra"], dr4[0]["dec"], dr3[0]["ra"], dr3[0]["dec"]), 0.01)
+        out = core.combine_gaia(dr4, dr3, 3000)
+        self.assertEqual([s["auid"] for s in out], ["Gaia DR4 1"])
+
+
+import math  # noqa: E402

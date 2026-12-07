@@ -3825,6 +3825,20 @@
   {
    "section": "Notes: Photometry",
    "patterns": [
+    "… (the ESA Gaia archive did not answer: Gaia DR4 from the ARI Heidelberg mirror, V from G and BP−RP for every star; the archive is asked again at the next solve)"
+   ],
+   "todo": "Nothing, or Solve again later for ESA's synthetic magnitudes before you save a new series."
+  },
+  {
+   "section": "Notes: Photometry",
+   "patterns": [
+    "… (Gaia DR4's binary and instrumental-signal answer did not come back: …; comps judged by class and spread alone tonight)"
+   ],
+   "todo": "Nothing; Solve again later if you want the full check."
+  },
+  {
+   "section": "Notes: Photometry",
+   "patterns": [
     "… (Gaia DR4's variability details did not answer: …; the stars it flags only fill in tonight)",
     "… were cut short: the answer left out … flagged stars; those stars only fill in tonight"
    ],
