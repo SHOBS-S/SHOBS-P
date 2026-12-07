@@ -172,6 +172,7 @@ def night_of(jd: float, lon_east_deg: float = 0.0) -> str:
         lon = 0.0
     if not math.isfinite(lon) or abs(lon) > 360:
         lon = 0.0
+    lon = ((lon + 180.0) % 360.0) - 180.0   # independent review R3-6: 278° east is 82° west
     t = (datetime(2000, 1, 1, 12, tzinfo=timezone.utc) + timedelta(days=float(jd) - 2451545.0)
          + timedelta(hours=lon / 15.0) - timedelta(hours=12))
     return t.date().isoformat()

@@ -65,16 +65,26 @@ SURVEYS = ("ZTF", "TESS", "ATLAS", "Gaia")
 GAIA_TAP = "https://gea.esac.esa.int/tap-server/tap/sync"
 GAIA_DATALINK = "https://gea.esac.esa.int/data-server/data"
 GAIA_MATCH_ARCSEC = 2.0
+GAIA_PAIR_TIE_ARCSEC = 0.5   # independent review R3-5: about the scan position's error
+
+
+def gaia_flag_words(flag) -> str:
+    """Gaia's phot_variable_flag in the scan's words (independent review R3-11)."""
+    return {"VARIABLE": "variable", "POSSIBLE": "possibly variable", "NON_VARIABLE": "not variable",
+            "NOT_AVAILABLE": "not assessed"}.get(str(flag or "").strip().upper(), "no variability flag")
 GAIA_SPURIOUS_CORR = 0.5   # as photometry_core.GAIA_SPURIOUS_CORR
 GAIA_CLASS_WORDS = {"S": "short-timescale", "SOLARLIKE": "solar-like", "ECL": "eclipsing binary",
                     "LPV": "long-period variable", "DSCT|SXPHE": "δ Scuti / SX Phe", "RR": "RR Lyrae",
                     "CEP": "Cepheid", "ELL": "ellipsoidal", "ACV": "α² CVn", "YSO": "young stellar object"}
 GAIA_TCB_NOTE = "Gaia's times are TCB (about 20 s from TDB): fine for a period, never used as timings."
 # class table -> (column, "freq" (cycles/day) or "period" (days))
-GAIA_CLASS_PERIODS = (("vari_short_timescale", "frequency", "freq"), ("vari_eclipsing_binary", "frequency", "freq"),
-                      ("vari_rrlyrae", "fund_freq1", "freq"), ("vari_cepheid", "fund_freq1", "freq"),
+# independent review R3-2: the specific class tables first; short timescale (its frequency is the most often an alias)
+# last, so a star in two tables gets its specific table's period
+GAIA_CLASS_PERIODS = (("vari_eclipsing_binary", "frequency", "freq"), ("vari_rrlyrae", "fund_freq1", "freq"),
+                      ("vari_cepheid", "fund_freq1", "freq"),
+                      ("vari_rotation_modulation", "best_rotation_period", "period"),
                       ("vari_long_period_variable", "model_phot_frequency", "freq"),
-                      ("vari_rotation_modulation", "best_rotation_period", "period"))
+                      ("vari_short_timescale", "frequency", "freq"))
 
 
 class ServiceDown(Exception):
@@ -556,15 +566,26 @@ def gaia(ra: float, dec: float, period: float | None, min_period: float, max_per
         return {"status": "down", "detail": f"the Gaia archive did not answer ({exc})"}
     if not rows:
         return {"status": "none", "detail": f"no Gaia DR4 star within {GAIA_MATCH_ARCSEC:.0f}″"}
-    star = rows[0]
+    # independent review R3-5: a star nearer by less than the scan position's error is not surely the one: of the
+    # stars within GAIA_PAIR_TIE_ARCSEC of the nearest, the brightest is asked (it is what the aperture measured)
+    d0 = (_f(rows[0].get("dist")) or 0.0) * 3600.0
+    tied = [r for r in rows if (_f(r.get("dist")) or 0.0) * 3600.0 - d0 <= GAIA_PAIR_TIE_ARCSEC]
+    star = min(tied, key=lambda r: _f(r.get("phot_g_mean_mag")) if _f(r.get("phot_g_mean_mag")) is not None
+               else 99.0)
+    rows = [star] + [r for r in rows if r is not star]
     sid = str(star.get("source_id") or "").strip()
     gmag = _f(star.get("phot_g_mean_mag"))
     flag = str(star.get("phot_variable_flag") or "").strip()
     cls = str(star.get("phot_variable_best_class") or "").strip()
     sep = (_f(star.get("dist")) or 0.0) * 3600.0
     head = f"Gaia DR4 {sid}" + (f", G {gmag:.2f}" if gmag is not None else "") + f", {sep:.2f}″ off"
-    others = [f"Gaia DR4 {r.get('source_id')} ({(_f(r.get('dist')) or 0) * 3600:.2f}″)" for r in rows[1:]]
-    words = [flag.lower().replace("_", " ") or "no variability flag"]
+    others = [f"Gaia DR4 {r.get('source_id')} ({(_f(r.get('dist')) or 0) * 3600:.2f}″"
+              + (f", G {_f(r.get('phot_g_mean_mag')):.2f}" if _f(r.get("phot_g_mean_mag")) is not None else "")
+              + f", {gaia_flag_words(r.get('phot_variable_flag'))}"
+              + (f", class {str(r.get('phot_variable_best_class')).strip()}"
+                 if str(r.get("phot_variable_best_class") or "").strip() else "") + ")"
+              for r in rows[1:]]   # independent review R3-5: each with G, flag and class
+    words = [gaia_flag_words(flag)]   # independent review R3-11 (b)
     if cls:
         words.append("class " + cls + (f" ({GAIA_CLASS_WORDS[cls]})" if cls in GAIA_CLASS_WORDS else ""))
     try:
@@ -581,7 +602,8 @@ def gaia(ra: float, dec: float, period: float | None, min_period: float, max_per
     instrumental = any(abs(_f(det.get(k)) or 0.0) >= GAIA_SPURIOUS_CORR for k in ("phot_g_corr_ipd", "phot_g_corr_exf"))
     notes = [GAIA_TCB_NOTE]
     if others:
-        notes.insert(0, "Gaia lists more stars here: " + ", ".join(others) + "; the nearest is the one asked.")
+        notes.insert(0, "Gaia lists more stars here: " + ", ".join(others) + "; the "
+                     + ("brightest of the nearest" if len(tied) > 1 else "nearest") + " is the one asked.")
     if instrumental:
         notes.insert(0, "Gaia's own indicators tie this star's G variation to the instrument (scan pattern or a "
                         "neighbor's light), so it does not count.")
@@ -604,9 +626,21 @@ def gaia(ra: float, dec: float, period: float | None, min_period: float, max_per
             ep_words = "no epoch photometry"
     except ServiceDown as exc:
         ep_words = f"epoch photometry not reached ({exc})"
+    except BadAnswer as exc:
+        # independent review R3-10: an unreadable epoch answer never costs the catalog answer already in hand
+        ep_words = f"epoch photometry unreadable ({str(exc)[:80]})"
     detail = head + ": " + ", ".join(words) + (f"; {ep_words}" if ep_words else "")
-    # the period that answers: Gaia's own class period first (its classification used every band), else our search
-    found, fap = (cat_p, None) if cat_p else ((ls or {}).get("period"), (ls or {}).get("fap"))
+    # the period that answers: Gaia's own class period first (its classification used every band), else our search.
+    # Independent review R3-2: when our search of Gaia's epochs finds the night's period and the class period does
+    # not, the search answers (its FAP must still be significant); the detail names both.
+    ls_p = (ls or {}).get("period")
+    use_ls = bool(cat_p and ls_p and period and relation(ls_p, period) == "same"
+                  and relation(cat_p, period) != "same")
+    if use_ls:
+        notes.insert(0, f"Gaia's class table gives {cat_p:.6g} d; its epoch photometry, searched here, gives the "
+                        "night's period.")
+        cat_p = None
+    found, fap = (cat_p, None) if cat_p else (ls_p, (ls or {}).get("fap"))
     if not found:
         return {"status": "none", "detail": detail, "note": " ".join(notes), "counts": not instrumental,
                 "gaia_class": cls, "source_id": sid}

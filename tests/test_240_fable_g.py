@@ -377,7 +377,7 @@ def gaia_get(cls="DSCT|SXPHE", st_freq="", eb_freq="", ipd="0.05", exf="0.1", ep
                 return ("source_id,phot_g_mean_mag,phot_variable_flag,phot_variable_best_class,dist\n"
                         f"440531844917447552,13.63,VARIABLE,{cls},2.4e-5\n" + extra_rows).encode()
             return ("source_id,iqr_mag_g_fov,phot_g_corr_ipd,phot_g_corr_exf,p0,p1,p2,p3,p4,p5\n"
-                    f"440531844917447552,0.03,{ipd},{exf},{st_freq},{eb_freq},,,,\n").encode()
+                    f"440531844917447552,0.03,{ipd},{exf},{eb_freq},,,,,{st_freq}\n").encode()   # review R3-2 order
         if "data-server" in url:
             if not epoch:
                 return b""
@@ -402,7 +402,7 @@ class TestG5Gaia(unittest.TestCase):
         self.assertAlmostEqual(r["period"], 1 / 68.43515)
         self.assertEqual(r["relation"], "same")
         self.assertTrue(od.counts(r))
-        self.assertIn("short timescale period", r["detail"])
+        self.assertIn("short timescale period", r["detail"])   # (now the last table asked: review R3-2)
         self.assertIn("TCB", r["note"])
 
     def test_epoch_search(self):
@@ -440,9 +440,37 @@ class TestG5Gaia(unittest.TestCase):
         self.assertEqual(od.gaia(1.0, 2.0, 0.1, 0.05, 1.0, get=page, held=lambda: 0)["status"], "down")
 
     def test_more_stars_named(self):
+        # independent review R3-5: within 0.5″ of the nearest the brighter is asked; the other is named with G, flag
+        # and class
         r = od.gaia(42.05083, 50.88189, 0.1029705, 0.05, 1.0,
                     get=gaia_get(extra_rows="440531844917447424,13.35,POSSIBLE,,5.8e-5\n"), held=lambda: 0)
-        self.assertIn("Gaia lists more stars here: Gaia DR4 440531844917447424 (0.21″)", r["note"])
+        self.assertTrue(r["detail"].startswith("Gaia DR4 440531844917447424, G 13.35"), r["detail"])
+        self.assertIn("Gaia lists more stars here: Gaia DR4 440531844917447552 (0.09″, G 13.63, variable, class "
+                      "DSCT|SXPHE); the brightest of the nearest is the one asked.", r["note"])
+        far = od.gaia(42.05083, 50.88189, 0.1029705, 0.05, 1.0,
+                      get=gaia_get(extra_rows="440531844917447424,12.35,POSSIBLE,,4.0e-4\n"), held=lambda: 0)
+        self.assertTrue(far["detail"].startswith("Gaia DR4 440531844917447552"))   # 1.4″ away: not tied
+        self.assertIn("the nearest is the one asked", far["note"])
+
+    def test_epoch_search_wins_over_an_alias_class_period(self):
+        # independent review R3-2: class S at an alias of our period, the epochs give ours: ours is confirmed
+        r = od.gaia(42.05083, 50.88189, 0.1029705, 0.005, 1.0, get=gaia_get(cls="S", st_freq="68.43515"),
+                    held=lambda: 0)
+        self.assertEqual(r["relation"], "same")
+        self.assertAlmostEqual(r["period"], 0.1029705, places=4)
+        self.assertIn("class table gives 0.0146", r["note"])
+
+    def test_unreadable_epochs_keep_the_catalog_answer(self):
+        # independent review R3-10
+        base = gaia_get(cls="RRAB")
+
+        def get(url, timeout=60, data=None):
+            if "data-server" in url:
+                return b"<html>Service Unavailable</html>"
+            return base(url, timeout, data)
+        r = od.gaia(42.05083, 50.88189, 0.1029705, 0.05, 1.0, get=get, held=lambda: 0)
+        self.assertNotEqual(r.get("status"), "error")
+        self.assertIn("epoch photometry", r["detail"])
 
     def test_epoch_parse_refuses_wrong_table(self):
         with self.assertRaises(od.BadAnswer):

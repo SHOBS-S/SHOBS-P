@@ -95,8 +95,12 @@ def _downloads() -> str:
     p = os.path.join(os.path.expanduser("~"), "Downloads")
     return p if os.path.isdir(p) else os.path.expanduser("~")
 
+SCRATCH = {"dir": None}
+
+
 def main() -> None:
     scratch = _scratch_home()
+    SCRATCH["dir"] = scratch   # independent review R3-15: removed at the end
     out(f"SHOBS-P self-test   {time.strftime('%Y-%m-%d %H:%M')}   Python {sys.version.split()[0]}   {HERE}")
     section("1  imports and version")
     import numpy as np
@@ -582,6 +586,8 @@ if __name__ == "__main__":
                 fh.write(text)
         except OSError:
             pass
+    if SCRATCH["dir"]:
+        shutil.rmtree(SCRATCH["dir"], ignore_errors=True)   # independent review R3-15: nothing left behind
     # 2.3.5 (#83): the exit code says how it went, so the wrappers can say it too (it always exited 0 before):
     # 0 all passed, 10 some checks failed, 11 the test itself crashed. Setup failures use 1-7 (shobs_setup.sh,
     # setup_python.ps1), so the three cases stay apart.

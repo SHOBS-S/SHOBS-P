@@ -154,10 +154,10 @@ class NeighborsMixin:
             self.log(f"✖ Outside data for {name}: {error}")
             messagebox.showerror(ca.APP_TITLE, f"The outside-data check for {name} failed:\n\n{error}", parent=parent)
             return
+        self.log(f"Outside data for {name}: {res['summary']}")   # independent review R3-11 (c): the heading first
         for s_, r in res["surveys"].items():
             mark = "✖ " if r.get("status") == "error" else ""
             self.log(f"  {mark}{s_}: {r.get('detail') or r.get('status')}" + (f" {r['note']}" if r.get("note") else ""))
-        self.log(f"Outside data for {name}: {res['summary']}")
         self.status.set(f"Outside data for {name}: " + res["summary"])
         messagebox.showinfo(ca.APP_TITLE, outside_text(name, res), parent=parent)
 
@@ -300,8 +300,10 @@ class NeighborsWindow:
         last = getattr(self.app, "last_scan", None)
         if last is not None and last is not r:
             return "A newer field scan replaced this one: open Check neighbors again from the new scan."
-        if not self.result or not self.result.get("period") or self.result.get("drift"):
-            return "Nothing to keep: no period was worked out for this star on this night."
+        if not self.result or not self.result.get("period"):
+            # independent review R3-12: a comparison at the night's trend (a run at the night's end) is kept too,
+            # marked as such in its words ("Neighbors quiet at the night's trend")
+            return "Nothing to keep: no period or trend was worked out for this star on this night."
         if self.scan_index not in set(r.get("candidates") or []):
             return "Only a suspect is kept in the file: Add as suspect on the Field scan page first."
         return ""
@@ -543,8 +545,9 @@ class NeighborsWindow:
         r = self.scan
         r.setdefault("neighbor_checks", {})[self.scan_index] = s
         path = app._save_suspects(r)
-        where = os.path.basename(path) if path else ("this night's results only (no suspects file was written: see "
-                                                     "the log)")
+        why = str(r.get("suspects_error") or "").strip()
+        where = os.path.basename(path) if path else ("this night's results only (no suspects file was written"
+                                                     + (f": {why})" if why else ")"))
         app.log(f"Check neighbors for {self.name}: {s['bottom']}. Saved to {where}.")
         app.status.set(f"Check neighbors for {self.name} saved: {s['bottom']}.")
         self.note.set(f"Saved to {where}.")

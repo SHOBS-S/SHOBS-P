@@ -3468,9 +3468,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             tmp = SETTINGS_FILE + ".tmp"
             with open(tmp, "w", encoding="utf-8") as fh:
                 fh.write(text)
-            os.replace(tmp, SETTINGS_FILE)
-        except OSError:
-            pass
+            core._replace_retry(tmp, SETTINGS_FILE)   # independent review R3-13: Windows: another program has it open
+        except OSError as exc:
+            if not getattr(self, "_settings_save_said", False):   # said once per session, never a box
+                self._settings_save_said = True
+                try:
+                    self._log_only(f"Your settings could not be saved ({type(exc).__name__}: {exc}); SHOBS-P keeps "
+                                   "trying at each change.")
+                except Exception:
+                    pass
 
     def _set_window_icon(self):
         """SHOBS-P icon in the title bar and taskbar (Windows groups the taskbar button under our own ID)."""
@@ -13193,8 +13199,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         known_btn.pack(side=RIGHT)
         # 2.4.0 Fable review P4-9: greyed with the reason on hover, not a "not yet" box
         self.gate(known_btn, lambda: "" if self.variable_marks else
-                  "No known variables marked yet: the field check runs when the field is solved (VSX and SIMBAD "
-                  "must be reachable).", busy=False)
+                  # independent review R3-18: the check ran and found none
+                  (f"No known variable in this field ({core.check_sources_text(self.field_check_sources)})."
+                   if self.field_check_sources else
+                   "No known variables marked yet: the field check runs when the field is solved (VSX and SIMBAD "
+                   "must be reachable)."), busy=False)
 
     def _update_discovery_panel(self):
         if not hasattr(self, "disc_box"):
@@ -22393,6 +22402,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                                floor=scan_floors if len(scan_floors) == len(merr_all) else None,
                                                near_edge=np.vstack(edge_rows) if len(edge_rows) == len(rows)
                                                else None)
+                if stats.get("run_frames_out"):   # independent review R3-1
+                    fr = stats["run_frames_out"]
+                    self.call_ui(self.log, f"The run test left out {len(fr)} frame{'s' if len(fr) != 1 else ''} on "
+                                           "which many stars were off together (frame "
+                                           + ", ".join(str(k + 1) for k in fr[:12]) + ("…" if len(fr) > 12 else "")
+                                           + "): a move or a cloud edge says nothing about any one star.")
                 if np.isfinite(merr_all).any() and len(scan_floors) == len(merr_all):   # 2.4.0 fit-in F4 (#115)
                     floor_line = core.scan_floor_text(scan_floors)
                     if floor_line:
@@ -22597,36 +22612,46 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         self.call_ui(self.log, f"  ⚠ Variable-star check: not made ({exc}); the stars found are not "
                                                "checked against VSX or SIMBAD. Scan again later before reporting "
                                                "a new variable.")
-                    if known is not None:
-                        result["vsx_sources"] = list(sources)
-                        if "VSX" not in sources:   # 2.2.21 (#48): say so, never "not in SIMBAD" as if VSX was asked
-                            self.call_ui(self.log, "  Variable-star check: VSX not reached"
-                                         + (f" ({sources.vsx_error})" if getattr(sources, "vsx_error", "") else "")
-                                         + "; only SIMBAD was checked. Scan again later before reporting a "
-                                           "new variable.")   # 2.4.0 fit-in F4 (sheet sweep, m367); P4-6 wording
-                        tol = max(8.0, 3.0 * solution["scale"])
-                        # 2.4.0 cleanup (F4 card 3, G): one entry per star: VSX and SIMBAD (or two VSX names) for the
-                        # same position are merged, so the star is listed (and counted) once
-                        known = core.merge_known_variables(known, tol)
-                        result["known"] = [k for k in known
-                                           if 0 <= core.sky_to_pixel(k["ra"], k["dec"], solution)[0] < w
-                                           and 0 <= core.sky_to_pixel(k["ra"], k["dec"], solution)[1] < h]
-                        for k in result["known"]:   # G: where it sits, and why a star there was not measured
-                            kx, ky = core.sky_to_pixel(k["ra"], k["dec"], solution)
-                            k["why_not"] = core.known_not_measured_why(
-                                (kx, ky), left_out, (h, w), edge, max(tol / solution["scale"], 3.0), cap_reached, cap)
-                        matches = []
-                        for ra, dec in result["radec"]:
-                            best = None
-                            for k in known:
-                                # review M2: a merged star is matched at every catalog's position for it (VSX's can
-                                # sit several arcsec off SIMBAD's), the hit being the merged entry
-                                for pm in (k.get("members") or [k]):
-                                    d = core.sky_separation_arcsec(ra, dec, pm["ra"], pm["dec"])
-                                    if d < tol and (best is None or d < best[0]):
-                                        best = (d, k)
-                            matches.append(best[1] if best else None)
-                        result["vsx"] = matches
+                    try:   # independent review R3-14: a fault here never costs the finished scan
+                        if known is not None:
+                            result["vsx_sources"] = list(sources)
+                            if "VSX" not in sources:   # 2.2.21 (#48): say so, never "not in SIMBAD" as if VSX was asked
+                                self.call_ui(self.log, "  Variable-star check: "
+                                             + ("VSX's answer could not be read" if getattr(sources, "vsx_fault", False)
+                                                else "VSX not reached")   # independent review R3-14
+                                             + (f" ({sources.vsx_error})" if getattr(sources, "vsx_error", "") else "")
+                                             + "; only SIMBAD was checked. Scan again later before reporting a "
+                                               "new variable.")   # 2.4.0 fit-in F4 (sheet sweep, m367); P4-6 wording
+                            tol = max(8.0, 3.0 * solution["scale"])
+                            # 2.4.0 cleanup (F4 card 3, G): one entry per star: VSX and SIMBAD (or two VSX names) for the
+                            # same position are merged, so the star is listed (and counted) once
+                            known = core.merge_known_variables(known, tol)
+                            result["known"] = [k for k in known
+                                               if 0 <= core.sky_to_pixel(k["ra"], k["dec"], solution)[0] < w
+                                               and 0 <= core.sky_to_pixel(k["ra"], k["dec"], solution)[1] < h]
+                            for k in result["known"]:   # G: where it sits, and why a star there was not measured
+                                kx, ky = core.sky_to_pixel(k["ra"], k["dec"], solution)
+                                k["why_not"] = core.known_not_measured_why(
+                                    (kx, ky), left_out, (h, w), edge, max(tol / solution["scale"], 3.0), cap_reached, cap)
+                            matches = []
+                            for ra, dec in result["radec"]:
+                                best = None
+                                for k in known:
+                                    # review M2: a merged star is matched at every catalog's position for it (VSX's can
+                                    # sit several arcsec off SIMBAD's), the hit being the merged entry
+                                    for pm in (k.get("members") or [k]):
+                                        d = core.sky_separation_arcsec(ra, dec, pm["ra"], pm["dec"])
+                                        if d < tol and (best is None or d < best[0]):
+                                            best = (d, k)
+                                matches.append(best[1] if best else None)
+                            result["vsx"] = matches
+                    except Exception as exc:
+                        traceback.print_exc()
+                        result["vsx"] = None
+                        result.pop("known", None)
+                        self.call_ui(self.log, f"  ✖ Variable-star check failed ({type(exc).__name__}: {exc}); "
+                                               "the scan is kept, but its stars are not checked against VSX or "
+                                               "SIMBAD. Scan again before reporting a new variable.")
                 self.call_ui(self._scan_done, result, None)
             except Exception as exc:
                 self.call_ui(self._scan_done, None, (str(exc), traceback.format_exc()))
@@ -35415,7 +35440,7 @@ class ScanView:
         checks = self.groups["checks"] = GroupView(shared, lead_label=lab)
         # the selected star against its neighbors on this night
         self.neighbors_button = checks.add(ttk.Button(g, text="Check neighbors…", command=self.check_neighbors))
-        # ZTF, TESS and ATLAS at the selected star's sky position, against its scan period
+        # ZTF, TESS, ATLAS and Gaia DR4 at the selected star's sky position, against its scan period
         self.outside_button = checks.add(ttk.Button(g, text="Outside data…", command=self.outside_data))
         try:
             app._add_tooltip(lab, "Checks: two tools for the selected star. Nothing here changes a number.")
@@ -35434,7 +35459,7 @@ class ScanView:
                  tip="The selected star beside its close companions and look-alikes on this night: does a neighbor "
                      "carry its period too?")
             gate(self.outside_button, self._why_outside, busy=False,
-                 tip="What ZTF, TESS and ATLAS hold at the selected star's position, and whether they agree with its "
+                 tip="What ZTF, TESS, ATLAS and Gaia DR4 hold at the selected star's position, and whether they agree with its "
                      "period.")
         except Exception:
             traceback.print_exc()

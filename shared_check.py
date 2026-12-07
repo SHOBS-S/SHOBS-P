@@ -24,10 +24,13 @@ def check(folder: str = HERE) -> list:
         name = str(row.get("file") or "")
         try:
             with open(os.path.join(folder, name), "rb") as fh:
-                digest = hashlib.sha256(fh.read()).hexdigest()
+                # independent review R3-4: line endings folded, so a Windows checkout (CRLF) is not "different"
+                digest = hashlib.sha256(fh.read().replace(b"\r\n", b"\n")).hexdigest()
         except OSError:
             out.append(f"{name} is missing")
             continue
         if digest != row.get("sha256"):
-            out.append(f"{name} differs from the copy from {row.get('master')} (version {row.get('version')})")
+            ver = row.get("version")
+            out.append(f"{name} differs from the copy from {row.get('master')} "
+                       + (f"(version {ver})" if ver else "(no version)"))
     return out

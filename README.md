@@ -54,7 +54,7 @@ times more than normal** for their brightness (the level is adjustable) are flag
 judges each star against its own error bars (χ²ν against stars as bright), which catches low-amplitude variables,
 and a third lists a star with a run of three or more points well off its median on one side (an eclipse or flare
 caught on a few frames). Each suspect is labeled new, known, or "check first" (for example, near a bright star or at
-the edge of the frame), and the **Checks** buttons compare it with its neighbors and with ZTF, TESS and ATLAS.
+the edge of the frame), and the **Checks** buttons compare it with its neighbors and with ZTF, TESS, ATLAS and Gaia DR4.
 
 Interesting stars can be put on a **watch list**. Every later night you add to that field's series measures the
 watched stars automatically, building up their light curves over time.

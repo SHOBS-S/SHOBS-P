@@ -108,7 +108,10 @@ A star is a suspect when it passes **any one** of three tests:
 3. **A run of points** (from 2.4.0): three or more points in a row all lie more than 3 σ from the star's middle value
    on the same side (fainter: a dip, an eclipse; brighter: a flare), and together they are at least 0.01 mag off. σ
    here is the larger of the star's own scatter and its error bars. The **Suspect by** column then reads, for example,
-   *run (dip, 5 points)*.
+   *run (dip, 5 points)*. Frames on which more than 5 % of the stars are that far off at once (a short pointing move
+   that was not lined up, a cloud edge) are left out of this test: there every star is off together, which says
+   nothing about any one of them. The Log then says *The run test left out N frames on which many stars were off
+   together (…)*.
 
 The first test is robust against outliers: anything on under about a quarter of the frames hardly moves it, so an
 eclipse caught on a few frames does not raise **× normal**. The second test caps each point at 5 σ, so a few deep

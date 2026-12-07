@@ -43,7 +43,7 @@ This folder is a beta copy of SHOBS-P {version} for testing. It is not a release
 
 The one condition: nothing made with this beta goes to any data repository: not AAVSO (WebObs or the
 AAVSO Exoplanet Database / Exoplanet Watch, or a VSX submission), not ExoFOP, not ExoClock. Use your SHOBS-P
-2.3.6 release for anything you submit. In this copy the submission saves and upload pages are greyed out,
+2.3.6 release for anything you submit. In this copy the submission saves and upload pages are grayed out,
 and its reports, CSVs, settings files and plots say "BETA - not for submission".
 
 Keep 2.3.6 installed. Unzip this beta into its own folder (clearv_photometry_beta), never over 2.3.6.
@@ -51,7 +51,7 @@ Start it from this folder: run_windows.bat (Windows), "Start SHOBS-P.command" (M
 It makes no Desktop or menu icon, so your SHOBS-P icon keeps starting 2.3.6. Run one version at a time.
 
 The beta keeps its own settings (its first start copies your 2.3.6 settings), its own log
-(.shobs_p_beta.log in your home folder: send it with a bug report), its own colour term, and its own
+(.shobs_p_beta.log in your home folder: send it with a bug report), its own color term, and its own
 calibration masters ("SHOBS-P masters (beta)" folders). It can open your series, but it never writes into
 them: its changes go to NAME_BETA.cvseries beside them, which 2.3.6 cannot open. Times of maximum/minimum
 go to NAME_BETA.csv the same way. Opening a release series in the beta just to look shows it as not saved
@@ -132,6 +132,38 @@ def main() -> int:
         print("clearv_app.py is not in %s: is --src the SHOBS-P folder?" % src)
         return 2
     problems = []
+    # independent review R3-4: never ship a shared file that fails the self-test's own check
+    sys.path.insert(0, src)
+    try:
+        import shared_check
+        for text in shared_check.check(src):
+            print("PROBLEM: " + text + ": the zip's self-test would fail. Copy the file from its master again.")
+            problems.append(text)
+    except Exception as exc:
+        print("PROBLEM: the shared-files check could not run (%s)" % exc)
+        return 1
+    if problems:
+        return 1
+    # independent review R3-17: the README's title and the citation carry the app's version
+    ver = None
+    with open(os.path.join(src, "clearv_app.py"), encoding="utf-8") as fh:
+        for line in fh:
+            if line.startswith("APP_VERSION = "):
+                ver = line.split("=", 1)[1].strip().strip("\"'")
+                break
+    if ver and not args.beta:
+        with open(os.path.join(src, "README.txt"), encoding="utf-8") as fh:
+            first = fh.readline()
+        with open(os.path.join(src, "CITATION.cff"), encoding="utf-8") as fh:
+            cff = fh.read()
+        if ver not in first:
+            problems.append("README.txt's first line does not say %s" % ver)
+        if 'version: "%s"' % ver not in cff:
+            problems.append("CITATION.cff's version is not %s" % ver)
+        if problems:
+            for text in problems:
+                print("PROBLEM: " + text + " (bump it for the release).")
+            return 1
     with zipfile.ZipFile(args.out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
         top = zipfile.ZipInfo(args.top + "/", date_time=time.localtime()[:6])
         top.create_system = 3

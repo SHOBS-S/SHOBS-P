@@ -278,7 +278,6 @@ function Stop-NoPython {
     Exit-Setup 2
 }
 
-# Removes SHOBS-P's environment folder (rd copes with big folders better than Windows PowerShell 5.1).
 # 0. One setup at a time (Fable review P1b-4, as shobs_setup.sh): a second double-click while the first setup is still
 # downloading must not remove the environment under it. The lock folder holds the setup's process id, so a lock left
 # by a setup that was cut off (window closed, computer restarted) frees itself at once.
@@ -286,7 +285,8 @@ $Lock = Join-Path $Home2 'setup.lock'
 $LockPid = Join-Path $Lock 'pid'
 function Remove-SetupLock {
     Remove-Item -LiteralPath $LockPid -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $Lock -Force -ErrorAction SilentlyContinue
+    # independent review R3-9 (b): -Recurse, so PowerShell 5.1 never stops to ask "has children... continue?"
+    Remove-Item -LiteralPath $Lock -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
 }
 function Test-LockStale {
     $p = ''
@@ -296,7 +296,16 @@ function Test-LockStale {
         $it = Get-Item -LiteralPath $Lock -ErrorAction SilentlyContinue
         return (-not $it) -or ($it.LastWriteTime -lt (Get-Date).AddMinutes(-2))
     }
-    return -not (Get-Process -Id ([int]$p) -ErrorAction SilentlyContinue)
+    # independent review R3-9 (a): Windows reuses process numbers, so the lock is live only while that number is a
+    # PowerShell that started before the lock was made (an unrelated process with the same number does not hold it)
+    $proc = Get-Process -Id ([int]$p) -ErrorAction SilentlyContinue
+    if (-not $proc) { return $true }
+    if ($proc.ProcessName -notmatch '^(powershell|pwsh)$') { return $true }
+    $it = Get-Item -LiteralPath $Lock -ErrorAction SilentlyContinue
+    try {
+        if ($it -and $proc.StartTime -gt $it.CreationTime.AddSeconds(5)) { return $true }
+    } catch { }
+    return $false
 }
 function New-SetupLock {
     try { New-Item -ItemType Directory -Path $Lock -ErrorAction Stop | Out-Null; return $true } catch { return $false }
@@ -317,6 +326,7 @@ function Exit-Setup([int]$Code) {
     exit $Code
 }
 
+# Removes SHOBS-P's environment folder (rd copes with big folders better than Windows PowerShell 5.1).
 function Remove-EnvDir {
     if (-not (Test-Path -LiteralPath $EnvDir)) { return $true }
     cmd /c rd /s /q "`"$EnvDir`"" 2>&1 | Out-Null
@@ -439,7 +449,7 @@ switch ($Action) {
         & $py (Join-Path $AppDir 'selftest.py')
         $code = $LASTEXITCODE
         # 2.3.5 (#83): say how it went (selftest.py exits 0 passed, 10 checks failed, 11 crashed).
-        $where = 'selftest_log.txt in this folder (a copy is in your Downloads folder)'
+        $where = 'selftest_log.txt in this folder (a copy is in your Downloads folder, or your home folder if there is none)'
         Write-Host ''
         if ($code -eq 0) { Write-Host "$OK Self-test passed. The log is $where." }
         elseif ($code -eq 10) {

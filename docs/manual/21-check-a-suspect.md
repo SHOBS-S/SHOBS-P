@@ -12,11 +12,13 @@ another night, with the same behavior. This chapter covers:
 ## What a suspect is
 
 A **Suspect** is a star that stood out on one night's field scan
-(see [20. Scan a field](20-scan-a-field.md)). There are two tests, and either one is enough:
+(see [20. Scan a field](20-scan-a-field.md)). There are three tests, and any one is enough:
 
 - **Scatter**: the star scatters at least 3× more than stars of the same brightness.
 - **Own errors**: its scatter against its own error bars (χ²ν) is at least 2.5× that of stars as bright. This
   catches a bright, low-amplitude variable that the first test misses.
+- **Run** (from 2.4.0): three or more points in a row more than 3 σ off on the same side, together at least 0.01 mag
+  off: an ingress, an egress or a short eclipse that the first two tests hardly see. Chapter 20 has the details.
 
 You can also add a star by hand with **Add as suspect**.
 
@@ -124,7 +126,9 @@ star's scan period:
 - **Gaia** (the Gaia DR4 star within 2″, from 2.4.0): Gaia's variability flag and class, the period of its class
   table when it has one, else a search of its own epoch G photometry (about 80 measurements over 5½ years). Gaia
   separates stars well under an arcsecond apart, so it answers what TESS cannot: which star varies. When Gaia lists
-  more than one star there, the box names them. When Gaia's own indicators tie the star's G variation to the
+  more than one star there, the box names them with their G, flag and class; of stars within 0.5″ of the nearest the
+  brightest is asked (the scan's position is not better than that). When the class table's period is not the
+  night's but Gaia's epochs searched here give it, the search answers and the box names both. When Gaia's own indicators tie the star's G variation to the
   instrument (the way the satellite scanned it, or a neighbor's light in its small window), Gaia's answer is shown but
   never counts. Gaia's times are TCB, about 20 s from the TDB of SHOBS-P's timings: fine for a period, never used as a
   timing.
@@ -238,7 +242,11 @@ S033 (APASS J024812.2+505255, Gaia DR3 440531844915790208) was found this way in
 2. **Check neighbors** on that night's scan: *Neighbors quiet at P: 6 of 6 measured*. No measured star inside the
    aperture plus sky ring, and no blended-neighbor caution.
 3. **Outside data**: ZTF finds 0.102970 d (g and r) and TESS 0.102970 d (sectors 18, 58, 85). The summary reads
-   *Outside data agrees: ZTF and TESS.* ATLAS lists the star as *dubious* at 0.249 d (not counted).
+   *Outside data agrees: ZTF and TESS.* ATLAS lists the star as *dubious* at 0.249 d (not counted). Gaia DR4 (from
+   2.4.0) resolves S033 into two stars 0.20″ apart, G 13.35 and G 13.64. The brighter one is asked (*possibly
+   variable*), and the box names the other (*variable, class S*); Gaia's own indicators tie the fainter star's G
+   variation to the instrument, so neither gives a period that counts. That is Gaia telling you the light in the
+   aperture is two stars, not that the period is wrong.
 4. **More nights**: followed in Variables mode as a series (6 nights from 8 Nov, 583 usable points of 624). The
    period search gives P 0.10279 d with an amplitude of 10.4 mmag.
 5. **The observer's call**: submitted to VSX on 15 Nov 2026 as a δ Scuti star, P 0.1029705 d.

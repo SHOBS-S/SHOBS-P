@@ -1,4 +1,4 @@
-Shiloh Hill Observatory – Photometry (SHOBS-P)  2.3.6
+Shiloh Hill Observatory – Photometry (SHOBS-P)  2.4.0
 ======================================================
 
 Desktop app (Windows 10/11, macOS, Linux) for photometry with color (OSC) and monochrome cameras: variable-star light curves and AAVSO
@@ -293,7 +293,7 @@ mode, T = Transits, V = Variables)
 - D  Field scan page: the buttons sit in labelled groups (Marks, Suspects, Checks, Results). Checks holds two
      tools for the selected star; both report and change nothing. Check neighbors: the star beside its close
      companions and look-alikes on that night, each one quiet or not at the star's period. Outside data: what
-     ZTF, TESS and ATLAS hold at the star's position, and whether they find the same period (within 1 %).
+     ZTF, TESS, ATLAS and Gaia DR4 hold at the star's position, and whether they find the same period (within 1 %).
      Confirming a variable and reporting it to VSX stays the observer's job.
 - T  Faster, exact transit model: the transit curve is now worked out with the exact formula for quadratic limb
      darkening (Mandel & Agol 2002) instead of adding up 200 rings of the star. Same curve (the two agree to under

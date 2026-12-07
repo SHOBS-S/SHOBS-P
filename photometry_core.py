@@ -10350,8 +10350,10 @@ def field_variables(ra_deg: float, dec_deg: float, radius_deg: float) -> tuple[l
     def ask(name, fn):
         try:
             got[name] = ("ok", fn(ra_deg, dec_deg, radius_deg))
-        except Exception as exc:
+        except (ConnectionError, OSError, TimeoutError) as exc:
             got[name] = ("error", exc)
+        except Exception as exc:   # independent review R3-14: an answer that could not be read is not "not reached"
+            got[name] = ("fault", exc)
 
     threads = [threading.Thread(target=ask, args=(n, f), daemon=True)
                for n, f in (("VSX", fetch_vsx_cone), ("SIMBAD", fetch_simbad_variables))]
@@ -10374,6 +10376,7 @@ def field_variables(ra_deg: float, dec_deg: float, radius_deg: float) -> tuple[l
             answered.notes.append("VSX from AAVSO's VSX API (VizieR did not answer).")
     else:
         answered.vsx_error = str(rows).splitlines()[0][:200] if str(rows) else rows.__class__.__name__
+        answered.vsx_fault = state == "fault"
     state, rows = got.get("SIMBAD", ("error", None))
     if state == "ok":
         found.extend(rows)
@@ -11130,7 +11133,10 @@ def series_format_problem(payload) -> str:
     if fmt is not None and fmt != SERIES_FORMAT:
         return f"it is not a SHOBS-P series file (it is a {fmt!r} file)"
     ver = payload.get("version", 1)
-    if isinstance(ver, int) and not isinstance(ver, bool) and ver > SERIES_FORMAT_VERSION:
+    if not isinstance(ver, int) or isinstance(ver, bool) or ver < 1:
+        # independent review R3-19: "2", 2.0, true or 0 is not a version SHOBS-P wrote
+        return f"its series format ({ver!r}) is not one SHOBS-P writes. The file was left as it is."
+    if ver > SERIES_FORMAT_VERSION:
         return (f"it is series format {ver}; this SHOBS-P reads up to format {SERIES_FORMAT_VERSION} "
                 "(a newer SHOBS-P wrote it: update this one). The file was left as it is.")
     return ""
@@ -12217,6 +12223,29 @@ def chi2_level(chi2_limit: float, n_points) -> float:
 RUN_SIGMA = 3.0
 RUN_MIN_POINTS = 3
 RUN_MIN_DEPTH = 0.01
+RUN_FRAME_SHARE = 0.05   # independent review R3-1: a frame on which more of the usable stars than this are beyond
+#                          RUN_SIGMA is a frame event (a pointing move, a cloud edge), left out of the run test
+
+
+def run_test_frames(points: np.ndarray, med: np.ndarray, noise, usable) -> tuple:
+    """Independent review R3-1: (points with frame-wide events set to NaN, their frame indices). On a frame where
+    many stars are off at once (a short pointing move not lined up puts each star on other pixels for a few frames;
+    correlated noise), each star gets its own offset, so a run there says nothing about the star."""
+    points = np.asarray(points, dtype=float)
+    use = np.asarray(usable, dtype=bool)
+    if not use.any():
+        return points, []
+    noise = np.broadcast_to(np.asarray(noise, dtype=float), points.shape)
+    with np.errstate(all="ignore"):
+        z = np.abs(points - np.asarray(med, dtype=float)[None, :]) / noise
+    off = np.sum((z > RUN_SIGMA) & use[None, :], axis=1)
+    seen = np.sum(np.isfinite(z) & use[None, :], axis=1)
+    bad = np.flatnonzero((seen >= 20) & (off > RUN_FRAME_SHARE * np.maximum(seen, 1)))
+    if not bad.size:
+        return points, []
+    points = points.copy()
+    points[bad, :] = np.nan
+    return points, [int(k) for k in bad]
 
 
 def longest_run(corrected: np.ndarray, med: np.ndarray, noise: np.ndarray, n_sigma: float = RUN_SIGMA,
@@ -12405,6 +12434,7 @@ def field_variability(inst: np.ndarray, min_fraction: float = 0.7, exclude=None,
                     "n_chi2": np.sum(np.isfinite(judged), axis=0).astype(int), "edge_points": edge_n})
         with np.errstate(all="ignore"):
             run_noise = np.fmax(run_noise, sigma)   # the larger of the two: a noisy star needs a deeper run
+    run_points, out["run_frames_out"] = run_test_frames(run_points, med, run_noise, usable)   # review R3-1
     out["run"], out["run_depth"] = longest_run(run_points, med, run_noise)
     return out
 

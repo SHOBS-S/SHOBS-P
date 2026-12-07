@@ -116,7 +116,7 @@ message above."*
 | Linux or Mac: *"✖ The packages could not be downloaded. Check the internet connection and try again."* | Check the internet connection (and any proxy or firewall), then start again. |
 | Mac: a window asks to install Apple's "command line developer tools". | SHOBS-P 2.2.20 and newer never compile anything, so this should not happen. If you see it while SHOBS-P sets up, choose **Cancel**, install Python 3.14 from python.org, delete the `SHOBS-P` folder in `~/Library/Application Support` and start again. Report it with `pip_log.txt`. |
 | Mac: SHOBS-P closed when you closed the Terminal window. | Keep the Terminal window open while SHOBS-P runs. |
-| *"✖ SHOBS-P is being set up in another window."* (Linux, Mac) | A second start while the first setup was still running. Wait for it to finish, then start again. A setup that was cut off (window closed, computer restarted) frees its lock by itself. |
+| *"✖ SHOBS-P is being set up in another window."* | A second start while the first setup was still running. Wait for it to finish, then start again. A setup that was cut off (window closed, computer restarted) frees its lock by itself. |
 | The install seems broken after an update or a Python upgrade. | Start afresh: delete SHOBS-P's own environment folder and start again (chapter 2, "Starting afresh"). Your settings are kept. |
 | The window runs off the screen, or text is cut. | Maximize the window. On a scaled display (125–150%) the lower rows of the Output pages need the full height. In a narrow window (for example half the screen), the Input page's boxes and the Photometry page's **View** box wrap onto more rows instead of hiding. |
 

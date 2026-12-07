@@ -1,3 +1,8 @@
 # 2.2.19 (#23, #33): the Linux and Mac launchers must keep Unix line endings, even in a Windows checkout.
 *.sh text eol=lf
 *.command text eol=lf
+# Independent review R3-4: the files carried byte for byte from a SHOBS master are hashed by shared_check.py; a
+# Windows checkout must not turn their line endings into CRLF
+shobs_update.py text eol=lf
+shobs_profile.py text eol=lf
+shobs_data_link.py text eol=lf
