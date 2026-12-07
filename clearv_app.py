@@ -13455,12 +13455,23 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 or self._stars_why())
 
     CALIBRATE_NEEDS_LIGHTS = "Choose the Lights folder on the Input page first."
+    CALIBRATE_LIGHTS_IS_FILE = ("The Lights box names a file: choose the folder that holds the lights on the Input "
+                                "page.")
 
     def _calibrate_why(self) -> str:
         """30 Nov nit (#79 family): Build masters and calibrate is grayed, with the reason on hover, while the Lights
-        box is empty. A folder that holds no frames is still said after the press (reading a folder here could stall
-        the window on a slow drive)."""
-        return "" if self.light_dir.get().strip() else self.CALIBRATE_NEEDS_LIGHTS
+        box is empty or names a single file. A folder that holds no frames is still said after the press (listing a
+        folder here could stall the window on a slow drive)."""
+        box = self.light_dir.get().strip()
+        if not box:
+            return self.CALIBRATE_NEEDS_LIGHTS
+        # Fable close-out review (nit 8): a single file in the box (the press then said "the Lights folder is
+        # empty"); one stat per new value, remembered, as the gates run four times a second
+        memo = getattr(self, "_cal_box_memo", None)
+        if memo is None or memo[0] != box:
+            memo = (box, os.path.isfile(box))
+            self._cal_box_memo = memo
+        return self.CALIBRATE_LIGHTS_IS_FILE if memo[1] else ""
 
     def _site_why(self) -> str:
         for var, box in ((self.lat, "Latitude"), (self.lon, "Longitude")):   # independent review R4-5
@@ -19703,7 +19714,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 if auto_target and self.target_xy == getattr(self, "_auto_target_xy", None):
                     # 2.2.15 (review): the Target marker this solve placed goes with it.
                     self.target_xy = None
-                    if getattr(self, "_pick_auto_advanced", False) and self.pick_mode.get() == "comp" \
+                    if getattr(self, "_pick_auto_advanced", False) and self.pick_mode.get() in ("comp", "check") \
                             and not getattr(self, "_pick_user_chosen", False):
                         self.pick_mode.set("target")   # 2.2.18 (item 7): no marker, so back to the Target step
                     self._update_pick_label()

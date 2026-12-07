@@ -759,15 +759,19 @@ A Variables-mode series never offers **Fit the series' nights…**.
    the series' nights are loaded, since that night is one of them.)
 2. Check the list. The **Status** column says **✔ ready** for each usable night. A night of another planet or the same
    night twice is left out with the reason in plain words (nothing is wrong; it just does not belong in this fit).
-   *The same night twice* means the same data (the same file, or the same frames, as a night's fit CSV and its report).
+   *The same night twice* means the same data (the same file, or the same points and fluxes, as a night's fit CSV
+   and its report).
    From 2.4.0 another observer's data of the same transit, or the same night in another filter, is fitted too, each
    with its own Tc: its status reads *"✔ ready (the same transit as … (another observer); both are fitted, each with
-   its own Tc)"* (or *another filter*, or *other data* when the files do not say who took them). One exception: two
-   reports with the same observer code, filter, exposure and binning are **the same observation reduced twice** (an
-   EXOTIC report and a SHOBS-P report of one night, say). Fitting both would count that transit twice in the timing,
-   so the second is left out: *"— the same observation as … (observer …, CV, 60 s), reduced again: left out so the
-   transit counts once"*. **Leave out / put back** puts it back if you know they are separate observations (the
-   status then says the transit counts twice); press it again to leave it out. A
+   its own Tc)"* (or *another filter*; *other data* when the files do not show a different observer code or filter).
+   One exception: two nights whose time stamps fall on the same frames are **the same observation reduced twice**
+   (an EXOTIC report and a SHOBS-P report of one night, the Transit fit page's night and an old report of it, or two
+   observers' reductions of the same shared MicroObservatory frames). Fitting both would count that transit twice in
+   the timing, so the one further down the list is left out: *"— the same observation as … (the same frame times,
+   observer …, CV, 60 s), reduced again: left out so the transit counts once"*. To keep that one instead, leave out
+   (or remove) the first: the second then comes in by itself. **Leave out / put back** puts it back too if you know
+   they are separate data; the status then says the transit counts twice, and so do the reading under the timing
+   table and the timing CSV's header. A
    night with fewer than 20 points, or no transit predicted during the data, is left out with **✖** and the reason. A
    night in another filter than most, or one whose file has no airmass, is still **✔ ready**, with the fact in
    brackets (see *Nights in more than one filter* and *Nights with no airmass* below). **Leave out / put

@@ -387,7 +387,10 @@ def night_from_result(result: dict, meta: dict | None = None, label: str = "curr
              # 2.3.0 (#8): the flip time also when the night's BIC test left the step out (the joint fit tests it again)
              "airmass": am, "t_flip": flip.get("t_flip") or (r.get("flip_test") or {}).get("t_flip"),
              "single_tc": tuple(r["summary"]["tc"]) if "tc" in (r.get("summary") or {}) else None, "time_note": "",
-             "notes": []}
+             "notes": [],
+             # 2.4.0 close-out: who took it and how (the words of a second reduction's status)
+             "obscode": str(meta.get("obscode") or "").strip().upper(), "exptime": _float(meta.get("exposure")),
+             "binning": str(meta.get("binning") or "").strip().lower()}
     return _finish_night(night)
 
 
@@ -413,6 +416,7 @@ def check_nights(nights: list, planet_name: str, eph: dict | None = None, detren
     kept = []
     for n in nights:
         n["status"], n["use"] = ("ok", "✔ ready"), True
+        n["twin_of"] = ""          # set again below when it overlaps a night kept before it
         if n.get("error"):
             n["status"], n["use"] = ("bad", "✖ " + n["error"]), False
             continue
@@ -433,6 +437,8 @@ def check_nights(nights: list, planet_name: str, eph: dict | None = None, detren
             continue
         twin = next((k for k in over if same_observation(n, k)), None)
         n["twin_of"] = twin["source"] if twin is not None else ""
+        if twin is None:
+            n["twin_on"] = False   # Fable close-out review M2: never a stale put-back once it is no longer a twin
         if twin is not None and not n.get("twin_on") and not n.get("user_off"):
             n["status"], n["use"] = ("off", f"— the same observation as {twin['source']} ({_twin_words(n)}), reduced "
                                             "again: left out so the transit counts once (Leave out / put back "
@@ -533,32 +539,54 @@ def same_data(a: dict, b: dict) -> bool:
     return True
 
 
+TWIN_MIN_SHARE = 0.8      # of the smaller night's points on the other's frame times
+TWIN_TOL_S = 3.0          # seconds, after the two files' common offset (start vs mid-exposure) is taken out
+
+
 def same_observation(a: dict, b: dict) -> bool:
-    """2.4.0 close-out (Multi-night pass, 7 Dec 2026: an EXOTIC report and a SHOBS-P report of Joanna's HAT-P-32 b MOBS
-    night of 17-18 Nov, both OBSCODE PJOO, CV, 60 s, 2x2): two reports of overlapping data are the same observation
-    reduced twice (other comps, other software, so same_data does not see it) when they name the same observer code,
-    the same filter and, where both say, the same exposure and binning. Fitting both would count one transit twice
-    in the timing. Another observer's data of the same transit (another code) is not this."""
-    oa, ob = str(a.get("obscode") or "").strip().upper(), str(b.get("obscode") or "").strip().upper()
-    if not oa or oa != ob:
-        return False
+    """2.4.0 close-out (Multi-night pass, 7 Dec 2026: an EXOTIC report and a SHOBS-P report of Joanna's HAT-P-32 b
+    MOBS night of 17-18 Nov, 63 of 68 points on the other's frame times within 3 s at a 180 s cadence): two nights
+    that are not the same data (same_data: other comps, other software, other frames left out) but whose time stamps
+    are the same frames are one observation reduced twice; fitting both would count one transit twice in the timing.
+    Known by the frame times alone (Fable close-out review M1), so it also holds for the Transit fit page's night, a
+    fit CSV, a series night and two observers reducing the same shared frames (MicroObservatory) under other codes;
+    two telescopes on one observer code are not caught, their clocks never agree to seconds frame after frame. A
+    common offset of up to half an exposure (one file stamps the start, the other the middle of each exposure) is
+    allowed when either night says its exposure. Filters must agree
+    when both are known (a color camera's channels share their time stamps)."""
     fa, fb = str(a.get("filter") or "").strip().upper(), str(b.get("filter") or "").strip().upper()
-    if not fa or fa != fb:
+    if fa and fb and fa != fb:
         return False
-    ea, eb = a.get("exptime"), b.get("exptime")
-    if ea is not None and eb is not None and abs(float(ea) - float(eb)) > 0.5:
+    ta, tb = np.asarray(a.get("t"), dtype=float), np.asarray(b.get("t"), dtype=float)
+    ta, tb = ta[np.isfinite(ta)], tb[np.isfinite(tb)]
+    if len(ta) < 10 or len(tb) < 10:
         return False
-    ba, bb = str(a.get("binning") or ""), str(b.get("binning") or "")
-    if ba and bb and ba != bb:
+    small, big = (np.sort(ta), np.sort(tb)) if len(ta) <= len(tb) else (np.sort(tb), np.sort(ta))
+    cad = float(np.median(np.diff(big))) if len(big) > 2 else 0.0
+    if cad <= 0:
         return False
-    return True
+    j = np.clip(np.searchsorted(big, small), 1, len(big) - 1)
+    near = np.where(np.abs(big[j - 1] - small) <= np.abs(big[j] - small), big[j - 1], big[j])
+    dt = (small - near) * 86400.0
+    off = float(np.median(dt))
+    # the offset one file's stamps may have against the other's: half an exposure (start vs mid-exposure) when either
+    # night says its exposure, else none; past it, a clock that only shares the cadence (another telescope)
+    exps = [float(x) for x in (a.get("exptime"), b.get("exptime")) if x is not None and float(x) > 0]
+    if abs(off) > (0.5 * max(exps) if exps else 0.0) + TWIN_TOL_S:
+        return False
+    return float(np.mean(np.abs(dt - off) <= TWIN_TOL_S)) >= TWIN_MIN_SHARE
 
 
 def _twin_words(n: dict) -> str:
-    bits = [f"observer {n.get('obscode')}", str(n.get("filter") or "")]
+    """What the two have in common, as far as the night says: always the frame times."""
+    bits = ["the same frame times"]
+    if n.get("obscode"):
+        bits.append(f"observer {n['obscode']}")
+    if n.get("filter"):
+        bits.append(str(n["filter"]))
     if n.get("exptime") is not None:
         bits.append(f"{float(n['exptime']):g} s")
-    return ", ".join(b for b in bits if b)
+    return ", ".join(bits)
 
 
 def _same_transit_words(n: dict, k: dict) -> str:
@@ -1403,6 +1431,12 @@ def lin_line(lin: dict) -> str:
             + (", errors scaled by sqrt(chi2_red)" if lin["scaled"] else ""))
 
 
+def twice_words(labels: list) -> str:
+    """2.4.0 close-out: the plain line for second reductions of one observation the user put back."""
+    return (f"⚠ {', '.join(labels)}: the same observation as another night here, reduced again and put back by you: "
+            "that transit counts twice in the timing and the ephemerides, so their errors are too small.")
+
+
 def write_timing_csv(path: str, fit: dict, a: dict, meta: dict | None = None) -> int:
     """Per-epoch timings with the ephemerides in the header (BJD_TDB mid-times with 1-sigma errors; not ExoClock's
     upload file, which takes light curves: Fable P2-14).
@@ -1436,6 +1470,8 @@ def write_timing_csv(path: str, fit: dict, a: dict, meta: dict | None = None) ->
     if left:
         lines.append(f"# Left out of the updated and comparison ephemerides: {', '.join(left)} (Tc set by its allowed "
                      "window, not by the data; flag column)")
+    if fit.get("counted_twice"):   # 2.4.0 close-out: a second reduction put back by hand
+        lines.append("# " + twice_words(fit["counted_twice"]).lstrip("⚠ "))
     if a.get("combined"):
         lines.append(f"# Comparison ephemeris, these nights + input T0 and P ({COMBINED_CAVEAT}): "
                      f"{lin_line(a['combined'])}")
@@ -2751,12 +2787,14 @@ class MultiNightWindow:
         for n in self._selected():
             if n.get("kind") == "current":
                 self._current_off = not getattr(self, "_current_off", False)
-            elif n.get("twin_of") and not n.get("user_off") and not n.get("twin_on") and not n.get("use"):
-                n["twin_on"] = True        # the same observation reduced again: put back by hand (close-out, 7 Dec)
-            elif n.get("twin_on"):
-                n["twin_on"] = False       # back to the default: left out as the same observation
+            elif n.get("use"):
+                n["user_off"], n["twin_on"] = True, False      # leave it out
             else:
-                n["user_off"] = not n.get("user_off", False)
+                # put it back: one press, whatever left it out by default (by hand, "no transit measured", the same
+                # observation reduced again); a night left out for another planet or too few points stays out
+                n["user_off"] = False
+                if n.get("twin_of"):
+                    n["twin_on"] = True
         self.refresh_nights()
 
     def remove_selected(self):
@@ -2808,6 +2846,8 @@ class MultiNightWindow:
         steps = MN_MCMC_CHOICES.get(self.mcmc.get(), DEFAULT_STEPS)
         key, pf = self.detrend_key(), bool(self.per_filter.get())
         self._pending_sig = fit_inputs_sig(use, key, pf, self.planet)   # 2.4.0 step 9d (#127)
+        # 2.4.0 close-out (Fable close-out review): a second reduction the user put back is said in the results too
+        self._pending_twins = [night_label(n) for n in use if n.get("twin_on") and n.get("twin_of")]
         filt = _majority_filter(use)
         planet = dict(self.planet, ld_band=filt)
         cancel = self.app._cancel
@@ -2871,6 +2911,7 @@ class MultiNightWindow:
                 self.app.log(error[1])
                 self._placeholder("The joint fit failed: " + error[0])
             return
+        fit["counted_twice"] = list(getattr(self, "_pending_twins", []) or [])
         self.fit = fit
         self._fit_sig = getattr(self, "_pending_sig", None)   # 2.4.0 step 9d (#127)
         self._stale = False
@@ -2898,6 +2939,9 @@ class MultiNightWindow:
         bound = self.fit["tc_bound"]
         self.analysis = timing_analysis(self.fit["nights"], self.eph_in(), self.eph_alt, self.fit["period"],
                                         bound=bound, use_bound=bool(self.use_bound.get()))
+        tw = self.fit.get("counted_twice") or []
+        if tw:
+            self.analysis["statements"] = [("warn", twice_words(tw))] + list(self.analysis.get("statements") or [])
         try:
             self.use_bound_check.state(["!disabled"] if bound else ["disabled"])
         except Exception:

@@ -160,10 +160,13 @@ def main() -> int:
         return 1
     # kit sync (Fable K1-1): the zip's own manifest lists exactly the carried files the zip holds. A beta leaves out
     # the Create shortcut(s) files, so its shared_manifest.json drops their rows; otherwise every beta tester's
-    # self-test would fail one check. The gate then runs against the zip's own file list.
+    # self-test would fail one check. The gate then runs against the zip's own file list (a release's too).
     manifest_bytes = None
-    if args.beta and "shared_manifest.json" in names:
-        manifest_bytes, missing_rows = zip_manifest(src, names)
+    if "shared_manifest.json" in names:
+        # Fable close-out review (minor 5): a release that lost a carried file is refused here too
+        zipped, missing_rows = zip_manifest(src, names)
+        if args.beta:
+            manifest_bytes = zipped
         for row in missing_rows:
             problems.append("shared_manifest.json lists %s, which the zip does not hold" % row)
         if problems:
