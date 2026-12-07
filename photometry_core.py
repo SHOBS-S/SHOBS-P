@@ -5382,6 +5382,7 @@ class CatalogRows(list):
     var_missing = ""   # 2.4.0 step 9c: why Gaia DR4's variability details are missing ('' when they came back)
     var_extra_missing = ""   # 2.4.0 Fable G-2/G-10: why the binary / instrumental-signal answer is missing
     b_missing = ""   # 2.4.0 Fable G-3 (b): why the DR3 B for DR4's blue stars is missing
+    mirror = ""   # 2.4.0 Fable G-7: the mirror that answered instead of the ESA archive (never cached)
 
 
 # "error" not after a dot or a letter: VizieR's column descriptions carry UCDs such as "stat.error" (APASS e_Vmag).
@@ -5961,6 +5962,96 @@ def _gaia_esa_answer(ra_deg, dec_deg, radius_deg, band, glimit, max_rows, timeou
 
 def _gaia_esa(ra_deg: float, dec_deg: float, radius_deg: float, band: str, glimit: float, max_rows: int,
               timeout: float, release: str = "DR3") -> list[dict]:
+    """The ESA archive's answer; 2.4.0 Fable G-7: for DR4, when the archive is busy or does not answer (not when it
+    refuses the query), its ARI Heidelberg mirror is asked before the night drops to DR3 (gaia_dr4_mirror)."""
+    try:
+        return _gaia_esa_main(ra_deg, dec_deg, radius_deg, band, glimit, max_rows, timeout, release)
+    except GaiaQueryRefused:
+        raise
+    except Exception as exc:
+        if release != "DR4":
+            raise
+        try:
+            return gaia_dr4_mirror(ra_deg, dec_deg, radius_deg, band, glimit, max_rows, GAIA_MIRROR_TIMEOUT_S)
+        except Exception:
+            raise exc   # the archive's own failure (its type says busy or down); the mirror did not answer either
+
+
+# 2.4.0 Fable G-7 (live 6 Dec): of ESA's DR4 partner centres, ARI Heidelberg's TAP serves gaiadr4.gaia_source,
+# vari_summary, spurious_signal, all_source_flags and dr3_neighbourhood, but no synthetic photometry (so every V is
+# from G and BP-RP, as the VizieR DR3 fallback's already were) and its ADQL wants an unqualified ORDER BY; AIP's
+# answered 502. A mirror answer keeps the night on DR4 (and the constancy gate on) but is never cached: the next solve
+# asks ESA again for the synthetic magnitudes.
+GAIA_MIRROR_TAP = "https://gaia.ari.uni-heidelberg.de/tap/sync"
+GAIA_MIRROR_NAME = "ARI Heidelberg mirror"
+GAIA_MIRROR_TIMEOUT_S = 15.0
+
+
+def gaia_mirror_adql(ra_deg, dec_deg, radius_deg, glimit, max_rows) -> str:
+    return (f"SELECT TOP {int(max_rows)} source_id, ra, dec, pmra, pmdec, ref_epoch, phot_g_mean_mag, bp_rp, "
+            "phot_variable_flag, phot_variable_score, unreliable_g_photometry FROM gaiadr4.gaia_source "
+            f"WHERE 1 = CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', {ra_deg:.6f}, {dec_deg:.6f}, {radius_deg:.4f})) "
+            f"AND phot_g_mean_mag < {glimit:.2f} ORDER BY phot_g_mean_mag")
+
+
+def gaia_mirror_var_adql(source_ids) -> str:
+    ids = ",".join(str(int(x)) for x in source_ids)
+    return ("SELECT g.source_id, g.phot_variable_best_class, v.iqr_mag_g_fov FROM gaiadr4.gaia_source AS g "
+            "LEFT OUTER JOIN gaiadr4.vari_summary AS v ON v.source_id = g.source_id "
+            f"WHERE g.source_id IN ({ids})")
+
+
+def gaia_dr4_mirror(ra_deg, dec_deg, radius_deg, band, glimit, max_rows, timeout):
+    """Gaia DR4 from the ARI mirror: the stars (V from G), then their variability details and the binary /
+    instrumental answer by source_id (a position join there took over 60 s). The list's .mirror names it."""
+    import time as _time
+    import urllib.parse
+
+    t_end = _time.monotonic() + float(timeout)
+
+    def left():
+        return max(2.0, t_end - _time.monotonic())
+
+    def ask(adql):
+        data = urllib.parse.urlencode({"REQUEST": "doQuery", "LANG": "ADQL", "FORMAT": "csv",
+                                       "QUERY": adql}).encode("ascii")
+        body = _http_post(GAIA_MIRROR_TAP, data, timeout=left())
+        why = archive_answer_problem(body, None, "the ARI Gaia mirror")
+        if why:
+            raise RuntimeError(why)
+        return body.decode("utf-8", errors="replace")
+
+    text = ask(gaia_mirror_adql(ra_deg, dec_deg, radius_deg, min(float(glimit), GAIA_ESA_G), max_rows))
+    if not text.strip() or "source_id" not in text.splitlines()[0]:
+        raise RuntimeError("the ARI Gaia mirror's answer is not a star list")
+    stars = CatalogRows(parse_gaia_csv(text, band, release="DR4"))
+    for st in stars:
+        st["service"] = str(st.get("service") or "").replace("ESA Gaia archive (DR4)",
+                                                             f"Gaia DR4 ({GAIA_MIRROR_NAME})")
+    stars.mirror = GAIA_MIRROR_NAME
+    flagged = [str(st["auid"]).rsplit(" ", 1)[-1] for st in stars
+               if (st.get("gaia_var") or {}).get("flag") not in (None, "", "NON_VARIABLE", "NOT_AVAILABLE")]
+    details, why = None, ""
+    if flagged:
+        try:
+            details = parse_gaia_var_details(ask(gaia_mirror_var_adql(flagged)))
+            ids = gaia_var_extra_ids(details)
+            if ids:
+                _ask_gaia_var_extra(details, ids, left(), url=GAIA_MIRROR_TAP)
+            else:
+                details.extra_why = ""
+        except Exception as exc:
+            details, why = None, (str(exc).splitlines() or [exc.__class__.__name__])[0][:160]
+    else:
+        details = GaiaVarDetails()
+        details.extra_why = ""
+    out = add_gaia_var_details(stars, (details, why))
+    out.mirror = GAIA_MIRROR_NAME
+    return out
+
+
+def _gaia_esa_main(ra_deg: float, dec_deg: float, radius_deg: float, band: str, glimit: float, max_rows: int,
+                   timeout: float, release: str = "DR3") -> list[dict]:
     import urllib.parse
 
     held = gaia_archive_held()
@@ -6101,6 +6192,8 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
                 status["var_missing"] = got.var_missing   # 2.4.0 step 9c: said in the catalog Log line
             if status is not None and getattr(got, "var_extra_missing", ""):
                 status["var_extra_missing"] = got.var_extra_missing   # 2.4.0 Fable G-2/G-10
+            if status is not None and getattr(got, "mirror", ""):
+                status["mirror"] = got.mirror   # 2.4.0 Fable G-7
             return got
         except Exception as exc:
             # ESA archive slow or down (25 s, 2.2.13: so the fallback still fits in the solve's 45 s): same stars from
@@ -6138,7 +6231,8 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
     half_keys = ({"esa": dict({k: v for k, v in cache_key.items() if k not in ("max_rows", "glimit")}, half="esa"),
                   # the deep half is VizieR's DR3 whichever release was asked: one cache entry for both
                   "deep": dict({k: v for k, v in cache_key.items() if k not in ("release", "var")}, half="deep",
-                               catalog="Gaia DR3")}
+                               catalog="Gaia DR3",   # Fable G: the DR3 half keeps DR3's cache version
+                               v=CATALOG_CACHE_VERSION_BY.get("Gaia DR3", CATALOG_CACHE_VERSION))}
                  if cache_key else {})
     from_cache = {}
     for h, hk in half_keys.items():
@@ -6160,7 +6254,9 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
                 raise
             # review: the archive refused DR4: its DR3 half (kept under the DR3 half's own key, so the night's later
             # solves read it instead of fetching it again)
-            dr3_key = ({k: v for k, v in dict(half_keys["esa"], catalog="Gaia DR3").items() if k != "var"}
+            dr3_key = ({k: v for k, v in dict(half_keys["esa"], catalog="Gaia DR3",
+                                              v=CATALOG_CACHE_VERSION_BY.get("Gaia DR3", CATALOG_CACHE_VERSION)
+                                              ).items() if k != "var"}
                        if half_keys else None)   # (9c review S8: the DR3 archive half's own key)
             stars = catalog_cache_load(dr3_key) if dr3_key else None
             if stars is None:
@@ -6188,7 +6284,8 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
         if (h in half_keys and got and got[0] == "ok" and got[1] and not getattr(got[1], "incomplete", "")
                 and not getattr(got[1], "var_missing", "")   # 2.4.0 step 9c
                 and not getattr(got[1], "var_extra_missing", "")   # 2.4.0 Fable G-2/G-10
-                and not getattr(got[1], "b_missing", "")):   # 2.4.0 Fable G-3 (b)
+                and not getattr(got[1], "b_missing", "")   # 2.4.0 Fable G-3 (b)
+                and not getattr(got[1], "mirror", "")):   # 2.4.0 Fable G-7
             saved_halves[h] = catalog_cache_save(half_keys[h], got[1])   # 2.2.16 (item 2): each half on its own
     esa = results.get("esa", ("error", TimeoutError("no answer")))
     viz_now = results.get("deep")   # 2.2.16 (review): read once, then decide whether it is still running
@@ -6200,6 +6297,8 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
         status["var_missing"] = esa[1].var_missing   # 2.4.0 step 9c: said in the catalog Log line
     if status is not None and esa[0] == "ok" and getattr(esa[1], "var_extra_missing", ""):
         status["var_extra_missing"] = esa[1].var_extra_missing   # 2.4.0 Fable G-2/G-10
+    if status is not None and esa[0] == "ok" and getattr(esa[1], "mirror", ""):
+        status["mirror"] = esa[1].mirror   # 2.4.0 Fable G-7
     if status is not None and esa[0] != "ok" and release != "DR3":
         # 2.4.0 step 9b: DR4's archive half did not answer: tonight's Gaia stars are the deep half's Gaia DR3
         status.update(release="DR3", fallback=f"Gaia {release} did not answer "
@@ -6501,7 +6600,7 @@ def _start_gaia_var_details(ra_deg, dec_deg, radius_deg, glimit, timeout):
     return _GaiaVarJob(fetch)
 
 
-def _ask_gaia_var_extra(details, ids, timeout):
+def _ask_gaia_var_extra(details, ids, timeout, url: str = "https://gea.esac.esa.int/tap-server/tap/sync"):
     """2.4.0 Fable G-2/G-10: fills details.extra; on any failure leaves it empty with .extra_why in plain words (the
     gate then judges by class and spread alone, as before: nothing gets in that would not have)."""
     import urllib.error
@@ -6510,7 +6609,7 @@ def _ask_gaia_var_extra(details, ids, timeout):
     data = urllib.parse.urlencode({"REQUEST": "doQuery", "LANG": "ADQL", "FORMAT": "csv",
                                    "QUERY": gaia_var_extra_adql(ids)}).encode("ascii")
     try:
-        body = _http_post("https://gea.esac.esa.int/tap-server/tap/sync", data, timeout=timeout)
+        body = _http_post(url, data, timeout=timeout)
         why = archive_answer_problem(body, None, "the Gaia ESA archive")
         if why:
             raise RuntimeError(why)
@@ -6707,6 +6806,7 @@ def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCS
     if isinstance(stars, CatalogRows):
         out.incomplete, out.var_missing = stars.incomplete, stars.var_missing
         out.var_extra_missing, out.b_missing = stars.var_extra_missing, stars.b_missing
+        out.mirror = stars.mirror
     for k, s_ in enumerate(stars):
         if k in drop:
             continue
@@ -7344,7 +7444,7 @@ def _cacheable(catalog: str, stars: list[dict], status: dict | None) -> bool:
     if not stars or getattr(stars, "incomplete", ""):
         return False   # 2.2.16 (review): VizieR said the answer was cut short
     if (getattr(stars, "var_missing", "") or getattr(stars, "var_extra_missing", "")
-            or getattr(stars, "b_missing", "")):
+            or getattr(stars, "b_missing", "") or getattr(stars, "mirror", "")):
         return False   # 2.4.0 step 9c (+ Fable G-2/G-10): DR4's details did not all answer (asked again next time)
     if is_gaia(catalog):
         st = status or {}

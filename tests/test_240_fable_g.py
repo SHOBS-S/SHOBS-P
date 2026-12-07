@@ -378,7 +378,7 @@ class TestG5Gaia(unittest.TestCase):
         self.assertEqual(od.SURVEYS[-1], "Gaia")
 
     def test_class_period_counts(self):
-        r = od.gaia(42.05083, 50.88189, 0.0146123, 0.01, 1.0, get=gaia_get(cls="S", st_freq="68.43515"), held=lambda: 0)
+        r = od.gaia(42.05083, 50.88189, 0.0146123, 0.2, 1.0, get=gaia_get(cls="S", st_freq="68.43515"), held=lambda: 0)
         self.assertEqual(r["status"], "ok")
         self.assertAlmostEqual(r["period"], 1 / 68.43515)
         self.assertEqual(r["relation"], "same")
@@ -394,11 +394,11 @@ class TestG5Gaia(unittest.TestCase):
         self.assertIn("epoch photometry 87 points", r["detail"])
 
     def test_instrumental_never_counts(self):
-        r = od.gaia(42.05083, 50.88189, 0.0146123, 0.01, 1.0,
+        r = od.gaia(42.05083, 50.88189, 0.0146123, 0.2, 1.0,
                     get=gaia_get(cls="S", st_freq="68.43515", exf="0.918"), held=lambda: 0)
         self.assertFalse(od.counts(r))
         self.assertIn("instrument", r["note"])
-        res = od.check(42.05083, 50.88189, 0.0146123, min_period=0.01, max_period=1.0,
+        res = od.check(42.05083, 50.88189, 0.0146123, min_period=0.2, max_period=1.0,
                        get=gaia_get(cls="S", st_freq="68.43515", exf="0.918"), surveys=("Gaia",))
         self.assertEqual(res["agree"], [])
         self.assertIn("Gaia ties its variation to the instrument", res["summary"])
@@ -442,3 +442,69 @@ class TestG5Gaia(unittest.TestCase):
         self.assertEqual(core.gaia_scan_words(st), "Gaia DR4: variable, short-timescale")
         self.assertEqual(core.gaia_scan_words({"gaia_var": {"flag": "NON_VARIABLE", "release": "DR4"}}), "")
         self.assertEqual(core.gaia_scan_words(None), "")
+
+
+class TestG7Mirror(unittest.TestCase):
+    MAIN = ('source_id,ra,dec,pmra,pmdec,ref_epoch,phot_g_mean_mag,bp_rp,phot_variable_flag,phot_variable_score,'
+            'unreliable_g_photometry\n'
+            '11,42.0,50.9,1,1,2017.5,12.0,0.8,"NON_VARIABLE",0.01,0\n'
+            '12,42.01,50.9,1,1,2017.5,12.5,0.9,"VARIABLE",0.6,0\n'
+            '13,42.02,50.9,1,1,2017.5,13.0,0.9,"NON_VARIABLE",0.01,1\n')
+    VAR = "source_id,phot_variable_best_class,iqr_mag_g_fov\n12,,0.045\n"
+    EXTRA = "source_id,non_single_star,phot_g_corr_ipd,phot_g_corr_exf\n12,0,-0.8,0.1\n"
+
+    def _post(self, url, data, timeout=None):
+        self.assertEqual(url, core.GAIA_MIRROR_TAP)
+        q = data.decode()
+        if "CONTAINS" in q:
+            self.assertNotIn("ORDER+BY+g.", q)   # ARI's ADQL wants an unqualified ORDER BY
+            return self.MAIN.encode()
+        if "all_source_flags" in q:
+            return self.EXTRA.encode()
+        return self.VAR.encode()
+
+    def test_mirror_answer(self):
+        with mock.patch.object(core, "_http_post", side_effect=self._post):
+            stars = core.gaia_dr4_mirror(42.0, 50.9, 0.2, "V", 17.0, 3000, 15.0)
+        self.assertEqual(stars.mirror, core.GAIA_MIRROR_NAME)
+        self.assertEqual(len(stars), 3)
+        self.assertIn("ARI Heidelberg mirror", stars[0]["service"])
+        self.assertIn("V from G", stars[0]["service"])
+        self.assertEqual(core.gaia_gate(stars[1]), ("fill", core.gaia_gate(stars[1])[1]))   # instrumental 45 mmag
+        self.assertEqual(core.gaia_gate(stars[2])[0], "out")    # unreliable G (1)
+        self.assertFalse(core._cacheable("Gaia DR4", stars, {}))   # never cached
+
+    def test_esa_busy_asks_mirror(self):
+        def busy(*a, **k):
+            raise core.GaiaArchiveBusy("the Gaia ESA archive is busy (too many requests)")
+        with mock.patch.object(core, "_gaia_esa_main", side_effect=busy), \
+                mock.patch.object(core, "_http_post", side_effect=self._post):
+            status = {}
+            stars = core.fetch_gaia(42.0, 50.9, 0.2, glimit=15.0, max_rows=3000, status=status, release="DR4")
+        self.assertEqual(status.get("release"), "DR4")
+        self.assertEqual(status.get("mirror"), core.GAIA_MIRROR_NAME)
+        self.assertEqual(stars[0]["catalog"], "Gaia DR4")
+
+    def test_both_down_keeps_archive_error(self):
+        def busy(*a, **k):
+            raise core.GaiaArchiveBusy("busy")
+        with mock.patch.object(core, "_gaia_esa_main", side_effect=busy):
+            with self.assertRaises(core.GaiaArchiveBusy):
+                core._gaia_esa(42.0, 50.9, 0.2, "V", 15.0, 3000, 5.0, "DR4")
+
+    def test_refused_and_dr3_never_mirror(self):
+        def refused(*a, **k):
+            raise core.GaiaQueryRefused("refused")
+        with mock.patch.object(core, "_gaia_esa_main", side_effect=refused), \
+                mock.patch.object(core, "gaia_dr4_mirror") as mir:
+            with self.assertRaises(core.GaiaQueryRefused):
+                core._gaia_esa(42.0, 50.9, 0.2, "V", 15.0, 3000, 5.0, "DR4")
+        mir.assert_not_called()
+
+        def down(*a, **k):
+            raise RuntimeError("down")
+        with mock.patch.object(core, "_gaia_esa_main", side_effect=down), \
+                mock.patch.object(core, "gaia_dr4_mirror") as mir:
+            with self.assertRaises(RuntimeError):
+                core._gaia_esa(42.0, 50.9, 0.2, "V", 15.0, 3000, 5.0, "DR3")
+        mir.assert_not_called()

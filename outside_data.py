@@ -66,6 +66,9 @@ GAIA_TAP = "https://gea.esac.esa.int/tap-server/tap/sync"
 GAIA_DATALINK = "https://gea.esac.esa.int/data-server/data"
 GAIA_MATCH_ARCSEC = 2.0
 GAIA_SPURIOUS_CORR = 0.5   # as photometry_core.GAIA_SPURIOUS_CORR
+GAIA_CLASS_WORDS = {"S": "short-timescale", "SOLARLIKE": "solar-like", "ECL": "eclipsing binary",
+                    "LPV": "long-period variable", "DSCT|SXPHE": "δ Scuti / SX Phe", "RR": "RR Lyrae",
+                    "CEP": "Cepheid", "ELL": "ellipsoidal", "ACV": "α² CVn", "YSO": "young stellar object"}
 GAIA_TCB_NOTE = "Gaia's times are TCB (about 20 s from TDB): fine for a period, never used as timings."
 # class table -> (column, "freq" (cycles/day) or "period" (days))
 GAIA_CLASS_PERIODS = (("vari_short_timescale", "frequency", "freq"), ("vari_eclipsing_binary", "frequency", "freq"),
@@ -563,7 +566,7 @@ def gaia(ra: float, dec: float, period: float | None, min_period: float, max_per
     others = [f"Gaia DR4 {r.get('source_id')} ({(_f(r.get('dist')) or 0) * 3600:.2f}″)" for r in rows[1:]]
     words = [flag.lower().replace("_", " ") or "no variability flag"]
     if cls:
-        words.append("class " + cls)
+        words.append("class " + cls + (f" ({GAIA_CLASS_WORDS[cls]})" if cls in GAIA_CLASS_WORDS else ""))
     try:
         det = _tap(gaia_details_adql(sid), get)
     except ServiceDown as exc:

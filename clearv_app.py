@@ -19310,6 +19310,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 if g.get("fallback"):
                     # 2.4.0 step 9b: DR4 was asked and DR3 answered instead (said, plainly)
                     text += f" ({g['fallback']}: Gaia DR3 used tonight)"
+                elif g.get("mirror"):
+                    # 2.4.0 Fable G-7: the ESA archive did not answer, its mirror did: still DR4
+                    text += (f" (the ESA Gaia archive did not answer: Gaia DR4 from the {g['mirror']}, V from G and "
+                             "BP−RP for every star; the archive is asked again at the next solve)")
                 if g.get("var_missing"):
                     # 2.4.0 step 9c: the constancy gate's details (class, G spread) did not come back (or not all)
                     if str(g["var_missing"]).startswith("the answer "):
