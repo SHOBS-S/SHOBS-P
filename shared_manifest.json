@@ -1,25 +1,120 @@
 {
   "format": "shobs-shared-manifest",
   "format_version": 1,
-  "note": "Files SHOBS-P carries byte for byte from a SHOBS master (Fable review D4/X-1). The master moves to the SHOBS-SHARED repository when it exists; until then FLUX (profile, update) and DATA (data link). tests/test_shared_manifest.py and the self-test re-hash every file against this list: a hand edit here fails them; a new copy means a new line here.",
+  "note": "Files this app carries from the SHOBS build kit: the shared .py files byte for byte (kind file) and the installers/launchers rendered with this app's values (kind template). Written by sync_shared.py; do not edit by hand. shared_check.py (tests and the self-test) re-hashes every file against this list, line endings folded.",
+  "kit_version": "1.0.3",
   "files": [
     {
       "file": "shobs_update.py",
-      "master": "SHOBS-FLUX",
+      "kind": "file",
+      "master": "shobs-build-kit",
       "version": null,
-      "sha256": "91b318bffda9ec1fc3302f36893975c20c83dfbdb6fede0c0649d4eb480ab71f"
+      "sha256": "359a88d628d001db702a41da934a222b40383393bf20151355e66bcbf8a57707"
     },
     {
       "file": "shobs_profile.py",
-      "master": "SHOBS-FLUX",
+      "kind": "file",
+      "master": "shobs-build-kit",
       "version": "1.2.0",
-      "sha256": "e41405b94bed1c5dcf2fb870155e5085f8500c73fdbb8eae2e706774604e94c9"
+      "sha256": "c3488f1c0d8c879d6b907ae3d37ec6f7e2da27df66b99f548511660d460b81dd"
     },
     {
       "file": "shobs_data_link.py",
-      "master": "SHOBS-DATA",
+      "kind": "file",
+      "master": "shobs-build-kit",
       "version": "1.1.0",
-      "sha256": "427c741a848b4f2539264bba8e13f4411d4ef00d84fa5df9138af4e2e7e03ebc"
+      "sha256": "64e75b47d35f8208a18b5c104ea093ecd2d049f4a84cc94053370bddaa9beb1c"
+    },
+    {
+      "file": "shared_check.py",
+      "kind": "file",
+      "master": "shobs-build-kit",
+      "version": null,
+      "sha256": "96aba96eff9ea8d85052ef9dfced90ae6b18aeda96be911aa4d16745c3589024"
+    },
+    {
+      "file": "setup_python.ps1",
+      "kind": "template",
+      "master": "shobs-build-kit",
+      "version": "1.0.3",
+      "sha256": "0762e40ad58e3adf7494c752142652227deb81bcfbdf217538d6fa7baef7d197"
+    },
+    {
+      "file": "make_shortcuts.ps1",
+      "kind": "template",
+      "master": "shobs-build-kit",
+      "version": "1.0.3",
+      "sha256": "f6c21c1d93c6cf5f3f6ec9f0c6bd7d3525b7cf51dab056096623de10976c5bb0"
+    },
+    {
+      "file": "run_windows.bat",
+      "kind": "template",
+      "master": "shobs-build-kit",
+      "version": "1.0.3",
+      "sha256": "0f15178f96eafa90e03997ffb5840ffe1eb3b6bb742babd2da1c775161288ded"
+    },
+    {
+      "file": "Create shortcuts.bat",
+      "kind": "template",
+      "master": "shobs-build-kit",
+      "version": "1.0.3",
+      "sha256": "65f30700836f225ad85ed22b1d17ade9150362db78914694a39deded5beeff0c"
+    },
+    {
+      "file": "Run self-test.bat",
+      "kind": "template",
+      "master": "shobs-build-kit",
+      "version": "1.0.3",
+      "sha256": "7d040aa6cf6a8a7bdec6b2a072cedb2637dd8fd7fa8dd6cf98be0dfac049b397"
+    },
+    {
+      "file": "shobs_setup.sh",
+      "kind": "template",
+      "master": "shobs-build-kit",
+      "version": "1.0.3",
+      "sha256": "f71587050c3f268eed3aa74f338383c1d54e40a545cb4c78983b0ddc3d89044a"
+    },
+    {
+      "file": "run_linux.sh",
+      "kind": "template",
+      "master": "shobs-build-kit",
+      "version": "1.0.3",
+      "sha256": "2fdea27d3a0d036ed55f6c2400b57e76b98d0e89558c02d1e4e261fc26c4d04a"
+    },
+    {
+      "file": "run_selftest.sh",
+      "kind": "template",
+      "master": "shobs-build-kit",
+      "version": "1.0.3",
+      "sha256": "d0e7251948fcfa0a7f537a800145308e39a7c556298fc8f238b045d408b81156"
+    },
+    {
+      "file": "Start SHOBS-P.command",
+      "kind": "template",
+      "master": "shobs-build-kit",
+      "version": "1.0.3",
+      "sha256": "02aab2be06b7c21f5a6e5056f7e238b85aac14b5217b1d18e4dbeabe0c0be725"
+    },
+    {
+      "file": "Run self-test.command",
+      "kind": "template",
+      "master": "shobs-build-kit",
+      "version": "1.0.3",
+      "sha256": "9b4243e23e1efe58308637685a59ecc265fcb49f754123ce8a3c08e3bae64d34"
+    },
+    {
+      "file": "Create shortcut.command",
+      "kind": "template",
+      "master": "shobs-build-kit",
+      "version": "1.0.3",
+      "sha256": "67c3e24542b7cfccf078ee4b242c4466fe3f9d74fe6ecc1cdebdbced1056b48d"
+    },
+    {
+      "file": "shobs_check_python.py",
+      "kind": "template",
+      "master": "shobs-build-kit",
+      "version": "1.0.3",
+      "sha256": "02cc1fd5c4e14444fccb3f9556570eca2f6b127ee599e23097d0df90d50d1af9"
     }
   ]
 }

@@ -761,7 +761,13 @@ A Variables-mode series never offers **Fit the series' nights…**.
    night twice is left out with the reason in plain words (nothing is wrong; it just does not belong in this fit).
    *The same night twice* means the same data (the same file, or the same frames, as a night's fit CSV and its report).
    From 2.4.0 another observer's data of the same transit, or the same night in another filter, is fitted too, each
-   with its own Tc: its status reads *"✔ ready (the same transit as …; both are fitted, each with its own Tc)"*. A
+   with its own Tc: its status reads *"✔ ready (the same transit as … (another observer); both are fitted, each with
+   its own Tc)"* (or *another filter*, or *other data* when the files do not say who took them). One exception: two
+   reports with the same observer code, filter, exposure and binning are **the same observation reduced twice** (an
+   EXOTIC report and a SHOBS-P report of one night, say). Fitting both would count that transit twice in the timing,
+   so the second is left out: *"— the same observation as … (observer …, CV, 60 s), reduced again: left out so the
+   transit counts once"*. **Leave out / put back** puts it back if you know they are separate observations (the
+   status then says the transit counts twice); press it again to leave it out. A
    night with fewer than 20 points, or no transit predicted during the data, is left out with **✖** and the reason. A
    night in another filter than most, or one whose file has no airmass, is still **✔ ready**, with the fact in
    brackets (see *Nights in more than one filter* and *Nights with no airmass* below). **Leave out / put

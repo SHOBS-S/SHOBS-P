@@ -254,6 +254,9 @@ def load_report(path: str, radec=None) -> dict:
     night = {"kind": "report", "path": path, "source": os.path.basename(path), "planet": h.get("EXOPLANET_NAME", ""),
              "host": h.get("STAR_NAME", ""), "filter": h.get("FILTER", "") or "CV", "obsdate": h.get("OBSDATE", ""),
              "software": h.get("SOFTWARE", ""), "t": t, "flux": rep["flux"], "err": rep["err"], "err_raw": err_raw,
+             # 2.4.0 close-out (Multi-night pass, 7 Dec): who took it and how, to know one observation reduced twice
+             "obscode": str(h.get("OBSCODE", "") or "").strip().upper(),
+             "exptime": _float(h.get("EXPOSURE_TIME")), "binning": str(h.get("BINNING", "") or "").strip().lower(),
              "airmass": rep["airmass"], "t_flip": (flip + shift) if flip is not None else None,
              "single_tc": ((single[0] + shift, single[1]) if single and single[0] is not None else None),
              "time_note": note, "report_planet": rplanet, "notes": []}
@@ -428,8 +431,19 @@ def check_nights(nights: list, planet_name: str, eph: dict | None = None, detren
         if dup is not None:
             n["status"], n["use"] = ("off", f"same night as {dup['source']}, left out"), False
             continue
-        n["same_transit"] = (f"the same transit as {over[0]['source']} (other data: another observer or filter); "
-                             "both are fitted, each with its own Tc") if over else ""
+        twin = next((k for k in over if same_observation(n, k)), None)
+        n["twin_of"] = twin["source"] if twin is not None else ""
+        if twin is not None and not n.get("twin_on") and not n.get("user_off"):
+            n["status"], n["use"] = ("off", f"— the same observation as {twin['source']} ({_twin_words(n)}), reduced "
+                                            "again: left out so the transit counts once (Leave out / put back "
+                                            "includes it)"), False
+            continue
+        if twin is not None and n.get("twin_on"):
+            n["same_transit"] = (f"the same observation as {twin['source']}, reduced again, put back by you: this "
+                                 "transit counts twice in the timing")
+        else:
+            n["same_transit"] = (f"the same transit as {over[0]['source']} ({_same_transit_words(n, over[0])}); "
+                                 "both are fitted, each with its own Tc") if over else ""
         if eph and eph.get("t0") and eph.get("period"):
             chk = tc.transit_window_check(lo, hi, {"t0": eph["t0"], "t0_err": eph.get("t0_err"),
                                                    "period": eph["period"], "period_err": eph.get("period_err"),
@@ -517,6 +531,46 @@ def same_data(a: dict, b: dict) -> bool:
     except (TypeError, ValueError):
         pass
     return True
+
+
+def same_observation(a: dict, b: dict) -> bool:
+    """2.4.0 close-out (Multi-night pass, 7 Dec 2026: an EXOTIC report and a SHOBS-P report of Joanna's HAT-P-32 b MOBS
+    night of 17-18 Nov, both OBSCODE PJOO, CV, 60 s, 2x2): two reports of overlapping data are the same observation
+    reduced twice (other comps, other software, so same_data does not see it) when they name the same observer code,
+    the same filter and, where both say, the same exposure and binning. Fitting both would count one transit twice
+    in the timing. Another observer's data of the same transit (another code) is not this."""
+    oa, ob = str(a.get("obscode") or "").strip().upper(), str(b.get("obscode") or "").strip().upper()
+    if not oa or oa != ob:
+        return False
+    fa, fb = str(a.get("filter") or "").strip().upper(), str(b.get("filter") or "").strip().upper()
+    if not fa or fa != fb:
+        return False
+    ea, eb = a.get("exptime"), b.get("exptime")
+    if ea is not None and eb is not None and abs(float(ea) - float(eb)) > 0.5:
+        return False
+    ba, bb = str(a.get("binning") or ""), str(b.get("binning") or "")
+    if ba and bb and ba != bb:
+        return False
+    return True
+
+
+def _twin_words(n: dict) -> str:
+    bits = [f"observer {n.get('obscode')}", str(n.get("filter") or "")]
+    if n.get("exptime") is not None:
+        bits.append(f"{float(n['exptime']):g} s")
+    return ", ".join(b for b in bits if b)
+
+
+def _same_transit_words(n: dict, k: dict) -> str:
+    """Which kind of other data of the same transit: said only as far as the files tell (Multi-night pass, 7 Dec)."""
+    oa, ob = str(n.get("obscode") or "").upper(), str(k.get("obscode") or "").upper()
+    fa, fb = str(n.get("filter") or "").upper(), str(k.get("filter") or "").upper()
+    kinds = []
+    if oa and ob and oa != ob:
+        kinds.append("another observer")
+    if fa and fb and fa != fb:
+        kinds.append("another filter")
+    return " and ".join(kinds) if kinds else "other data"
 
 
 def _ready_with(status: str, words: str) -> str:
@@ -2697,6 +2751,10 @@ class MultiNightWindow:
         for n in self._selected():
             if n.get("kind") == "current":
                 self._current_off = not getattr(self, "_current_off", False)
+            elif n.get("twin_of") and not n.get("user_off") and not n.get("twin_on") and not n.get("use"):
+                n["twin_on"] = True        # the same observation reduced again: put back by hand (close-out, 7 Dec)
+            elif n.get("twin_on"):
+                n["twin_on"] = False       # back to the default: left out as the same observation
             else:
                 n["user_off"] = not n.get("user_off", False)
         self.refresh_nights()

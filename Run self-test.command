@@ -1,5 +1,5 @@
 #!/bin/bash
-# SHOBS-P self-test on a Mac (2.2.19, #33): double-click this file in Finder (the first time: right-click, Open).
+# SHOBS-P self-test on a Mac (SHOBS-P 2.2.19, #33): double-click this file in Finder (the first time: right-click, Open).
 # Checks this copy of SHOBS-P with the same Python "Start SHOBS-P.command" uses (Astropy, photutils, Tk).
 # It changes no data. The log goes to selftest_log.txt here and to ~/Downloads/SHOBS-P_selftest_log.txt (when that
 # folder exists).
@@ -7,7 +7,7 @@ cd "$(dirname "$0")" || exit 1
 bash ./shobs_setup.sh selftest
 code=$?
 echo ''
-# 2.3.5 (#83): say how it went (selftest.py exits 0 passed, 10 checks failed, 11 crashed; 1-7 = setup failed).
+# SHOBS-P 2.3.5 (#83): say how it went (selftest.py exits 0 passed, 10 checks failed, 11 crashed; 1-7 = setup failed).
 log_where='selftest_log.txt in this folder'
 [ -d "$HOME/Downloads" ] && log_where="$log_where (a copy is in your Downloads folder)"
 case "$code" in

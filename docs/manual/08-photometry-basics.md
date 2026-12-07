@@ -346,7 +346,9 @@ about choosing comps.
 **Use suggested comps (2.4.0).** Under the suggestion lines, the **Use suggested comps** button marks S1–S4 as Comp 1,
 Comp 2 … and the suggested check star (**CK**, below) as the Check, in one press. It only fills **empty** boxes: a
 star you typed or clicked yourself is never replaced, and an S star that is already marked is skipped. The Log and
-the status line list what it marked (*✔ Suggested comps marked: Comp 1 = …; Check = …*). The button is grayed, with the
+the status line list what it marked (*✔ Suggested comps marked: Comp 1 = …; Check = …*), and the pick buttons above
+the image move on to **Check** (or to the next step still empty), as they move from **Target** to **Comps** after the
+solve; not when you have chosen a pick button yourself on this image. The button is grayed, with the
 reason when you hover over it, while the comp survey is still reading the night (busy bar), when the survey has no
 comps to suggest, when the rings come from the catalogs only (the survey could not read the night: pick those by hand
 if you want them), on a loaded series that already has its comps, and once everything it would load is marked.

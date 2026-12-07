@@ -1,5 +1,5 @@
 #!/bin/bash
-# Makes a SHOBS-P app on a Mac (2.3.2, item 15): the twin of "Create shortcuts.bat" on Windows. Double-click this
+# Makes a SHOBS-P app on a Mac (SHOBS-P 2.3.2, item 15): the twin of "Create shortcuts.bat" on Windows. Double-click this
 # file in Finder (the first time macOS may refuse it: right-click, Open, Open; on macOS 15 and newer System Settings >
 # Privacy & Security > Open Anyway). It builds SHOBS-P.app, with the SHOBS-P logo, in
 # /Applications when you may write there, else in Applications in your home folder, and puts SHOBS-P on your
@@ -32,7 +32,7 @@ if [ ! -f "$APP_DIR/shobs_setup.sh" ] || [ ! -f "$APP_DIR/clearv_app.py" ]; then
     echo 'This file must stay in the SHOBS-P folder (beside "Start SHOBS-P.command").'
     finish 1
 fi
-# 2.4.0 beta: a beta copy makes no app, so it cannot take over the SHOBS-P app of the release you submit with.
+# SHOBS-P 2.4.0 beta: a beta copy makes no app, so it cannot take over the SHOBS-P app of the release you submit with.
 if [ -f "$APP_DIR/BETA - NOT FOR SUBMISSION.txt" ]; then
     echo 'This is a SHOBS-P beta copy: it makes no app, so your SHOBS-P app stays on the release.'
     echo 'Start the beta by double-clicking "Start SHOBS-P.command" in this folder.'
@@ -45,7 +45,7 @@ case "$APP_DIR" in
 esac
 
 # The file you just allowed is this one; SHOBS-P's other start files from the same zip still carry the Mac's
-# quarantine mark, and the app opens "Start SHOBS-P.command" at its first start (review M1). Named files only.
+# quarantine mark, and the app opens "Start SHOBS-P.command" at its first start (SHOBS-P review M1). Named files only.
 if command -v xattr >/dev/null 2>&1; then
     for f in "Start SHOBS-P.command" "Run self-test.command" "Create shortcut.command" shobs_setup.sh run_linux.sh \
              run_selftest.sh; do
@@ -53,7 +53,7 @@ if command -v xattr >/dev/null 2>&1; then
     done
 fi
 
-VERSION=$(sed -n 's/^APP_VERSION = "\(.*\)"$/\1/p' "$APP_DIR/clearv_app.py" | head -n 1)
+VERSION=$(sed -n 's/^APP_VERSION *= *"\([^"]*\)".*/\1/p' "$APP_DIR/clearv_app.py" | head -n 1)
 [ -n "$VERSION" ] || VERSION=0
 
 # Where the app goes: /Applications if it may be written, else ~/Applications.
@@ -169,7 +169,7 @@ if [ -z "\$PY" ] || [ ! -x "\$PY" ] || [ "\$(cat "\$SUPPORT/app_seen.txt" 2>/dev
     }
     exit 0
 fi
-# 2.3.2 (run-through): every start goes through Terminal. macOS lets this unsigned app read nothing in Downloads,
+# SHOBS-P 2.3.2 (run-through): every start goes through Terminal. macOS lets this unsigned app read nothing in Downloads,
 # Desktop or Documents (bash: "Operation not permitted", and no question asked), while Terminal may; so the app only
 # asks Terminal to run "Start SHOBS-P.command", and leaves a note that the window may go to the Dock once SHOBS-P
 # is ready (shobs_setup.sh: it comes back up if SHOBS-P stops with an error).

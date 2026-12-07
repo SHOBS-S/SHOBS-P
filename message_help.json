@@ -4452,6 +4452,13 @@
   {
    "section": "Notes: Output, Transits mode",
    "patterns": [
+    "— the same observation as … (observer …, …), reduced again: left out so the transit counts once (Leave out / put back includes it)"
+   ],
+   "todo": "Nothing, or Leave out / put back if they really are two observations (two telescopes with one code)."
+  },
+  {
+   "section": "Notes: Output, Transits mode",
+   "patterns": [
     "ready (N points left out as on the Transit fit page (trim or outlier, from …))"
    ],
    "todo": "Nothing. To use them, clear the trim on the Transit fit page (and save its fit CSV again)."

@@ -2123,7 +2123,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             pass
 
     def __init__(self):
-        super().__init__()
+        # kit sync (2.4.0): Tk makes the window class Shobs-p of this, as the Linux menu entry's StartupWMClass (default: Tk)
+        super().__init__(className="SHOBS-P")
         self.title(APP_TITLE + ("  —  2.4.0 BETA, NOT FOR SUBMISSION" if BETA else ""))
         self.configure(bg="#e7eef2")
         self.settings = self._load_settings()
@@ -11333,7 +11334,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.calibrate_button = ttk.Button(cal_row, text="Build masters and calibrate", style="Accent.TButton",
                                            command=self._calibrate_pressed)
         self.calibrate_button.pack(side=LEFT)
-        self.gate(self.calibrate_button, None, busy=True)   # 2.4.0 fit-in F2 (#79 item 6, m003)
+        # 2.4.0 fit-in F2 (#79 item 6, m003); 30 Nov nit: grayed while the Lights box is empty (it popped the
+        # "No light frames found" box after the press)
+        self.gate(self.calibrate_button, self._calibrate_why, busy=True)
         # 2.4.0 fit-in F3 (F2-g): greyed (with the reason on hover) while there is nothing to cancel
         self.cal_cancel_button = ttk.Button(cal_row, text="Cancel", command=self.cancel_job)
         self.cal_cancel_button.pack(side=LEFT, padx=8)
@@ -13119,6 +13122,26 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._pick_auto_advanced = True
         return True
 
+    def _advance_pick_after_suggested(self) -> bool:
+        """#120 beta nit (John 4 Dec 2026): after Use suggested comps the pick buttons move to the next empty step
+        (Target, Comps, Check), else to Check, as the solve moves Target to Comps. Never when the user picked a step
+        on this image; the pop-out shares pick_mode, so it follows. Returns True when it moved."""
+        if self.mode_key not in ("variables", "transits") or getattr(self, "_pick_user_chosen", False):
+            return False
+        if self.pick_mode.get() not in ("target", "comp", "check"):
+            return False   # Watch: the user's own tool
+        if self.target_xy is None:
+            want = "target"
+        elif not any(getattr(self, f"{r}_xy", None) is not None for r in COMP_ROLES):
+            want = "comp"
+        else:
+            want = "check"
+        if self.pick_mode.get() == want:
+            return False
+        self.pick_mode.set(want)
+        self._pick_auto_advanced = True
+        return True
+
     # ---- Discovery panel (2.2) ------------------------------------------------------------
     def _build_discovery_panel(self, panel):
         field = self._group(panel, "Field")
@@ -13430,6 +13453,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         with one name) and the site, each said on hover instead of a box after the press."""
         return (self._masters_why() or self._aperture_problems()[0] or self._site_why()
                 or self._stars_why())
+
+    CALIBRATE_NEEDS_LIGHTS = "Choose the Lights folder on the Input page first."
+
+    def _calibrate_why(self) -> str:
+        """30 Nov nit (#79 family): Build masters and calibrate is grayed, with the reason on hover, while the Lights
+        box is empty. A folder that holds no frames is still said after the press (reading a folder here could stall
+        the window on a slow drive)."""
+        return "" if self.light_dir.get().strip() else self.CALIBRATE_NEEDS_LIGHTS
 
     def _site_why(self) -> str:
         for var, box in ((self.lat, "Latitude"), (self.lon, "Longitude")):   # independent review R4-5
@@ -17875,6 +17906,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 continue
             if getattr(self, f"{role}_xy") is not None:
                 done.append(f"{role_label(role)} = {name}")
+        self._advance_pick_after_suggested()   # #120 beta nit (John 4 Dec): the pick buttons follow the steps
         self.update_star_panel()
         self.refresh_preview()
         if done:

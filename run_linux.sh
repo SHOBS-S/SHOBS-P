@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Starts SHOBS-P on Linux (2.2.19, #23). Run it from a terminal:   ./run_linux.sh
-# The first time it finds a Python 3.11+ with Tkinter (2.2.20 (#33): 3.13, 3.12, 3.11 first, then newer, until the
+# Starts SHOBS-P on Linux (SHOBS-P 2.2.19, #23). Run it from a terminal:   ./run_linux.sh
+# The first time it finds a Python 3.11+ with Tkinter (SHOBS-P 2.2.20 (#33): 3.13, 3.12, 3.11 first, then newer, until the
 # packages install ready-made), gives SHOBS-P its own environment in
 # ~/.local/share/SHOBS-P/python-env and installs the packages there (a few minutes); later starts reuse it.
 #   ./run_linux.sh --desktop    adds SHOBS-P to your applications menu (and Desktop), with its icon. No sudo needed.
@@ -18,7 +18,7 @@ code=$?
 echo ''
 if [ "$action" = selftest ]; then
     cd "$here" || exit "$code"
-    # 2.3.5 (#83): say how it went (selftest.py exits 0 passed, 10 checks failed, 11 crashed; 1-7 = setup failed).
+    # SHOBS-P 2.3.5 (#83): say how it went (selftest.py exits 0 passed, 10 checks failed, 11 crashed; 1-7 = setup failed).
     log_where='selftest_log.txt in this folder'
     [ -d "$HOME/Downloads" ] && log_where="$log_where (a copy is in your Downloads folder)"
     case "$code" in
@@ -34,8 +34,8 @@ if [ "$action" = selftest ]; then
     exit "$code"
 fi
 if [ "$code" -ne 0 ]; then
-    [ "$code" = 8 ] && exit "$code"   # 2.3.5: no screen: the ✖ hint above is the last thing on the screen
-    [ "$action" = desktop ] && [ "$code" = 6 ] && exit "$code"   # beta N6: a beta copy said why above
+    [ "$code" = 8 ] && exit "$code"   # SHOBS-P 2.3.5: no screen: the ✖ hint above is the last thing on the screen
+    [ "$action" = desktop ] && [ "$code" = 6 ] && exit "$code"   # SHOBS-P beta N6: a beta copy said why above
     case "$action" in
         run) echo 'SHOBS-P did not start, or stopped with an error. Copy the message above.' ;;
         desktop) echo 'The menu icon could not be made. Copy the message above.' ;;

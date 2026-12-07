@@ -1,11 +1,13 @@
 # SHOBS-P: finds a Python that can run SHOBS-P, sets up SHOBS-P's own private environment, then does one job.
 # Called by "Create shortcuts.bat" (-Action shortcuts), "run_windows.bat" (-Action run) and
 # "Run self-test.bat" (-Action selftest).
+# Shared by every SHOBS app: only the app's values differ. The version numbers in the
+# notes below (SHOBS-P 2.2.19, 2.3.5 ...) are SHOBS-P's history, where this script began. Maintained centrally.
 #
-# 2.2.18.1: the .bat files used to trust the Windows "py" launcher whenever it existed. On a PC where the launcher
+# SHOBS-P 2.2.18.1: the .bat files used to trust the Windows "py" launcher whenever it existed. On a PC where the launcher
 # is installed but knows no Python (for example with Anaconda), that stopped everything. Now each candidate is run
 # and tested (3.11 or newer, SSL, Tkinter), and the first one that works is used.
-# 2.3.5 (#83): the same logic as shobs_setup.sh on a Mac or Linux: ready-made packages only (pip never compiles),
+# SHOBS-P 2.3.5 (#83): the same logic as shobs_setup.sh on a Mac or Linux: ready-made packages only (pip never compiles),
 # every usable Python tried in turn (3.13, 3.12, 3.11 first, then newer, oldest first) until the packages install,
 # and the real reason said when they do not (no internet, no ready-made copies for that Python yet, no pip).
 #
@@ -23,7 +25,7 @@ $AppDir = (Resolve-Path -LiteralPath $AppDir).Path
 $Check = Join-Path $AppDir 'shobs_check_python.py'
 $Requirements = Join-Path $AppDir 'requirements.txt'
 
-# 2.4.0 beta: a beta copy never makes shortcuts, so it cannot take over the SHOBS-P icon of the release you submit with.
+# SHOBS-P 2.4.0 beta: a beta copy never makes shortcuts, so it cannot take over the SHOBS-P icon of the release you submit with.
 if ($Action -eq 'shortcuts' -and (Test-Path -LiteralPath (Join-Path $AppDir 'BETA - NOT FOR SUBMISSION.txt'))) {
     Write-Host 'This is a SHOBS-P beta copy: it makes no shortcuts, so your SHOBS-P icon stays on the release.'
     Write-Host 'Start the beta with run_windows.bat in this folder.'
@@ -55,7 +57,7 @@ $EnvDir = Join-Path $Home2 'python-env'
 $EnvPy = Join-Path $EnvDir 'Scripts\python.exe'
 $Record = Join-Path $Home2 'python.txt'
 $PipLog = Join-Path $Home2 'pip_log.txt'
-# 2.3.5 (#83): the stop and done marks of the Mac/Linux script. Made from their code points: this file stays plain
+# SHOBS-P 2.3.5 (#83): the stop and done marks of the Mac/Linux script. Made from their code points: this file stays plain
 # ASCII, because Windows PowerShell 5.1 reads a script without a byte-order mark in the ANSI code page.
 $X = [string][char]0x2716
 $OK = [string][char]0x2714
@@ -98,7 +100,7 @@ function Test-Python([string]$Exe, [string[]]$Pre = @(), [switch]$Packages, [swi
     return $null
 }
 
-# 2.3.5 (#83): the order the usable Pythons are tried in (as python_rank in shobs_setup.sh): 3.13, 3.12, 3.11
+# SHOBS-P 2.3.5 (#83): the order the usable Pythons are tried in (as python_rank in shobs_setup.sh): 3.13, 3.12, 3.11
 # first (every SHOBS-P package has ready-made copies for them), then newer ones, oldest first. Smaller is sooner.
 function Get-PythonRank([string]$Version) {
     $parts = $Version.Split('.')
@@ -205,7 +207,7 @@ function Find-UsablePythons {
     return ,$sorted
 }
 
-# 2.3.5 (#83): ready-made packages only (--only-binary=:all:), as on a Mac or Linux. pip's own words go to
+# SHOBS-P 2.3.5 (#83): ready-made packages only (--only-binary=:all:), as on a Mac or Linux. pip's own words go to
 # pip_log.txt. Returns $true when the packages installed and load; otherwise sets $script:PipWhy to 'network',
 # 'nobuild', 'nopip' or 'other' and returns $false.
 function Install-Packages([string]$Py, [bool]$AsUser, [bool]$Upgrade = $false) {
@@ -278,14 +280,14 @@ function Stop-NoPython {
     Exit-Setup 2
 }
 
-# 0. One setup at a time (Fable review P1b-4, as shobs_setup.sh): a second double-click while the first setup is still
+# 0. One setup at a time (SHOBS-P Fable review P1b-4, as shobs_setup.sh): a second double-click while the first setup is still
 # downloading must not remove the environment under it. The lock folder holds the setup's process id, so a lock left
 # by a setup that was cut off (window closed, computer restarted) frees itself at once.
 $Lock = Join-Path $Home2 'setup.lock'
 $LockPid = Join-Path $Lock 'pid'
 function Remove-SetupLock {
     Remove-Item -LiteralPath $LockPid -Force -ErrorAction SilentlyContinue
-    # independent review R3-9 (b): -Recurse, so PowerShell 5.1 never stops to ask "has children... continue?"
+    # SHOBS-P independent review R3-9 (b): -Recurse, so PowerShell 5.1 never stops to ask "has children... continue?"
     Remove-Item -LiteralPath $Lock -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
 }
 function Test-LockStale {
@@ -296,7 +298,7 @@ function Test-LockStale {
         $it = Get-Item -LiteralPath $Lock -ErrorAction SilentlyContinue
         return (-not $it) -or ($it.LastWriteTime -lt (Get-Date).AddMinutes(-2))
     }
-    # independent review R3-9 (a): Windows reuses process numbers, so the lock is live only while that number is a
+    # SHOBS-P independent review R3-9 (a): Windows reuses process numbers, so the lock is live only while that number is a
     # PowerShell that started before the lock was made (an unrelated process with the same number does not hold it)
     $proc = Get-Process -Id ([int]$p) -ErrorAction SilentlyContinue
     if (-not $proc) { return $true }
@@ -448,7 +450,7 @@ switch ($Action) {
         Write-Host 'Running the SHOBS-P self-test. It takes a minute or two (the transit fits are the slow part)...'
         & $py (Join-Path $AppDir 'selftest.py')
         $code = $LASTEXITCODE
-        # 2.3.5 (#83): say how it went (selftest.py exits 0 passed, 10 checks failed, 11 crashed).
+        # SHOBS-P 2.3.5 (#83): say how it went (selftest.py exits 0 passed, 10 checks failed, 11 crashed).
         $where = 'selftest_log.txt in this folder (a copy is in your Downloads folder, or your home folder if there is none)'
         Write-Host ''
         if ($code -eq 0) { Write-Host "$OK Self-test passed. The log is $where." }

@@ -227,7 +227,9 @@ That is expected here; the stars are already marked for you.
   `SHOBS-P did not start, or stopped with an error. Leave this window open and copy the message above.`
 - **On Linux or a Mac**, use the start files described above (`run_linux.sh`, **Start SHOBS-P.command**). The
   terminal window shows any error, and says `SHOBS-P did not start, or stopped with an error. Copy the message
-  above.`
+  above.` On a Mac it then names the two logs to send with a bug report: the package install log
+  (`~/Library/Application Support/SHOBS-P/pip_log.txt`) and SHOBS-P's own log (`~/.shobs_p.log`, or
+  `~/.shobs_p_beta.log` for a beta copy).
 
 ### Starting afresh
 

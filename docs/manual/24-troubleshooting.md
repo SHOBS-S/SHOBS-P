@@ -91,7 +91,9 @@ Leave this window open and copy the message above."*). Use it when the desktop s
 
 On Linux and the Mac, SHOBS-P always starts from a terminal (`./run_linux.sh`, or the Terminal window that **Start
 SHOBS-P.command** opens), so any error is shown there: *"SHOBS-P did not start, or stopped with an error. Copy the
-message above."*
+message above."* On a Mac the next lines name the package install log
+(`~/Library/Application Support/SHOBS-P/pip_log.txt`) and SHOBS-P's own log (`~/.shobs_p.log`; a beta copy's is
+`~/.shobs_p_beta.log`): send both with a bug report.
 
 ## Typical problems
 

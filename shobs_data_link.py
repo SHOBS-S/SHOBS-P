@@ -1,10 +1,10 @@
-"""SHOBS-DATA link, format v1: what SHOBS-P and SHOBS-FLUX may read from SHOBS-DATA (read only, never written).
+"""SHOBS-DATA link, format v1: what the other SHOBS apps may read from SHOBS-DATA (read only, never written).
 
-ONE FILE, COPIED BYTE FOR BYTE. The master copy lives in the SHOBS-DATA repository; SHOBS-P, SHOBS-FLUX and
-SHOBS-SCHED carry an identical copy. Change it only in SHOBS-DATA, raise SHOBS_DATA_LINK_VERSION, and copy it into the
-other apps (SHOBS-DATA's tools/sync_data_link.py copies or checks). Each
-app's tests check the version it was built against; SHOBS-DATA's own tests check this file against its settings and
-quality-check code, so the two cannot drift. Standard library only (each app ships as a plain zip).
+ONE FILE, COPIED BYTE FOR BYTE. Maintained centrally for all SHOBS apps: SHOBS-DATA, SHOBS-P, SHOBS-FLUX and
+SHOBS-SCHED carry an identical copy, and an app's copy is never edited (the next build replaces it). A change to its
+code raises SHOBS_DATA_LINK_VERSION; each app's tests check the version it was built against; SHOBS-DATA's own tests
+check this file against its settings and quality-check code, so the two cannot drift. Standard library only (each
+app ships as a plain zip).
 
 Three things are read, all a convenience only (the stand-alone rule: every app works fully without SHOBS-DATA):
   library()          the library folder the user chose in SHOBS-DATA (data_settings.json in the SHOBS data folder),

@@ -101,6 +101,19 @@ def wanted(rel: str) -> bool:
     return not any(fnmatch.fnmatch(name, p) for p in PATTERNS_OUT)
 
 
+def zip_manifest(src: str, names: list):
+    """The shared_manifest.json a zip of `names` carries: the repository's, minus the rows of files the zip leaves
+    out (a beta's Create shortcut(s) files). Returns (bytes, rows the zip still lacks); the bytes keep the
+    repository's layout (2-space JSON, LF, final newline) so the file reads as sync_shared.py writes it."""
+    import json
+    with open(os.path.join(src, "shared_manifest.json"), encoding="utf-8") as fh:
+        doc = json.load(fh)
+    held = set(names)
+    doc["files"] = [r for r in doc.get("files") or [] if r.get("file") not in BETA_LEAVE_OUT or r.get("file") in held]
+    missing = [r.get("file") for r in doc["files"] if r.get("file") not in held]
+    return (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8"), missing
+
+
 def main() -> int:
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -137,13 +150,26 @@ def main() -> int:
     try:
         import shared_check
         for text in shared_check.check(src):
-            print("PROBLEM: " + text + ": the zip's self-test would fail. Copy the file from its master again.")
+            print("PROBLEM: " + text + ": the zip's self-test would fail. Run the build kit's sync_shared.py on "
+                  "this folder (shobs-build-kit), never edit the file here.")
             problems.append(text)
     except Exception as exc:
         print("PROBLEM: the shared-files check could not run (%s)" % exc)
         return 1
     if problems:
         return 1
+    # kit sync (Fable K1-1): the zip's own manifest lists exactly the carried files the zip holds. A beta leaves out
+    # the Create shortcut(s) files, so its shared_manifest.json drops their rows; otherwise every beta tester's
+    # self-test would fail one check. The gate then runs against the zip's own file list.
+    manifest_bytes = None
+    if args.beta and "shared_manifest.json" in names:
+        manifest_bytes, missing_rows = zip_manifest(src, names)
+        for row in missing_rows:
+            problems.append("shared_manifest.json lists %s, which the zip does not hold" % row)
+        if problems:
+            for text in problems:
+                print("PROBLEM: " + text)
+            return 1
     # independent review R3-17: the README's title and the citation carry the app's version
     ver = None
     with open(os.path.join(src, "clearv_app.py"), encoding="utf-8") as fh:
@@ -190,6 +216,8 @@ def main() -> int:
                 data, n = _re.subn(rb"\nBETA_BUILD = False(\r?\n)", rb"\nBETA_BUILD = True\1", data)
                 if n != 1:
                     problems.append("clearv_app.py: the line 'BETA_BUILD = False' was not found exactly once")
+            if manifest_bytes is not None and rel == "shared_manifest.json":
+                data = manifest_bytes
             if args.beta and rel == "README.txt":
                 crlf = b"\r\n" in data
                 head = BETA_README.replace("\n", "\r\n" if crlf else "\n").encode("utf-8")

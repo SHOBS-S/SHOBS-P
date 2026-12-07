@@ -158,6 +158,21 @@ class TestBetaZip(unittest.TestCase):
         self.assertIn("\nBETA_BUILD = True\n", app)       # review M2: baked in
         self.assertNotIn("\nBETA_BUILD = False\n", app)
         self.assertTrue(readme.startswith("*** THIS IS A BETA COPY, NOT A RELEASE ***"), readme[:80])   # S2
+        # kit sync (Fable K1-1): the beta's own manifest drops the left-out files' rows, so its self-test's
+        # shared-files check passes on the unzipped beta
+        self.assertEqual(self._shared_check_of_unzipped(self._last, "clearv_photometry_beta"), [])
+        with zipfile.ZipFile(self._last) as zf:
+            man = zf.read("clearv_photometry_beta/shared_manifest.json").decode("utf-8")
+        for gone in ("Create shortcuts.bat", "Create shortcut.command"):
+            self.assertNotIn('"%s"' % gone, man)
+        self.assertIn('"run_windows.bat"', man)
+
+    def _shared_check_of_unzipped(self, zpath, top):
+        import shared_check
+        with tempfile.TemporaryDirectory() as d:
+            with zipfile.ZipFile(zpath) as zf:
+                zf.extractall(d)
+            return shared_check.check(os.path.join(d, top))
 
     def test_release_zip_has_no_marker(self):
         names, _ = self._build()
@@ -165,6 +180,7 @@ class TestBetaZip(unittest.TestCase):
         with zipfile.ZipFile(self._last) as zf:
             self.assertIn("\nBETA_BUILD = False\n", zf.read("clearv_photometry/clearv_app.py").decode("utf-8"))
         self.assertIn("clearv_photometry/Create shortcuts.bat", names)
+        self.assertEqual(self._shared_check_of_unzipped(self._last, "clearv_photometry"), [])   # kit sync
 
 
 class TestBetaFiles(unittest.TestCase):

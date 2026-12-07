@@ -189,7 +189,8 @@ estimate is a lower limit, so a camera that averaged could, on a faint sky, look
 To measure another color of a color camera, choose it in **Channel** and press **Apply channel to the preview**. The
 image is split again with the new color and you go back to the Photometry page. Nothing is recalibrated, so this is
 quick. The image is solved again, because it is a new picture. **Apply channel to the preview** is grayed until the
-frames are calibrated (2.4.0), and **Build masters and calibrate** is grayed while a job runs.
+frames are calibrated (2.4.0), and **Build masters and calibrate** is grayed while a job runs and while the **Lights**
+box on the Input page is empty (hover over it for the reason: *Choose the Lights folder on the Input page first.*).
 
 ## Already-debayered color images
 
@@ -288,7 +289,7 @@ common messages:
 
 | Message | What to do |
 |---|---|
-| **No light frames found: the Lights folder is empty (or holds no FITS files), or every frame is rejected in Blink.** | Check the **Lights** row on the Input page, that the frames are FITS or XISF, and the Blink page. |
+| **No light frames found: the Lights folder is empty (or holds no FITS files), or every frame is rejected in Blink.** | Check the **Lights** row on the Input page, that the frames are FITS or XISF, and the Blink page. (With the **Lights** box itself empty the button is grayed instead.) |
 | **The masters do not fit these lights: …** | A master of another size or binning, or (at Binning 2 or more) a master you chose that was binned for the other kind of sensor (monochrome or color). Pick the matching calibration frames, set **Binning** back, or tick **Rebuild masters (ignore saved ones)**. |
 | **… is not a master SHOBS-P built.** | A row points at another program's master. Choose the folder of raw frames instead. |
 | **… is a master dark, not a master flat.** (or similar) | A row points at the wrong kind of master. Pick the right one with **Master file…**. |
