@@ -4452,6 +4452,27 @@
   {
    "section": "Notes: Output, Transits mode",
    "patterns": [
+    "— the same observation as … (the same frame times, …), reduced again: left out so the transit counts once (Leave out / put back includes it)"
+   ],
+   "todo": "Nothing. To keep this one instead, leave out or remove the other. Leave out / put back only if they really are separate data."
+  },
+  {
+   "section": "Notes: Output, Transits mode",
+   "patterns": [
+    "ready (the same observation as …, reduced again, put back by you: this transit counts twice in the timing)"
+   ],
+   "todo": "Leave it out again unless they are separate data: the ephemerides' errors come out too small."
+  },
+  {
+   "section": "Notes: Output, Transits mode",
+   "patterns": [
+    "…: the same observation as another night here, reduced again and put back by you: that transit counts twice in the timing and the ephemerides, so their errors are too small."
+   ],
+   "todo": "Leave it out and press Fit nights again, unless they are separate data."
+  },
+  {
+   "section": "Notes: Output, Transits mode",
+   "patterns": [
     "ready (N points left out as on the Transit fit page (trim or outlier, from …))"
    ],
    "todo": "Nothing. To use them, clear the trim on the Transit fit page (and save its fit CSV again)."

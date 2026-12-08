@@ -259,8 +259,11 @@ class TestUseSuggestedComps(unittest.TestCase):
         a.update_star_panel = a.refresh_preview = lambda: None
         a.log = lambda *x, **k: None
         a.status = _Var("")
+        a.pick_mode = _Var("comp")         # 2.4.0 close-out (#120 nit): the pick buttons follow the steps
+        a._advance_pick_after_suggested = lambda: App._advance_pick_after_suggested(a)
         App.use_suggested_comps(a)
         self.assertEqual(placed, [("comp", "A"), ("comp2", "B"), ("comp3", "C"), ("check", "K")])
+        self.assertEqual(a.pick_mode.get(), "check")
         self.assertIn("Comp 1 = A", a.status.get())
         self.assertIn("Check = K", a.status.get())
 

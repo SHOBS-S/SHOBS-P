@@ -15,6 +15,6 @@ echo SHOBS-P did not start, or stopped with an error. Leave this window open and
 pause
 exit /b 1
 :busy
-rem independent review R3-8: another setup window is running; that is not a fault
+rem SHOBS-P independent review R3-8: another setup window is running; that is not a fault
 pause
 exit /b 7

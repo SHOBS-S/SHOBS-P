@@ -461,7 +461,7 @@ class TestCameraChangeKeepsWhatWasSetSince(N.PlaceBase):
         snap = self.ca.App._camera_values_now(self.app)
         self.assertEqual(set(snap), {"aperture", "sat", "linear"})
         src = open(self.ca.__file__, encoding="utf-8").read()
-        init = src[src.index("    def __init__(self):\n        super().__init__()"):src.index("    def call_ui(")]
+        init = src[src.index("        super().__init__(className=\"SHOBS-P\")"):src.index("    def call_ui(")]
         self.assertIn("self._camera_folders_snapshot()", init)
 
     def test_the_same_cameras_lights_scanned_again_do_not_adopt_a_loaded_series(self):

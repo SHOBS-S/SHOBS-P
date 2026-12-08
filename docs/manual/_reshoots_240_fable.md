@@ -26,3 +26,4 @@ whose page changed is a RESHOOT (house rule: never reuse an image of a changed p
 | img/15-chart-id-question.png, img/17-refit-needed.png | — | used by no chapter (independent review R4-12): delete at the reshoot session, or use them | DELETE OR USE |
 | any shot of a grayed green button | various | grayed green buttons now have darker text on a paler green (independent review R4-11) | RESHOOT |
 | img/14-extremum.png | 14 | **Save to times CSV** grayed with a hover reason until Measure (R4-11) | RESHOOT (already listed) |
+| img/07-calibrate-*.png, img/08-*.png showing the pick buttons after Use suggested comps | 7, 8 | 2.4.0 close-out (7 Dec): **Build masters and calibrate** grayed while the Lights box is empty; after **Use suggested comps** the pick buttons sit on **Check** | CHECK |

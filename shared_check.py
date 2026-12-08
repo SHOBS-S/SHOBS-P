@@ -1,6 +1,7 @@
-"""Fable review D4 / X-1: the files SHOBS-P carries byte for byte from a SHOBS master (shobs_update.py, shobs_profile.py,
-shobs_data_link.py) are listed with their SHA-256 in shared_manifest.json. check() re-hashes them: a hand edit here, or
-a copy that came in without a new manifest line, is named. Needs no sibling checkout, so it never skips."""
+"""Shared-file check (first written for SHOBS-P, Fable review D4 / X-1). The files this app shares with the other
+SHOBS apps (the shared .py files, the installers and launchers) are listed with their SHA-256 in
+shared_manifest.json. check() re-hashes them: a hand edit here, or a copy that came in without a new manifest line, is
+named. Needs no sibling checkout, so it never skips. Maintained centrally for all SHOBS apps (do not edit here)."""
 import hashlib
 import json
 import os

@@ -46,10 +46,13 @@ class R3_4_SharedFilesLineEndings(unittest.TestCase):
     def test_crlf_copy_still_matches(self):
         import shared_check
         with tempfile.TemporaryDirectory() as d:
-            for name in ("shared_manifest.json", "shobs_update.py", "shobs_profile.py", "shobs_data_link.py"):
+            import json
+            with open(os.path.join(ROOT, "shared_manifest.json"), encoding="utf-8") as fh:
+                rows = [r["file"] for r in json.load(fh)["files"]]   # kit sync: every carried file
+            for name in ["shared_manifest.json"] + rows:
                 with open(os.path.join(ROOT, name), "rb") as fh:
                     data = fh.read()
-                if name.endswith(".py"):
+                if name != "shared_manifest.json":
                     data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
                 with open(os.path.join(d, name), "wb") as fh:
                     fh.write(data)

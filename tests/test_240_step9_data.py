@@ -38,23 +38,13 @@ def _night(root, n=10, cloud=(3, 4, 5), checked=None, verdict="marginal"):
     return lights, [os.path.join(lights, nm) for nm in names]
 
 
-# The link file's bytes (M6 review S11): a copy edited here without SHOBS-DATA fails this; a new master from SHOBS-DATA
-# means a new hash here (and in SHOBS-FLUX's test).
-LINK_SHA256 = "427c741a848b4f2539264bba8e13f4411d4ef00d84fa5df9138af4e2e7e03ebc"   # 1.1.0 (Fable review D4)
-
-
 class TestLinkCopy(unittest.TestCase):
-    def test_same_file_as_shobs_data(self):
-        import hashlib
-        self.assertEqual(link.SHOBS_DATA_LINK_VERSION, "1.1.0")   # raise with a new copy from SHOBS-DATA
-        here = open(os.path.join(HERE, "shobs_data_link.py"), "rb").read()
-        self.assertEqual(hashlib.sha256(here).hexdigest(), LINK_SHA256)
-        for sib in ("shobs-data", "SHOBS-DATA"):                     # Fable review X-1: either checkout name
-            master = os.path.join(os.path.dirname(HERE), sib, "shobs_data_link.py")
-            if os.path.exists(master):
-                break
-        if os.path.exists(master):                                   # a SHOBS-DATA checkout beside this one
-            self.assertEqual(here, open(master, "rb").read())
+    def test_same_file_as_the_kit(self):
+        # kit sync (2.4.0): the hash pin and the SHOBS-DATA sibling compare are retired; shared_check (the manifest's
+        # hashes from shobs-build-kit) checks the exact bytes and never skips. The version stays pinned.
+        import shared_check
+        self.assertEqual(link.SHOBS_DATA_LINK_VERSION, "1.1.0")
+        self.assertFalse([x for x in shared_check.check(HERE) if "shobs_data_link.py" in x])
 
     def test_no_shobs_data_no_library(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"SHOBS_DATA_HOME": d}):
