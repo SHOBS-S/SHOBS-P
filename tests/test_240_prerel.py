@@ -444,3 +444,59 @@ class R2Checks(unittest.TestCase):
             self.assertEqual(ca.App._save_folder(a, results=False), os.path.join(d, "Field 7", "12Dec26", "Output"))
             a.mode_key = "discovery"   # Fable P240-18
             self.assertEqual(ca.App._save_folder(a), os.path.join(d, "Field 7", "12Dec26", "Output"))
+
+
+class R4Checks(unittest.TestCase):
+    def test_faint_target_trailed_frames_are_smeared(self):
+        # Fable P240-28: round frames too faint for an elongation (NaN), 3 trailed frames measured at 1.6-2.0
+        pts = []
+        for k in range(43):
+            o = core.Obs(jd=2461000.6 + k * 0.001, mag=11.0, merr=0.01, cmag=-4.9, kmag=-5.7, airmass=1.3,
+                         path=f"/d/f{k:03d}.fits", exptime=40.0, flux_var=1e5, flux_comp=1e5, night="N",
+                         filt="CV", fwhm=3.0, elong=float("nan"))
+            o.comp_names = ["A", "B"]
+            pts.append(o)
+        for k, e in ((10, 1.6), (20, 1.8), (30, 2.0)):
+            pts[k].elong, pts[k].fwhm = e, 3.6
+        got = core.smeared_frames(pts)
+        self.assertEqual({id(pts[k]) for k in (10, 20, 30)}, got)
+
+    def _sat_app(self):
+        a = types.SimpleNamespace(sat_limit=_Var(60931), sat_source=_Var("from SHOBS-FLUX"), _sat_setting=False,
+                                  _sat_typed_for=None, _sat_keying=False, light_dir=_Var("/l/x/Lights"))
+        a._sat_text = lambda: str(a.sat_limit.get())
+        a._sat_last_text = "60931"
+        a._sat_typed = lambda: ca.App._sat_typed(a)
+        return a
+
+    def test_tab_out_then_program_write(self):
+        # Fable P240-24: a key that changes nothing (Tab out) leaves no mark; a later program write clears the word
+        a = self._sat_app()
+        a._sat_keying = True     # <KeyPress> Tab
+        a._sat_typed()           # the idle look: nothing changed
+        self.assertFalse(a._sat_keying)
+        self.assertEqual(a.sat_source.get(), "from SHOBS-FLUX")
+        a.sat_limit.set(50000)
+        ca.App._sat_written(a)   # the write trace of a loaded series' value
+        self.assertEqual((a.sat_source.get(), a._sat_typed_for), ("", None))
+
+    def test_paste_without_a_key_is_yours(self):
+        # Fable P240-25: <<Paste>> marks the edit before the box changes; the trace lets it through
+        a = self._sat_app()
+        a._sat_keying = True     # <<Paste>>
+        a.sat_limit.set(4321)
+        ca.App._sat_written(a)   # trace: yours, left for the look
+        self.assertEqual(a.sat_source.get(), "from SHOBS-FLUX")
+        a._sat_typed()
+        self.assertEqual(a.sat_source.get(), "set here")
+
+    def test_output_row_follows_the_results_and_keeps_cannot_be_used(self):
+        # Fable P240-26 / P240-30
+        a = types.SimpleNamespace(output_dir=_Var(""), _counts={"Output": _Var("")}, _out_failed=None)
+        a._save_folder = lambda: "/w/SZ Lyn/11Dec26/Output"
+        ca.App._show_output_default(a)
+        self.assertIn("(11Dec26", a._counts["Output"].get())
+        a._counts["Output"].set("cannot be used")
+        a._out_failed = "/w/SZ Lyn/11Dec26/Output"
+        ca.App._show_output_default(a)
+        self.assertEqual(a._counts["Output"].get(), "cannot be used")

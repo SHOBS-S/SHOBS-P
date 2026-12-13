@@ -4877,9 +4877,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         smeared (then nothing is said: the altitude alone is no finding), or when the airmass is not known."""
         lim = 1.0 / math.sin(math.radians(tcore.ZENITH_KEYHOLE_ALT))
         el = [o.elong for o in night_points if math.isfinite(getattr(o, "elong", float("nan")))]
-        if len(el) < 5:
+        if not el:
             return ""
-        usual = float(np.median(el))
+        # Fable P240-28: a faint target's round frames have no elongation (only a clearly long star gets one), so
+        # with under half the night measured the usual is taken as round (1.0), not as the smeared frames' own median
+        measured = len(el) >= max(5, len(night_points) // 2)
+        usual = float(np.median(el)) if measured else 1.0
         high = [o for o in night_points if o.airmass is not None and math.isfinite(o.airmass) and o.airmass <= lim]
         bad = [o for o in high if math.isfinite(o.elong) and o.elong >= cls.KEYHOLE_ELONG
                and o.elong >= cls.KEYHOLE_ELONG_REL * usual]
@@ -4889,9 +4892,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         worst = max(o.elong for o in bad)
         return (f"Zenith keyhole: {len(bad)} of the {len(high)} frame{'s' if len(high) != 1 else ''} taken above "
                 f"{tcore.ZENITH_KEYHOLE_ALT:g}° altitude are smeared (stars up to {worst:.1f} × longer than wide; "
-                f"the night's usual is {usual:.2f}): frame{'s' if len(bad) != 1 else ''} "
-                f"{cls._frame_ranges(labs)}. Near the zenith an alt-az mount turns too fast to track. Look at them "
-                "on the Blink page and reject the bad ones, then run photometry again.")
+                + (f"the night's usual is {usual:.2f}" if measured else "the night's usual is round; most frames are too "
+                   "faint to measure") + f"): frame{'s' if len(bad) != 1 else ''} "
+                + f"{cls._frame_ranges(labs)}. Near the zenith an alt-az mount turns too fast to track. Look at them "
+                  "on the Blink page and reject the bad ones, then run photometry again.")
 
     def _telescope_text(self, header: dict | None = None) -> str:
         """2.2.16 (item 5): the telescope as written out: the Telescope field, else a TELESCOP that is not a mount,
@@ -5014,6 +5018,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         """Fable review S-9: with the Output box empty, the row says where results go (the default beside Lights)."""
         if self.output_dir.get().strip() or "Output" not in getattr(self, "_counts", {}):
             return
+        if getattr(self, "_out_failed", None) and self._out_failed == self._save_folder():
+            return   # Fable P240-30: "cannot be used" stays while that same folder is the one results go to
         d = self._save_folder()   # Fable P240-21: the folder results really go to
         self._counts["Output"].set(("empty: results go to the Output folder beside their night's Lights ("
                                     + os.path.join(os.path.basename(os.path.dirname(d)) or os.path.dirname(d),
@@ -5318,7 +5324,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             reason = getattr(exc, "strerror", None) or str(exc)
             self.status.set(f"The output folder {folder} cannot be used ({reason}): choose where to save.")
             self._counts["Output"].set("cannot be used")
+            self._out_failed = folder
             return ""
+        self._out_failed = None
         return folder
 
     def output_path(self, filename: str, title: str = "Save", defaultextension: str = "", filetypes=None, parent=None,
@@ -10431,7 +10439,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return
         for name, value in self._own_setup.items():
             try:
-                getattr(self, name).set(value)
+                if name == "sat_limit":
+                    self._set_sat_box(value)   # Fable P240-29: a program write, never taken for a typed one
+                else:
+                    getattr(self, name).set(value)
             except Exception:
                 pass
         self._own_setup = None
@@ -12536,6 +12547,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self._sat_keying = True
             self.after_idle(self._sat_typed)
         sat_entry.bind("<<Paste>>", _user_edit)
+        sat_entry.bind("<<Cut>>", _user_edit)   # Fable P240-30
         sat_entry.bind("<ButtonRelease-2>", _user_edit)
         sat_entry.bind("<KeyPress>", _user_edit)
         self._sat_entry = sat_entry
@@ -26988,7 +27000,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         for key in self._META_NUMBERS:
             if meta.get(key) not in (None, ""):
                 try:
-                    getattr(self, key).set(float(meta[key]))
+                    if key == "sat_limit":
+                        self._set_sat_box(float(meta[key]))   # Fable P240-29: the series' value, not a typed one
+                    else:
+                        getattr(self, key).set(float(meta[key]))
                 except (TypeError, ValueError):
                     pass
         self._migrate_min_period(meta)   # 2.2.19 (#19)

@@ -11591,7 +11591,9 @@ def smeared_frames(night_obs: list) -> set:
     if len(fw) < 5:
         return set()
     f_med = float(np.median(fw))
-    e_med = float(np.median(el)) if len(el) >= 5 else float("nan")
+    # Fable P240-28: a faint target's round frames get no elongation (only a clearly long star does), so with under
+    # half the night measured the usual is round (1.0), not the trailed frames' own median
+    e_med = float(np.median(el)) if len(el) >= max(5, len(night_obs) // 2) else (1.0 if el else float("nan"))
     out = set()
     for o in night_obs:
         f, e = getattr(o, "fwhm", float("nan")), getattr(o, "elong", float("nan"))

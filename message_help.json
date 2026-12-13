@@ -1428,7 +1428,8 @@
   {
    "section": "Photometry",
    "patterns": [
-    "Zenith keyhole: 3 of the 10 frames taken above 85° altitude are smeared (stars up to 1.6 × longer than wide; the night's usual is 1.08): frames 19–21. …"
+    "Zenith keyhole: 3 of the 10 frames taken above 85° altitude are smeared (stars up to 1.6 × longer than wide; the night's usual is 1.08): frames 19–21. …",
+    "… the night's usual is round; most frames are too faint to measure): …"
    ],
    "todo": "Look at the named frames on the Blink page, reject the bad ones, and run photometry again."
   },
