@@ -1489,7 +1489,7 @@
     "Aperture trial on … of the night's frames, … stars like the target: r …: … mmag, …. r …, sky … px scatters …% less than r … (…), so it is set …",
     "… not set because a series is open and its nights keep one aperture. …",
     "… not set because the boxes were changed while the survey ran. …",
-    "… not set because the stars it was judged on are 3.2 mag fainter than the target …",
+    "… not set because the stars it was judged on are 3.2 mag fainter than the target (fewer than 3 are within 0.75 mag of it) …",
     "… not set because this target has a series on disk (…: r …, sky …–… px) …"
    ],
    "todo": "Nothing, or type the other size yourself when it was not set."

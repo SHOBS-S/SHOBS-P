@@ -1497,7 +1497,9 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             cam = np.array([o.airmass if o.airmass is not None else np.nan for o in clouded], dtype=float)
             extra["flagged"] = {"t": core.convert_times(cjd, "BJD_TDB", ra, dec, lat, lon), "jd": cjd, "flux": cflux,
                                 "err": cerr, "airmass": cam, "after_flip": np.array([o.segment == "flip" for o in clouded],
-                                                                                    dtype=bool), "label": "cloud",
+                                                                                    dtype=bool),
+                                "label": ("cloud or smeared" if any(core.SMEAR_FLAG in o.flag.split() for o in clouded)
+                                          else "cloud"),   # Fable P240-14
                                 "obs": np.array(clouded, dtype=object)}   # 2.4.0 (#35)
         # 2.2.16 (item 6): each comp's instrumental magnitude in every frame, for the leave-one-comp-out check
         # (comps only: nothing here needs a plate solution, header pointing or a color camera).

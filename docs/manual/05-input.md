@@ -134,11 +134,13 @@ The **Output** row chooses where every Save button writes: reports, light curves
   choose it.
 - **Without one** (from 2.4.0), results go to an **Output** folder beside the Lights folder: for lights in
   `…\13Nov26\Lights` that is `…\13Nov26\Output`, made the first time something is saved (the layout SHOBS-DATA's
-  library uses). The row says **empty: results go to the Output folder beside Lights (…)**. With no Lights folder
+  library uses). The row says **empty: results go to the Output folder beside their night's Lights (…)**. With no Lights folder
   either (or one that does not exist on the disk, such as a loaded series whose frames have moved), every Save asks
-  where to put the file. The AAVSO report, light-curve CSV and plot PNG go beside the frames they were measured from: the
-  highlighted night's (else the latest night's) Lights folder, even when the Input page now holds another target's
-  Lights (from 2.4.0; before, a series saved after a new Lights folder was chosen landed in that night's Output).
+  where to put the file. Everything saved from the results on the Output and Transit pages goes to the Output folder beside the
+  Lights folder they were measured from: the highlighted night's (else the latest night's), even when the Input page
+  now holds another target's Lights (from 2.4.0; before, a series saved after a new Lights folder was chosen landed in
+  that folder's Output). A stacked night's points come from SHOBS-P's stack files, and an opened report's fit from
+  that report, so those still go beside the Input page's Lights.
 - **A folder that cannot be used** (2.4.0): SHOBS-P checks the folder when you choose it, or a moment after you
   stop typing, without creating anything. A network folder (`\\server\share`, or a mapped network drive) is not
   checked then (a drive that is offline could keep the window waiting): the row says **checked when you save**. When

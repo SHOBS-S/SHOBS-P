@@ -242,6 +242,64 @@ def _beta_below(version: str) -> str:
     return version
 
 
+def _series_name_matches(stem: str, star: str) -> bool:
+    """2.4.0 (#138, Fable P240-8): a series file named for this star: the star's letters and digits start the file
+    name's (separators ignored, any case) and no digit follows them, so HD_219134v2.3.0 and HD 219134 b match HD 219134
+    but TOI-2046_b does not match TOI-20."""
+    import re
+    key = re.sub(r"[^a-z0-9]", "", str(star or "").lower())
+    if not key:
+        return False
+    k = 0
+    for ch in str(stem).lower():
+        if k == len(key):
+            return not ch.isdigit()
+        if ch.isalnum():
+            if ch != key[k]:
+                return False
+            k += 1
+    return k == len(key)
+
+
+def series_on_disk(light_path: str, star: str) -> dict | None:
+    """2.4.0 (#138): a series file of this star in a "Series" folder beside the night folders (W:\\Variables\\<target>\\
+    Series next to W:\\Variables\\<target>\\7Dec26), looked for one and two folders above the lights' folder (the
+    night and the target folder; never higher, Fable P240-8). Only a file named for the star counts
+    (_series_name_matches); _prev and _BETA copies never; of several, the newest. Returns {"path", "radius", "sky_in",
+    "sky_out"} (its last night's aperture; None for what the file does not say) or None."""
+    import re
+    if not light_path:
+        return None
+    folder = os.path.dirname(os.path.abspath(str(light_path)))
+    for _ in range(2):
+        folder = os.path.dirname(folder)
+        sd = os.path.join(folder, "Series")
+        if not os.path.isdir(sd):
+            continue
+        try:
+            files = [f for f in os.listdir(sd) if f.lower().endswith(".cvseries")
+                     and not re.search(r"_(prev|beta\d*)\.cvseries$", f.lower())
+                     and _series_name_matches(os.path.splitext(f)[0], star)]
+        except OSError:
+            files = []
+        if not files:
+            continue
+        path = max((os.path.join(sd, f) for f in files), key=lambda q: os.path.getmtime(q))
+        out = {"path": path, "radius": None, "sky_in": None, "sky_out": None}
+        try:
+            with open(path, encoding="utf-8") as fh:
+                meta = (json.load(fh) or {}).get("meta") or {}
+            bins = meta.get("night_binning") or {}
+            last = bins[sorted(bins)[-1]] if bins else {}
+            for k in ("radius", "sky_in", "sky_out"):
+                v = last.get(k)
+                out[k] = float(v) if isinstance(v, (int, float)) else None
+        except Exception:
+            pass
+        return out
+    return None
+
+
 def beta_series_path(path: str) -> str:
     """Beta review M1: where a beta saves its copy of a release series: X.cvseries -> X_BETA.cvseries."""
     stem, ext = os.path.splitext(path)
@@ -1954,9 +2012,17 @@ def cycle_alias_check(jds, period_days: float, catalog_period: float | None = No
         teeth = int(round((float(catalog_period) - period_days) / spacing))
     text = (f"only {len(groups)} stretches of data, {gap:.0f} d apart: the cycle count between them is open, so "
             f"periods every {spacing:.5f} d either side fit as well (aliases)")
-    if teeth:
-        text += (f"; VSX gives {float(catalog_period):.5f} d, {abs(teeth)} alias{'es' if abs(teeth) != 1 else ''} "
-                 "away")
+    if teeth is not None:
+        cp = float(catalog_period)
+        ratio = cp / period_days
+        if teeth == 0:
+            text += f"; it is VSX's {cp:.5f} d"   # Fable P240-13: the catalog agrees (still not settled by these data)
+        elif abs(teeth) <= 10:
+            text += f"; VSX gives {cp:.5f} d, {abs(teeth)} alias{'es' if abs(teeth) != 1 else ''} away"
+        elif abs(ratio - 2.0) < 0.05 or abs(ratio - 0.5) < 0.0125:
+            text += f"; VSX gives {cp:.5f} d, {'twice' if ratio > 1 else 'half'} this period"
+        else:
+            text += f"; VSX gives {cp:.5f} d"
     text += ". Add nights in between to settle it"
     return {"spacing": spacing, "gap": gap, "groups": len(groups), "teeth": teeth, "text": text}
 
@@ -2255,7 +2321,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.sat_source = StringVar(value="")
         self._sat_setting = False
         self._sat_typed_for = None
-        self.sat_limit.trace_add("write", lambda *_a: None if self._sat_setting else self.sat_source.set(""))
+        self.sat_limit.trace_add("write", lambda *_a: None if self._sat_setting else self._sat_written())
         # 2.2.19 (#16): the camera's linear limit (raw ADU); empty = the saturation level (nothing changes). Remembered.
         _lin = self.settings.get("linear_limit_adu", "") or ""
         if isinstance(_lin, (int, float)) and float(_lin).is_integer():
@@ -4386,6 +4452,25 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.linear_source.set("set here" if self.linear_limit.get().strip() else "")
         self.settings["linear_limit_source"] = "user" if self.linear_limit.get().strip() else ""
 
+    def _sat_written(self):
+        """The box changed without a key (another part of SHOBS-P, or a paste with the mouse): its word goes, and a
+        paste (a new value while the box has the focus) is yours."""
+        try:
+            focused = self.focus_get() is not None and str(self.focus_get()) == str(getattr(self, "_sat_entry", ""))
+        except Exception:
+            focused = False
+        if focused:
+            self._sat_typed()
+            return
+        self._sat_last_text = self._sat_text()
+        self.sat_source.set("")
+
+    def _sat_text(self) -> str:
+        try:
+            return str(self.sat_limit.get())
+        except Exception:
+            return ""   # an empty or half-typed number box
+
     def _set_sat_box(self, value, source: str = ""):
         """2.4.0 nit (12 Dec, 1): SHOBS-P writes the raw sat ADU box, with where the value came from beside it."""
         self._sat_setting = True
@@ -4393,10 +4478,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.sat_limit.set(value)
         finally:
             self._sat_setting = False
+        self._sat_last_text = self._sat_text()
         self.sat_source.set({"flux": "from SHOBS-FLUX"}.get(source, ""))
 
     def _sat_typed(self):
-        """A value typed in the raw sat ADU box is "set here" and wins over the SHOBS-FLUX profile for these lights."""
+        """A value typed in the raw sat ADU box is "set here" and wins over the SHOBS-FLUX profile for these lights.
+        Fable P240-6: only a key that changed the box counts (not an arrow, Ctrl+C or the Tab into it)."""
+        now = self._sat_text()
+        if now == getattr(self, "_sat_last_text", None):
+            return
+        self._sat_last_text = now
         self._sat_typed_for = self.light_dir.get().strip() if hasattr(self, "light_dir") else ""
         self.sat_source.set("set here")
 
@@ -4417,6 +4508,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         except Exception:
             sat = None
         if not (isinstance(sat, (int, float)) and math.isfinite(sat) and sat > 0):
+            if self.sat_source.get() == "from SHOBS-FLUX":
+                self.sat_source.set("set here")   # Fable P240-6: no profile gives it for these lights now (as linear)
             return ""
         before = self._box_number(self.sat_limit)
         value = int(sat) if float(sat).is_integer() else float(sat)
@@ -4425,6 +4518,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self.sat_source.set("from SHOBS-FLUX")
             return ""
         self._set_sat_box(value, "flux")
+        snap = (getattr(self, "_camera_folders", None) or {}).get(self._CAMERA_VALUES)
+        if isinstance(snap, dict):   # Fable P240-5: the profile's value goes with this camera's lights (as linear)
+            snap["sat"] = self._box_number(self.sat_limit)
+        if isinstance(getattr(self, "_own_setup", None), dict) and "sat_limit" in self._own_setup:
+            self._own_setup["sat_limit"] = value   # your own setup coming back never undoes this
         line = (f"Raw sat ADU {float(sat):,.0f} from the SHOBS-FLUX profile for this camera"
                 + (f" (was {before:,.0f})" if before is not None else "") + ".")
         self.log(line, keep_status=True)
@@ -4918,7 +5016,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if self.output_dir.get().strip() or "Output" not in getattr(self, "_counts", {}):
             return
         d = self.default_output_folder()
-        self._counts["Output"].set(("empty: results go to the Output folder beside Lights ("
+        self._counts["Output"].set(("empty: results go to the Output folder beside their night's Lights ("
                                     + os.path.join(os.path.basename(os.path.dirname(d)) or os.path.dirname(d),
                                                    "Output") + ")") if d else "")
 
@@ -5174,11 +5272,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             cache_root = os.path.normcase(os.path.abspath(os.path.dirname(_sc.STACK_CACHE_DIR)))
         except Exception:
             cache_root = ""
+        seen = set()
         for o in pts:
             d = os.path.dirname(str(o.path or ""))
-            if cache_root and os.path.normcase(os.path.abspath(d or ".")).startswith(cache_root):
+            if not d or d in seen:
+                continue   # Fable P240-12: each folder looked at once (a gone network folder is slow to ask)
+            seen.add(d)
+            if cache_root and os.path.normcase(os.path.abspath(d)).startswith(cache_root):
                 return ""   # a stacked night's points name the stack files in SHOBS-P's cache: not a night folder
-            if d and os.path.isdir(d):
+            if os.path.isdir(d):
                 return os.path.join(os.path.dirname(os.path.normpath(d)), "Output")
         return ""
 
@@ -5187,7 +5289,17 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         return self.output_dir.get().strip() or self.default_output_folder()
 
     def _out_folder(self) -> str:
-        folder = self.output_folder()
+        """Where a Save writes (made if needed): the Output box; else (2.4.0 nit, John 12 Dec, 3: SZ Lyn's light-curve
+        CSV went into 2MASS's 11Dec26\\Output) the Output folder beside the frames the results on the Output page
+        were measured from, not beside whatever Lights the Input page holds now (not for an opened report's fit,
+        whose files are not these frames'); else the default beside Lights. '' when none can be used."""
+        folder = self.output_dir.get().strip()
+        if not folder:
+            try:
+                fit_shown = bool(self._report_fit_shown())
+            except Exception:
+                fit_shown = False
+            folder = ("" if fit_shown else self._results_output_folder()) or self.default_output_folder()
         if not folder:
             return ""
         try:
@@ -5207,17 +5319,6 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         family: the file is one of the AAVSO report / light-curve CSV / plot PNG set (2.2.3), which share one
         number (_2, _3 ...) for the same results, so the three files of one save always match."""
         folder = self._out_folder()
-        if family and not self.output_dir.get().strip():
-            # 2.4.0 nit (John 12 Dec, 3: SZ Lyn's light-curve CSV went into 2MASS's 11Dec26\Output): with the Output
-            # box empty, a result goes beside the frames it was measured from, not beside whatever Lights the Input
-            # page holds now
-            own = self._results_output_folder()
-            if own and os.path.normcase(os.path.abspath(own)) != os.path.normcase(os.path.abspath(folder or "")):
-                try:
-                    os.makedirs(own, exist_ok=True)
-                    folder = own
-                except OSError:
-                    pass
         safe = "".join(ch if ch not in '<>:"/\\|?*' else "_" for ch in filename)
         if folder and family:
             return self._family_path(folder, safe)
@@ -12418,6 +12519,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         ttk.Label(g, textvariable=self.sat_source, style="Card.TLabel", foreground="#5a6b75",
                   font=(core.UI_FONT, 8)).pack(side=LEFT, padx=(3, 0))   # 2.4.0 nit (12 Dec, 1)
         sat_entry.bind("<KeyRelease>", lambda _e: self._sat_typed())
+        self._sat_entry = sat_entry
         # 2.2.19 (#16): the camera's linear limit; empty = the saturation level
         g = group(8)
         ttk.Label(g, text="linear ADU", style="Card.TLabel").pack(side=LEFT, padx=(0, 2))
@@ -19173,6 +19275,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # 2.4.0 nit (John 12 Dec, e): a solve started by Load series (on any page, the Output page too) says what it is for
         nxt = self.__dict__.pop("_solve_label_next", None)   # (words, when): only the solve Load series just asked for
         self._solve_label = nxt[0] if nxt and time.monotonic() - nxt[1] < 10.0 else "Solving"
+        solve_label = self._solve_label   # the worker's own copy (Fable P240-15: every line of this solve)
         if not self._start_job(f"{self._solve_label}: fetching AAVSO, Gaia, APASS and Tycho stars ({fov:.0f}′ field, "
                                f"{core.band_label(band)} band)…"):   # 2.2.17 (item 1)
             self._solve_tried_for = tried_before   # 2.2.16 (item 10): busy, so not tried after all
@@ -19199,7 +19302,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         def work():
             try:
                 if len(stack_paths) >= 5 and stack_setup[0] is not None:
-                    self.call_ui(self._job_words, f"Solving: only {len(sources)} stars on this frame, stacking "
+                    self.call_ui(self._job_words, f"{solve_label}: only {len(sources)} stars on this frame, stacking "
                                                   f"{len(stack_paths)} frames to find more…")   # 2.2.20 (item 3)
                     masters_, pattern_, mode_, bin_ = stack_setup
                     frames = [preview_ref]   # the reference, so star positions stay on the preview's pixels
@@ -19320,7 +19423,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     # The target marker may sit on a neighbor: try the detected stars near the click as the anchor.
                     near = sorted(sources, key=lambda p: math.hypot(p[0] - target_xy[0], p[1] - target_xy[1]))
                     near = [p for p in near if 1.5 < math.hypot(p[0] - target_xy[0], p[1] - target_xy[1]) < 120][:15]
-                    self.call_ui(self._job_words, f"Solving: no lock at the target marker, trying {len(near)} nearby "
+                    self.call_ui(self._job_words, f"{solve_label}: no lock at the target marker, trying {len(near)} nearby "
                                                   "stars as the target…")   # 2.2.20 (item 3)
                     best = None
                     for p in near:
@@ -19335,7 +19438,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         self._chart_diag["target"] = anchor
                     else:
                         # Last resort: solve the field from star patterns, then find the target by its RA/Dec.
-                        self.call_ui(self._job_words, "Solving the field from star patterns…")   # 2.2.20 (item 3)
+                        self.call_ui(self._job_words, "Solving the field from star patterns…" if solve_label == "Solving" else f"{solve_label}: from star patterns…")   # 2.2.20 (item 3)
                         fs = core.solve_field(sources, usable, ra_hours * 15.0, dec, scale, tolerance_px=tol,
                                               frame_shape=(height_px, width_px))   # 2.2.17 (item 1)
                         if fs is not None and fs["hits"] >= max(needed, 8):
@@ -21034,7 +21137,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if frame_px <= 0 and self.preview is not None:
             frame_px = int(self.preview.size) * max(int(binning or 1), 1) ** 2
         cache = self._survey_cache = {"key": key, "state": "loading", "result": None, "frame_px": frame_px,
-                                      "aperture_at_start": (r, si, so), "stars": stars}
+                                      "aperture_at_start": (r, si, so), "stars": stars,
+                                      # #138: what the worker needs to look for this target's series on disk
+                                      "series_probe": ((self._lights() or [""])[0], str(self.star_id.get() or ""))}
         cache["tok"] = self.busy_begin("Choosing comps from the night's frames…")   # step 6 nit a
         base_model = None
         if self.mode_key == "transits":
@@ -21239,9 +21344,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         sc = out["stats"][rr]["scatter"]
                         by_r[rr] = float(np.median([sc[j] for j in like])) if like else float("nan")
                     out["by_r"], out["n_like"] = by_r, len(like)
+                    try:   # #138 (Fable P240-8): the series file is read here, off the window's thread
+                        out["series_on_disk"] = series_on_disk(*cache.get("series_probe", ("", "")))
+                    except Exception:
+                        out["series_on_disk"] = None
                     # #138: how much fainter (+) or brighter (-) the stars it was judged on are than the target
                     dm_like = [float(row[1 + j] - row[0]) for j in like if math.isfinite(row[1 + j] - row[0])]
                     out["like_dm"] = float(np.median(dm_like)) if dm_like else float("nan")
+                    out["like_absdm"] = float(np.median(np.abs(dm_like))) if dm_like else float("nan")
                     for i in idx:   # the per-frame copies are in the arrays now
                         out["frames"][i].pop("mags", None)
             except Exception as exc:
@@ -21519,57 +21629,23 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         return "", cs.target_diffs(mags[:, 0], comp, model["mag"]), b_rows, a_rows, w
 
     def _target_series_on_disk(self) -> dict | None:
-        """2.4.0 (#138): a series file of this target in its standard place, a "Series" folder beside the night
-        folders (W:\\Variables\\<target>\\Series next to W:\\Variables\\<target>\\7Dec26), looked for up to three
-        folders above the lights. Returns {"path", "radius", "sky_in", "sky_out"} (the aperture of its last night;
-        None values when the file does not say) or None. Only a file named for the target counts when the folder holds
-        several; _prev and _BETA copies never."""
+        """2.4.0 (#138): a series file of this target in its standard place (see series_on_disk), for the lights on
+        the Input page. Reads the file: call it off the window's thread (the survey worker does)."""
         try:
             lights = self._lights()
+            star = str(self.star_id.get() or "")
         except Exception:
             return None
-        if not lights:
-            return None
-        import re
-        key = re.sub(r"[^a-z0-9]", "", str(self.star_id.get() or "").lower())
-        folder = os.path.dirname(os.path.abspath(str(lights[0])))
-        for _ in range(4):
-            sd = os.path.join(folder, "Series")
-            if os.path.isdir(sd):
-                try:
-                    files = sorted(f for f in os.listdir(sd) if f.lower().endswith(".cvseries")
-                                   and not re.search(r"_(prev|beta\d*)\.cvseries$", f.lower()))
-                except OSError:
-                    files = []
-                named = [f for f in files if key and key in re.sub(r"[^a-z0-9]", "", f.lower())]
-                pick = named[0] if named else (files[0] if len(files) == 1 else None)
-                if pick:
-                    path = os.path.join(sd, pick)
-                    out = {"path": path, "radius": None, "sky_in": None, "sky_out": None}
-                    try:
-                        with open(path, encoding="utf-8") as fh:
-                            meta = (json.load(fh) or {}).get("meta") or {}
-                        bins = meta.get("night_binning") or {}
-                        last = bins[sorted(bins)[-1]] if bins else {}
-                        for k in ("radius", "sky_in", "sky_out"):
-                            v = last.get(k)
-                            out[k] = float(v) if isinstance(v, (int, float)) else None
-                    except Exception:
-                        pass
-                    return out
-            parent = os.path.dirname(folder)
-            if parent == folder:
-                break
-            folder = parent
-        return None
+        return series_on_disk(str(lights[0]) if lights else "", star)
 
     def _survey_aperture_apply(self, cache):
         """2.4.0 step 5 (#61): the apertures tried on the survey's frames, judged on the stars like the target (within
         0.75 mag of it on the reference frame, else the 5 nearest in brightness) against the other candidates
         (worked out in the background). When one beats the aperture in the boxes by at least 10 %, on at least 3
         such stars and 12 frames, it is set, with the trial in the Log; but only once per night and target (Fable
-        5), not on a loaded series (its nights keep one aperture), not on defocused stars (the ring rule), and not
-        when the boxes were changed while the survey ran. Then it is a plain note."""
+        5), not on a loaded series (its nights keep one aperture), not on defocused stars (the ring rule), not when
+        the boxes were changed while the survey ran, and (#138) not when it was judged only on stars more than
+        APERTURE_LIKE_MAX mag from the target or this target has a series file on disk. Then it is a plain note."""
         res = cache["result"]
         by_r = res.get("by_r") or {}
         if len(res["radii"]) < 2 or not by_r:
@@ -21589,19 +21665,31 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return
         now = (self._num(self.radius), self._num(self.sky_in), self._num(self.sky_out))
         si, so = res["rings"][pick["r"]]
-        dm = res.get("like_dm", float("nan"))
-        unlike = bool(res.get("like_fallback")) and math.isfinite(dm) and abs(dm) > cs.APERTURE_LIKE_MAX
-        on_disk = None if self.observations else self._target_series_on_disk()
+        dm = res.get("like_dm", float("nan"))              # signed: + fainter, - brighter
+        adm = res.get("like_absdm", abs(dm) if math.isfinite(dm) else float("nan"))   # Fable P240-7: how far
+        unlike = bool(res.get("like_fallback")) and (not math.isfinite(adm) or adm > cs.APERTURE_LIKE_MAX)
+        on_disk = None if self.observations else (res["series_on_disk"] if "series_on_disk" in res
+                                                  else self._target_series_on_disk())
+
+        def ap_words(d):
+            # Fable P240-4: only the numbers the file holds
+            if not d.get("radius"):
+                return ""
+            sky = (f", sky {d['sky_in']:g}–{d['sky_out']:g} px" if isinstance(d.get("sky_in"), float)
+                   and isinstance(d.get("sky_out"), float) else "")
+            return f": r {d['radius']:g}{sky}"
+        one_side = math.isfinite(dm) and math.isfinite(adm) and abs(abs(dm) - adm) <= 0.3
+        far = "the stars it was judged on are " + (
+            f"{adm:.1f} mag {'fainter' if dm > 0 else 'brighter'} than the target" if one_side
+            else (f"{adm:.1f} mag from the target" if math.isfinite(adm) else "not like the target"))
         why_not = ("a series is open and its nights keep one aperture" if self.observations else
                    # #138 (HD 219134: r 6.6 from stars >= 3.2 mag fainter; its series uses r 13): a trial on stars
                    # unlike the target, or a series of this target on disk, never sets the boxes by itself
-                   (f"the stars it was judged on are {abs(dm):.1f} mag {'fainter' if dm > 0 else 'brighter'} than "
-                    "the target (none is within "
-                    f"{cs.APERTURE_LIKE_MAG:g} mag of it), and the best aperture for them need not suit it")
+                   (f"{far} (fewer than {cs.APERTURE_MIN_STARS} are within {cs.APERTURE_LIKE_MAG:g} mag of it), and the "
+                    "best aperture for them need not suit it")
                    if unlike else
-                   (f"this target has a series on disk ({os.path.basename(on_disk['path'])}"
-                    + (f": r {on_disk['radius']:g}, sky {on_disk['sky_in']:g}–{on_disk['sky_out']:g} px" if
-                       on_disk.get("radius") else "") + "); a series keeps one aperture, so load it first")
+                   (f"this target has a series on disk ({os.path.basename(on_disk['path'])}{ap_words(on_disk)}); "
+                    "a series keeps one aperture, so load it first")
                    if on_disk else
                    "the boxes were changed while the survey ran" if now != (r0, si0, so0) else "")
         who = f"{nlike} stars like the target" if not unlike else f"{nlike} stars nearest the target in brightness"
@@ -26116,7 +26204,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if failed and night not in self._loss_failed_logged:
                 self._loss_failed_logged.add(night)   # 2.2.14 review: once per night and session
                 # 2.4.0 fit-in F4 (m476): how many frames, and the setting that changes it
-                n_night = sum(1 for o in self.observations if o.night == night and "cloud" in str(o.flag or ""))
+                n_night = sum(1 for o in self.observations if o.night == night
+                              and {"cloud", core.SMEAR_FLAG} & set(str(o.flag or "").split()))   # Fable P240-14
                 # Fable review S-4: an internal failure that changes which points are flagged reaches Findings (⚠)
                 self.log(f"{self.label_nights(night)}: ⚠ the cloud / transmission-loss check failed "
                          f"({failed[0].get('error', '')}), so every frame below the cloud limit is flagged cloud "
@@ -31255,6 +31344,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         break
         aliases = self._star_aliases()
         series_check = getattr(self, "_series_check", ("", ""))
+        ren = dict(plan["renamed"])
+        for o in night_points or []:   # Fable P240-10 (#140): the CSV's comp names follow the rename
+            if getattr(o, "comp_names", None):
+                o.comp_names = [ren.get(n, n) for n in o.comp_names]
+            if getattr(o, "comps_in_use", None):
+                o.comps_in_use = [ren.get(n, n) for n in o.comps_in_use]
         for old, new in plan["renamed"].items():
             for r in COMP_ROLES:
                 if getattr(self, f"{r}_name").get().strip() == old:

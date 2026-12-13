@@ -12,3 +12,4 @@ No screenshots are taken until 2.4.0 is complete (the 2.4.0 reshoot waits on JAA
 | any img/08-*.png showing the Photometry page's options row | 08 | a small gray word beside **raw sat ADU** (*from SHOBS-FLUX* on John's PC; the box may read 60931) | RESHOOT |
 | any shot of the Period box with a few far-apart nights | 13 | the verdict may read *⚠ Doubtful … the cycle count between them is open …* | CHECK |
 | any shot of the night table or Log after a run with smeared frames | 09 / 12 | *smeared* flag and its Log line | CHECK |
+| img/05-input-page.png (and any shot of the Output row with the box empty) | 05 | *empty: results go to the Output folder beside their night's Lights (…)* (was *… beside Lights …*) | RESHOOT |

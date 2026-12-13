@@ -3139,58 +3139,67 @@ def field_fwhm(img: np.ndarray, n: int = 12, sat_level: float | None = None) -> 
     return {"fwhm": float(np.median(values)), "n": len(values), "values": values}
 
 
-SHAPE_WINDOW_FWHM = 2.5   # 2.4.0 (#139): the shape window's radius in units of the star's own FWHM
-SHAPE_WINDOW_MIN = 4.0    # px
-SHAPE_WINDOW_MAX = 40.0   # px
+SHAPE_WINDOW_MAX = 40.0   # px: the widest window a donut's shape is measured in (never past the sky ring)
+SHAPE_FIT_SNR = 5.0       # an in-focus star's Gaussian fit is used at this S/N or more, else no shape is given
+SHAPE_SIGMA = 3.0         # moments count only pixels this many sky sigmas above the sky (noise never widens a star)
+SHAPE_MIN_PIX = 8
 
 
-def _moments_in(img: np.ndarray, x: float, y: float, w: float, sky: float) -> tuple[float, float]:
-    """photutils data_properties FWHM and elongation of the light within w px of (x, y), sky taken off."""
+def _moments_in(img: np.ndarray, x: float, y: float, w: float, sky: float) -> tuple[float, float, int]:
+    """photutils data_properties FWHM and elongation of the light within w px of (x, y), sky taken off, counting only
+    the pixels more than SHAPE_SIGMA sky sigmas above the sky (the sigma from the window's outer ring, else the whole
+    crop). Pure sky noise has a large positive second moment once negative pixels are dropped (Fable P240-1: ~41 px
+    in a 61 px box), so it is never let in. Returns (fwhm, elongation, pixels counted); NaN with too few pixels."""
     crop, cx, cy = _crop(img, x, y, int(math.ceil(w)) + 2)
     yy, xx = np.mgrid[0 : crop.shape[0], 0 : crop.shape[1]]
-    work = np.array(crop, dtype=float, copy=True)
-    work[np.hypot(xx - cx, yy - cy) > w] = sky
-    work[~np.isfinite(work)] = sky
-    props = data_properties(work - sky)
+    rr = np.hypot(xx - cx, yy - cy)
+    work = np.array(crop, dtype=float, copy=True) - float(sky)
+    fin = np.isfinite(work)
+    ring = fin & (rr > w) & (rr <= w + 2)
+    vals = work[ring] if ring.sum() >= 12 else work[fin]
+    if vals.size < 12:
+        return float("nan"), float("nan"), 0
+    sig = 1.4826 * float(np.median(np.abs(vals - np.median(vals))))
+    keep = fin & (rr <= w) & (work > SHAPE_SIGMA * max(sig, 1e-9))
+    n = int(keep.sum())
+    if n < SHAPE_MIN_PIX:
+        return float("nan"), float("nan"), n
+    work[~keep] = 0.0
+    props = data_properties(work)
     fwhm = float(props.fwhm.value) if props.fwhm is not None else float("nan")
     elong = float(props.elongation.value) if props.elongation is not None else float("nan")
-    return fwhm, elong
+    return fwhm, elong, n
 
 
-def star_shape(img: np.ndarray, x: float, y: float, sky: float) -> tuple[float, float]:
+def star_shape(img: np.ndarray, x: float, y: float, sky: float, donut: bool = False,
+               max_window: float | None = None) -> tuple[float, float]:
     """2.4.0 (#139): a star's FWHM and elongation measured to the STAR, never to the photometry aperture. Before, both
     were measured inside the aperture, so they grew with the radius the user chose (Joanna's TrES-5 b: 1.89 px at
     r 2.5, 2.78 px at r 5.0 on the same frames).
-    FWHM: the 2-D Gaussian fit (star_fwhm) when it fits; a defocused donut (no Gaussian) gets its size from moments
-    in a window of SHAPE_WINDOW_FWHM x its own FWHM, found by a few passes from a fixed start.
-    Elongation: moments within 1.5 x the FWHM (a wider window only adds sky noise to the ratio)."""
+    In focus (donut False): FWHM from the 2-D Gaussian fit (star_fwhm) when its S/N is SHAPE_FIT_SNR or more, else
+    NaN (no shape: a faded or faint star is not given a size it cannot have; Fable P240-1); elongation from moments of
+    the pixels above the sky noise within 1.5 x that FWHM.
+    Defocused (donut True, the run's one decision for the night, so fit and moments are never mixed frame by frame;
+    Fable P240-2): FWHM and elongation from moments of the pixels above the sky noise within max_window px (the sky
+    ring's inner radius, at most SHAPE_WINDOW_MAX), so neighbors past the ring and the sky's noise stay out."""
+    if not donut:
+        try:
+            fit = star_fwhm(img, x, y)
+        except Exception:
+            return float("nan"), float("nan")
+        if not (fit.get("ok") and fit["snr"] >= SHAPE_FIT_SNR and 0.8 < fit["fwhm"] < 30):
+            return float("nan"), float("nan")
+        fwhm = float(fit["fwhm"])
+        try:
+            _f, elong, _n = _moments_in(img, x, y, max(3.0, 1.5 * fwhm), sky)
+        except Exception:
+            elong = float("nan")
+        return fwhm, elong
+    w = SHAPE_WINDOW_MAX if not (max_window and max_window > 0) else min(SHAPE_WINDOW_MAX, float(max_window))
     try:
-        fit = star_fwhm(img, x, y)
+        fwhm, elong, _n = _moments_in(img, x, y, w, sky)
     except Exception:
-        fit = {"ok": False}
-    w = 8.0
-    m_fwhm = float("nan")
-    for _ in range(0 if (fit.get("ok") and fit["snr"] >= 5 and 0.8 < fit["fwhm"] < 30) else 5):
-        try:
-            f, _e = _moments_in(img, x, y, w, sky)
-        except Exception:
-            break
-        if not (math.isfinite(f) and f > 0):
-            break
-        m_fwhm = f
-        nw = min(SHAPE_WINDOW_MAX, max(SHAPE_WINDOW_MIN, SHAPE_WINDOW_FWHM * f))
-        if abs(nw - w) <= 0.05 * w:
-            break
-        w = nw
-    fwhm = m_fwhm
-    if fit.get("ok") and fit["snr"] >= 5 and 0.8 < fit["fwhm"] < 30:
-        fwhm = float(fit["fwhm"])   # a star the Gaussian fits (a big donut does not: fwhm at its floor, snr ~0)
-    elong = float("nan")
-    if math.isfinite(fwhm) and fwhm > 0:
-        try:
-            _f, elong = _moments_in(img, x, y, max(3.0, 1.5 * fwhm), sky)
-        except Exception:
-            pass
+        return float("nan"), float("nan")
     return fwhm, elong
 
 
@@ -3202,12 +3211,13 @@ def aperture_peak(img: np.ndarray, x: float, y: float, radius: float) -> float:
     return float(np.nanmax(crop[rr <= radius])) if np.any(rr <= radius) else float("nan")
 
 
-def shape_metrics(img: np.ndarray, x: float, y: float, radius: float, sky: float) -> tuple[float, float, float]:
-    """FWHM and elongation (2.4.0 #139: from star_shape, independent of the aperture), plus the peak counts inside
-    the aperture."""
+def shape_metrics(img: np.ndarray, x: float, y: float, radius: float, sky: float, donut: bool = False,
+                  max_window: float | None = None) -> tuple[float, float, float]:
+    """FWHM and elongation (2.4.0 #139: from star_shape, independent of the aperture; donut and max_window as there),
+    plus the peak counts inside the aperture."""
     peak = aperture_peak(img, x, y, radius)
     try:
-        fwhm, elong = star_shape(img, x, y, sky)
+        fwhm, elong = star_shape(img, x, y, sky, donut=donut, max_window=max_window)
     except Exception:
         return float("nan"), float("nan"), peak
     return fwhm, elong, peak
@@ -4535,7 +4545,17 @@ def reduce_frame(
     use_x, use_y = (target.x, target.y) if shift > jump_limit else (tx, ty)
     cen["t"] = _cen(target.x, target.y, tx, ty, use_x, use_y, shift > jump_limit)
     var = measure_aperture(img, use_x, use_y, radius, sky_inner, sky_outer)
-    fwhm, elong, peak = shape_metrics(img, use_x, use_y, radius, var["sky"])
+    # 2.4.0 (#139, Fable P240-2): the night's defocus decision picks how the shape is measured (fit or moments)
+    if isinstance(donut, dict):
+        is_donut = bool(donut.get("donut"))
+    elif donut is not None:
+        is_donut = bool(donut)
+    else:
+        try:
+            is_donut = bool(field_defocus(img).get("donut"))
+        except Exception:
+            is_donut = False
+    fwhm, elong, peak = shape_metrics(img, use_x, use_y, radius, var["sky"], donut=is_donut, max_window=sky_inner)
 
     comp_inst = []
     comp_pos = []
@@ -6139,11 +6159,11 @@ def _gaia_busy_hold(retry_after=None, why: str = "busy") -> int:
 
 
 class GaiaArchiveBusy(RuntimeError):
-    """The archive said "too many requests" (now, or within its hold)."""
+    """The archive said "too many requests", or (2.4.0 nit a) did not answer in time, now or within its hold."""
 
 
 def gaia_archive_held() -> float:
-    """Seconds left before the busy archive is asked again (0 when it may be asked)."""
+    """Seconds left before the held archive (busy, or not answering in time) is asked again (0 when it may be)."""
     import time as _t
     return max(0.0, _GAIA_BUSY_UNTIL[0] - _t.monotonic())
 
@@ -11062,7 +11082,8 @@ def curve_csv_comp_lines(observations: list[Obs], comp_names: list[str] | None =
             lines.append(f"# comp columns, night{'s' if len(nights) != 1 else ''} {' '.join(str(n) for n in nights)}: "
                          f"{said(names)}.")
     lines.append("# comps_in_use: the comps whose mean made each point (after Comparison stars in use, the night's set); "
-                 "blank = not recorded (a point measured before SHOBS-P 2.4.0) or no comp (flag nocomp).")
+                 "blank = not recorded (a point measured before SHOBS-P 2.4.0 and never re-derived) or no comp (flag nocomp); a frame with no "
+                 "magnitude of its own (noflux) still names the comps it was measured with.")
     return lines
 
 
@@ -11166,7 +11187,8 @@ def obs_to_dict(obs: Obs) -> dict:
         out["check_lost"] = str(obs.check_lost)
     if getattr(obs, "comp_names", None):
         out["comp_names"] = [str(n) for n in obs.comp_names]   # 2.4.0 (#140)
-        out["comps_in_use"] = [str(n) for n in (obs.comps_in_use or [])]
+    if getattr(obs, "comps_in_use", None):   # Fable P240-11: also on a pre-2.4.0 point after Use comps…
+        out["comps_in_use"] = [str(n) for n in obs.comps_in_use]
     return out
 
 
@@ -11503,7 +11525,10 @@ SMEAR_ELONG_REL = 1.2    # ... this many times the night's median
 
 def smeared_frames(night_obs: list) -> set:
     """2.4.0 nit (12 Dec, 2): ids of the points whose target is smeared against the night's usual star (FWHM or
-    elongation, from #139's aperture-free shape); empty when the night has too few measured shapes to say."""
+    elongation, from #139's aperture-free shape; a frame with no measured shape is never called smeared); empty when
+    the night has too few measured shapes to say, or was measured before 2.4.0 (no comp_names)."""
+    if not any(getattr(o, "comp_names", None) for o in night_obs):
+        return set()   # Fable P240-3: a night measured before 2.4.0 has in-aperture shapes, which grow as a star dims
     fw = [o.fwhm for o in night_obs if math.isfinite(getattr(o, "fwhm", float("nan")))]
     el = [o.elong for o in night_obs if math.isfinite(getattr(o, "elong", float("nan")))]
     if len(fw) < 5:

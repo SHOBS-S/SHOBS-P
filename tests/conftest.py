@@ -136,6 +136,7 @@ def _gaia_release_back_to_dr4():
             core.set_gaia_release("DR4")
             core._GAIA_BUSY_UNTIL[0] = 0.0   # 9b regression (Fable S2): a 429 in one test never holds the next
             core._GAIA_BUSY_LAST[0] = -1e9
+            core._GAIA_HELD_WHY[0] = "busy"   # P240-9: a time-out hold's words never reach the next test
         except Exception:
             pass
     reset()

@@ -401,8 +401,8 @@ class TestSaving(Base):
         with mock.patch.object(ca.messagebox, "showinfo") as box:
             self.load(path)
         box.assert_not_called()
-        self.assertEqual(app.status.get(), "Loaded 24 points from 2 night(s). Reduce the new night, then choose "
-                                           "Add; the series' comps and check are placed after the solve.")
+        self.assertEqual(app.status.get(), "Loaded 24 points from 2 night(s). Reduce the new night: the run adds "
+                                           "it; the series' comps and check are placed after the solve.")
 
     def test_series_catalog_magnitude_said_once(self):
         src = inspect.getsource(ca)

@@ -50,9 +50,19 @@ class ShapeFreeOfTheAperture(unittest.TestCase):
         yy, xx = np.mgrid[0:n, 0:n]
         r = np.hypot(xx - 60, yy - 60)
         img = 500 + 2000 * np.exp(-(r - 9) ** 2 / (2 * 1.5 ** 2)) + np.random.default_rng(2).normal(0, 8, (n, n))
-        f, _e, _p = core.shape_metrics(img, 60, 60, 6.0, 500.0)
+        f, _e, _p = core.shape_metrics(img, 60, 60, 6.0, 500.0, donut=True, max_window=20)
         self.assertGreater(f, 14.0)   # a ring of radius 9 px, not the Gaussian fit's floor
-        self.assertEqual(f, core.shape_metrics(img, 60, 60, 16.0, 500.0)[0])
+        self.assertEqual(f, core.shape_metrics(img, 60, 60, 16.0, 500.0, donut=True, max_window=20)[0])
+        # Fable P240-2: the size does not follow the donut's brightness or a small sky error
+        dim = 500 + 200 * np.exp(-(r - 9) ** 2 / (2 * 1.5 ** 2)) + np.random.default_rng(2).normal(0, 8, (n, n))
+        self.assertAlmostEqual(core.shape_metrics(dim, 60, 60, 6.0, 500.0, donut=True, max_window=20)[0], f, delta=1.5)
+        self.assertAlmostEqual(core.shape_metrics(img, 60, 60, 6.0, 504.0, donut=True, max_window=20)[0], f, delta=1.0)
+
+    def test_faded_star_has_no_shape(self):
+        # Fable P240-1: a star the fit cannot see (cloud, too faint) gets NaN, never the sky noise's ~47 px
+        img = _field(stars=[(60, 60, 25, 1.27)])
+        f, e, _p = core.shape_metrics(img, 60, 60, 5.0, 500.0)
+        self.assertTrue(np.isnan(f) and np.isnan(e))
 
     def test_peak_still_inside_the_aperture(self):
         img = _field(stars=[(60, 60, 4000, 1.3), (66, 60, 30000, 1.3)])
@@ -158,7 +168,7 @@ def _app(lights, star="HD 219134", observations=()):
                               _camera_folders={}, log=lambda t, **k: logs.append(t))
     a._num = lambda var: float(var.get())
     a._lights = lambda: list(lights)
-    a._target_series_on_disk = lambda: ca.App._target_series_on_disk(a)
+    a._target_series_on_disk = lambda: ca.series_on_disk(a._lights()[0], a.star_id.get())
     return a, logs
 
 
@@ -174,7 +184,7 @@ class ApertureTrialBrightTarget(unittest.TestCase):
         a, logs = _app(["/x/7Dec26/f1.fits"])
         ca.App._survey_aperture_apply(a, _cache(True, 3.4))
         self.assertEqual(a.radius.get(), 8.0)
-        self.assertIn("3.4 mag fainter than the target", logs[-1])
+        self.assertIn("3.4 mag fainter than the target (fewer than 3 are within 0.75 mag of it)", logs[-1])
         self.assertIn("not set because", logs[-1])
         self.assertIn("nearest the target in brightness", logs[-1])
 
@@ -210,8 +220,26 @@ class ApertureTrialBrightTarget(unittest.TestCase):
             for n in ("SZ_Lyn.cvseries", "AA_LMi.cvseries"):
                 with open(os.path.join(sd, n), "w", encoding="utf-8") as fh:
                     json.dump({"meta": {}}, fh)
-            a, _logs = _app([os.path.join(night, "f1.fits")])
-            self.assertIsNone(ca.App._target_series_on_disk(a))
+            self.assertIsNone(ca.series_on_disk(os.path.join(night, "f1.fits"), "HD 219134"))
+            with open(os.path.join(sd, "HD_219134.cvseries"), "w", encoding="utf-8") as fh:
+                json.dump({"meta": {"night_binning": {"JD1": {"radius": 13.0}}}}, fh)
+            a, logs = _app([os.path.join(night, "f1.fits")])
+            ca.App._survey_aperture_apply(a, _cache(False, 0.3))   # Fable P240-4: radius only, no sky ring
+            self.assertIn("(HD_219134.cvseries: r 13);", logs[-1])
+
+    def test_name_match(self):
+        self.assertTrue(ca._series_name_matches("HD_219134v2.3.0", "HD 219134"))
+        self.assertTrue(ca._series_name_matches("TOI-20_b", "TOI-20"))
+        self.assertFalse(ca._series_name_matches("TOI-2046_b", "TOI-20"))
+        self.assertFalse(ca._series_name_matches("SZ_Lyn", "HD 219134"))
+
+    def test_mixed_sides_never_set(self):
+        a, logs = _app(["/x/7Dec26/f1.fits"])
+        c = _cache(True, 0.1)
+        c["result"]["like_absdm"] = 2.5   # Fable P240-7: -3, -2, +0.1, +2, +3
+        ca.App._survey_aperture_apply(a, c)
+        self.assertEqual(a.radius.get(), 8.0)
+        self.assertIn("2.5 mag from the target (fewer than 3 are within 0.75 mag of it)", logs[-1])
 
 
 # ---- catalog-fetch nits (John 12 Dec) -----------------------------------------------------------------------------
@@ -238,6 +266,7 @@ class GaiaFallbackSaidPlainly(unittest.TestCase):
             self.assertIn("did not answer in time", str(cm.exception))
         finally:
             core._GAIA_BUSY_UNTIL[0], core._GAIA_BUSY_LAST[0] = 0.0, -1e9
+            core._GAIA_HELD_WHY[0] = "busy"
 
 
 # ---- 12 Dec nits --------------------------------------------------------------------------------------------------
@@ -248,6 +277,7 @@ class SmearedNotCloud(unittest.TestCase):
             o = core.Obs(jd=2461000.6 + k * 0.001, mag=11.0, merr=0.004, cmag=-4.9, kmag=-5.7, airmass=1.3,
                          path=f"/d/f{k:03d}.fits", exptime=40.0, flux_var=1e5, flux_comp=1e5, night="N",
                          filt="CV", fwhm=3.0, elong=1.05)
+            o.comp_names = ["A", "B"]   # measured by 2.4.0
             pts.append(o)
         for k in (20, 40):   # light lost with smeared stars
             pts[k].flux_comp, pts[k].elong = 5e4, 1.8
@@ -259,6 +289,23 @@ class SmearedNotCloud(unittest.TestCase):
         self.assertIn("cloud", pts[30].flag.split())
         core.apply_cloud_flags(pts, 0.20)   # re-applying replaces, never doubles
         self.assertEqual(pts[20].flag.split().count(core.SMEAR_FLAG), 1)
+
+    def test_unmeasured_or_old_shapes_stay_cloud(self):
+        pts = []
+        for k in range(60):
+            o = core.Obs(jd=2461000.6 + k * 0.001, mag=11.0, merr=0.004, cmag=-4.9, kmag=-5.7, airmass=1.3,
+                         path=f"/d/f{k:03d}.fits", exptime=40.0, flux_var=1e5, flux_comp=1e5, night="N",
+                         filt="CV", fwhm=3.0, elong=1.05)
+            o.comp_names = ["A", "B"]
+            pts.append(o)
+        pts[20].flux_comp, pts[20].fwhm, pts[20].elong = 5e4, float("nan"), float("nan")   # no shape: cloud
+        core.apply_cloud_flags(pts, 0.20)
+        self.assertIn("cloud", pts[20].flag.split())
+        for o in pts:   # Fable P240-3: a night measured before 2.4.0 (no comp_names) is never judged smeared
+            o.comp_names = []
+        pts[20].fwhm, pts[20].elong = 9.0, 1.9
+        core.apply_cloud_flags(pts, 0.20)
+        self.assertIn("cloud", pts[20].flag.split())
 
 
 class ResultsBesideTheirOwnFrames(unittest.TestCase):
@@ -293,6 +340,11 @@ class CycleCountAliases(unittest.TestCase):
         state, reasons = ca.period_verdict(0.11956, {"fap": 1e-6, "cycle_alias": got["text"]})
         self.assertEqual(state, "doubtful")
 
+    def test_vsx_words(self):
+        jd = list(2461327.6 + np.arange(0, 0.2, 0.002)) + list(2461386.6 + np.arange(0, 0.2, 0.002))
+        self.assertIn("VSX gives 0.48000 d, twice this period", ca.cycle_alias_check(jd, 0.24, 0.48)["text"])
+        self.assertIn("it is VSX's 0.12000 d", ca.cycle_alias_check(jd, 0.12, 0.12)["text"])
+
     def test_many_nights_or_close_nights_are_fine(self):
         jd = [2461300.6 + n + k * 0.01 for n in range(0, 40, 3) for k in range(10)]
         self.assertIsNone(ca.cycle_alias_check(jd, 0.12))
@@ -310,6 +362,8 @@ class SatFollowsFlux(unittest.TestCase):
             a._camera_series_set = {"sat"}
         a._box_number = lambda var: float(var.get()) if var.get() not in ("", None) else None
         a._set_sat_box = lambda v, src="": ca.App._set_sat_box(a, v, src)
+        a._sat_text = lambda: str(a.sat_limit.get())
+        a._CAMERA_VALUES, a._camera_folders = "cam", {"cam": {"sat": 60000.0}}
         return a, logs
 
     def _sync(self, a, sat=60931):
@@ -323,6 +377,23 @@ class SatFollowsFlux(unittest.TestCase):
         self.assertEqual(a.sat_limit.get(), 60931)
         self.assertEqual(a.sat_source.get(), "from SHOBS-FLUX")
         self.assertIn("Raw sat ADU 60,931 from the SHOBS-FLUX profile for this camera (was 60,000)", line)
+        self.assertEqual(a._camera_folders["cam"]["sat"], 60931.0)   # Fable P240-5: goes with this camera
+
+    def test_only_a_changing_key_marks_set_here(self):
+        a, _ = self._app()
+        a._set_sat_box(60931, "flux")
+        ca.App._sat_typed(a)   # an arrow key or Tab: the text did not change
+        self.assertEqual(a.sat_source.get(), "from SHOBS-FLUX")
+        a.sat_limit.set(61000)
+        ca.App._sat_typed(a)
+        self.assertEqual(a.sat_source.get(), "set here")
+
+    def test_profile_gone_marks_set_here(self):
+        a, _ = self._app()
+        a._set_sat_box(60931, "flux")
+        with mock.patch.object(ca, "flux_camera_profile", return_value=(None, "none")):
+            ca.App._flux_sat_sync(a, {"INSTRUME": "x"})
+        self.assertEqual(a.sat_source.get(), "set here")
 
     def test_typed_or_series_value_stays(self):
         a, _ = self._app(typed_for="/l/SZ Lyn/11Dec26/Lights")

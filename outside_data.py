@@ -610,7 +610,12 @@ def gaia(ra: float, dec: float, period: float | None, min_period: float, max_per
         except Exception:
             held = None
     if held is not None and held() > 0:
-        return {"status": "down", "detail": "the Gaia archive is busy (too many requests): asked again later"}
+        try:   # Fable P240-14: a time-out hold is not "busy"
+            import photometry_core as core
+            why = "did not answer in time" if core._GAIA_HELD_WHY[0] == "no answer" else "is busy (too many requests)"
+        except Exception:
+            why = "is busy (too many requests)"
+        return {"status": "down", "detail": f"the Gaia archive {why}: asked again later"}
     try:
         rows = _tap(gaia_star_adql(ra, dec), get)
     except ServiceDown as exc:
