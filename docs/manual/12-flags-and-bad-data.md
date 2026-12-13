@@ -23,6 +23,7 @@ The night table's **Flags** column counts them per night, for example `12 cloud,
 | `drift` | The target was found farther from its expected position than the aperture radius | Often trailing, wind or a bad alignment. Look at those frames in Blink. |
 | `noflux` | No light measured for the target | Usually a frame with no stars (cloud, dome). |
 | `cloud` | The comps' light fell more than the cloud limit below the night's median | See below. |
+| `smeared` | The comps' light fell like a cloud's, but the target's star in that frame is much wider (1.4 × the night's usual FWHM) or longer than wide (over 1.25 and 1.2 × the night's usual) (from 2.4.0) | Tracking, guiding or wind spread the light out of the aperture: it was not cloud. Look at the frames on the Blink page. Left out like the cloud frames. |
 | `cloud edge` | A point just next to a cloud run, far off the night's level | Left out with the cloud frames. |
 | `dew/haze?` | All stars faded together, smoothly, with a flat sky | See "Dew and haze" below. |
 | `in planet b transit` | The frame falls in a known planet's predicted transit | See "Planet transits" below. |

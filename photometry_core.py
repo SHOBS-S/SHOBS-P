@@ -11492,6 +11492,31 @@ def precalibration_signs(path: str, header: dict) -> list[str]:
 # ---- Transparency ("cloud") flag ------------------------------------------------------
 
 HAZE_FLAG = "haze"   # 2.2.14 (item 18): the flag word for transmission loss (dew/haze), shown in words in the app
+# 2.4.0 nit (John 12 Dec, 2: SZ Lyn 11Dec26, P's three 'cloud' frames were DATA's three worst star shapes, elongation
+# 1.9/1.6/1.6, no light lost): a light-loss frame whose stars are smeared (tracking, wind) is flagged 'smeared', not
+# 'cloud': light spread out of the aperture, not taken by cloud. Left out the same way.
+SMEAR_FLAG = "smeared"
+SMEAR_FWHM_REL = 1.4     # the target's FWHM this many times the night's median ...
+SMEAR_ELONG = 1.25       # ... or its elongation over this and ...
+SMEAR_ELONG_REL = 1.2    # ... this many times the night's median
+
+
+def smeared_frames(night_obs: list) -> set:
+    """2.4.0 nit (12 Dec, 2): ids of the points whose target is smeared against the night's usual star (FWHM or
+    elongation, from #139's aperture-free shape); empty when the night has too few measured shapes to say."""
+    fw = [o.fwhm for o in night_obs if math.isfinite(getattr(o, "fwhm", float("nan")))]
+    el = [o.elong for o in night_obs if math.isfinite(getattr(o, "elong", float("nan")))]
+    if len(fw) < 5:
+        return set()
+    f_med = float(np.median(fw))
+    e_med = float(np.median(el)) if len(el) >= 5 else float("nan")
+    out = set()
+    for o in night_obs:
+        f, e = getattr(o, "fwhm", float("nan")), getattr(o, "elong", float("nan"))
+        if (math.isfinite(f) and f_med > 0 and f >= SMEAR_FWHM_REL * f_med) or (
+                math.isfinite(e) and math.isfinite(e_med) and e >= SMEAR_ELONG and e >= SMEAR_ELONG_REL * e_med):
+            out.add(id(o))
+    return out
 HAZE_LABEL = "transmission loss (dew/haze?)"
 HAZE_SHORT = "dew/haze?"   # 2.2.15 (item 4): the night table's short form (the log keeps HAZE_LABEL)
 
@@ -11715,7 +11740,7 @@ def apply_cloud_flags(observations: list[Obs], limit: float = 0.20, keep_nights=
         by_night.setdefault(obs.night, []).append(obs)
     for night, night_obs in by_night.items():
         for o in night_obs:
-            o.flag = " ".join(w for w in o.flag.split() if w not in ("cloud", HAZE_FLAG))
+            o.flag = " ".join(w for w in o.flag.split() if w not in ("cloud", HAZE_FLAG, SMEAR_FLAG))
             o.haze_err = 0.0
         try:
             episodes = light_loss_episodes(night_obs, limit)
@@ -11727,6 +11752,7 @@ def apply_cloud_flags(observations: list[Obs], limit: float = 0.20, keep_nights=
         if not episodes:
             continue
         ordered = sorted(night_obs, key=lambda o: o.jd)
+        smeared = smeared_frames(night_obs)   # 2.4.0 nit (12 Dec, 2)
         for ep in episodes:
             if ep["kind"] == "transmission" and night in keep:
                 for k in ep["frames"]:
@@ -11735,7 +11761,7 @@ def apply_cloud_flags(observations: list[Obs], limit: float = 0.20, keep_nights=
             word = HAZE_FLAG if ep["kind"] == "transmission" else "cloud"
             for k in ep["frames"]:
                 o = ordered[k]
-                o.flag = " ".join(o.flag.split() + [word])
+                o.flag = " ".join(o.flag.split() + [SMEAR_FLAG if (word == "cloud" and id(o) in smeared) else word])
                 flagged += 1
     return flagged
 
@@ -11834,7 +11860,7 @@ def apply_cloud_edge_flags(observations: list[Obs]) -> int:
     for night_obs in by_night.values():
         pts = sorted(night_obs, key=lambda o: o.jd)
         # A left-out transmission-loss ("haze") stretch counts like cloud here (merge of items 10 and 18).
-        cloud_idx = [k for k, o in enumerate(pts) if {"cloud", HAZE_FLAG} & set(o.flag.split())]
+        cloud_idx = [k for k, o in enumerate(pts) if {"cloud", HAZE_FLAG, SMEAR_FLAG} & set(o.flag.split())]
         if not cloud_idx or len(pts) < 10:
             continue
         jd = np.array([o.jd for o in pts])

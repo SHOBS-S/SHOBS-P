@@ -238,3 +238,96 @@ class GaiaFallbackSaidPlainly(unittest.TestCase):
             self.assertIn("did not answer in time", str(cm.exception))
         finally:
             core._GAIA_BUSY_UNTIL[0], core._GAIA_BUSY_LAST[0] = 0.0, -1e9
+
+
+# ---- 12 Dec nits --------------------------------------------------------------------------------------------------
+class SmearedNotCloud(unittest.TestCase):
+    def test_smeared_light_loss_frames_are_named(self):
+        pts = []
+        for k in range(60):
+            o = core.Obs(jd=2461000.6 + k * 0.001, mag=11.0, merr=0.004, cmag=-4.9, kmag=-5.7, airmass=1.3,
+                         path=f"/d/f{k:03d}.fits", exptime=40.0, flux_var=1e5, flux_comp=1e5, night="N",
+                         filt="CV", fwhm=3.0, elong=1.05)
+            pts.append(o)
+        for k in (20, 40):   # light lost with smeared stars
+            pts[k].flux_comp, pts[k].elong = 5e4, 1.8
+        pts[30].flux_comp = 5e4   # light lost, stars fine: cloud
+        core.apply_cloud_flags(pts, 0.20)
+        self.assertIn(core.SMEAR_FLAG, pts[20].flag.split())
+        self.assertIn(core.SMEAR_FLAG, pts[40].flag.split())
+        self.assertNotIn("cloud", pts[20].flag.split())
+        self.assertIn("cloud", pts[30].flag.split())
+        core.apply_cloud_flags(pts, 0.20)   # re-applying replaces, never doubles
+        self.assertEqual(pts[20].flag.split().count(core.SMEAR_FLAG), 1)
+
+
+class ResultsBesideTheirOwnFrames(unittest.TestCase):
+    def test_results_folder_follows_the_points(self):
+        with tempfile.TemporaryDirectory() as d:
+            sz = os.path.join(d, "SZ Lyn", "11Dec26", "Lights")
+            os.makedirs(sz)
+            pts = [_obs(k, night="N1") for k in range(3)]
+            for o in pts:
+                o.path = os.path.join(sz, os.path.basename(o.path))
+            a = types.SimpleNamespace(observations=pts, highlight_night=None)
+            self.assertEqual(ca.App._results_output_folder(a), os.path.join(d, "SZ Lyn", "11Dec26", "Output"))
+            a.observations = []
+            self.assertEqual(ca.App._results_output_folder(a), "")
+
+    def test_stacked_points_do_not_count(self):
+        import stack_core as sc
+        o = _obs(0)
+        o.path = os.path.join(sc.STACK_CACHE_DIR, "abc", "stack_0001.fits")
+        a = types.SimpleNamespace(observations=[o], highlight_night=None)
+        self.assertEqual(ca.App._results_output_folder(a), "")
+
+
+class CycleCountAliases(unittest.TestCase):
+    def test_sz_lyn_two_nights_59_days_apart(self):
+        jd = list(2461327.6 + np.arange(0, 0.2, 0.002)) + list(2461386.6 + np.arange(0, 0.2, 0.002))
+        got = ca.cycle_alias_check(jd, 0.11956, 0.12054)
+        self.assertIsNotNone(got)
+        self.assertAlmostEqual(got["spacing"], 0.11956 ** 2 / 59.0, places=6)
+        self.assertEqual(got["teeth"], 4)
+        self.assertIn("VSX gives 0.12054 d, 4 aliases away", got["text"])
+        state, reasons = ca.period_verdict(0.11956, {"fap": 1e-6, "cycle_alias": got["text"]})
+        self.assertEqual(state, "doubtful")
+
+    def test_many_nights_or_close_nights_are_fine(self):
+        jd = [2461300.6 + n + k * 0.01 for n in range(0, 40, 3) for k in range(10)]
+        self.assertIsNone(ca.cycle_alias_check(jd, 0.12))
+        jd2 = [2461300.6 + k * 0.01 for k in range(30)] + [2461301.6 + k * 0.01 for k in range(30)]
+        self.assertIsNone(ca.cycle_alias_check(jd2, 0.12))
+
+
+class SatFollowsFlux(unittest.TestCase):
+    def _app(self, box=60000.0, typed_for=None, series=False):
+        logs = []
+        a = types.SimpleNamespace(sat_limit=_Var(box), sat_source=_Var(""), _sat_setting=False,
+                                  _sat_typed_for=typed_for, light_dir=_Var("/l/SZ Lyn/11Dec26/Lights"),
+                                  log=lambda t, **k: logs.append(t))
+        if series:
+            a._camera_series_set = {"sat"}
+        a._box_number = lambda var: float(var.get()) if var.get() not in ("", None) else None
+        a._set_sat_box = lambda v, src="": ca.App._set_sat_box(a, v, src)
+        return a, logs
+
+    def _sync(self, a, sat=60931):
+        prof = {"values": {"saturation_adu": {"value": sat, "unit": "ADU", "source": "measured"}}}
+        with mock.patch.object(ca, "flux_camera_profile", return_value=(prof, "")):
+            return ca.App._flux_sat_sync(a, {"INSTRUME": "x"})
+
+    def test_box_follows_the_profile_and_says_so(self):
+        a, logs = self._app()
+        line = self._sync(a)
+        self.assertEqual(a.sat_limit.get(), 60931)
+        self.assertEqual(a.sat_source.get(), "from SHOBS-FLUX")
+        self.assertIn("Raw sat ADU 60,931 from the SHOBS-FLUX profile for this camera (was 60,000)", line)
+
+    def test_typed_or_series_value_stays(self):
+        a, _ = self._app(typed_for="/l/SZ Lyn/11Dec26/Lights")
+        self.assertEqual(self._sync(a), "")
+        self.assertEqual(a.sat_limit.get(), 60000.0)
+        b, _ = self._app(series=True)
+        self.assertEqual(self._sync(b), "")
+        self.assertEqual(b.sat_limit.get(), 60000.0)

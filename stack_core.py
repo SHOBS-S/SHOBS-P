@@ -56,7 +56,7 @@ DEFAULT_VARIABLE_CAP_S = 300.0       # no period known: conservative
 MIN_POINTS = 10           # a suggestion never leaves the night fewer points than this (a scan needs 10 frames)
 GAP_CADENCES = 3.0        # a gap longer than this many frame spacings ends a stack
 # Flags that keep a frame out of a stack (every flag the run sets that means "not a good measurement").
-LEAVE_OUT = ("sat", "compsat", "drift", "noflux", "nocomp", "cloud", "cloudedge", "haze", "edge", "offedge")
+LEAVE_OUT = ("sat", "compsat", "drift", "noflux", "nocomp", "cloud", "cloudedge", "haze", "smeared", "edge", "offedge")
 STACK_CACHE_DIR = os.path.join(os.path.expanduser("~"), ".shobs_p_cache", "stacks")
 
 

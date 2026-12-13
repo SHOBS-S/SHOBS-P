@@ -9,3 +9,6 @@ No screenshots are taken until 2.4.0 is complete (the 2.4.0 reshoot waits on JAA
 | any shot of the status line right after Load series | 10 / 23 | *… Reduce the new night: the run adds it; …* (was *… then choose Add; …*) | CHECK |
 | any shot showing a frame's FWHM (the Photometry page's frame line, the Blink page, a seeing plot) | 08 / 09 | #139: the FWHM is the star's own size, no longer measured inside the aperture (usually a little different) | CHECK |
 | any shot of the Log after a survey with an aperture trial | 08 / 23 | #138: *… not set because the stars it was judged on are … mag fainter …* or *… has a series on disk …* | CHECK |
+| any img/08-*.png showing the Photometry page's options row | 08 | a small gray word beside **raw sat ADU** (*from SHOBS-FLUX* on John's PC; the box may read 60931) | RESHOOT |
+| any shot of the Period box with a few far-apart nights | 13 | the verdict may read *⚠ Doubtful … the cycle count between them is open …* | CHECK |
+| any shot of the night table or Log after a run with smeared frames | 09 / 12 | *smeared* flag and its Log line | CHECK |

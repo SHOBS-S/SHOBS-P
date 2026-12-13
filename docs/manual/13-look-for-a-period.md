@@ -131,6 +131,7 @@ Observing from one site, you see the star at about the same time each evening. T
 SHOBS-P helps in two ways:
 
 - The **Alias** line gives the one-day alias of the best period. If the periodogram has two peaks of similar height, one at the best period and one at its alias, your data cannot yet tell them apart.
+- With only two or three stretches of data far apart (nights more than 2 days apart count as separate stretches, and the gap is more than 10 cycles), the number of cycles between them is not known: periods spaced P² ÷ gap apart fit the data as well. The verdict then reads **⚠ Doubtful … only 2 stretches of data, 59 d apart: the cycle count between them is open, so periods every 0.00024 d either side fit as well (aliases); VSX gives 0.12054 d, 4 aliases away. Add nights in between to settle it** (from 2.4.0; before, such a peak could read **Reliable**). Do not report the period until nights in between pick the right one.
 - If the best period is within 5% of 1, ½ or ⅓ day (solar or sidereal), the verdict becomes **⚠ Doubtful … near a day alias** and a caution is added: treat it as a likely sampling alias unless a single night shows the variation itself.
 
 Ways to break an alias:

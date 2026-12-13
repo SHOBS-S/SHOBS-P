@@ -1918,7 +1918,47 @@ def period_verdict(period_days, checks: dict) -> tuple[str, list[str]]:
         reasons.append("at the edge of the search")
     if checks.get("short_span"):
         reasons.append("the data span under 1.5 cycles")
+    if checks.get("cycle_alias"):
+        reasons.append(checks["cycle_alias"])   # 2.4.0 nit (John 12 Dec, 4)
     return ("doubtful" if reasons else "reliable"), reasons
+
+
+CYCLE_GROUP_DAYS = 2.0       # 2.4.0 nit (12 Dec, 4): nights this close count as one stretch of data
+CYCLE_GROUPS_MAX = 3         # ... and with this many stretches or fewer,
+CYCLE_GAP_CYCLES = 10.0      # ... a gap of more than this many cycles leaves the cycle count open
+
+
+def cycle_alias_check(jds, period_days: float, catalog_period: float | None = None) -> dict | None:
+    """2.4.0 nit (John 12 Dec, 4: SZ Lyn, 2 nights 59 d apart: 'Reliable' 0.11956 d, VSX 0.12054 d, about 4 alias
+    teeth away): with only a few stretches of data far apart, the number of cycles between them is not known, so
+    periods spaced P^2 / gap apart fit as well. Returns {"spacing", "gap", "groups", "teeth" (to the catalog
+    period, or None), "text"} or None when the data pin the cycle count down."""
+    t = np.sort(np.asarray([float(x) for x in jds if math.isfinite(float(x))]))
+    if t.size < 2 or not (period_days and period_days > 0):
+        return None
+    groups = [[t[0]]]
+    for x in t[1:]:
+        if x - groups[-1][-1] > CYCLE_GROUP_DAYS:
+            groups.append([x])
+        else:
+            groups[-1].append(x)
+    if len(groups) < 2 or len(groups) > CYCLE_GROUPS_MAX:
+        return None
+    mids = [0.5 * (g[0] + g[-1]) for g in groups]
+    gap = max(b - a for a, b in zip(mids, mids[1:]))
+    if gap <= CYCLE_GAP_CYCLES * period_days:
+        return None
+    spacing = period_days ** 2 / gap
+    teeth = None
+    if catalog_period and catalog_period > 0:
+        teeth = int(round((float(catalog_period) - period_days) / spacing))
+    text = (f"only {len(groups)} stretches of data, {gap:.0f} d apart: the cycle count between them is open, so "
+            f"periods every {spacing:.5f} d either side fit as well (aliases)")
+    if teeth:
+        text += (f"; VSX gives {float(catalog_period):.5f} d, {abs(teeth)} alias{'es' if abs(teeth) != 1 else ''} "
+                 "away")
+    text += ". Add nights in between to settle it"
+    return {"spacing": spacing, "gap": gap, "groups": len(groups), "teeth": teeth, "text": text}
 
 
 def period_verdict_line(period_days, checks: dict) -> str:
@@ -2210,6 +2250,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # 2.4.0 step 4 (re-review 4): a new raw sat ADU (typed, or set for a camera) ends the "above what this camera
         # can record" warning
         self.sat_limit.trace_add("write", lambda *_a: self._camera_sat_drop() if hasattr(self, "findings") else None)
+        # 2.4.0 nit (John 12 Dec, 1: P judged saturation at the box's 60,000 while DATA used the SHOBS-FLUX profile's
+        # 60,931): where the raw sat ADU came from, shown beside the box ("from SHOBS-FLUX", "set here" when typed)
+        self.sat_source = StringVar(value="")
+        self._sat_setting = False
+        self._sat_typed_for = None
+        self.sat_limit.trace_add("write", lambda *_a: None if self._sat_setting else self.sat_source.set(""))
         # 2.2.19 (#16): the camera's linear limit (raw ADU); empty = the saturation level (nothing changes). Remembered.
         _lin = self.settings.get("linear_limit_adu", "") or ""
         if isinstance(_lin, (int, float)) and float(_lin).is_integer():
@@ -4340,6 +4386,50 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.linear_source.set("set here" if self.linear_limit.get().strip() else "")
         self.settings["linear_limit_source"] = "user" if self.linear_limit.get().strip() else ""
 
+    def _set_sat_box(self, value, source: str = ""):
+        """2.4.0 nit (12 Dec, 1): SHOBS-P writes the raw sat ADU box, with where the value came from beside it."""
+        self._sat_setting = True
+        try:
+            self.sat_limit.set(value)
+        finally:
+            self._sat_setting = False
+        self.sat_source.set({"flux": "from SHOBS-FLUX"}.get(source, ""))
+
+    def _sat_typed(self):
+        """A value typed in the raw sat ADU box is "set here" and wins over the SHOBS-FLUX profile for these lights."""
+        self._sat_typed_for = self.light_dir.get().strip() if hasattr(self, "light_dir") else ""
+        self.sat_source.set("set here")
+
+    def _flux_sat_sync(self, header: dict) -> str:
+        """2.4.0 nit (John 12 Dec, 1): lights of the same camera as before: the raw sat ADU follows the SHOBS-FLUX
+        camera profile's saturation (as the linear ADU does, #58), unless a value was typed for these lights this
+        session or a loaded series set it. Returns the line logged ("" when nothing changed)."""
+        if not header:
+            return ""
+        if "sat" in (self.__dict__.get("_camera_series_set") or set()):
+            return ""   # the series' own value stays
+        if getattr(self, "_sat_typed_for", None) == self.light_dir.get().strip():
+            return ""
+        import shobs_profile as sp
+        try:
+            prof, _why = flux_camera_profile(sp.setup_key(header).get("camera_id"))
+            sat = sp.camera_value(prof, "saturation_adu")[0]
+        except Exception:
+            sat = None
+        if not (isinstance(sat, (int, float)) and math.isfinite(sat) and sat > 0):
+            return ""
+        before = self._box_number(self.sat_limit)
+        value = int(sat) if float(sat).is_integer() else float(sat)
+        if before is not None and abs(before - float(sat)) < 0.5:
+            if self.sat_source.get() != "from SHOBS-FLUX":
+                self.sat_source.set("from SHOBS-FLUX")
+            return ""
+        self._set_sat_box(value, "flux")
+        line = (f"Raw sat ADU {float(sat):,.0f} from the SHOBS-FLUX profile for this camera"
+                + (f" (was {before:,.0f})" if before is not None else "") + ".")
+        self.log(line, keep_status=True)
+        return line
+
     def _flux_linear_sync(self, header: dict) -> str:
         """2.4.0 step 5 (#58, John 19 Nov: the box follows SHOBS-FLUX): the lights of the same camera as before are
         scanned: the linear ADU comes from the SHOBS-FLUX camera profile for this camera, gain, offset and binning
@@ -5068,6 +5158,30 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return ""   # independent review R4-14: never made under a Lights path that does not exist (a typo)
         return os.path.join(os.path.dirname(os.path.normpath(lights)), "Output")
 
+    def _results_output_folder(self) -> str:
+        """2.4.0 nit (12 Dec, 3): the Output folder beside the Lights folder of the results on the Output page (the
+        highlighted night's frames, else the latest night's); '' when they are not known or their folder is gone."""
+        obs = list(getattr(self, "observations", None) or [])
+        if not obs:
+            return ""
+        night = getattr(self, "highlight_night", None)
+        pts = [o for o in obs if o.night == night] if night else []
+        if not pts:
+            last = max(obs, key=lambda o: o.jd).night
+            pts = [o for o in obs if o.night == last]
+        try:
+            import stack_core as _sc
+            cache_root = os.path.normcase(os.path.abspath(os.path.dirname(_sc.STACK_CACHE_DIR)))
+        except Exception:
+            cache_root = ""
+        for o in pts:
+            d = os.path.dirname(str(o.path or ""))
+            if cache_root and os.path.normcase(os.path.abspath(d or ".")).startswith(cache_root):
+                return ""   # a stacked night's points name the stack files in SHOBS-P's cache: not a night folder
+            if d and os.path.isdir(d):
+                return os.path.join(os.path.dirname(os.path.normpath(d)), "Output")
+        return ""
+
     def output_folder(self) -> str:
         """The folder results go to: the Output box, else the default beside the Lights folder (S-9)."""
         return self.output_dir.get().strip() or self.default_output_folder()
@@ -5093,6 +5207,17 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         family: the file is one of the AAVSO report / light-curve CSV / plot PNG set (2.2.3), which share one
         number (_2, _3 ...) for the same results, so the three files of one save always match."""
         folder = self._out_folder()
+        if family and not self.output_dir.get().strip():
+            # 2.4.0 nit (John 12 Dec, 3: SZ Lyn's light-curve CSV went into 2MASS's 11Dec26\Output): with the Output
+            # box empty, a result goes beside the frames it was measured from, not beside whatever Lights the Input
+            # page holds now
+            own = self._results_output_folder()
+            if own and os.path.normcase(os.path.abspath(own)) != os.path.normcase(os.path.abspath(folder or "")):
+                try:
+                    os.makedirs(own, exist_ok=True)
+                    folder = own
+                except OSError:
+                    pass
         safe = "".join(ch if ch not in '<>:"/\\|?*' else "_" for ch in filename)
         if folder and family:
             return self._family_path(folder, safe)
@@ -7681,6 +7806,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if last is None or same_camera(last, sig):
             self._camera_sat_drop()   # re-review 4: lights of the same camera again: the earlier warning is done
             self._flux_linear_sync(header)   # 2.4.0 step 5 (#58): the SHOBS-FLUX profile's limit, every time
+            self._flux_sat_sync(header)      # 2.4.0 nit (12 Dec, 1): and its saturation
             self._camera_record(sig)
             return False
         if in_session:
@@ -7897,7 +8023,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if keep_sat:
             return f"Raw sat ADU{kept_words}. {lin_words} ({source})."
         if sat:
-            self.sat_limit.set(box(sat))
+            self._set_sat_box(box(sat), "flux" if source.startswith("from the SHOBS-FLUX") else "")
             if isinstance(getattr(self, "_own_setup", None), dict) and "sat_limit" in self._own_setup:
                 self._own_setup["sat_limit"] = box(sat)   # your own setup coming back never undoes this
         if keep_lin:
@@ -12287,7 +12413,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                   self.SUGGEST_NEEDS)   # Fable review S-2
         g = group(14)
         ttk.Label(g, text="raw sat ADU", style="Card.TLabel").pack(side=LEFT, padx=(0, 2))
-        ttk.Entry(g, textvariable=self.sat_limit, width=8).pack(side=LEFT)
+        sat_entry = ttk.Entry(g, textvariable=self.sat_limit, width=8)
+        sat_entry.pack(side=LEFT)
+        ttk.Label(g, textvariable=self.sat_source, style="Card.TLabel", foreground="#5a6b75",
+                  font=(core.UI_FONT, 8)).pack(side=LEFT, padx=(3, 0))   # 2.4.0 nit (12 Dec, 1)
+        sat_entry.bind("<KeyRelease>", lambda _e: self._sat_typed())
         # 2.2.19 (#16): the camera's linear limit; empty = the saturation level
         g = group(8)
         ttk.Label(g, text="linear ADU", style="Card.TLabel").pack(side=LEFT, padx=(0, 2))
@@ -24581,9 +24711,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         clouds = sum(1 for obs in night_points if "cloud" in obs.flag.split())
         edges = sum(1 for obs in night_points if "cloudedge" in obs.flag.split())   # 2.2.14 (item 10)
         hazy = sum(1 for obs in night_points if core.HAZE_FLAG in obs.flag.split())   # 2.2.14 (item 18)
+        smear = sum(1 for obs in night_points if core.SMEAR_FLAG in obs.flag.split())   # 2.4.0 nit (12 Dec, 2)
         self.log(f"Photometry done: {len(night_points)} points, {flagged} flagged ({clouds} cloud"
+                 + (f", {smear} smeared" if smear else "")
                  + (f", {edges} at a cloud edge" if edges else "")
                  + (f", {hazy} {core.HAZE_LABEL}" if hazy else "") + ").")
+        if smear:
+            self.log(f"  'smeared': the comps lost light in {'this frame' if smear == 1 else 'these frames'} while the "
+                     "target's star was much wider or longer than the night's usual (tracking or wind, not cloud: the "
+                     "light spread out of the aperture). Left out like the cloud frames; look at them on the Blink "
+                     "page.", keep_status=True)
         if edges:
             self.log("  'cloudedge': a point within two frames of a cloud or haze run and far off the night's level "
                      "(over 5× the night's scatter, at least 0.05 mag); left out like the cloud frames.", keep_status=True)
@@ -29034,6 +29171,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 verdict_checks["short_span"] = True
                 cautions.append(f"The data span only {baseline:.2f} d, under 1.5 cycles of the best period; it is not "
                                 "pinned down yet.")
+            if not too_short:
+                try:   # 2.4.0 nit (John 12 Dec, 4): few nights far apart: the cycle count is open
+                    ca_ = cycle_alias_check(u_jd, p, getattr(self, "catalog_period", None))
+                except Exception:
+                    ca_ = None
+                if ca_:
+                    verdict_checks["cycle_alias"] = ca_["text"]
             period_lines[0] = period_verdict_line(p, verdict_checks)
             self._period_verdict = period_verdict(p, verdict_checks)
             marked = self._parse_marks()
@@ -31288,7 +31432,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 inst = o.spare_insts.get(name)
             if inst is None or not math.isfinite(inst) or not math.isfinite(o.cmag) or not math.isfinite(o.comp_cat):
                 continue
-            if set(o.flag.split()) & {"cloud", "cloudedge", core.HAZE_FLAG, "drift", "noflux", "nocomp",
+            if set(o.flag.split()) & {"cloud", "cloudedge", core.HAZE_FLAG, core.SMEAR_FLAG, "drift", "noflux", "nocomp",
                                       core.TRIM_FLAG}:   # 2.2.14; 2.4.0 step 8 (#89): trimmed frames too
                 continue
             out_obs.append(o)

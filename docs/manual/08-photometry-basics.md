@@ -567,7 +567,7 @@ In-focus fields are measured exactly as before.
 
 **raw sat ADU** is the level at which your camera saturates, in the units of the **raw** frame (for most 16-bit
 cameras, about 60000 or a little more). SHOBS-P checks every star's peak on the raw frame against it and flags
-saturated frames. Set it to your camera's real full-well value if you know it.
+saturated frames. Set it to your camera's real full-well value if you know it. From 2.4.0 it follows the **saturation** in your SHOBS-FLUX camera profile in the same way as **linear ADU** below (every time the lights are scanned, unless you typed a value for these lights or a loaded series set it), with the same small gray word beside the box (**from SHOBS-FLUX** or **set here**), so SHOBS-P and SHOBS-DATA judge saturation at the same level. The Log says when the profile changed it: *Raw sat ADU 60,931 from the SHOBS-FLUX profile for this camera (was 60,000).*
 
 ### Linear ADU
 

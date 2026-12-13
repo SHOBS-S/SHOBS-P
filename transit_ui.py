@@ -1488,7 +1488,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                  "obs": np.array(obs, dtype=object)}   # 2.4.0 (#35): the frames, for the robustness re-measure
         used = {id(o) for o in obs}
         clouded = [o for o in app.observations if o.night == night and id(o) not in used and math.isfinite(o.mag)
-                   and o.flag and set(o.flag.split()) <= {"cloud", "cloudedge", core.HAZE_FLAG}]   # 2.2.14 (items 10, 18)
+                   and o.flag and set(o.flag.split()) <= {"cloud", "cloudedge", core.HAZE_FLAG, core.SMEAR_FLAG}]   # 2.2.14 (items 10, 18)
         if clouded:
             cjd = np.array([o.jd for o in clouded])
             cmag = np.array([o.mag for o in clouded])
