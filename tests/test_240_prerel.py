@@ -518,3 +518,15 @@ class R5Checks(unittest.TestCase):
         for k in (5, 15, 25, 35):
             pts[k].airmass = 1.0
         self.assertEqual(ca.App.keyhole_note(pts), "")
+
+    def test_measured_night_long_frame_without_fwhm_is_smeared(self):
+        # Fable P240-34: on a measured night the elongation alone decides, as in keyhole_note
+        pts = []
+        for k in range(40):
+            o = core.Obs(jd=2461000.6 + k * 0.001, mag=11.0, merr=0.01, cmag=-4.9, kmag=-5.7, airmass=1.3,
+                         path=f"/d/f{k:03d}.fits", exptime=40.0, flux_var=1e5, flux_comp=1e5, night="N",
+                         filt="CV", fwhm=3.0, elong=1.05)
+            o.comp_names = ["A", "B"]
+            pts.append(o)
+        pts[3].fwhm, pts[3].elong = float("nan"), 2.0
+        self.assertIn(id(pts[3]), core.smeared_frames(pts))

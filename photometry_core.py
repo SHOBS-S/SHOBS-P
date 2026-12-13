@@ -11604,7 +11604,7 @@ def smeared_frames(night_obs: list) -> set:
         f, e = getattr(o, "fwhm", float("nan")), getattr(o, "elong", float("nan"))
         if (math.isfinite(f) and f_med > 0 and f >= SMEAR_FWHM_REL * f_med) or (
                 math.isfinite(e) and math.isfinite(e_med) and e >= SMEAR_ELONG and e >= SMEAR_ELONG_REL * e_med
-                and math.isfinite(f) and f >= f_need):
+                and (measured or (math.isfinite(f) and f >= f_need))):   # Fable P240-34: as keyhole_note
             out.add(id(o))
     return out
 HAZE_LABEL = "transmission loss (dew/haze?)"
