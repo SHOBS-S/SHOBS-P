@@ -1691,6 +1691,18 @@ def camera_words(sig: dict | None) -> str:
     return ", ".join(parts)
 
 
+def _raw_adu_step(paths) -> int:
+    """2.4.0 (#142): the step between the raw values of the first readable frame in paths (core.adu_step): 16 for a
+    12-bit camera scaled to 16 bits, 4 for 14-bit, else 1. Never stops a run (1 when nothing can be read)."""
+    for path in list(paths or [])[:2]:
+        try:
+            data, _h = core.read_fits(path)
+            return core.adu_step(data)
+        except Exception:
+            continue
+    return 1
+
+
 def flux_bench_gain(header, pattern, mode) -> dict | None:
     """Fable review D12 (John 6 Dec): the SHOBS-FLUX camera profile's measured gain for this camera, gain setting,
     offset and binning (the channel's own on a color camera when the bench measured one), for photon_noise_setup's
@@ -21828,7 +21840,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         bias_removed = bool(precalibrated or getattr(masters, "bias", None) is not None
                             or getattr(masters, "dark", None) is not None)
         try:
-            setup = core.photon_noise_setup(header, binning, pattern, mode, flat, bias_removed, precalibrated)
+            step = 1 if precalibrated else _raw_adu_step(lights)   # 2.4.0 (#142)
+            setup = core.photon_noise_setup(header, binning, pattern, mode, flat, bias_removed, precalibrated,
+                                            adu_step=step)
             k = setup.get("electrons")
             k = float(np.nanmedian(k)) if np.ndim(k) else float(k)
         except Exception:
@@ -25447,9 +25461,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 if not meas.get("ok"):
                     meas["why"] = (f"not on the single frames ({why_frames}), nor on the stacks "
                                    f"({meas.get('why', '')})")
+        # 2.4.0 (#142): the raw frames' step between values (12/14-bit cameras scaled to 16 bits): EGAIN is per the
+        # camera's own ADU. A stacked run reads a single frame that went into the stacks (a stack holds sums).
+        step = 1 if precalibrated else _raw_adu_step(list(stack_frames or []) if stacks else lights)
         try:
             setup = core.photon_noise_setup(header, binning, pattern, mode, flat, bias_removed, precalibrated, sky_k,
-                                            sky_level, sky_meas=meas,
+                                            sky_level, sky_meas=meas, adu_step=step,
                                             remembered=_sky_gain_recall(header),   # 2.4.0 fit-in F4 (8g)
                                             flux_gain=flux_bench_gain(header, pattern, mode))   # Fable D12
         except Exception as exc:
@@ -25460,9 +25477,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                            lon_east_deg=getattr(self, "_site_lon_deg", lambda: 0.0)())   # review R1-12
         self._noise_model = {"source": setup.get("source", ""), "e_per_adu": setup.get("e_per_adu"),
                              "k": setup.get("k_median")}
-        for key_ in ("egain_ignored", "remembered", "flux_profile"):   # 2.4.0 fit-in F4 (m473, 8g), Fable D12
+        for key_ in ("egain_ignored", "remembered", "flux_profile",   # 2.4.0 fit-in F4 (m473, 8g), Fable D12
+                     "e_per_adu_header"):   # 2.4.0 (#142)
             if setup.get(key_):
                 self._noise_model[key_] = setup[key_]
+        if int(setup.get("adu_step") or 1) > 1:   # 2.4.0 (#142)
+            self._noise_model["adu_step"] = int(setup["adu_step"])
         if setup.get("sky_method"):   # 2.4.0 (#104): measured from the night's sky, or the one-frame lower limit
             self._noise_model["sky_method"] = setup["sky_method"]
             if setup.get("sky_meas"):

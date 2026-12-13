@@ -110,7 +110,8 @@ def electron_scale(noise: dict | None) -> dict:
     noise = noise or {}
     src = noise.get("source")
     el = noise.get("electrons")
-    out = {"map": None, "median": None, "source": src or None, "note": "", "camera_bin_mode": None}
+    out = {"map": None, "median": None, "source": src or None, "note": "", "camera_bin_mode": None,
+           "adu_step": int(noise.get("adu_step") or 1)}   # 2.4.0 (#142)
     if noise.get("camera_bin", 1) and int(noise.get("camera_bin") or 1) > 1:
         out["camera_bin_mode"] = noise.get("camera_bin_mode") or "unknown"
     if src == "assumed":
@@ -275,6 +276,9 @@ def build(ctx: dict, points: list, app_version: str, header_reads: bool = True) 
             "telescop_header": key.get("telescop_header"),
             "pixel_um": key.get("pixel_um"),
             "e_per_adu_header": key.get("e_per_adu"),
+            # 2.4.0 (#142, as SHOBS-FLUX 1.3.0 logs): the raw frames' step between values; e_per_adu_header is per
+            # the camera's own ADU, so per stored ADU it is that / adu_step (the e_per_unit values already are)
+            "adu_step": scale.get("adu_step", 1),
             "bayer_pattern": pattern if pattern and pattern != "MONO" else None,
         },
         "band": ctx.get("filt"),

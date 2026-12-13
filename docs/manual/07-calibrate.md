@@ -155,6 +155,17 @@ amount of offset comes off. SHOBS-P warns about it on the Input page (chapter 5)
 And when the dark flats do not match the flats: *"⚠ The dark flats are 2 s and the flats 0.5 s. Dark flats should
 match the flats' exposure; … Take dark flats at 0.5 s."*
 
+## 12- and 14-bit cameras and the gain
+
+Many cameras read 12 or 14 bits, and the driver scales the values up to fill a 16-bit file: a 12-bit camera's values
+step by 16 (0, 16, 32, …), a 14-bit camera's by 4. EGAIN in the header is the gain of the camera's **own** ADU, so
+each stored ADU of such a file holds EGAIN ÷ 16 (or ÷ 4) electrons. Since 2.4.0 SHOBS-P reads the step from the first
+raw light and divides EGAIN by it; the log's **Photon noise:** line then adds, for example, *"The frames step by 16 ADU
+(12-bit camera scaled to 16 bits), so the header EGAIN 0.243 (per the camera's own ADU) is divided by 16."* Before
+2.4.0 EGAIN was used as it is, and such a camera's photon-noise error bars came out 4 times too small (12-bit) or
+2 times too small (14-bit); reduce those nights again for the right error bars. A true 16-bit camera (step 1), and
+frames calibrated by other software, are not affected.
+
 ## Camera binning and the gain
 
 SHOBS-P works out each point's error bar from the photons it collected, so it needs to know how many electrons one

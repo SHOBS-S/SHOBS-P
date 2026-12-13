@@ -5283,6 +5283,14 @@ def gain_note(pn: dict | None) -> str:
     src = pn.get("source")
     if src == "EGAIN" and pn.get("e_per_adu"):
         cb, how = pn.get("camera_bin") or 1, pn.get("camera_bin_mode") or ""
+        step = int(pn.get("adu_step") or 1)
+        if step > 1 and pn.get("e_per_adu_header"):   # 2.4.0 (#142): 12/14-bit camera scaled to 16 bits
+            base = (f"Gain {pn['e_per_adu']:.3g} e-/ADU (header EGAIN) = EGAIN {float(pn['e_per_adu_header']):.3g} "
+                    f"per the camera's own ADU / {step}, the step of its values")
+            if cb > 1 and how == "averaged" and pn.get("e_per_stored_adu"):
+                return (base + f"; camera bin {cb}x{cb} averaged, so {pn['e_per_stored_adu']:.3g} e- per stored "
+                        "ADU used (from the sky's noise)")
+            return base + (f"; camera bin {cb}x{cb} {how or 'summed or averaged not known'}" if cb > 1 else "")
         if cb > 1 and how == "averaged" and pn.get("e_per_stored_adu"):   # 2.3.0 (#53)
             return (f"Gain {pn['e_per_adu']:.3g} e-/ADU (header EGAIN); camera bin {cb}x{cb} averaged, so "
                     f"{pn['e_per_stored_adu']:.3g} e- per stored ADU used (from the sky's noise)")

@@ -406,6 +406,13 @@ def main() -> None:
             check("frame number from a NINA file name", core.frame_number(path) == 7)
         check("bare R and I are never Sloan", core.sloan_band_code("R") is None and core.sloan_band_code("I") is None
               and core.sloan_band_code("Astrodon Sloan g'") == "SG")
+        # 2.4.0 (#142): a 12-bit camera scaled to 16 bits steps by 16; its EGAIN (per the camera's own ADU) is / 16
+        rng12 = np.random.default_rng(142)
+        raw12 = (rng12.integers(50, 3000, size=(64, 64)) * 16).astype(np.float32)
+        pn12 = core.photon_noise_setup({"EGAIN": 0.243}, 1, "MONO", "mono", adu_step=core.adu_step(raw12))
+        check("12-bit camera (values step by 16): EGAIN / 16 per stored ADU",
+              core.adu_step(raw12) == 16 and abs(float(pn12["e_per_adu"]) - 0.243 / 16) < 1e-9,
+              f"step {core.adu_step(raw12)}, {pn12.get('e_per_adu')}")
         k = core.electrons_per_unit(0.243, 2, "RGGB", "green")
         check("TG Bin 2: 8 x EGAIN electrons per unit (no flat)", abs(k - 8 * 0.243) < 1e-9, f"{k:.4f}")
         s = core.sloan_from_gaia_g(12.0, 1.0)

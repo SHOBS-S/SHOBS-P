@@ -3943,6 +3943,32 @@ def header_e_per_adu(header: dict | None) -> float | None:
     return float(v)
 
 
+ADU_STEPS = (2, 4, 8, 16, 32, 64)   # 2.4.0 (#142): 15- to 10-bit cameras whose values are scaled up to 16 bits
+
+
+def adu_step(data, sample: int = 200_000) -> int:
+    """2.4.0 (#142, as SHOBS-FLUX 1.3.0 frames.adu_step): the step between a raw frame's pixel values: 1 for a true
+    16-bit camera, 4 for a 14-bit one, 16 for a 12-bit one whose values the driver scaled up to 16 bits. Read on a
+    sample of the pixels; 1 when they are not whole numbers (already calibrated) or the step is not a power of two."""
+    flat = np.asarray(data).ravel()
+    if flat.size == 0:
+        return 1
+    vals = flat[::max(1, flat.size // sample)]
+    vals = vals[np.isfinite(vals)]
+    if vals.size == 0 or not np.all(np.abs(vals - np.round(vals)) < 1e-6):
+        return 1
+    u = np.unique(np.round(vals).astype(np.int64))
+    if u.size < 8:
+        return 1
+    g = int(np.gcd.reduce(np.diff(u)))
+    return g if g in ADU_STEPS else 1
+
+
+def native_bits(step: int) -> int | None:
+    """2.4.0 (#142): the camera's own bit depth for a file that steps by `step` (16 -> 12-bit, 4 -> 14-bit)."""
+    return {1: 16, 2: 15, 4: 14, 8: 13, 16: 12, 32: 11, 64: 10}.get(int(step or 1))
+
+
 def cfa_channels_identical(mosaic: np.ndarray, n_stars: int = 30, box: int = 4) -> dict:
     """2.4.0 fit-in F4 (m191): were a color camera's binned frames made by mixing the red, green and blue pixels?
     Then the four Bayer positions of the mosaic all hold the same mix: every star has the same "color" between
@@ -4137,7 +4163,8 @@ def measured_electrons(k: float, binning: int, pattern: str, mode: str, flat=Non
 def photon_noise_setup(header: dict | None, binning: int, pattern: str, mode: str, flat=None,
                        bias_removed: bool = True, precalibrated: bool = False, sky_k: float = float("nan"),
                        sky_level: float = float("nan"), sky_meas: dict | None = None,
-                       remembered: dict | None = None, flux_gain: dict | None = None) -> dict:
+                       remembered: dict | None = None, flux_gain: dict | None = None,
+                       adu_step: int = 1) -> dict:
     """2.2.17 (item 8): how the photon noise is converted to electrons for a run. Returns {"electrons": number or map,
     "e_per_adu": EGAIN or None, "source": "EGAIN" / "sky" / "assumed", "note": the log line(s), "warning": '' or a
     caution, "k_median", "sky_k"}.
@@ -4163,8 +4190,17 @@ def photon_noise_setup(header: dict | None, binning: int, pattern: str, mode: st
     the gain a SHOBS-FLUX camera profile measured on the bench for this camera, gain setting, offset and binning.
     Without EGAIN and without a measurement tonight it is used before the remembered sky gain, the one-frame lower
     limit and the assumed 1 e-/ADU ("source" "FLUX"). Not for pre-calibrated frames (their values may be rescaled).
-    Order: EGAIN, tonight's sky, SHOBS-FLUX, remembered sky gain, one-frame lower limit, 1 e-/ADU."""
+    Order: EGAIN, tonight's sky, SHOBS-FLUX, remembered sky gain, one-frame lower limit, 1 e-/ADU.
+    2.4.0 (#142): adu_step = the raw frames' step between values (adu_step()). EGAIN is per the camera's OWN ADU
+    (drivers write the sensor's gain), so a 12- or 14-bit camera whose values were scaled up by 16 or 4 has EGAIN / step
+    electrons per stored ADU: EGAIN is divided by the step ("e_per_adu" is then per stored ADU, "e_per_adu_header"
+    the header's own value, "adu_step" the step). Before 2.4.0 EGAIN was used as is: photon-noise error bars 4x
+    (12-bit) or 2x (14-bit) too small. The SHOBS-FLUX bench gain and the sky's gain are per stored ADU already."""
     b = max(int(binning or 1), 1)
+    try:
+        step = int(adu_step) if adu_step and int(adu_step) in ADU_STEPS else 1
+    except (TypeError, ValueError):
+        step = 1
     meas = sky_meas if (sky_meas and sky_meas.get("ok") and bias_removed
                         and math.isfinite(float(sky_meas.get("k", float("nan")))) and sky_meas["k"] > 0) else None
     sky_ll = sky_k
@@ -4215,6 +4251,11 @@ def photon_noise_setup(header: dict | None, binning: int, pattern: str, mode: st
                 (" If the other software added a pedestal, the sky estimate is too high and the error bars may be too "
                  "small." if precalibrated else ""))
     gain = None if precalibrated else header_e_per_adu(header)
+    egain_header = gain
+    if gain is not None and step > 1:   # 2.4.0 (#142): per the camera's own ADU -> per stored ADU
+        gain = gain / step
+    eg = ("EGAIN" if gain is None else f"EGAIN {gain:.3g} e-/ADU" if step == 1 else
+          f"EGAIN ({egain_header:.3g} per the camera's own ADU, so {gain:.3g} e-/ADU per stored ADU)")
     if gain is not None:
         k = electrons_per_unit(gain, b, pattern, mode, flat)
         at = float(np.nanmedian(k)) if np.ndim(k) else float(k)
@@ -4246,10 +4287,13 @@ def photon_noise_setup(header: dict | None, binning: int, pattern: str, mode: st
                 cam_note = (f" The camera binned {cam_bin}x{cam_bin}; with no sky estimate SHOBS-P cannot tell whether "
                             f"it summed (EGAIN as it is, used) or averaged ({cam_bin * cam_bin} x EGAIN) the binned "
                             "pixels. If the Transit fit's reduced chi-square is well under 1, the camera averaged.")
+        step_words = ("" if step == 1 else
+                      f" The frames step by {step} ADU ({native_bits(step)}-bit camera scaled to 16 bits), so the "
+                      f"header EGAIN {egain_header:.3g} (per the camera's own ADU) is divided by {step}.")
         note = (f"Photon noise: camera gain {gain:.3g} e-/ADU (EGAIN) = about "
                 f"{(at / (cam_bin * cam_bin) if binned == 'averaged' else at):.3g} electrons per image unit "
                 f"after Bin {b}" + ("" if (pattern or "").upper() == MONO else ", the superpixel")
-                + (" and the flat" if flat is not None else "") + "." + cam_note)
+                + (" and the flat" if flat is not None else "") + "." + step_words + cam_note)
         stored_gain = gain * cam_bin * cam_bin if binned == "averaged" else gain
         warning = ""
         if meas is not None:
@@ -4265,9 +4309,9 @@ def photon_noise_setup(header: dict | None, binning: int, pattern: str, mode: st
                         "EGAIN may be per native ADU of 12/14-bit data stored as 16-bit, or for unsummed binning")
                 return {"electrons": measured_electrons(sky_k, b, pattern, mode, flat), "e_per_adu": None,
                         "source": "sky", "k_median": float(sky_k),
-                        "sky_k": sky_k, "warning": "", **extra, "egain_ignored": float(gain),
+                        "sky_k": sky_k, "warning": "", **extra, "egain_ignored": float(egain_header), "adu_step": step,
                         "camera_bin": cam_bin, "camera_bin_mode": binned,
-                        "note": f"Photon noise: the header gives EGAIN {gain:.3g} e-/ADU (about {at:.3g} electrons "
+                        "note": f"Photon noise: the header gives {eg} (about {at:.3g} electrons "
                                 f"per image unit), but the night's sky measures {sky_k:.3g} ({sky_k / at:.2f} x "
                                 f"that; {meas_words}). That is over {MEAS_OVERRIDE:g}x off, so the sky's gain is "
                                 f"used for the error bars and EGAIN is not ({why_})." + ll_note}
@@ -4278,12 +4322,12 @@ def photon_noise_setup(header: dict | None, binning: int, pattern: str, mode: st
             sky_e = sky_level * at if math.isfinite(sky_level) else float("nan")
             if sky_k > MEAS_CHECK * at and lo > MEAS_CHECK * at:
                 warning = (f"The night's sky measures {sky_k:.3g} electrons per image unit, {sky_k / at:.1f} x what "
-                           f"EGAIN {gain:.3g} e-/ADU gives ({at:.3g}): EGAIN may be too small for the stored values, "
+                           f"{eg} gives ({at:.3g}): EGAIN may be too small for the stored values, "
                            "or the frames carry a pedestal. Error bars may be too large.")
             elif (sky_k < at / MEAS_CHECK and hi < at / MEAS_CHECK and math.isfinite(sky_e)
                   and sky_e > SKY_CHECK_E):
                 warning = (f"The night's sky measures {sky_k:.3g} electrons per image unit, {sky_k / at:.2f} x what "
-                           f"EGAIN {gain:.3g} e-/ADU gives ({at:.3g}): EGAIN may be per native ADU of 12/14-bit "
+                           f"{eg} gives ({at:.3g}): EGAIN may be per native ADU of 12/14-bit "
                            "data stored as 16-bit, or for unsummed binning. Error bars may be too small; check the "
                            "Transit fit's reduced chi-square.")
         elif bias_removed and math.isfinite(sky_k) and sky_k > 0:
@@ -4291,14 +4335,15 @@ def photon_noise_setup(header: dict | None, binning: int, pattern: str, mode: st
             sky_e = sky_level * at if math.isfinite(sky_level) else float("nan")
             if sky_k > 2.0 * at:
                 warning = (f"The sky's noise says at least {sky_k:.3g} electrons per image unit, over twice what "
-                           f"EGAIN {gain:.3g} e-/ADU gives ({at:.3g}): EGAIN may be too small for the stored values, "
+                           f"{eg} gives ({at:.3g}): EGAIN may be too small for the stored values, "
                            "or the frames carry a pedestal. Error bars may be too large.")
             elif sky_k < 0.5 * at and math.isfinite(sky_e) and sky_e > SKY_CHECK_E:
-                warning = (f"The sky's noise says about {sky_k:.3g} electrons per image unit, under half what EGAIN "
-                           f"{gain:.3g} e-/ADU gives ({at:.3g}), on a sky too bright for read noise to explain: "
+                warning = (f"The sky's noise says about {sky_k:.3g} electrons per image unit, under half what "
+                           f"{eg} gives ({at:.3g}), on a sky too bright for read noise to explain: "
                            "EGAIN may be per native ADU of 12/14-bit data stored as 16-bit, or for unsummed binning. "
                            "Error bars may be too small; check the Transit fit's reduced chi-square.")
         return {"electrons": k, "e_per_adu": gain, "source": "EGAIN", "note": note, "k_median": at,
+                "adu_step": step, "e_per_adu_header": egain_header,   # 2.4.0 (#142)
                 "sky_k": sky_k, "warning": warning,
                 # 2.3.0 (#53): the camera's binning, how it combined the binned pixels, and the e-/ADU of the stored
                 # values that was used (EGAIN x cam_bin^2 when averaged)
