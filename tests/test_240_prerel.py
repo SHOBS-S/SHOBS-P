@@ -131,3 +131,84 @@ class CsvNamesTheComps(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---- #138 ---------------------------------------------------------------------------------------------------------
+import json  # noqa: E402
+import types  # noqa: E402
+
+import clearv_app as ca  # noqa: E402
+
+
+class _Var:
+    def __init__(self, v):
+        self.v = v
+
+    def get(self):
+        return self.v
+
+    def set(self, v):
+        self.v = v
+
+
+def _app(lights, star="HD 219134", observations=()):
+    logs = []
+    a = types.SimpleNamespace(radius=_Var(8.0), sky_in=_Var(13.0), sky_out=_Var(19.0), target_xy=(100.0, 100.0),
+                              observations=list(observations), star_id=_Var(star), _CAMERA_VALUES="cam",
+                              _camera_folders={}, log=lambda t, **k: logs.append(t))
+    a._num = lambda var: float(var.get())
+    a._lights = lambda: list(lights)
+    a._target_series_on_disk = lambda: ca.App._target_series_on_disk(a)
+    return a, logs
+
+
+def _cache(fallback, dm):
+    by_r = {3.7: 0.058, 4.4: 0.0509, 5.5: 0.0423, 6.6: 0.0368, 8.0: 0.0507, 9.1: 0.0583}
+    res = {"by_r": by_r, "radii": sorted(by_r), "idx": list(range(29)), "n_like": 5, "like_fallback": fallback,
+           "like_dm": dm, "rings": {r: (r + 6, r + 12) for r in by_r}}
+    return {"key": ("img", 0, "HD 219134"), "result": res, "aperture_at_start": (8.0, 13.0, 19.0)}
+
+
+class ApertureTrialBrightTarget(unittest.TestCase):
+    def test_unlike_stars_never_set(self):
+        a, logs = _app(["/x/7Dec26/f1.fits"])
+        ca.App._survey_aperture_apply(a, _cache(True, 3.4))
+        self.assertEqual(a.radius.get(), 8.0)
+        self.assertIn("3.4 mag fainter than the target", logs[-1])
+        self.assertIn("not set because", logs[-1])
+        self.assertIn("nearest the target in brightness", logs[-1])
+
+    def test_like_stars_still_set(self):
+        a, logs = _app(["/x/7Dec26/f1.fits"])
+        ca.App._survey_aperture_apply(a, _cache(False, 0.3))
+        self.assertEqual(a.radius.get(), 6.6)
+        self.assertIn("so it is set", logs[-1])
+
+    def test_series_on_disk_keeps_the_boxes(self):
+        with tempfile.TemporaryDirectory() as d:
+            night = os.path.join(d, "HD 219134", "7Dec26")
+            os.makedirs(night)
+            sd = os.path.join(d, "HD 219134", "Series")
+            os.makedirs(sd)
+            meta = {"night_binning": {"JD2461300": {"radius": 12.0}, "JD2461380": {"radius": 13.0, "sky_in": 20.0,
+                                                                                   "sky_out": 30.0}}}
+            with open(os.path.join(sd, "HD_219134v2.3.0.cvseries"), "w", encoding="utf-8") as fh:
+                json.dump({"meta": meta, "observations": []}, fh)
+            with open(os.path.join(sd, "HD_219134v2.3.0_prev.cvseries"), "w", encoding="utf-8") as fh:
+                json.dump({"meta": {}}, fh)
+            a, logs = _app([os.path.join(night, "f1.fits")])
+            ca.App._survey_aperture_apply(a, _cache(False, 0.3))
+        self.assertEqual(a.radius.get(), 8.0)
+        self.assertIn("has a series on disk (HD_219134v2.3.0.cvseries: r 13, sky 20–30 px)", logs[-1])
+
+    def test_other_targets_series_does_not_count(self):
+        with tempfile.TemporaryDirectory() as d:
+            night = os.path.join(d, "T", "7Dec26")
+            os.makedirs(night)
+            sd = os.path.join(d, "T", "Series")
+            os.makedirs(sd)
+            for n in ("SZ_Lyn.cvseries", "AA_LMi.cvseries"):
+                with open(os.path.join(sd, n), "w", encoding="utf-8") as fh:
+                    json.dump({"meta": {}}, fh)
+            a, _logs = _app([os.path.join(night, "f1.fits")])
+            self.assertIsNone(ca.App._target_series_on_disk(a))

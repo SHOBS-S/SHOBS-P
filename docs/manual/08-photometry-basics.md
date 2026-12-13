@@ -520,9 +520,13 @@ the Log, with the whole trial: *Aperture trial on 30 of the night's frames, 6 st
 r 3.1: 12.5 mmag, r 4.6: 17.2 mmag, …. r 3.1, sky 7–10 px scatters 27% less than r 4.6 (12.5 mmag against 17.2 mmag),
 so it is set (Suggest… shows the FWHM rule's sizes).* This matters most for faint stars on a bright sky, where a
 smaller aperture collects less sky noise (a MicroObservatory WASP-43 b night: r 3 gave half the scatter of the
-suggested 4.6). It is never set on a loaded series (its nights keep one aperture), on defocused stars (the 95 % light
-rule decides), or when you changed the boxes while the survey ran; then the same line ends *… not set because a
-series is open and its nights keep one aperture. Type it in the Aperture boxes to use it.* When no aperture is clearly
+suggested 4.6). It is never set on a loaded series (its nights keep one aperture), when this target has a series
+file in its **Series** folder beside the night folders (load the series first; the line names the file and its
+aperture), when no star within 0.75 mag of the target could be judged and the five nearest are more than 1 mag
+brighter or fainter than it (a bright target is photon-rich, so what suits faint stars need not suit it; the line says
+how far they are), on defocused stars (the 95 % light rule decides), or when you changed the boxes while the survey
+ran; then the same line ends *… not set because a series is open and its nights keep one aperture. Type it in the
+Aperture boxes to use it.* When no aperture is clearly
 better, nothing is said and the boxes stay.
 
 ### Defocused stars (donuts)

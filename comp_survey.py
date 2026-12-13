@@ -60,6 +60,8 @@ OWN_STEP_MIN_COMPS = 3       # step 6d (John 20 Nov, S2 option A): when fewer th
 OWN_STEP_SIGMA = 3.0         # ... and only when the step is also beyond 3 sigma of its own error (noise is not judged)
 APERTURE_MIN_STARS = 3     # #61: judged on at least 3 stars like the target ...
 APERTURE_MIN_FRAMES = 12   # ... on at least 12 frames, else a note only
+APERTURE_LIKE_MAG = 0.75   # #61: a star within this many mag of the target is 'like' it
+APERTURE_LIKE_MAX = 1.0    # #138: judged only on stars further than this from the target: a note, never set
 
 
 SURVEY_PIXEL_BUDGET = SURVEY_MAX * 26_000_000   # #121: what the first pass may read, in pixels (24 frames of 26 MP)

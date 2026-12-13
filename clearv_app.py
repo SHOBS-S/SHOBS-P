@@ -21088,7 +21088,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     row = out["mags"][r_near][k_ref]
                     d = np.abs(row[1:] - row[0]) if math.isfinite(row[0]) else np.full(len(row) - 1, np.inf)
                     d = np.where(np.isfinite(d), d, np.inf)
-                    like = [int(j) for j in np.argsort(d) if d[j] <= 0.75]
+                    like = [int(j) for j in np.argsort(d) if d[j] <= cs.APERTURE_LIKE_MAG]
+                    out["like_fallback"] = len(like) < cs.APERTURE_MIN_STARS   # #138: not stars like the target
                     if len(like) < cs.APERTURE_MIN_STARS:
                         like = [int(j) for j in np.argsort(d)[:5] if math.isfinite(d[j])]
                     # re-review 3: the same stars at every aperture (a bigger ring can lose a star near the edge)
@@ -21098,6 +21099,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         sc = out["stats"][rr]["scatter"]
                         by_r[rr] = float(np.median([sc[j] for j in like])) if like else float("nan")
                     out["by_r"], out["n_like"] = by_r, len(like)
+                    # #138: how much fainter (+) or brighter (-) the stars it was judged on are than the target
+                    dm_like = [float(row[1 + j] - row[0]) for j in like if math.isfinite(row[1 + j] - row[0])]
+                    out["like_dm"] = float(np.median(dm_like)) if dm_like else float("nan")
                     for i in idx:   # the per-frame copies are in the arrays now
                         out["frames"][i].pop("mags", None)
             except Exception as exc:
@@ -21374,6 +21378,51 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 comp[:, k] = mags[:, j + 1]
         return "", cs.target_diffs(mags[:, 0], comp, model["mag"]), b_rows, a_rows, w
 
+    def _target_series_on_disk(self) -> dict | None:
+        """2.4.0 (#138): a series file of this target in its standard place, a "Series" folder beside the night
+        folders (W:\\Variables\\<target>\\Series next to W:\\Variables\\<target>\\7Dec26), looked for up to three
+        folders above the lights. Returns {"path", "radius", "sky_in", "sky_out"} (the aperture of its last night;
+        None values when the file does not say) or None. Only a file named for the target counts when the folder holds
+        several; _prev and _BETA copies never."""
+        try:
+            lights = self._lights()
+        except Exception:
+            return None
+        if not lights:
+            return None
+        import re
+        key = re.sub(r"[^a-z0-9]", "", str(self.star_id.get() or "").lower())
+        folder = os.path.dirname(os.path.abspath(str(lights[0])))
+        for _ in range(4):
+            sd = os.path.join(folder, "Series")
+            if os.path.isdir(sd):
+                try:
+                    files = sorted(f for f in os.listdir(sd) if f.lower().endswith(".cvseries")
+                                   and not re.search(r"_(prev|beta\d*)\.cvseries$", f.lower()))
+                except OSError:
+                    files = []
+                named = [f for f in files if key and key in re.sub(r"[^a-z0-9]", "", f.lower())]
+                pick = named[0] if named else (files[0] if len(files) == 1 else None)
+                if pick:
+                    path = os.path.join(sd, pick)
+                    out = {"path": path, "radius": None, "sky_in": None, "sky_out": None}
+                    try:
+                        with open(path, encoding="utf-8") as fh:
+                            meta = (json.load(fh) or {}).get("meta") or {}
+                        bins = meta.get("night_binning") or {}
+                        last = bins[sorted(bins)[-1]] if bins else {}
+                        for k in ("radius", "sky_in", "sky_out"):
+                            v = last.get(k)
+                            out[k] = float(v) if isinstance(v, (int, float)) else None
+                    except Exception:
+                        pass
+                    return out
+            parent = os.path.dirname(folder)
+            if parent == folder:
+                break
+            folder = parent
+        return None
+
     def _survey_aperture_apply(self, cache):
         """2.4.0 step 5 (#61): the apertures tried on the survey's frames, judged on the stars like the target (within
         0.75 mag of it on the reference frame, else the 5 nearest in brightness) against the other candidates
@@ -21400,9 +21449,23 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return
         now = (self._num(self.radius), self._num(self.sky_in), self._num(self.sky_out))
         si, so = res["rings"][pick["r"]]
+        dm = res.get("like_dm", float("nan"))
+        unlike = bool(res.get("like_fallback")) and math.isfinite(dm) and abs(dm) > cs.APERTURE_LIKE_MAX
+        on_disk = None if self.observations else self._target_series_on_disk()
         why_not = ("a series is open and its nights keep one aperture" if self.observations else
+                   # #138 (HD 219134: r 6.6 from stars >= 3.2 mag fainter; its series uses r 13): a trial on stars
+                   # unlike the target, or a series of this target on disk, never sets the boxes by itself
+                   (f"the stars it was judged on are {abs(dm):.1f} mag {'fainter' if dm > 0 else 'brighter'} than "
+                    "the target (none is within "
+                    f"{cs.APERTURE_LIKE_MAG:g} mag of it), and the best aperture for them need not suit it")
+                   if unlike else
+                   (f"this target has a series on disk ({os.path.basename(on_disk['path'])}"
+                    + (f": r {on_disk['radius']:g}, sky {on_disk['sky_in']:g}–{on_disk['sky_out']:g} px" if
+                       on_disk.get("radius") else "") + "); a series keeps one aperture, so load it first")
+                   if on_disk else
                    "the boxes were changed while the survey ran" if now != (r0, si0, so0) else "")
-        words = (f"Aperture trial on {nfr} of the night's frames, {nlike} stars like the target: {trial}. "
+        who = f"{nlike} stars like the target" if not unlike else f"{nlike} stars nearest the target in brightness"
+        words = (f"Aperture trial on {nfr} of the night's frames, {who}: {trial}. "
                  f"r {pick['r']:g}, sky {si:g}–{so:g} px scatters {pick['gain']:.0%} less than r {r0:g} "
                  f"({cs.mmag(pick['scatter'])} against {cs.mmag(pick['current_scatter'])})")
         if why_not:
