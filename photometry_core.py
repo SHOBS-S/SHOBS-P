@@ -6114,13 +6114,18 @@ GAIA_BUSY_HOLD_S = 30 * 60
 GAIA_BUSY_FIRST_S = 5 * 60   # the first "busy" of a while holds 5 min; another within 2 h holds GAIA_BUSY_HOLD_S
 _GAIA_BUSY_UNTIL = [0.0]     # time.monotonic() until which the archive is not asked
 _GAIA_BUSY_LAST = [-1e9]     # time.monotonic() of the last "busy" answer
+# 2.4.0 nit (John 12 Dec, a: with every catalog cached, a solve still waited 25.6 s for the archive's DR4 until it
+# timed out, solve after solve): an archive that does not answer in time is left alone the same way as a busy one
+_GAIA_HELD_WHY = ["busy"]    # "busy" (too many requests) or "no answer" (timed out)
 
 
-def _gaia_busy_hold(retry_after=None) -> int:
+def _gaia_busy_hold(retry_after=None, why: str = "busy") -> int:
     """Seconds to leave the archive alone after a "busy" answer: its own Retry-After when it gives one (1-30 min),
-    else 5 min, or GAIA_BUSY_HOLD_S when it was busy within the last 2 h too."""
+    else 5 min, or GAIA_BUSY_HOLD_S when it was busy within the last 2 h too. why: "busy" or "no answer" (2.4.0 nit
+    a: a timeout holds the same way)."""
     import time as _t
     now = _t.monotonic()
+    _GAIA_HELD_WHY[0] = why
     try:
         hold = int(float(retry_after)) if retry_after not in (None, "") else None
     except (TypeError, ValueError):
@@ -6267,8 +6272,9 @@ def _gaia_esa_main(ra_deg: float, dec_deg: float, radius_deg: float, band: str, 
     t_main = _time.monotonic()
     held = gaia_archive_held()
     if held > 0:
-        raise GaiaArchiveBusy(f"the Gaia ESA archive was busy (too many requests); it is asked again in about "
-                              f"{max(1, round(held / 60))} min")
+        raise GaiaArchiveBusy(("the Gaia ESA archive did not answer in time" if _GAIA_HELD_WHY[0] == "no answer"
+                               else "the Gaia ESA archive was busy (too many requests)")
+                              + f"; it is asked again in about {max(1, round(held / 60))} min")
     adql = gaia_adql(ra_deg, dec_deg, radius_deg, glimit, max_rows, sloan=is_sloan(band),
                      release=release)   # 2.2.17 (item 1); 2.4.0 step 9b (release)
     import urllib.error
@@ -6288,6 +6294,17 @@ def _gaia_esa_main(ra_deg: float, dec_deg: float, radius_deg: float, band: str, 
             # 2.4.0 step 9b: the query itself was refused (a table or column this release does not have)
             raise GaiaQueryRefused(f"the Gaia ESA archive refused the {release} query (HTTP {exc.code})") from None
         raise RuntimeError(why or f"the Gaia ESA archive answered HTTP {exc.code}") from None
+    except Exception as exc:
+        # 2.4.0 nit (John 12 Dec, a): no answer in time: left alone like a busy archive (5 min, 30 when it happens
+        # again within 2 h), so the next solves go straight on (the mirror, else VizieR's DR3) instead of waiting
+        import socket
+        reason = getattr(exc, "reason", exc)
+        if isinstance(exc, (TimeoutError, socket.timeout)) or isinstance(reason, (TimeoutError, socket.timeout)) \
+                or "timed out" in str(exc).lower():
+            hold = _gaia_busy_hold(why="no answer")
+            raise TimeoutError(f"the Gaia ESA archive did not answer in {float(timeout):.0f} s; it is left alone for "
+                               f"{max(1, round(hold / 60))} min") from None
+        raise
     why = archive_answer_problem(body, None, "the Gaia ESA archive")
     if why:
         # 2.4.0 step 9a (John 28 Nov: the archive closed for DR4 answered 200 with its notice page, and the log said
@@ -7941,7 +7958,8 @@ def fetch_field_catalogs(ra_hours: float, dec_deg: float, fov_arcmin: float, ban
                 catalog_cache_save(key, stars)
             if getattr(stars, "incomplete", ""):
                 info.setdefault("incomplete", {})[cat] = stars.incomplete
-            tell(cat, "ok", len(stars))
+            # 2.4.0 nit (John 12 Dec, c): Gaia DR4 asked and DR3 answered shows as such on the strip, not a clean tick
+            tell(cat, "fallback" if (is_gaia(cat) and status and status.get("fallback")) else "ok", len(stars))
         except Exception as exc:
             results[cat] = ("error", str(exc).splitlines()[0][:200] if str(exc) else exc.__class__.__name__)
             info["times"][cat] = _time.monotonic() - t0

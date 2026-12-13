@@ -212,3 +212,29 @@ class ApertureTrialBrightTarget(unittest.TestCase):
                     json.dump({"meta": {}}, fh)
             a, _logs = _app([os.path.join(night, "f1.fits")])
             self.assertIsNone(ca.App._target_series_on_disk(a))
+
+
+# ---- catalog-fetch nits (John 12 Dec) -----------------------------------------------------------------------------
+class GaiaFallbackSaidPlainly(unittest.TestCase):
+    def test_fallback_line_names_dr3_and_the_wait(self):
+        info = {"times": {"Gaia DR4": 25.6}, "cached": {}, "gaia": {"fallback": "Gaia DR4 did not answer (timed out)",
+                                                                   "esa": "timed out", "deep": "ok", "deep_s": 0.0,
+                                                                   "deep_n": 7174}}
+        text = ca.App._catalog_times_text(info, {"Gaia DR4": [{}] * 7174}, {}, ["Gaia DR4"])
+        self.assertIn("Gaia DR3 used tonight in place of Gaia DR4 (7,174 stars, after 25.6 s)", text)
+        self.assertNotIn("Gaia DR4 25.6 s", text)
+        self.assertEqual(text.count("Gaia DR3 used tonight"), 1)
+
+    def test_timeout_holds_the_archive(self):
+        import urllib.error
+        core._GAIA_BUSY_UNTIL[0], core._GAIA_BUSY_LAST[0] = 0.0, -1e9
+        try:
+            with mock.patch.object(core, "_http_get", side_effect=urllib.error.URLError(TimeoutError("timed out"))):
+                with self.assertRaises(TimeoutError):
+                    core._gaia_esa_main(10.0, 20.0, 0.2, "V", 17.0, 100, 25.0, "DR3")
+            self.assertGreater(core.gaia_archive_held(), 200)
+            with self.assertRaises(core.GaiaArchiveBusy) as cm:
+                core._gaia_esa_main(10.0, 20.0, 0.2, "V", 17.0, 100, 25.0, "DR3")
+            self.assertIn("did not answer in time", str(cm.exception))
+        finally:
+            core._GAIA_BUSY_UNTIL[0], core._GAIA_BUSY_LAST[0] = 0.0, -1e9

@@ -17227,6 +17227,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.refresh_preview()
         except Exception:
             traceback.print_exc()
+        self._solve_label_next = ("Placing the series' stars (the image is solved again)", time.monotonic())   # nit e
         self.after(150, self._auto_solve)   # review (S2): on any page (Load series is on Input and Output)
 
     def _auto_place_named_slots(self) -> list:
@@ -19039,7 +19040,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # An approximate scale (frames from another telescope) gets a wider search.
         slop = 0.15 if self.scale_approx else 0.06
         epoch_year = core.header_epoch_year(self.preview_header or {})
-        if not self._start_job(f"Solving: fetching AAVSO, Gaia, APASS and Tycho stars ({fov:.0f}′ field, "
+        # 2.4.0 nit (John 12 Dec, e): a solve started by Load series (on any page, the Output page too) says what it is for
+        nxt = self.__dict__.pop("_solve_label_next", None)   # (words, when): only the solve Load series just asked for
+        self._solve_label = nxt[0] if nxt and time.monotonic() - nxt[1] < 10.0 else "Solving"
+        if not self._start_job(f"{self._solve_label}: fetching AAVSO, Gaia, APASS and Tycho stars ({fov:.0f}′ field, "
                                f"{core.band_label(band)} band)…"):   # 2.2.17 (item 1)
             self._solve_tried_for = tried_before   # 2.2.16 (item 10): busy, so not tried after all
             return
@@ -19256,13 +19260,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             prog = getattr(self, "_cat_progress", None)
             if prog is None:
                 prog = self._cat_progress = {c: "…" for c in self._CAT_ORDER if c in core.CATALOGS}
-            prog[cat] = {"ok": "✓", "cached": "✓", "error": "✗"}.get(state, "…")
+            prog[cat] = {"ok": "✓", "cached": "✓", "error": "✗",
+                         "fallback": "→ DR3"}.get(state, "…")   # 2.4.0 nit (c): DR4 asked, DR3 answered
         if not getattr(self, "_solving", False):
             return
         prog = getattr(self, "_cat_progress", None) or {}
         parts = [f"{core.CATALOG_SHORT.get(c, c)}{'' if v == '…' else ' '}{v}" for c, v in prog.items()]
         # 2.2.20 (item 3): the busy bar's words (no ticking seconds), the status line keeps its last result line
-        self._job_words("Solving: fetching catalogs: " + " ".join(parts))
+        self._job_words(f"{getattr(self, '_solve_label', None) or 'Solving'}: fetching catalogs: " + " ".join(parts))
 
     # ---- 2.4.0 fit-in F4 (#79 item 8a): catalog answers that come late are applied in the background -----------
     # (m299 m300 m304 m307 m322 m323 m324 m327 m328 m346 m347: nothing asks to solve again for them any more.)
@@ -19411,6 +19416,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 continue
             if cached.get(cat):
                 text = f"{cat} saved copy ({len((found or {}).get(cat) or []):,} stars)"
+            elif cat in (found or {}) and core.is_gaia(cat) and ((info or {}).get("gaia") or {}).get("fallback"):
+                # 2.4.0 nit (John 12 Dec, b): 'Gaia DR4 25.6 s (7,174 stars)' read as DR4's answer; the seconds were
+                # the wait for the archive and the stars Gaia DR3's
+                text = (f"Gaia DR3 used tonight in place of {cat} ({len(found[cat]):,} stars, after "
+                        f"{times.get(cat, 0.0):.1f} s)")
             elif cat in (found or {}):
                 text = f"{cat} {times.get(cat, 0.0):.1f} s ({len(found[cat]):,} stars)"
             else:
@@ -19418,8 +19428,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if core.is_gaia(cat) and not cached.get(cat) and (info or {}).get("gaia"):
                 g = info["gaia"]
                 if g.get("fallback"):
-                    # 2.4.0 step 9b: DR4 was asked and DR3 answered instead (said, plainly)
-                    text += f" ({g['fallback']}: Gaia DR3 used tonight)"
+                    # 2.4.0 step 9b: DR4 was asked and DR3 answered instead (said, plainly; nit b: once)
+                    text += f" ({g['fallback']})"
                 elif g.get("mirror"):
                     # 2.4.0 Fable G-7: the ESA archive did not answer, its mirror did: still DR4
                     text += (f" (the ESA Gaia archive did not answer: Gaia DR4 from the {g['mirror']}, V from G and "

@@ -76,7 +76,7 @@ keeps **Gaia DR3** where your earlier work used it:
   answer: Gaia DR4 from the ARI Heidelberg mirror, V from G and BP−RP for every star; the archive is asked again at the
   next solve)*). Such an answer is never kept, so the next solve asks ESA again.
 - **When neither answers,** the night uses DR3 instead, and the catalog timing line in the Log says so
-  (*… (Gaia DR4 did not answer (…): Gaia DR3 used tonight)*). Such an answer is not kept as the field's DR4 stars.
+  (*Gaia DR3 used tonight in place of Gaia DR4 (7,174 stars, after 25.6 s) (Gaia DR4 did not answer (…))*; the seconds are the wait for the archive). Such an answer is not kept as the field's DR4 stars. An archive that did not answer in time is left alone like a busy one (below), so the next solves do not wait for it again.
   When the archive says it is **busy** (too many requests, as on DR4's release day), it is left alone for 5
   minutes (30 when it is busy again within 2 hours): every solve in that time takes DR3 from VizieR at once instead
   of waiting on the archive again, and the image is solved again by itself when the archive may be asked.
@@ -104,7 +104,7 @@ listed.
 
 While it works, the busy bar at the bottom of the window (chapter 3) says what the solve is doing. It starts with,
 for example, **Solving: fetching AAVSO, Gaia, APASS and Tycho stars (…′ field, V band)…**, then ticks off each catalog
-as it answers: **Solving: fetching catalogs: AAVSO ✓ APASS ✓ Tycho ✓ Gaia…**. On a hard field you may also see
+as it answers: **Solving: fetching catalogs: AAVSO ✓ APASS ✓ Tycho ✓ Gaia…**. When Gaia DR4 was asked and Gaia DR3 answered instead, Gaia shows **→ DR3** there, not a tick. After **Load series** on an image that was already solved (on any page, the Output page too), the same bar reads **Placing the series' stars (the image is solved again): fetching catalogs: …**. On a hard field you may also see
 **Solving: only N stars on this frame, stacking M frames to find more…**, **Solving: no lock at the target marker,
 trying N nearby stars as the target…** or **Solving the field from star patterns…**. You can start marking stars once
 the AAVSO sequence and APASS are in; Gaia's faint stars finish in the background.
