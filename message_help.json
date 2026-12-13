@@ -1435,6 +1435,14 @@
   {
    "section": "Photometry",
    "patterns": [
+    "Photometry done: … flagged (… cloud, … smeared …).",
+    "'smeared': the comps lost light in these frames while the target's star was much wider or longer than the night's usual (tracking or wind, not cloud: …). …"
+   ],
+   "todo": "Look at the frames on the Blink page; reject the bad ones if you like. They are left out like cloud frames either way."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
     "Series comp … fails tonight: …. It is not suggested; Comp health after the run shows whether to keep it."
    ],
    "todo": "Run, then look at it in Comp health (chapter 11); untick it there if it really went bad tonight."
@@ -1480,7 +1488,9 @@
    "patterns": [
     "Aperture trial on … of the night's frames, … stars like the target: r …: … mmag, …. r …, sky … px scatters …% less than r … (…), so it is set …",
     "… not set because a series is open and its nights keep one aperture. …",
-    "… not set because the boxes were changed while the survey ran. …"
+    "… not set because the boxes were changed while the survey ran. …",
+    "… not set because the stars it was judged on are 3.2 mag fainter than the target …",
+    "… not set because this target has a series on disk (…: r …, sky …–… px) …"
    ],
    "todo": "Nothing, or type the other size yourself when it was not set."
   },
@@ -1488,6 +1498,13 @@
    "section": "Photometry",
    "patterns": [
     "Linear ADU … from the SHOBS-FLUX profile for this camera (measured …); it was …."
+   ],
+   "todo": "Nothing. Type another number if you want; it wins for these lights."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Raw sat ADU … from the SHOBS-FLUX profile for this camera (was …)."
    ],
    "todo": "Nothing. Type another number if you want; it wins for these lights."
   },
@@ -2132,6 +2149,13 @@
     "No reliable period …"
    ],
    "todo": "Do not report it yet. See 13. Look for a period."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Period  ⚠ Doubtful: … d — only 2 stretches of data, … d apart: the cycle count between them is open, so periods every … d either side fit as well (aliases); VSX gives … d, N aliases away. Add nights in between to settle it"
+   ],
+   "todo": "Do not report the period. Observe nights in between; 13. Look for a period."
   },
   {
    "section": "Output, Variables mode",
@@ -3958,21 +3982,21 @@
   {
    "section": "Notes: Photometry",
    "patterns": [
-    "Gaia DR4 … (Gaia DR4 did not answer (…): Gaia DR3 used tonight) […]"
+    "Gaia DR3 used tonight in place of Gaia DR4 (… stars, after … s) (Gaia DR4 did not answer (…)) […]"
    ],
    "todo": "Nothing has to be done. For a series made with DR4, Solve again later to get DR4 magnitudes for tonight's new stars."
   },
   {
    "section": "Notes: Photometry",
    "patterns": [
-    "Gaia DR4 … (the Gaia ESA archive refused the DR4 query (HTTP 400); the archive's DR3 answered: Gaia DR3 used tonight) […]"
+    "Gaia DR3 used tonight in place of Gaia DR4 (… stars, after … s) (the Gaia ESA archive refused the DR4 query (HTTP 400); the archive's DR3 answered) […]"
    ],
    "todo": "Nothing tonight. If it happens every night, tell us: the DR4 query needs a change."
   },
   {
    "section": "Notes: Photometry",
    "patterns": [
-    "Gaia DR4 … (Gaia DR4 did not answer (the Gaia ESA archive is busy (too many requests); Gaia DR3 from VizieR for the next 5 min): Gaia DR3 used tonight)",
+    "Gaia DR3 used tonight in place of Gaia DR4 (… stars, after … s) (Gaia DR4 did not answer (the Gaia ESA archive is busy (too many requests); Gaia DR3 from VizieR for the next 5 min))",
     "… it is asked again in about N min …",
     "Gaia: the ESA archive's GSPC part did not answer (…); no Gaia colors for now … The image is solved again by itself in about N min, when the archive is asked again."
    ],
@@ -4264,7 +4288,7 @@
   {
    "section": "Notes: Output, Variables mode",
    "patterns": [
-    "Loaded N points from M night(s). Reduce the new night, then choose Add; the series' comps and check are placed after the solve.",
+    "Loaded N points from M night(s). Reduce the new night: the run adds it; the series' comps and check are placed after the solve.",
     "Loading NAME… reading the file",
     "… the stars and settings",
     "… the period search",
