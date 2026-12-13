@@ -512,8 +512,9 @@ job runs (2.4.0; hover over one to see why).
 Closing the SHOBS-P window asks the same way, but only when a series file has unsaved changes or a series of two or
 more nights has never been saved: **Yes** saves first, **No** closes without saving, **Cancel** keeps SHOBS-P open.
 
-> **Tip:** To add tonight to an existing series, load the series **before** you run photometry. After the run,
-> SHOBS-P asks whether to add the night.
+> **Tip:** To add tonight to an existing series, load the series **before** you run photometry. The run then adds
+> the night; SHOBS-P asks first only when something needs weighing (other comps, equipment or reduction, or a night
+> already in the series; chapter 10).
 
 ## Try it with sample data…
 

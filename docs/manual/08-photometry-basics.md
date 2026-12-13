@@ -800,7 +800,7 @@ Type your site once on the Input page to fix this for good.
 
 ### After the run
 
-If a series is open in the same mode, SHOBS-P asks whether to add the night to it (chapter 10). Otherwise the night is
+If a series is open in the same mode, the night is added to it, with a question first only when something needs weighing (chapter 10). Otherwise the night is
 a single night. Either way, nothing is written to disk until you save, unless the open series is saved automatically
 (the status line then names the file).
 

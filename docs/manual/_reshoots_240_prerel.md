@@ -1,0 +1,11 @@
+# 2.4.0 pre-release fixes: screenshots
+
+No screenshots are taken until 2.4.0 is complete (the 2.4.0 reshoot waits on JAAVSO #4101). Pre-release fixes of
+13 Dec 2026: #138, #139, #140, the series-line wording, the catalog-fetch nits and the 12 Dec nits.
+
+| Shot | Chapter | What changed in it | Action |
+|---|---|---|---|
+| any img/05-*.png or img/10-*.png showing the Input page's series line | 05 / 10 | *… After the run you'll be asked to add the night.* now reads *… The run adds the night (it asks only when something needs weighing).* | RESHOOT |
+| any shot of the status line right after Load series | 10 / 23 | *… Reduce the new night: the run adds it; …* (was *… then choose Add; …*) | CHECK |
+| any shot showing a frame's FWHM (the Photometry page's frame line, the Blink page, a seeing plot) | 08 / 09 | #139: the FWHM is the star's own size, no longer measured inside the aperture (usually a little different) | CHECK |
+| any shot of the Log after a survey with an aperture trial | 08 / 23 | #138: *… not set because the stars it was judged on are … mag fainter …* or *… has a series on disk …* | CHECK |

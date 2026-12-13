@@ -27134,7 +27134,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     f"in the file: Save series adds {'it' if len(held) == 1 else 'them'}, Remove night… drops "
                     f"{'it' if len(held) == 1 else 'one'}.")
         return (f"Series: {name} — {len(nights)} night{'s' if len(nights) != 1 else ''}, last {label}. "
-                "After the run you'll be asked to add the night.")   # 2.2.16 (item 12)
+                "The run adds the night (it asks only when something needs weighing).")   # 2.4.0 nit (John 7 Dec): no question since Fable S-8
 
     LOAD_SERIES_TIP = ("Load series… replaces what is open: the open series is set aside (you are offered a save "
                        "first if it has unsaved changes), and a series of another star clears this target's comps, "
@@ -27925,8 +27925,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             traceback.print_exc()
         nights = sorted({obs.night for obs in observations})
         # 2.4.0 fit-in F3 (m512/m513, John's call 5): the status line alone, no pop-up to click away.
-        self.status.set(f"Loaded {len(observations)} points from {len(nights)} night(s). Reduce the new night, then "
-                        "choose Add; the series' comps and check are placed after the solve.")
+        self.status.set(f"Loaded {len(observations)} points from {len(nights)} night(s). Reduce the new night: the run "
+                        "adds it; the series' comps and check are placed after the solve.")
         self._series_loaded_token = getattr(self, "_preview_token", 0)   # 2.3.5 (review r3 S2): the image at the load
         self._resolve_for_loaded_series()   # 2.3.4 (run-through): an image solved before the load gets the series' stars
         # 2.2.15 (item 1, review): nights without a planet-transit check get one now (one lookup in the background,
