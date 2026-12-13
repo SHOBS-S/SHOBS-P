@@ -3503,6 +3503,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         """Switch between Variables, Transits, and Discovery. Calibrated frames and marked stars are kept."""
         if mode not in MODES:
             return
+        if not initial:
+            self.after_idle(lambda: self._show_output_default() if hasattr(self, "_counts") else None)   # P240-26
         if not initial and mode == self.mode_key:
             return
         if not initial and self.busy:
@@ -4457,7 +4459,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         """The box changed without a key: another part of SHOBS-P (a loaded series, your own setup coming back) wrote
         it, so its word goes. Typing and pasting are caught on the box itself (_sat_typed)."""
         if getattr(self, "_sat_keying", False):
-            return
+            return   # yours: _sat_typed looks at it once it has landed
         self._sat_last_text = self._sat_text()
         self.sat_source.set("")
 
@@ -12527,9 +12529,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         ttk.Label(g, textvariable=self.sat_source, style="Card.TLabel", foreground="#5a6b75",
                   font=(core.UI_FONT, 8)).pack(side=LEFT, padx=(3, 0))   # 2.4.0 nit (12 Dec, 1)
         sat_entry.bind("<KeyRelease>", lambda _e: self._sat_typed())
-        sat_entry.bind("<<Paste>>", lambda _e: self.after_idle(self._sat_typed))   # P240-6: a paste is yours too
-        sat_entry.bind("<ButtonRelease-2>", lambda _e: self.after_idle(self._sat_typed))   # X11 middle-click paste
-        sat_entry.bind("<KeyPress>", lambda _e: setattr(self, "_sat_keying", True))
+        # Fable P240-24/25: a key or a paste (Ctrl+V, the menu's <<Paste>>, an X11 middle click) runs before the box
+        # changes: mark it, let the write through as yours, and look once the change has landed (a key that changed
+        # nothing, like Tab out of the box, clears the mark and leaves the word alone)
+        def _user_edit(_e=None):
+            self._sat_keying = True
+            self.after_idle(self._sat_typed)
+        sat_entry.bind("<<Paste>>", _user_edit)
+        sat_entry.bind("<ButtonRelease-2>", _user_edit)
+        sat_entry.bind("<KeyPress>", _user_edit)
         self._sat_entry = sat_entry
         # 2.2.19 (#16): the camera's linear limit; empty = the saturation level
         g = group(8)
@@ -28905,6 +28913,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def draw_output(self):
         self.update_series_status()   # 2.2.15 (item 7): every change to the series ends in a redraw
+        try:
+            self._show_output_default()   # Fable P240-26: the Output row names where these results now go
+        except Exception:
+            pass
         self.update_field_buttons()   # 2.4.0 (#101): a new night, reduction or series makes Save field image live
         self.update_trim_state()      # 2.4.0 step 8 (#89): Trim is live only with one night chosen
         self._sync_save_marks()       # 2.4.0 fit-in F3 (area L): the scope box and the WebObs marks follow

@@ -405,6 +405,19 @@ class SatFollowsFlux(unittest.TestCase):
 
 
 class R2Checks(unittest.TestCase):
+    def test_trailed_star_keeps_its_elongation(self):
+        # Fable P240-23: trailing lowers the peak; the elongation is still given for a trailed frame
+        rng = np.random.default_rng(3)
+        yy, xx = np.mgrid[0:61, 0:61]
+        s = 3.0 / 2.3548
+        hits = 0
+        for _ in range(20):
+            img = 500 + 120 * np.exp(-((xx - 30) ** 2) / (2 * (2 * s) ** 2) - ((yy - 30) ** 2) / (2 * s * s)) \
+                + rng.normal(0, 8, (61, 61))
+            e = core.shape_metrics(img, 30, 30, 5.0, 500.0)[1]
+            hits += bool(np.isfinite(e) and e >= 1.26)
+        self.assertGreaterEqual(hits, 18)
+
     def test_round_faint_star_never_reads_elongated(self):
         # Fable P240-16: a round star faded to peak/noise 6-12 gives no elongation, never >= 1.25
         rng = np.random.default_rng(7)

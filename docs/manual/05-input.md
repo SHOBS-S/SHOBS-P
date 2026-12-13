@@ -140,7 +140,8 @@ The **Output** row chooses where every Save button writes: reports, light curves
   Lights folder they were measured from: the highlighted night's (else the latest night's), even when the Input page
   now holds another target's Lights (from 2.4.0; before, a series saved after a new Lights folder was chosen landed in
   that folder's Output). A stacked night's points come from SHOBS-P's stack files, and an opened report's fit from
-  that report, so those still go beside the Input page's Lights.
+  that report, so those still go beside the Input page's Lights, as do the Discovery page's scan files, the
+  Multi-night window's files and the credits, which are not made from one night's results.
 - **A folder that cannot be used** (2.4.0): SHOBS-P checks the folder when you choose it, or a moment after you
   stop typing, without creating anything. A network folder (`\\server\share`, or a mapped network drive) is not
   checked then (a drive that is offline could keep the window waiting): the row says **checked when you save**. When

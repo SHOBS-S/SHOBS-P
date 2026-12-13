@@ -3141,7 +3141,6 @@ def field_fwhm(img: np.ndarray, n: int = 12, sat_level: float | None = None) -> 
 
 SHAPE_WINDOW_MAX = 40.0   # px: the widest window a donut's shape is measured in (never past the sky ring)
 SHAPE_FIT_SNR = 5.0       # an in-focus star's Gaussian fit is used at this S/N or more, else no shape is given
-SHAPE_ELONG_SNR = 20.0    # ... and its elongation only at this S/N or more (Fable P240-16)
 SHAPE_SIGMA = 3.0         # moments count only pixels this many sky sigmas above the sky (noise never widens a star)
 SHAPE_MIN_PIX = 8
 
@@ -3172,6 +3171,63 @@ def _moments_in(img: np.ndarray, x: float, y: float, w: float, sky: float) -> tu
     return fwhm, elong, n
 
 
+SHAPE_ELONG_ERR = 0.05     # Fable P240-23: an elongation is given when its error is this small ...
+SHAPE_ELONG_SURE = 1.25    # ... or when it is over this by two errors (a trailed star stays elongated when faint)
+
+
+def star_elongation(img: np.ndarray, x: float, y: float, sky: float, fwhm: float) -> float:
+    """2.4.0 (Fable P240-16/23): the axis ratio of an in-focus star from an elliptical 2-D Gaussian (sky fixed) in a
+    window of 2.5 x its FWHM, with its error from the fit. Given when the error is SHAPE_ELONG_ERR or less, or when the
+    ratio is over SHAPE_ELONG_SURE by two errors (so a faint round star never reads elongated by noise, and a trailed
+    star, whose peak drops as it trails, still does); NaN otherwise."""
+    from scipy.optimize import least_squares
+
+    w = max(4.0, 2.5 * float(fwhm))
+    crop, cx, cy = _crop(img, x, y, int(math.ceil(w)) + 1)
+    d = np.array(crop, dtype=float) - float(sky)
+    yy, xx = np.mgrid[0 : d.shape[0], 0 : d.shape[1]]
+    use = np.isfinite(d) & (np.hypot(xx - cx, yy - cy) <= w)
+    if use.sum() < 20:
+        return float("nan")
+    dx0, dy0, dv = xx[use], yy[use], d[use]
+    s0 = max(float(fwhm) / 2.3548, 0.4)
+    k0 = 1.0 / (2.0 * s0 * s0)
+
+    def model(p):
+        a, x0, y0, A, B, C = p
+        ex, ey = dx0 - x0, dy0 - y0
+        return a * np.exp(-(A * ex * ex + B * ey * ey + 2.0 * C * ex * ey))
+    p0 = [max(float(np.nanmax(dv)), 1e-6), float(cx), float(cy), k0, k0, 0.0]
+    fit = least_squares(lambda p: model(p) - dv, p0, bounds=([0, cx - 3, cy - 3, 1e-4, 1e-4, -5], [np.inf, cx + 3,
+                                                                                              cy + 3, 5, 5, 5]))
+    a, _x0, _y0, A, B, C = fit.x
+    ev = np.linalg.eigvalsh(np.array([[A, C], [C, B]]))
+    if not fit.success or ev.min() <= 0 or a <= 0:
+        return float("nan")
+
+    def ratio(q):
+        e_ = np.linalg.eigvalsh(np.array([[q[0], q[2]], [q[2], q[1]]]))
+        return math.sqrt(e_.max() / e_.min()) if e_.min() > 0 else float("nan")
+    e = ratio((A, B, C))
+    try:
+        res = fit.fun
+        dof = max(1, res.size - 6)
+        cov = np.linalg.inv(fit.jac.T @ fit.jac) * float(res @ res) / dof
+        sub = cov[3:6, 3:6]
+        g = np.zeros(3)
+        for i in range(3):
+            h = 1e-6 * max(abs((A, B, C)[i]), 1e-3)
+            q = [A, B, C]
+            q[i] += h
+            g[i] = (ratio(q) - e) / h
+        err = math.sqrt(max(float(g @ sub @ g), 0.0))
+    except Exception:
+        return float("nan")
+    if not (math.isfinite(e) and math.isfinite(err)):
+        return float("nan")
+    return e if (err <= SHAPE_ELONG_ERR or e - 2.0 * err >= SHAPE_ELONG_SURE) else float("nan")
+
+
 def star_shape(img: np.ndarray, x: float, y: float, sky: float, donut: bool = False,
                max_window: float | None = None) -> tuple[float, float]:
     """2.4.0 (#139): a star's FWHM and elongation measured to the STAR, never to the photometry aperture. Before, both
@@ -3179,8 +3235,7 @@ def star_shape(img: np.ndarray, x: float, y: float, sky: float, donut: bool = Fa
     r 2.5, 2.78 px at r 5.0 on the same frames).
     In focus (donut False): FWHM from the 2-D Gaussian fit (star_fwhm) when its S/N is SHAPE_FIT_SNR or more, else
     NaN (no shape: a faded or faint star is not given a size it cannot have; Fable P240-1); elongation from moments of
-    the pixels above the sky noise within 1.5 x that FWHM, only at a fit S/N of SHAPE_ELONG_SNR or more (below it a
-    round star's few pixels read elongated by noise alone; Fable P240-16).
+    star_elongation (an elliptical Gaussian, given only when its error says it is measured; Fable P240-16/23).
     Defocused (donut True, the run's one decision for the night, so fit and moments are never mixed frame by frame;
     Fable P240-2): FWHM and elongation from moments of the pixels above the sky noise within max_window px (the sky
     ring's inner radius, at most SHAPE_WINDOW_MAX), so neighbors past the ring and the sky's noise stay out."""
@@ -3192,12 +3247,10 @@ def star_shape(img: np.ndarray, x: float, y: float, sky: float, donut: bool = Fa
         if not (fit.get("ok") and fit["snr"] >= SHAPE_FIT_SNR and 0.8 < fit["fwhm"] < 30):
             return float("nan"), float("nan")
         fwhm = float(fit["fwhm"])
-        elong = float("nan")
-        if fit["snr"] >= SHAPE_ELONG_SNR:   # Fable P240-16: a faint star's few pixels look elongated by noise
-            try:
-                _f, elong, _n = _moments_in(img, x, y, max(3.0, 1.5 * fwhm), sky)
-            except Exception:
-                elong = float("nan")
+        try:
+            elong = star_elongation(img, x, y, sky, fwhm)
+        except Exception:
+            elong = float("nan")
         return fwhm, elong
     w = SHAPE_WINDOW_MAX if not (max_window and max_window > 0) else min(SHAPE_WINDOW_MAX, float(max_window))
     try:

@@ -2156,7 +2156,7 @@
     "Period  ⚠ Doubtful: … d — only 2 stretches of data, … d apart: the cycle count between them is open, so periods every … d either side fit as well (aliases); VSX gives … d, N aliases away. Add nights in between to settle it",
     "… the same as VSX's … d to within one alias",
     "… VSX gives … d, twice this period",
-    "half this period"
+    "… VSX gives … d, half this period"
    ],
    "todo": "Do not report the period. Observe nights in between; 13. Look for a period."
   },
