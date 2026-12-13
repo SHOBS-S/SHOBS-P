@@ -2016,7 +2016,7 @@ def cycle_alias_check(jds, period_days: float, catalog_period: float | None = No
         cp = float(catalog_period)
         ratio = cp / period_days
         if teeth == 0:
-            text += f"; it is VSX's {cp:.5f} d"   # Fable P240-13: the catalog agrees (still not settled by these data)
+            text += f"; the same as VSX's {cp:.5f} d to within one alias"   # Fable P240-13: the catalog agrees (still not settled by these data)
         elif abs(teeth) <= 10:
             text += f"; VSX gives {cp:.5f} d, {abs(teeth)} alias{'es' if abs(teeth) != 1 else ''} away"
         elif abs(ratio - 2.0) < 0.05 or abs(ratio - 0.5) < 0.0125:
@@ -2321,6 +2321,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.sat_source = StringVar(value="")
         self._sat_setting = False
         self._sat_typed_for = None
+        self._sat_last_text = str(self.sat_limit.get())   # Fable P240-19: a first Tab or arrow changes nothing
         self.sat_limit.trace_add("write", lambda *_a: None if self._sat_setting else self._sat_written())
         # 2.2.19 (#16): the camera's linear limit (raw ADU); empty = the saturation level (nothing changes). Remembered.
         _lin = self.settings.get("linear_limit_adu", "") or ""
@@ -3388,7 +3389,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def save_credits(self):
         path = self.output_path("SHOBS-P_credits.txt", title="Save credits", defaultextension=".txt",
-                                filetypes=[("Text", "*.txt")])
+                                filetypes=[("Text", "*.txt")], results=False)
         if path:
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write(f"{APP_TITLE} {APP_STAMP}\n\nHow to cite SHOBS-P:\n  {citation_text()}\n\n"
@@ -4453,14 +4454,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.settings["linear_limit_source"] = "user" if self.linear_limit.get().strip() else ""
 
     def _sat_written(self):
-        """The box changed without a key (another part of SHOBS-P, or a paste with the mouse): its word goes, and a
-        paste (a new value while the box has the focus) is yours."""
-        try:
-            focused = self.focus_get() is not None and str(self.focus_get()) == str(getattr(self, "_sat_entry", ""))
-        except Exception:
-            focused = False
-        if focused:
-            self._sat_typed()
+        """The box changed without a key: another part of SHOBS-P (a loaded series, your own setup coming back) wrote
+        it, so its word goes. Typing and pasting are caught on the box itself (_sat_typed)."""
+        if getattr(self, "_sat_keying", False):
             return
         self._sat_last_text = self._sat_text()
         self.sat_source.set("")
@@ -4484,6 +4480,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def _sat_typed(self):
         """A value typed in the raw sat ADU box is "set here" and wins over the SHOBS-FLUX profile for these lights.
         Fable P240-6: only a key that changed the box counts (not an arrow, Ctrl+C or the Tab into it)."""
+        self._sat_keying = False
         now = self._sat_text()
         if now == getattr(self, "_sat_last_text", None):
             return
@@ -5015,7 +5012,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         """Fable review S-9: with the Output box empty, the row says where results go (the default beside Lights)."""
         if self.output_dir.get().strip() or "Output" not in getattr(self, "_counts", {}):
             return
-        d = self.default_output_folder()
+        d = self._save_folder()   # Fable P240-21: the folder results really go to
         self._counts["Output"].set(("empty: results go to the Output folder beside their night's Lights ("
                                     + os.path.join(os.path.basename(os.path.dirname(d)) or os.path.dirname(d),
                                                    "Output") + ")") if d else "")
@@ -5061,8 +5058,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if not folder:
             self._output_token = None
             self._show_output_default()
-            d = self.default_output_folder()
-            self.status.set(f"No output folder typed: Save buttons write into {d}, beside the Lights folder." if d
+            d = self._save_folder()
+            self.status.set(f"No output folder typed: Save buttons write into {d}, beside their night's Lights." if d
                             else "No output folder: each Save asks where to put the file.")
             return
         self.status.set(f"Save buttons now write into {folder} (never over an existing file).")
@@ -5288,18 +5285,28 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         """The folder results go to: the Output box, else the default beside the Lights folder (S-9)."""
         return self.output_dir.get().strip() or self.default_output_folder()
 
-    def _out_folder(self) -> str:
-        """Where a Save writes (made if needed): the Output box; else (2.4.0 nit, John 12 Dec, 3: SZ Lyn's light-curve
-        CSV went into 2MASS's 11Dec26\\Output) the Output folder beside the frames the results on the Output page
-        were measured from, not beside whatever Lights the Input page holds now (not for an opened report's fit,
-        whose files are not these frames'); else the default beside Lights. '' when none can be used."""
+    def _save_folder(self, results: bool = True, filename: str | None = None) -> str:
+        """Where a Save writes, read only (nothing is made): the Output box; else (2.4.0 nit, John 12 Dec, 3: SZ Lyn's
+        light-curve CSV went into 2MASS's 11Dec26\\Output), for a file made from the results on the Output and
+        Transit pages (results=True), the Output folder beside the frames they were measured from, not beside
+        whatever Lights the Input page holds now; else the default beside Lights. Not the results' folder in
+        Discovery mode (the scan's files go with its own Lights; Fable P240-18), nor for a file of an opened
+        report's fit (filename in that set; P240-21), whose files are not these frames'. '' when there is none."""
         folder = self.output_dir.get().strip()
-        if not folder:
+        if folder:
+            return folder
+        own = ""
+        if results and getattr(self, "mode_key", "") != "discovery":
             try:
-                fit_shown = bool(self._report_fit_shown())
+                fit_file = bool(self._report_fit_shown()) and (filename is None or self._in_fit_set(filename))
             except Exception:
-                fit_shown = False
-            folder = ("" if fit_shown else self._results_output_folder()) or self.default_output_folder()
+                fit_file = False
+            own = "" if fit_file else self._results_output_folder()
+        return own or self.default_output_folder()
+
+    def _out_folder(self, results: bool = True, filename: str | None = None) -> str:
+        """Where a Save writes (_save_folder), made if needed. '' when none can be used."""
+        folder = self._save_folder(results, filename)
         if not folder:
             return ""
         try:
@@ -5313,12 +5320,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         return folder
 
     def output_path(self, filename: str, title: str = "Save", defaultextension: str = "", filetypes=None, parent=None,
-                    family: bool = False):
+                    family: bool = False, results: bool = True):
         """Where a Save button writes: into the Input page's output folder (never over an existing file), or, with no
         output folder, wherever the save dialog says. '' when the dialog is canceled.
         family: the file is one of the AAVSO report / light-curve CSV / plot PNG set (2.2.3), which share one
-        number (_2, _3 ...) for the same results, so the three files of one save always match."""
-        folder = self._out_folder()
+        number (_2, _3 ...) for the same results, so the three files of one save always match.
+        results=False: a file not made from the Output page's results (credits, Multi-night: Fable P240-18)."""
+        folder = self._out_folder(results, filename)
         safe = "".join(ch if ch not in '<>:"/\\|?*' else "_" for ch in filename)
         if folder and family:
             return self._family_path(folder, safe)
@@ -9561,7 +9569,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.mono_filter = ("CV", "V")
             self._mono_filter_source = "mobs"
             self._update_filter_hint()
-        self.sat_limit.set(4000)
+        self._set_sat_box(4000)   # the MicroObservatory setup (Fable P240-19: never taken for a typed value)
         if int(self.binning.get() or 1) > 1:
             self.binning.set(1)
             self.log("  Binning set to 1. Build the masters again if they were built with another binning.")
@@ -12519,6 +12527,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         ttk.Label(g, textvariable=self.sat_source, style="Card.TLabel", foreground="#5a6b75",
                   font=(core.UI_FONT, 8)).pack(side=LEFT, padx=(3, 0))   # 2.4.0 nit (12 Dec, 1)
         sat_entry.bind("<KeyRelease>", lambda _e: self._sat_typed())
+        sat_entry.bind("<<Paste>>", lambda _e: self.after_idle(self._sat_typed))   # P240-6: a paste is yours too
+        sat_entry.bind("<ButtonRelease-2>", lambda _e: self.after_idle(self._sat_typed))   # X11 middle-click paste
+        sat_entry.bind("<KeyPress>", lambda _e: setattr(self, "_sat_keying", True))
         self._sat_entry = sat_entry
         # 2.2.19 (#16): the camera's linear limit; empty = the saturation level
         g = group(8)
@@ -24246,7 +24257,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     self.call_ui(
                         self._log_only,
                         f"  {i}/{len(lights)}  JD {obs.jd:.5f}  mag {obs.mag:.3f} ± {obs.merr:.3f}  "
-                        f"FWHM {obs.fwhm:.1f}  "
+                        + (f"FWHM {obs.fwhm:.1f}  " if math.isfinite(obs.fwhm) else "FWHM –  ")
                         + (f"peak {obs.raw_peak:.0f} (pre-calibrated file; not camera counts)" if precalibrated
                            else f"raw peak {obs.raw_peak:.0f}")
                         + f"{shift_text}  {obs.flag}",
@@ -26393,7 +26404,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         elif self.series_path:
             path = os.path.join(os.path.dirname(self.series_path), core.extremum_csv_name(star))
         else:
-            folder = self.output_folder()   # read only: never makes the folder (as _out_folder would)
+            folder = self._save_folder()   # read only (P240-21: the folder _default_csv writes it to)
             path = os.path.join(folder, core.extremum_csv_name(star)) if folder else ""
         try:
             path = core.beta_read_path(path)   # re-review S5

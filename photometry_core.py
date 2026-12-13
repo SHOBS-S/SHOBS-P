@@ -3141,6 +3141,7 @@ def field_fwhm(img: np.ndarray, n: int = 12, sat_level: float | None = None) -> 
 
 SHAPE_WINDOW_MAX = 40.0   # px: the widest window a donut's shape is measured in (never past the sky ring)
 SHAPE_FIT_SNR = 5.0       # an in-focus star's Gaussian fit is used at this S/N or more, else no shape is given
+SHAPE_ELONG_SNR = 20.0    # ... and its elongation only at this S/N or more (Fable P240-16)
 SHAPE_SIGMA = 3.0         # moments count only pixels this many sky sigmas above the sky (noise never widens a star)
 SHAPE_MIN_PIX = 8
 
@@ -3178,7 +3179,8 @@ def star_shape(img: np.ndarray, x: float, y: float, sky: float, donut: bool = Fa
     r 2.5, 2.78 px at r 5.0 on the same frames).
     In focus (donut False): FWHM from the 2-D Gaussian fit (star_fwhm) when its S/N is SHAPE_FIT_SNR or more, else
     NaN (no shape: a faded or faint star is not given a size it cannot have; Fable P240-1); elongation from moments of
-    the pixels above the sky noise within 1.5 x that FWHM.
+    the pixels above the sky noise within 1.5 x that FWHM, only at a fit S/N of SHAPE_ELONG_SNR or more (below it a
+    round star's few pixels read elongated by noise alone; Fable P240-16).
     Defocused (donut True, the run's one decision for the night, so fit and moments are never mixed frame by frame;
     Fable P240-2): FWHM and elongation from moments of the pixels above the sky noise within max_window px (the sky
     ring's inner radius, at most SHAPE_WINDOW_MAX), so neighbors past the ring and the sky's noise stay out."""
@@ -3190,10 +3192,12 @@ def star_shape(img: np.ndarray, x: float, y: float, sky: float, donut: bool = Fa
         if not (fit.get("ok") and fit["snr"] >= SHAPE_FIT_SNR and 0.8 < fit["fwhm"] < 30):
             return float("nan"), float("nan")
         fwhm = float(fit["fwhm"])
-        try:
-            _f, elong, _n = _moments_in(img, x, y, max(3.0, 1.5 * fwhm), sky)
-        except Exception:
-            elong = float("nan")
+        elong = float("nan")
+        if fit["snr"] >= SHAPE_ELONG_SNR:   # Fable P240-16: a faint star's few pixels look elongated by noise
+            try:
+                _f, elong, _n = _moments_in(img, x, y, max(3.0, 1.5 * fwhm), sky)
+            except Exception:
+                elong = float("nan")
         return fwhm, elong
     w = SHAPE_WINDOW_MAX if not (max_window and max_window > 0) else min(SHAPE_WINDOW_MAX, float(max_window))
     try:

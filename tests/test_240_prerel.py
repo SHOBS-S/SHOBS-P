@@ -343,7 +343,7 @@ class CycleCountAliases(unittest.TestCase):
     def test_vsx_words(self):
         jd = list(2461327.6 + np.arange(0, 0.2, 0.002)) + list(2461386.6 + np.arange(0, 0.2, 0.002))
         self.assertIn("VSX gives 0.48000 d, twice this period", ca.cycle_alias_check(jd, 0.24, 0.48)["text"])
-        self.assertIn("it is VSX's 0.12000 d", ca.cycle_alias_check(jd, 0.12, 0.12)["text"])
+        self.assertIn("the same as VSX's 0.12000 d to within one alias", ca.cycle_alias_check(jd, 0.12, 0.12)["text"])
 
     def test_many_nights_or_close_nights_are_fine(self):
         jd = [2461300.6 + n + k * 0.01 for n in range(0, 40, 3) for k in range(10)]
@@ -402,3 +402,32 @@ class SatFollowsFlux(unittest.TestCase):
         b, _ = self._app(series=True)
         self.assertEqual(self._sync(b), "")
         self.assertEqual(b.sat_limit.get(), 60000.0)
+
+
+class R2Checks(unittest.TestCase):
+    def test_round_faint_star_never_reads_elongated(self):
+        # Fable P240-16: a round star faded to peak/noise 6-12 gives no elongation, never >= 1.25
+        rng = np.random.default_rng(7)
+        yy, xx = np.mgrid[0:61, 0:61]
+        for amp in (50, 80, 100):
+            for _ in range(20):
+                img = 500 + amp * np.exp(-((xx - 30) ** 2 + (yy - 30) ** 2) / (2 * 1.27 ** 2)) + rng.normal(0, 8, (61, 61))
+                e = core.shape_metrics(img, 30, 30, 5.0, 500.0)[1]
+                self.assertFalse(np.isfinite(e) and e >= 1.25)
+
+    def test_discovery_saves_stay_with_their_lights(self):
+        with tempfile.TemporaryDirectory() as d:
+            sz = os.path.join(d, "SZ Lyn", "11Dec26", "Lights")
+            field = os.path.join(d, "Field 7", "12Dec26", "Lights")
+            os.makedirs(sz)
+            os.makedirs(field)
+            o = _obs(0)
+            o.path = os.path.join(sz, "f1.fits")
+            a = types.SimpleNamespace(observations=[o], highlight_night=None, mode_key="variables",
+                                      output_dir=_Var(""), _report_fit_shown=lambda: False)
+            a._results_output_folder = lambda: ca.App._results_output_folder(a)
+            a.default_output_folder = lambda: os.path.join(d, "Field 7", "12Dec26", "Output")
+            self.assertEqual(ca.App._save_folder(a), os.path.join(d, "SZ Lyn", "11Dec26", "Output"))
+            self.assertEqual(ca.App._save_folder(a, results=False), os.path.join(d, "Field 7", "12Dec26", "Output"))
+            a.mode_key = "discovery"   # Fable P240-18
+            self.assertEqual(ca.App._save_folder(a), os.path.join(d, "Field 7", "12Dec26", "Output"))

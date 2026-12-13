@@ -3116,7 +3116,7 @@ class MultiNightWindow:
         if self._save_why():
             self.prog_text.set(self._save_why())   # backstop: the button is greyed until there is an up-to-date fit
             return
-        path = self.app.output_path(self._stem() + "_timings.csv", title="Save multi-night timing CSV",
+        path = self.app.output_path(results=False, filename=self._stem() + "_timings.csv", title="Save multi-night timing CSV",
                                     defaultextension=".csv", filetypes=[("CSV", "*.csv")], parent=self.win)
         if not path:
             return
@@ -3136,7 +3136,7 @@ class MultiNightWindow:
         if self._save_why() or self.fig is None:
             self.prog_text.set(self._save_why() or FIT_NIGHTS_FIRST)   # backstop: greyed until an up-to-date fit
             return
-        path = self.app.output_path(self._stem() + ".png", title="Save multi-night plot PNG",
+        path = self.app.output_path(results=False, filename=self._stem() + ".png", title="Save multi-night plot PNG",
                                     defaultextension=".png", filetypes=[("PNG", "*.png")], parent=self.win)
         if not path:
             return
@@ -3359,7 +3359,7 @@ class MultiCornerWindow:
         if self.is_stale():   # backstop: greyed while out of date
             self.stale_text.set("Out of date: the nights changed since this fit. Fit nights first.")
             return
-        path = self.app.output_path(self.stem + "_corner.png", title="Save corner plot PNG", defaultextension=".png",
+        path = self.app.output_path(results=False, filename=self.stem + "_corner.png", title="Save corner plot PNG", defaultextension=".png",
                                     filetypes=[("PNG", "*.png")], parent=self.win)
         if not path:
             return

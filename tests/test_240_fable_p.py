@@ -1341,7 +1341,7 @@ class S_InTheApp(unittest.TestCase):
             app.output_dir.set("")
             app.light_dir.set(lights)
             self.assertEqual(app.output_folder(), os.path.join(d, "13Nov26", "Output"))
-            self.assertIn("beside Lights", app._counts["Output"].get())
+            self.assertIn("beside their night's Lights (13Nov26", app._counts["Output"].get())
             app.output_dir.set(d)
             self.assertEqual(app.output_folder(), d)
             app.output_dir.set("")
