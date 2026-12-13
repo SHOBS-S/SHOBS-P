@@ -11578,6 +11578,7 @@ SMEAR_FLAG = "smeared"
 SMEAR_FWHM_REL = 1.4     # the target's FWHM this many times the night's median ...
 SMEAR_ELONG = 1.25       # ... or its elongation over this and ...
 SMEAR_ELONG_REL = 1.2    # ... this many times the night's median
+SMEAR_FWHM_FAINT = 1.1   # Fable P240-32: when the night's usual elongation is not measured, also this x its FWHM
 
 
 def smeared_frames(night_obs: list) -> set:
@@ -11593,12 +11594,17 @@ def smeared_frames(night_obs: list) -> set:
     f_med = float(np.median(fw))
     # Fable P240-28: a faint target's round frames get no elongation (only a clearly long star does), so with under
     # half the night measured the usual is round (1.0), not the trailed frames' own median
-    e_med = float(np.median(el)) if len(el) >= max(5, len(night_obs) // 2) else (1.0 if el else float("nan"))
+    measured = len(el) >= max(5, len(night_obs) // 2)
+    e_med = float(np.median(el)) if measured else (1.0 if el else float("nan"))
+    # Fable P240-32: when the usual is only taken as round, a measured long star must also be wider than the night's
+    # usual star (a real trail widens it; a chance measurement of a star that is long all night does not)
+    f_need = 0.0 if measured else SMEAR_FWHM_FAINT * f_med
     out = set()
     for o in night_obs:
         f, e = getattr(o, "fwhm", float("nan")), getattr(o, "elong", float("nan"))
         if (math.isfinite(f) and f_med > 0 and f >= SMEAR_FWHM_REL * f_med) or (
-                math.isfinite(e) and math.isfinite(e_med) and e >= SMEAR_ELONG and e >= SMEAR_ELONG_REL * e_med):
+                math.isfinite(e) and math.isfinite(e_med) and e >= SMEAR_ELONG and e >= SMEAR_ELONG_REL * e_med
+                and math.isfinite(f) and f >= f_need):
             out.add(id(o))
     return out
 HAZE_LABEL = "transmission loss (dew/haze?)"

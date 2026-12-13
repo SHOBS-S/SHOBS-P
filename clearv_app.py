@@ -4884,14 +4884,20 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         measured = len(el) >= max(5, len(night_points) // 2)
         usual = float(np.median(el)) if measured else 1.0
         high = [o for o in night_points if o.airmass is not None and math.isfinite(o.airmass) and o.airmass <= lim]
+        f_need = 0.0
+        if not measured:
+            # Fable P240-32: with the usual only taken as round, a long star must also be wider than the night's usual
+            fw = [o.fwhm for o in night_points if math.isfinite(getattr(o, "fwhm", float("nan")))]
+            f_need = core.SMEAR_FWHM_FAINT * float(np.median(fw)) if fw else float("inf")
         bad = [o for o in high if math.isfinite(o.elong) and o.elong >= cls.KEYHOLE_ELONG
-               and o.elong >= cls.KEYHOLE_ELONG_REL * usual]
+               and o.elong >= cls.KEYHOLE_ELONG_REL * usual
+               and (measured or (math.isfinite(getattr(o, "fwhm", float("nan"))) and o.fwhm >= f_need))]
         if not bad:
             return ""
         labs = core.frame_labels_for([o.path for o in bad])
         worst = max(o.elong for o in bad)
         return (f"Zenith keyhole: {len(bad)} of the {len(high)} frame{'s' if len(high) != 1 else ''} taken above "
-                f"{tcore.ZENITH_KEYHOLE_ALT:g}° altitude are smeared (stars up to {worst:.1f} × longer than wide; "
+                f"{tcore.ZENITH_KEYHOLE_ALT:g}° altitude {'is' if len(bad) == 1 else 'are'} smeared (stars up to {worst:.1f} × longer than wide; "
                 + (f"the night's usual is {usual:.2f}" if measured else "the night's usual is round; most frames are too "
                    "faint to measure") + f"): frame{'s' if len(bad) != 1 else ''} "
                 + f"{cls._frame_ranges(labs)}. Near the zenith an alt-az mount turns too fast to track. Look at them "
@@ -5019,7 +5025,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if self.output_dir.get().strip() or "Output" not in getattr(self, "_counts", {}):
             return
         if getattr(self, "_out_failed", None) and self._out_failed == self._save_folder():
-            return   # Fable P240-30: "cannot be used" stays while that same folder is the one results go to
+            self._counts["Output"].set("cannot be used")   # Fable P240-30/33: said while that folder is the one
+            return
         d = self._save_folder()   # Fable P240-21: the folder results really go to
         self._counts["Output"].set(("empty: results go to the Output folder beside their night's Lights ("
                                     + os.path.join(os.path.basename(os.path.dirname(d)) or os.path.dirname(d),

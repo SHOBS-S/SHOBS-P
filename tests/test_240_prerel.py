@@ -500,3 +500,21 @@ class R4Checks(unittest.TestCase):
         a._out_failed = "/w/SZ Lyn/11Dec26/Output"
         ca.App._show_output_default(a)
         self.assertEqual(a._counts["Output"].get(), "cannot be used")
+
+
+class R5Checks(unittest.TestCase):
+    def test_star_long_all_night_is_not_smeared_by_chance(self):
+        # Fable P240-32: a faint star steadily 1.4 x long: only chance frames pass the gate, none wider than usual
+        pts = []
+        for k in range(44):
+            o = core.Obs(jd=2461000.6 + k * 0.001, mag=11.0, merr=0.01, cmag=-4.9, kmag=-5.7, airmass=1.3,
+                         path=f"/d/f{k:03d}.fits", exptime=40.0, flux_var=1e5, flux_comp=1e5, night="N",
+                         filt="CV", fwhm=3.0, elong=float("nan"))
+            o.comp_names = ["A", "B"]
+            pts.append(o)
+        for k in (5, 15, 25, 35):
+            pts[k].elong = 1.4
+        self.assertEqual(core.smeared_frames(pts), set())
+        for k in (5, 15, 25, 35):
+            pts[k].airmass = 1.0
+        self.assertEqual(ca.App.keyhole_note(pts), "")
