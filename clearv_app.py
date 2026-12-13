@@ -32979,8 +32979,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 # 2.2.19 (nit): written in a worker thread with a spinner (the window froze ~10 s: the CSV's
                 # frame-label column reads the frame folders' headers); the whole series when no night is
                 # highlighted, as before.
+                layout = list(self.comps_used or [])   # 2.4.0 (#140): names the comp columns of older points
                 self._save_in_background(path, lambda: core.write_curve_csv(path, obs, notes, scint,
-                                                                             fit_status=fit_status), what)
+                                                                             fit_status=fit_status,
+                                                                             comp_names=layout), what)
             finally:
                 if tok is not None:
                     self.busy_end(tok, soon=True)   # the worker's own bar takes over without a flicker

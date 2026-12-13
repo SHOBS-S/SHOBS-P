@@ -65,7 +65,7 @@ class CurveCsvInFit(unittest.TestCase):
         self.assertTrue(comments[0].startswith("# Created"))
         self.assertEqual(comments[1], core.CURVE_CSV_IN_FIT_LINE)
         self.assertTrue(all(ord(c) < 128 for c in comments[1]))
-        self.assertEqual(list(rows[0].keys())[-2:], ["frame", "in_fit"])   # last, after frame
+        self.assertEqual(list(rows[0].keys())[-3:], ["frame", "in_fit", "comps_in_use"])   # after frame (#140 last)
         self.assertEqual([r["in_fit"] for r in rows], ["yes", "trimmed", "outlier", "yes", "no", "no", "", ""])
 
     def test_no_fit_blank_column(self):

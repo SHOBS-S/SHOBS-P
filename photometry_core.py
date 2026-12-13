@@ -2367,6 +2367,11 @@ class Obs:
     # check star was not measured here ("" = it was). Saved with the series when not empty.
     comp_drop: dict = field(default_factory=dict)
     check_lost: str = ""
+    # 2.4.0 (#140): the comps measured in this frame, in the order of comp_insts and pos["c"] (the CSV's comp1, comp2,
+    # ... columns), and the comps that made this point (after Comparison stars in use, the night's set). Saved with
+    # the series; empty for points measured before 2.4.0.
+    comp_names: list = field(default_factory=list)
+    comps_in_use: list = field(default_factory=list)
 
 
 SKY_DOMINATED_FRACTION = 0.20   # 2.4.0 fit-in F1 (#60): target under this share of the light in its aperture
@@ -3134,18 +3139,75 @@ def field_fwhm(img: np.ndarray, n: int = 12, sat_level: float | None = None) -> 
     return {"fwhm": float(np.median(values)), "n": len(values), "values": values}
 
 
-def shape_metrics(img: np.ndarray, x: float, y: float, radius: float, sky: float) -> tuple[float, float, float]:
-    """photutils data_properties FWHM and elongation, plus peak counts."""
+SHAPE_WINDOW_FWHM = 2.5   # 2.4.0 (#139): the shape window's radius in units of the star's own FWHM
+SHAPE_WINDOW_MIN = 4.0    # px
+SHAPE_WINDOW_MAX = 40.0   # px
+
+
+def _moments_in(img: np.ndarray, x: float, y: float, w: float, sky: float) -> tuple[float, float]:
+    """photutils data_properties FWHM and elongation of the light within w px of (x, y), sky taken off."""
+    crop, cx, cy = _crop(img, x, y, int(math.ceil(w)) + 2)
+    yy, xx = np.mgrid[0 : crop.shape[0], 0 : crop.shape[1]]
+    work = np.array(crop, dtype=float, copy=True)
+    work[np.hypot(xx - cx, yy - cy) > w] = sky
+    work[~np.isfinite(work)] = sky
+    props = data_properties(work - sky)
+    fwhm = float(props.fwhm.value) if props.fwhm is not None else float("nan")
+    elong = float(props.elongation.value) if props.elongation is not None else float("nan")
+    return fwhm, elong
+
+
+def star_shape(img: np.ndarray, x: float, y: float, sky: float) -> tuple[float, float]:
+    """2.4.0 (#139): a star's FWHM and elongation measured to the STAR, never to the photometry aperture. Before, both
+    were measured inside the aperture, so they grew with the radius the user chose (Joanna's TrES-5 b: 1.89 px at
+    r 2.5, 2.78 px at r 5.0 on the same frames).
+    FWHM: the 2-D Gaussian fit (star_fwhm) when it fits; a defocused donut (no Gaussian) gets its size from moments
+    in a window of SHAPE_WINDOW_FWHM x its own FWHM, found by a few passes from a fixed start.
+    Elongation: moments within 1.5 x the FWHM (a wider window only adds sky noise to the ratio)."""
+    try:
+        fit = star_fwhm(img, x, y)
+    except Exception:
+        fit = {"ok": False}
+    w = 8.0
+    m_fwhm = float("nan")
+    for _ in range(0 if (fit.get("ok") and fit["snr"] >= 5 and 0.8 < fit["fwhm"] < 30) else 5):
+        try:
+            f, _e = _moments_in(img, x, y, w, sky)
+        except Exception:
+            break
+        if not (math.isfinite(f) and f > 0):
+            break
+        m_fwhm = f
+        nw = min(SHAPE_WINDOW_MAX, max(SHAPE_WINDOW_MIN, SHAPE_WINDOW_FWHM * f))
+        if abs(nw - w) <= 0.05 * w:
+            break
+        w = nw
+    fwhm = m_fwhm
+    if fit.get("ok") and fit["snr"] >= 5 and 0.8 < fit["fwhm"] < 30:
+        fwhm = float(fit["fwhm"])   # a star the Gaussian fits (a big donut does not: fwhm at its floor, snr ~0)
+    elong = float("nan")
+    if math.isfinite(fwhm) and fwhm > 0:
+        try:
+            _f, elong = _moments_in(img, x, y, max(3.0, 1.5 * fwhm), sky)
+        except Exception:
+            pass
+    return fwhm, elong
+
+
+def aperture_peak(img: np.ndarray, x: float, y: float, radius: float) -> float:
+    """The highest pixel inside the aperture (the saturation check is about the light that is measured)."""
     crop, cx, cy = _crop(img, x, y, int(math.ceil(radius)) + 2)
     yy, xx = np.mgrid[0 : crop.shape[0], 0 : crop.shape[1]]
     rr = np.hypot(xx - cx, yy - cy)
-    work = np.array(crop, dtype=float, copy=True)
-    work[rr > radius] = sky
-    peak = float(np.nanmax(crop[rr <= radius])) if np.any(rr <= radius) else float("nan")
+    return float(np.nanmax(crop[rr <= radius])) if np.any(rr <= radius) else float("nan")
+
+
+def shape_metrics(img: np.ndarray, x: float, y: float, radius: float, sky: float) -> tuple[float, float, float]:
+    """FWHM and elongation (2.4.0 #139: from star_shape, independent of the aperture), plus the peak counts inside
+    the aperture."""
+    peak = aperture_peak(img, x, y, radius)
     try:
-        props = data_properties(work - sky)
-        fwhm = float(props.fwhm.value) if props.fwhm is not None else float("nan")
-        elong = float(props.elongation.value) if props.elongation is not None else float("nan")
+        fwhm, elong = star_shape(img, x, y, sky)
     except Exception:
         return float("nan"), float("nan"), peak
     return fwhm, elong, peak
@@ -4518,7 +4580,7 @@ def reduce_frame(
         # 2.2.17 (item 8): photon noise in electrons
         comp_mag_var.append(_mag_variance(measured["flux"], star_variance(measured, electrons, radius, sky_inner,
                                                                           sky_outer)))
-        _, _, cpeak = shape_metrics(img, cx, cy, radius, measured["sky"])
+        cpeak = aperture_peak(img, cx, cy, radius)   # 2.4.0 (#139): a comp needs only its peak
         if math.isfinite(cpeak):
             comp_peak = max(comp_peak, cpeak)
     kept = [k for k, comp in enumerate(comps) if comp.name not in comp_drop]
@@ -4637,6 +4699,8 @@ def reduce_frame(
         comp_drop=comp_drop,
         check_lost=check_lost,
         dead_px=dead_px,
+        comp_names=[str(c.name) for c in comps],   # 2.4.0 (#140)
+        comps_in_use=[str(comps[k].name) for k in kept],
     )
 
 
@@ -9855,6 +9919,7 @@ def recompute_with_comps(observations: list[Obs], selection: list[str], comp_nam
             words = [w for w in obs.flag.split() if w != "nocomp"]
             if not math.isfinite(obs.target_inst) or not math.isfinite(ens):
                 obs.mag = float("nan")
+                obs.comps_in_use = []   # 2.4.0 (#140)
                 words.append("nocomp")
                 missing += 1
                 missing_nights.add(obs.night)
@@ -9863,6 +9928,7 @@ def recompute_with_comps(observations: list[Obs], selection: list[str], comp_nam
                 obs.cmag = ens
                 obs.comp_cat = ens_cat
                 obs.n_comps = len(names)
+                obs.comps_in_use = [str(n) for n in names]   # 2.4.0 (#140): the comps that made this point
                 if len(names) < len(use):
                     partial += 1
                 new_err = ensemble_merr(obs, names, comp_names, aliases)
@@ -10180,6 +10246,7 @@ def remap_night_comps(points: list[Obs], night_comps: list[str], series_comps: l
                 if cpos_by.get(n) is not None:
                     spos[n] = cpos_by[n]
         o.comp_insts = insts
+        o.comp_names = list(series_comps)   # 2.4.0 (#140): the CSV's comp columns follow the layout
         o.comp_vars = var_list if had_vars else []
         if pos:
             pos["c"] = new_cpos
@@ -10955,8 +11022,34 @@ CURVE_CSV_IN_FIT_BLANK = ("# in_fit: blank (no transit fit of these frames, as n
                           "was saved).")   # Fable N10, r2
 
 
+def curve_csv_comp_lines(observations: list[Obs], comp_names: list[str] | None = None) -> list[str]:
+    """2.4.0 (#140): comment lines naming the stars in the comp1_x, comp2_x, ... columns (each night's own order, from
+    its points; comp_names = the series' comp layout, for points saved before 2.4.0) and saying that the comps_in_use
+    column names the comps that made each point."""
+    layouts: dict = {}
+    for o in observations:
+        names = tuple(getattr(o, "comp_names", None) or comp_names or ())
+        layouts.setdefault(names, [])
+        if o.night not in layouts[names]:
+            layouts[names].append(o.night)
+
+    def said(names):
+        return ", ".join(f"comp{k + 1} = {str(n).replace(',', ';')}" for k, n in enumerate(names))
+    lines = []
+    known = [(names, nights) for names, nights in layouts.items() if names]
+    if len(known) == 1 and len(layouts) == 1:
+        lines.append(f"# comp columns (comp1_x, comp1_y, ...): {said(known[0][0])}.")
+    else:
+        for names, nights in known:
+            lines.append(f"# comp columns, night{'s' if len(nights) != 1 else ''} {' '.join(str(n) for n in nights)}: "
+                         f"{said(names)}.")
+    lines.append("# comps_in_use: the comps whose mean made each point (after Comparison stars in use, the night's set); "
+                 "blank = not recorded (a point measured before SHOBS-P 2.4.0) or no comp (flag nocomp).")
+    return lines
+
+
 def write_curve_csv(path: str, observations: list[Obs], notes: dict | None = None, scint: dict | None = None,
-                    fit_status: dict | None = None) -> None:
+                    fit_status: dict | None = None, comp_names: list[str] | None = None) -> None:
     """Every measured frame, one row each. 2.4.0 (#122): a last column in_fit, from fit_status ({"night",
     "status": {frame path: word}}, TransitPage.frame_fit_status): that night's frames get their word, every other
     row is blank; no fit_status = the column is blank throughout. A comment line under the Created line says what
@@ -10973,6 +11066,8 @@ def write_curve_csv(path: str, observations: list[Obs], notes: dict | None = Non
     with AsciiWriter(path) as fh:
         fh.write(created_line() + "\n")
         fh.write((CURVE_CSV_IN_FIT_LINE if fs else CURVE_CSV_IN_FIT_BLANK) + "\n")
+        for line in curve_csv_comp_lines(observations, comp_names):   # 2.4.0 (#140)
+            fh.write(line + "\n")
         fh.write(
             "jd,mag,merr,filter,zero_pointed_mag,comp_inst_mag,check_inst_mag,check_reduced_mag,"
             "airmass,exptime,fwhm_px,peak,raw_peak,sky,flag,night,segment,segment_normalized_mag,"
@@ -10982,6 +11077,7 @@ def write_curve_csv(path: str, observations: list[Obs], notes: dict | None = Non
             + "".join(f",comp{k + 1}_x,comp{k + 1}_y" for k in range(2, n_comps))
             + ",frame"   # 2.2.17 (item 6): the frame's own number from its file name (as on the Blink page), last
             + ",in_fit"   # 2.4.0 (#122): after frame, so the older columns keep their place
+            + ",comps_in_use"   # 2.4.0 (#140): last, for the same reason
             + "\n"
         )
         by_night, night_labels, dir_ok = {}, {}, {}
@@ -11038,6 +11134,7 @@ def write_curve_csv(path: str, observations: list[Obs], notes: dict | None = Non
                     *_extra_comp_pos_fields(obs, n_comps),
                     frame_of(obs).replace(",", "_"),
                     in_fit(obs),
+                    " + ".join(str(n).replace(",", ";") for n in (getattr(obs, "comps_in_use", None) or [])),
                 ])
                 + "\n"
             )
@@ -11049,6 +11146,9 @@ def obs_to_dict(obs: Obs) -> dict:
         out["comp_drop"] = {str(k): str(v) for k, v in obs.comp_drop.items()}   # 2.3.0 (#50)
     if getattr(obs, "check_lost", ""):
         out["check_lost"] = str(obs.check_lost)
+    if getattr(obs, "comp_names", None):
+        out["comp_names"] = [str(n) for n in obs.comp_names]   # 2.4.0 (#140)
+        out["comps_in_use"] = [str(n) for n in (obs.comps_in_use or [])]
     return out
 
 
@@ -11150,6 +11250,8 @@ def obs_from_dict(raw: dict) -> Obs:
         raw_peaks={str(k): _float_or_nan(v) for k, v in (raw.get("raw_peaks") or {}).items()},   # 2.2.19 (#16)
         comp_drop={str(k): str(v) for k, v in (raw.get("comp_drop") or {}).items()},   # 2.3.0 (#50)
         check_lost=str(raw.get("check_lost") or ""),
+        comp_names=[str(n) for n in (raw.get("comp_names") or [])],   # 2.4.0 (#140)
+        comps_in_use=[str(n) for n in (raw.get("comps_in_use") or [])],
     )
 
 
