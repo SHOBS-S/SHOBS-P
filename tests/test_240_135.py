@@ -209,6 +209,12 @@ class Kinds(unittest.TestCase):
                       bright=12.0 + dm) for k in range(3)]
         out, = core.merge_close_gaia_pairs([dict(head)] + mates)
         self.assertEqual(out["mag_kind"]["V"], core.GAIA_FROM_G)
+        # an out-of-range GSPC mate at 10 %: the pair is GSPC outside range (still the GSPC place)
+        dm10 = -2.5 * __import__("math").log10(0.1 / 0.9)
+        oor = gaia(v=12.0 + dm10, kind={"V": core.GAIA_SYNTH_OUT}, sid="20", ra=RA + 0.5 / 3600, bright=12.0 + dm10)
+        out, = core.merge_close_gaia_pairs([dict(head), oor])
+        self.assertEqual(out["mag_kind"]["V"], core.GAIA_SYNTH_OUT)
+        self.assertEqual(core.gaia_slot_kind(out, "V"), core.GAIA_SYNTH)
 
     def test_unreliable_g_color_after_apass(self):
         # Fable R2 finding 2
@@ -217,6 +223,12 @@ class Kinds(unittest.TestCase):
         st = merged({"Gaia DR4": [g], "APASS DR9": [apass(b=12.80)]})
         self.assertEqual(st["mag_source"]["V"], "APASS DR9")
         self.assertEqual(st["colors"]["bv"][1], "APASS DR9")
+        # with only Tycho-2 besides, Gaia still comes first (magnitude and color)
+        ty = tycho()
+        ty["mags"]["B"] = 13.2
+        st = merged({"Gaia DR4": [dict(g)], "Tycho-2": [ty]})
+        self.assertEqual(st["mag_source"]["V"], "Gaia DR4")
+        self.assertEqual(st["colors"]["bv"][1], "Gaia DR4")
 
     def test_mag_kind_survives_the_catalog_cache(self):
         import json

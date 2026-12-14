@@ -10517,7 +10517,6 @@ VARIABLE_OTYPES = {
 COLOR_BANDS = {"bv": ("B", "V"), "vr": ("V", "R")}
 COLOR_ORDER = {"bv": ("AAVSO sequence", "Gaia DR4", "Gaia DR3", "APASS DR9", "Tycho-2"),
                "vr": ("AAVSO sequence", "Gaia DR4", "Gaia DR3")}
-APASS_SATURATES_V = 10.0   # review: brighter than this, Gaia GSPC's B-V came before APASS's (2.4.0 #135: always does)
 
 
 def _pair_from(mags: dict, first: str, second: str):
@@ -10551,7 +10550,7 @@ def catalog_color(star: dict, key: str = "bv") -> tuple[float | None, str]:
             order = tuple(c for c in order if c not in bad)
             i = order.index("APASS DR9") + 1
             order = order[:i] + bad + order[i:]
-        # (2.2.14 review: brighter than APASS_SATURATES_V Gaia came first; from 2.4.0 #135 it always does)
+        # (2.2.14 review: brighter than APASS's V 10 Gaia came first; from 2.4.0 #135 it always does)
         for cat in order:
             entry = src.get(cat)
             if not entry:
