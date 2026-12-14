@@ -22626,7 +22626,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     gaia_name[k] = next((n for c_ in core.GAIA_CATALOGS for n in core.star_names(star)
                                          if n.startswith(c_ + " ")), "")   # 9b: DR4's ID first
                     gaia_var[k] = core.gaia_scan_words(star)   # 2.4.0 Fable G-5
-        catalog_used = f"catalog {core.band_label(self._band())} (best of AAVSO, APASS, Gaia, Tycho per star)"
+        catalog_used = f"catalog {core.band_label(self._band())} (best of AAVSO, Gaia, APASS, Tycho per star)"   # 2.4.0 #135: order
         scan_electrons = self._scan_electrons(lights, binning, pattern, mode, masters, precal)   # 2.4.0 step 7a (#91)
         scan_floor_setup = self._scan_floor_setup()   # 2.4.0 fit-in F4 (#115): scintillation + flat-field floor
         # Fable S6: where the night's suspects file goes is fixed when the scan starts (a Star ID, filter or Output

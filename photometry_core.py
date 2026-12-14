@@ -6075,6 +6075,8 @@ def sloan_from_gaia_g(g: float | None, bp_rp: float | None) -> dict:
 
 
 GAIA_OUT_OF_RANGE = "outside Gaia's validated range"   # 2.4.0 Fable G-3
+# 2.4.0 #135: where a Gaia magnitude came from (gaia_mag_kind; the merge order MAG_SLOTS)
+GAIA_SYNTH, GAIA_SYNTH_OUT, GAIA_FROM_G = "synthetic", "synthetic, outside range", "from G"
 
 
 def gaia_flag_false(value) -> bool:
@@ -6447,6 +6449,8 @@ def add_dr3_b(stars, timeout: float):
             st["mags"]["B"] = b
             note = GAIA_DR3_B_NOTE + (", " + GAIA_OUT_OF_RANGE if gaia_flag_false(row.get("b_jkc_flag")) else "")
             st.setdefault("mag_notes", {})["B"] = note
+            st.setdefault("mag_kind", {})["B"] = (GAIA_SYNTH_OUT if gaia_flag_false(row.get("b_jkc_flag"))
+                                                 else GAIA_SYNTH)   # 2.4.0 #135
             if st.get("band") == "B":
                 st["mag"] = b
                 st["label"] = f"{b:.1f}"
@@ -6684,9 +6688,11 @@ def parse_gaia_csv(text: str, band: str = "V", release: str = "DR3") -> list[dic
                                                  ("I", "i_jkc_mag"))}   # 2.4.0 Fable G-3: I kept in the record
         mags = {k: v for k, v in mags.items() if v is not None}
         notes: dict = {}
+        kinds = {k: GAIA_SYNTH for k in mags}   # 2.4.0 #135
         for k in list(mags):
             if gaia_flag_false(row.get(f"{k.lower()}_jkc_flag")):
                 notes[k] = GAIA_OUT_OF_RANGE   # 2.4.0 Fable G-3: said in the star's line, used as before
+                kinds[k] = GAIA_SYNTH_OUT   # 2.4.0 #135: GSPC still (keeps its place before APASS DR9)
         v_note = ""
         if "V" not in mags:
             # 2.2.14 (item 5): no synthetic photometry (fainter than G 17.65, or no XP spectrum): V from G and BP-RP.
@@ -6694,6 +6700,7 @@ def parse_gaia_csv(text: str, band: str = "V", release: str = "DR3") -> list[dic
             if v_g is not None:
                 mags = {"V": v_g}
                 notes = {}
+                kinds = {"V": GAIA_FROM_G}   # 2.4.0 #135
                 # 2.4.0 step 9b: with DR4 photometry the relation is still DR3's (Riello et al. 2021) until ESA
                 # publishes DR4's; said in the star's service line
                 v_note = " (V from G)" if release == "DR3" else " (V from G, DR3 relation)"
@@ -6705,6 +6712,9 @@ def parse_gaia_csv(text: str, band: str = "V", release: str = "DR3") -> list[dic
                 "ra": ra, "dec": dec, "mag": mag, "mags": mags, "band": band, "catalog": cat, "bright": g,
                 "service": f"ESA Gaia archive ({release})" + v_note,
                 "pm": (_num(row.get("pmra")), _num(row.get("pmdec"))), "pos0": pos0}
+        kinds = {k: v for k, v in kinds.items() if k in mags}
+        if kinds:
+            star["mag_kind"] = kinds   # 2.4.0 #135
         if gaia_flag_true(row.get("unreliable_g_photometry")):
             star["gaia_unreliable_g"] = True   # 2.4.0 Fable G-14 (7): never a suggested comp (gaia_gate: out)
         flag = str(row.get("phot_variable_flag") or "").strip()
@@ -7199,6 +7209,14 @@ def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCS
             new["mag_notes"] = notes
         else:
             new.pop("mag_notes", None)
+        # 2.4.0 #135: the pair's magnitude is as good as its worst member's (a GSPC V summed with a V from G is
+        # not a synthetic V)
+        rank = {GAIA_SYNTH: 0, GAIA_SYNTH_OUT: 1, GAIA_FROM_G: 2}
+        kinds = {b_: max((gaia_mag_kind(m, b_) for m in members), key=rank.get) for b_ in mags}
+        if kinds:
+            new["mag_kind"] = kinds
+        else:
+            new.pop("mag_kind", None)
         worst = max(members, key=lambda m: _GATE_RANK.get(gaia_gate(m)[0], 0))
         if worst.get("gaia_var") is not None:
             new["gaia_var"] = dict(worst["gaia_var"])
@@ -7445,6 +7463,8 @@ def parse_gaia_vizier_rows(rows: list[dict], band: str = "V", glimit: float = 17
                 "band": band, "catalog": "Gaia DR3", "bright": g,
                 "service": service,
                 "pm": (_num(row.get("pmRA")), _num(row.get("pmDE"))), "pos0": pos0}
+        if v_from_g is not None:
+            star["mag_kind"] = {"V": GAIA_FROM_G}   # 2.4.0 #135
         if notes:
             star["mag_notes"] = notes
         stars.append(star)
@@ -7486,10 +7506,46 @@ def fetch_comparison_stars(catalog: str, ra_hours: float, dec_deg: float, fov_ar
 # ---- 2.2.13: one star list from every catalog ---------------------------------------------------------------
 # Which catalog a star's name and magnitudes come from, best first (John, 13 Oct). Names: Tycho, then APASS, then
 # Gaia, so the names already in John's series stay the same; an AAVSO sequence star keeps its AUID and chart label
-# alongside. Magnitudes: the AAVSO sequence (vetted, what AAVSO reports expect), then APASS (Johnson B, V), then
-# Gaia's Johnson-Kron-Cousins synthetic photometry, then Tycho converted to Johnson.
+# alongside. Magnitudes (2.2.13): the AAVSO sequence (vetted, what AAVSO reports expect), then APASS (Johnson B, V),
+# then Gaia's Johnson-Kron-Cousins synthetic photometry, then Tycho converted to Johnson; from 2.4.0 #135 Gaia's
+# synthetic photometry comes before APASS (MAG_SLOTS, below).
 NAME_ORDER = ("Tycho-2", "APASS DR9", "Gaia DR4", "Gaia DR3", "AAVSO sequence")   # 9b: DR4 before DR3
-MAG_ORDER = ("AAVSO sequence", "APASS DR9", "Gaia DR4", "Gaia DR3", "Tycho-2")
+# 2.4.0 #135 (John, 14 Dec 2026 08:39): a magnitude's place goes by WHERE IT CAME FROM, not only by catalog. Gaia's
+# synthetic Johnson-Kron-Cousins photometry (GSPC, from the XP spectra; DR4 and DR3 standardised against external
+# standards to 0.01-0.03 mag) comes before APASS DR9 (real Johnson but uneven field to field, poor faint and crowded);
+# a Gaia magnitude worked out from G and BP-RP (no GSPC: fainter stars, the ARI mirror, VizieR I/355) comes after
+# APASS. A GSPC magnitude Gaia flags outside its validated range keeps the GSPC place (John 14 Dec 09:4x, from the
+# Landolt check: Gaia DR3 GSPC V against 579 Landolt (2009, 2013) standards, the 61 flagged ones (mostly G <= 10 and
+# very red) scatter 0.005-0.012 mag with none off by 0.1, where APASS at G <= 10 scatters 0.030 with 9 % off by 0.1);
+# its source line still says "outside Gaia's validated range". Johnson-Cousins bands only (V, B, R, I); Sloan keeps the
+# order it had (MAG_ORDER_SLOAN).
+MAG_SLOTS = (("AAVSO sequence", None), ("Gaia DR4", GAIA_SYNTH), ("Gaia DR3", GAIA_SYNTH), ("APASS DR9", None),
+             ("Gaia DR4", GAIA_FROM_G), ("Gaia DR3", GAIA_FROM_G), ("Tycho-2", None))
+MAG_ORDER_SLOAN = ("AAVSO sequence", "APASS DR9", "Gaia DR4", "Gaia DR3", "Tycho-2")   # as before 2.4.0 #135
+MAG_ORDER = tuple(dict.fromkeys(c for c, _k in MAG_SLOTS))   # catalogs, best first (for readers of the catalog order)
+JOHNSON_BANDS = ("V", "B", "R", "I")
+
+
+def gaia_mag_kind(rec: dict, band: str) -> str:
+    """2.4.0 #135: where a Gaia record's magnitude in `band` came from: GAIA_SYNTH (GSPC), GAIA_SYNTH_OUT (GSPC that
+    Gaia flags outside its validated range) or GAIA_FROM_G (worked out from G and BP-RP). Read from the record's own
+    "mag_kind" (parse_gaia_csv / parse_gaia_vizier_rows set it); a record without it (a catalog cache written before)
+    goes by its service line ("V from G") and its magnitude note (outside Gaia's validated range)."""
+    kind = (rec.get("mag_kind") or {}).get(band)
+    if kind in (GAIA_SYNTH, GAIA_SYNTH_OUT, GAIA_FROM_G):
+        return kind
+    if band == "V" and "V from G" in str(rec.get("service") or ""):
+        return GAIA_FROM_G
+    if str((rec.get("mag_notes") or {}).get(band) or "") == GAIA_OUT_OF_RANGE:
+        return GAIA_SYNTH_OUT
+    return GAIA_SYNTH
+
+
+def mag_slot_order(band: str):
+    """2.4.0 #135: the (catalog, Gaia kind or None) slots a band's magnitude is taken from, best first."""
+    if band in JOHNSON_BANDS:
+        return MAG_SLOTS
+    return tuple((c, None) for c in MAG_ORDER_SLOAN)
 MERGE_ARCSEC = 3.0
 
 
@@ -7605,8 +7661,11 @@ def merge_catalogs(by_catalog: dict, band: str = "V", tol_arcsec: float = MERGE_
         mags, mag_src = {}, {}
         mag_notes = {}
         for b in ("V", "B", "R", "I") + (SLOAN_BANDS if is_sloan(band) else ()):   # 2.2.17 (item 1)
-            for c in MAG_ORDER:
+            for c, kind in mag_slot_order(b):   # 2.4.0 #135: by where the magnitude came from
                 m = (src.get(c, {}).get("mags") or {}).get(b)
+                if kind is not None and m is not None and (GAIA_FROM_G if gaia_mag_kind(src[c], b) == GAIA_FROM_G
+                                                           else GAIA_SYNTH) != kind:
+                    continue   # GAIA_SYNTH_OUT takes the GSPC place
                 if m is not None and math.isfinite(float(m)):
                     mags[b], mag_src[b] = float(m), c
                     note = (src[c].get("mag_notes") or {}).get(b)

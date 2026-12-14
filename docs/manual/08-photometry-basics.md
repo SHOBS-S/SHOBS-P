@@ -83,7 +83,8 @@ keeps **Gaia DR3** where your earlier work used it:
   every solve in that time asks the ARI Heidelberg mirror at once (DR4), else takes DR3 from VizieR, instead of
   waiting on the archive again, and the image is solved again by itself when the archive may be asked.
 - DR4's V comes from its synthetic Johnson-Cousins photometry where DR4 has it; for fainter stars it is worked out
-  from G and BP−RP with the DR3 relation, and the star's source line says *(V from G, DR3 relation)*.
+  from G and BP−RP with the DR3 relation, and the star's source line says *(V from G, DR3 relation)*. A synthetic V
+  comes before APASS, a V worked out from G after it (see *Which magnitude a star gets*, below).
 - Gaia marks each synthetic magnitude as inside or outside the color and brightness range it validated. A magnitude
   outside it is still used, and the star's source line says *outside Gaia's validated range*.
 - DR4 left out synthetic B for many blue stars (BP−RP under 0.5; a known DR4 issue). Such a star takes its B from
@@ -288,7 +289,29 @@ status line says, for example, " Centered on the star (2.3 px from the click)." 
 **How names and magnitudes fill in.** On a solved image, clicking a comp or the check star fills its row in the
 **Stars** panel: the star's name and its catalog magnitude in the band you are
 measuring (the column header says which, for example **V magnitude**). AAVSO sequence magnitudes are used first, then
-APASS, Gaia and Tycho-2.
+Gaia's synthetic photometry (Gaia DR4, then DR3), then APASS, then Gaia's V worked out from G and BP−RP, then Tycho-2
+(see *Which magnitude a star gets*, below).
+
+**Which magnitude a star gets (from 2.4.0).** The order goes by where each magnitude came from, not only by the
+catalog:
+
+1. **The AAVSO comparison-star sequence**: vetted values, and what AAVSO's reports expect.
+2. **Gaia's synthetic photometry** (Johnson-Cousins B, V, R, I worked out from Gaia's own spectra; DR4 first, then
+   DR3).
+3. **APASS DR9**: real Johnson B and V, but uneven from field to field, poorer for faint stars and in crowded fields,
+   and it saturates brighter than about V 10.
+4. **Gaia's V worked out from G and BP−RP**: for stars Gaia has no spectra for (mostly the fainter ones), and on a
+   night when only Gaia's mirror answers. The star's source line says *(V from G …)*.
+5. **Tycho-2**, converted to Johnson.
+
+Checked against 579 Landolt standard stars, Gaia DR3's synthetic V was off by about 0.008 mag (typical scatter) at G
+10–14, against 0.016–0.019 for APASS, and it stayed good for the brightest and the reddest stars, where APASS
+saturates (G 10 and brighter: Gaia 0.005, APASS 0.030 with 9 % of the stars off by more than 0.1 mag). A synthetic
+magnitude Gaia marks as outside the range it validated keeps its place in this order; its source line says *outside
+Gaia's validated range*. The Sloan bands (u′g′r′i′z′) keep the order they had: the sequence, APASS, Gaia, Tycho-2.
+
+This only matters for a **new** comp: a comp with no sequence value may now read a few hundredths of a magnitude
+different from what 2.3 would have given it. A series keeps the magnitudes it already has for its comps.
 
 **Which name a star gets (from 2.4.0).** A star usually has several names, one per catalog. SHOBS-P shows one, always
 in the same order of preference: its AAVSO identifier (AUID) or chart label when it is an AAVSO sequence star, then its

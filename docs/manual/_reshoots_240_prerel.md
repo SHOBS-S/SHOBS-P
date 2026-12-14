@@ -13,3 +13,11 @@ No screenshots are taken until 2.4.0 is complete (the 2.4.0 reshoot waits on JAA
 | any shot of the Period box with a few far-apart nights | 13 | the verdict may read *⚠ Doubtful … the cycle count between them is open …* | CHECK |
 | any shot of the night table or Log after a run with smeared frames | 09 / 12 | *smeared* flag and its Log line | CHECK |
 | img/05-input-page.png (and any shot of the Output row with the box empty) | 05 | *empty: results go to the Output folder beside their night's Lights (…)* (was *… beside Lights …*) | RESHOOT |
+
+## #135 (14 Dec 2026): which catalog magnitude a new comp gets
+
+| Shot | Chapter | What changed in it | Action |
+|---|---|---|---|
+| any shot of the Stars panel or an S line showing a non-sequence comp's V and its source | 08 / 09 / 27 | the V and *(APASS DR9)* may now read *(Gaia DR4)* (Gaia's synthetic V comes before APASS); stars with only V from G still show APASS | CHECK |
+| any shot of the circle labels on a solved image (no sequence) | 08 | labels are the star's best V, which may now be Gaia's synthetic V (a tenth may change) | CHECK |
+| img/20-* Field scan summary hint | 20 | *(best of AAVSO, Gaia, APASS, Tycho per star)* (was *AAVSO, APASS, Gaia, Tycho*) | CHECK |

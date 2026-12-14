@@ -31,8 +31,9 @@ Process flow
    catalog is asked at once: the AAVSO sequence, Gaia DR4 (DR3 when DR4 does not answer), APASS DR9 and Tycho-2, merged into one list (one entry
    per star, high proper-motion stars moved to the night's date). With Comps or Check selected, clicking any star
    fills in its ID and magnitude, whichever circles are shown. Names: Tycho, then APASS, then Gaia (the other names
-   are kept, and typing any of them finds the star). Magnitudes: the AAVSO sequence first, then APASS, Gaia, Tycho;
-   the panel says where each came from. AAVSO sequence stars are always circled in cyan with their chart label
+   are kept, and typing any of them finds the star). Magnitudes: the AAVSO sequence first, then Gaia's synthetic
+   photometry (DR4, then DR3), then APASS, then Gaia's V worked out from G, then Tycho (Sloan: AAVSO, APASS, Gaia,
+   Tycho); the panel says where each came from. AAVSO sequence stars are always circled in cyan with their chart label
    (91 = V 9.1) and are suggested first; a sequence comp puts the AAVSO chart ID in the Chart box (otherwise na).
    The Circles box only chooses which catalog's circles are drawn. Type a name or RA/Dec in an empty comp or check
    slot and press Enter to put the marker on that star. Solve again retries (for example after a catalog did not
@@ -81,6 +82,15 @@ A series file records its mode. Loading one switches to its mode; series from di
 
 New in 2.4.0 (S = shared by every mode, T = Transits, V = Variables, D = Discovery; GitHub issue numbers in
 brackets; [Fable review] = from the independent review of all four SHOBS apps, December 2026)
+- S  Which catalog magnitude a new comp gets [135]: the order now goes by where each magnitude came from. AAVSO
+     sequence first, then Gaia's synthetic Johnson-Cousins photometry (GSPC, from its spectra: DR4, then DR3), then
+     APASS DR9, then Gaia's V worked out from G and BP-RP (fainter stars, or when only Gaia's mirror answers), then
+     Tycho-2 (was: sequence, APASS, Gaia, Tycho). Checked against 579 Landolt standard stars: Gaia DR3's synthetic
+     V scatters about 0.008 mag at G 10-14 (APASS 0.016-0.019) and stays good at the bright end and for very red
+     stars, where APASS saturates (G <= 10: Gaia 0.005, APASS 0.030 with 9 % of stars off by more than 0.1). A
+     synthetic magnitude Gaia flags outside its validated range keeps its place and its note. B, R and I follow
+     the same order; Sloan bands keep AAVSO, APASS, Gaia, Tycho. RESULTS-CHANGING for new comps without a sequence
+     value (typically a few hundredths of a magnitude); a series keeps the magnitudes it already has.
 - S  Gain from the night's sky [104]: with no EGAIN in the headers (MicroObservatory and others) the camera gain is
      now MEASURED from the night's own frames instead of estimated as a lower limit: a smooth background model
      and a source mask on up to 24 pairs of neighboring frames, the frames' difference (fixed pattern cancels),
