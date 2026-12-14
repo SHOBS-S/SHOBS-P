@@ -7210,16 +7210,22 @@ def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCS
             new["mag_notes"] = notes
         else:
             new.pop("mag_notes", None)
-        # 2.4.0 #135: the pair's magnitude is as good as its worst member's when that member gives more than
-        # PAIR_KIND_SHARE of the pair's light in the band (a GSPC V summed with a bright V from G is not a synthetic
-        # V; a faint companion's V from G barely moves it: Fable R1 finding 2). Johnson bands only.
+        # 2.4.0 #135: the pair's magnitude is as good as its head's, or worse when the mates of a worse kind give
+        # together more than PAIR_KIND_SHARE of the pair's light in the band (a GSPC V summed with a bright V from G
+        # is not a synthetic V; a faint companion's V from G barely moves it: Fable R1 finding 2, R2 finding 3).
+        # Johnson bands only.
         rank = {GAIA_SYNTH: 0, GAIA_SYNTH_OUT: 1, GAIA_FROM_G: 2}
         kinds = {}
         for b_ in (x for x in mags if x in JOHNSON_BANDS):
             light = [10.0 ** (-0.4 * float(m["mags"][b_])) for m in members]
             tot = sum(light) or 1.0
-            kinds[b_] = max((gaia_mag_kind(m, b_) for m, w in zip(members, light)
-                             if m is head or w / tot > PAIR_KIND_SHARE), key=rank.get)
+            kind = gaia_mag_kind(head, b_)
+            for worse in (GAIA_SYNTH_OUT, GAIA_FROM_G):
+                share = sum(w for m, w in zip(members, light)
+                            if m is not head and rank[gaia_mag_kind(m, b_)] >= rank[worse]) / tot
+                if rank[worse] > rank[kind] and share > PAIR_KIND_SHARE:
+                    kind = worse
+            kinds[b_] = kind
         if kinds:
             new["mag_kind"] = kinds
         else:
@@ -7242,8 +7248,9 @@ def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCS
         others = [str(m.get("auid") or "") for m in members[1:]]
         new["pair"] = {"names": others, "sep": widest}
         n = len(others)
-        v_g = ("V from G" in str(head.get("service") or "")) or not any(
-            "V from G" in str(m.get("service") or "") for m in members[1:])
+        # 2.4.0 #135 (Fable R2 finding 1): "V from G for part of the pair" only when that part moves the pair's V
+        # (its kind is V from G while the head's own V is not)
+        v_g = not (kinds.get("V") == GAIA_FROM_G and gaia_mag_kind(head, "V") != GAIA_FROM_G)
         new["service"] = (str(head.get("service") or "")
                           + ("" if v_g else " (V from G for part of the pair)")   # Fable r1 N3
                           + f"; with {n} star{'s' if n != 1 else ''} within {widest:.1f}″ ({', '.join(others)}) "
@@ -10510,7 +10517,7 @@ VARIABLE_OTYPES = {
 COLOR_BANDS = {"bv": ("B", "V"), "vr": ("V", "R")}
 COLOR_ORDER = {"bv": ("AAVSO sequence", "Gaia DR4", "Gaia DR3", "APASS DR9", "Tycho-2"),
                "vr": ("AAVSO sequence", "Gaia DR4", "Gaia DR3")}
-APASS_SATURATES_V = 10.0   # review: brighter than this, Gaia GSPC's B-V comes before APASS's (2.4.0 #135: always)
+APASS_SATURATES_V = 10.0   # review: brighter than this, Gaia GSPC's B-V came before APASS's (2.4.0 #135: always does)
 
 
 def _pair_from(mags: dict, first: str, second: str):
@@ -10538,12 +10545,13 @@ def catalog_color(star: dict, key: str = "bv") -> tuple[float | None, str]:
     src = star.get("sources")
     if isinstance(src, dict) and src:
         order = COLOR_ORDER[key]
-        apass_v = ((src.get("APASS DR9") or {}).get("mags") or {}).get("V")
-        if apass_v is not None and float(apass_v) < APASS_SATURATES_V and "Gaia DR3" in order:
-            # review: APASS saturates brighter than about V 10; Gaia's GSPC is the better B-V there (9b: after both
-            # Gaia releases)
-            order = tuple(c for c in order if c != "APASS DR9")
-            order = order[:order.index("Gaia DR3") + 1] + ("APASS DR9",) + order[order.index("Gaia DR3") + 1:]
+        if any((src.get(c) or {}).get("gaia_unreliable_g") for c in order if is_gaia(c)) and "APASS DR9" in order:
+            # 2.4.0 #135 (Fable R2 finding 2): as its magnitudes, an unreliable-G Gaia star's color after APASS
+            bad = tuple(c for c in order if is_gaia(c) and (src.get(c) or {}).get("gaia_unreliable_g"))
+            order = tuple(c for c in order if c not in bad)
+            i = order.index("APASS DR9") + 1
+            order = order[:i] + bad + order[i:]
+        # (2.2.14 review: brighter than APASS_SATURATES_V Gaia came first; from 2.4.0 #135 it always does)
         for cat in order:
             entry = src.get(cat)
             if not entry:

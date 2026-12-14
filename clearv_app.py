@@ -18318,7 +18318,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 src = (star.get("mag_source") or {}).get(star.get("band", "V")) or star.get("catalog")
                 src_cat = src   # (the catalog's own name, before the notes below are added to src)
                 if (star.get("band", "V") == "V"   # 2.2.17 (item 1): the V note only for V (a Sloan run has its own)
-                        and "V from G" in str(((star.get("sources") or {}).get(src) or {}).get("service") or "")):
+                        and core.is_gaia(src)   # 2.4.0 #135 (Fable R2 finding 1): by the record's own kind
+                        and core.gaia_mag_kind((star.get("sources") or {}).get(src) or {}, "V") == core.GAIA_FROM_G):
                     src = f"{src} (from G and BP-RP, ±0.03)"   # 2.2.14 (item 5): a faint star without GSPC
                 band_note = (star.get("mag_notes") or {}).get(star.get("band", "V"))
                 if band_note:

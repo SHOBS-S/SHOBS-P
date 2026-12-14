@@ -319,7 +319,8 @@ magnitude, and the magnitudes of a Discovery field scan (they are tied to the la
 of a magnitude different from 2.3. A series keeps the magnitudes it already has for its comps. Clicking a comp or the
 check of a series made with APASS values will often show *Series uses … (APASS DR9); Gaia DR4 says …* in its row
 and the **Series magnitudes…** button (chapter 10): that is expected after 2.4.0; **Keep series value** keeps the
-series on one zero point.
+series on one zero point. The comp's B−V on such a night is tonight's (it may now be Gaia's), which can differ from
+earlier nights' by a few hundredths; in a color-transformed magnitude that is well under 0.01 mag.
 
 **Which name a star gets (from 2.4.0).** A star usually has several names, one per catalog. SHOBS-P shows one, always
 in the same order of preference: its AAVSO identifier (AUID) or chart label when it is an AAVSO sequence star, then its

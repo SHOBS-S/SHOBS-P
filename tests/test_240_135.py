@@ -193,6 +193,31 @@ class Kinds(unittest.TestCase):
         out = core.merge_close_gaia_pairs([head, mate])
         self.assertEqual(out[0]["mag_kind"]["V"], core.GAIA_FROM_G)
 
+    def test_pair_service_line_and_summed_share(self):
+        # Fable R2 findings 1 and 3
+        head = gaia(v=12.0, kind={"V": core.GAIA_SYNTH}, bright=12.0)
+        faint = gaia(v=18.0, kind={"V": core.GAIA_FROM_G}, sid="2", ra=RA + 0.5 / 3600, bright=18.0)
+        out, = core.merge_close_gaia_pairs([dict(head), faint])
+        self.assertEqual(out["mag_kind"]["V"], core.GAIA_SYNTH)
+        self.assertNotIn("V from G", out["service"])
+        bright = gaia(v=13.0, kind={"V": core.GAIA_FROM_G}, sid="3", ra=RA + 0.5 / 3600, bright=13.0)
+        out, = core.merge_close_gaia_pairs([dict(head), bright])
+        self.assertIn("V from G for part of the pair", out["service"])
+        # three mates at ~1.9 % each: 5.7 % together moves the V
+        dm = -2.5 * __import__("math").log10(0.019 / 0.943)
+        mates = [gaia(v=12.0 + dm, kind={"V": core.GAIA_FROM_G}, sid=str(10 + k), ra=RA + (0.3 + 0.2 * k) / 3600,
+                      bright=12.0 + dm) for k in range(3)]
+        out, = core.merge_close_gaia_pairs([dict(head)] + mates)
+        self.assertEqual(out["mag_kind"]["V"], core.GAIA_FROM_G)
+
+    def test_unreliable_g_color_after_apass(self):
+        # Fable R2 finding 2
+        g = gaia(b=13.05, kind={"V": core.GAIA_SYNTH, "B": core.GAIA_SYNTH})
+        g["gaia_unreliable_g"] = True
+        st = merged({"Gaia DR4": [g], "APASS DR9": [apass(b=12.80)]})
+        self.assertEqual(st["mag_source"]["V"], "APASS DR9")
+        self.assertEqual(st["colors"]["bv"][1], "APASS DR9")
+
     def test_mag_kind_survives_the_catalog_cache(self):
         import json
         a, _b = core.parse_gaia_csv(self.CSV, "V", release="DR4")
