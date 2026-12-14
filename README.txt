@@ -88,9 +88,13 @@ brackets; [Fable review] = from the independent review of all four SHOBS apps, D
      Tycho-2 (was: sequence, APASS, Gaia, Tycho). Checked against 579 Landolt standard stars: Gaia DR3's synthetic
      V scatters about 0.008 mag at G 10-14 (APASS 0.016-0.019) and stays good at the bright end and for very red
      stars, where APASS saturates (G <= 10: Gaia 0.005, APASS 0.030 with 9 % of stars off by more than 0.1). A
-     synthetic magnitude Gaia flags outside its validated range keeps its place and its note. B, R and I follow
-     the same order; Sloan bands keep AAVSO, APASS, Gaia, Tycho. RESULTS-CHANGING for new comps without a sequence
-     value (typically a few hundredths of a magnitude); a series keeps the magnitudes it already has.
+     synthetic magnitude Gaia flags outside its validated range keeps its place and its note; a star whose G
+     photometry Gaia DR4 calls unreliable goes after APASS. B, R and I follow the same order, and so does B-V
+     (both bands still from one catalog); Sloan bands keep AAVSO, APASS, Gaia, Tycho. On a night the ESA archive
+     does not answer (mirror or VizieR: V from G only) a new comp takes APASS's V. RESULTS-CHANGING (typically a
+     few hundredths of a magnitude) for new comps without a sequence value, their B-V, circle labels and Discovery
+     field-scan magnitudes; a series keeps the magnitudes it already has (clicking a series comp now often offers
+     Gaia's value under Series magnitudes...: Keep series value keeps it).
 - S  Gain from the night's sky [104]: with no EGAIN in the headers (MicroObservatory and others) the camera gain is
      now MEASURED from the night's own frames instead of estimated as a lower limit: a smooth background model
      and a source mask on up to 24 pairs of neighboring frames, the frames' difference (fixed pattern cancels),

@@ -6077,6 +6077,7 @@ def sloan_from_gaia_g(g: float | None, bp_rp: float | None) -> dict:
 GAIA_OUT_OF_RANGE = "outside Gaia's validated range"   # 2.4.0 Fable G-3
 # 2.4.0 #135: where a Gaia magnitude came from (gaia_mag_kind; the merge order MAG_SLOTS)
 GAIA_SYNTH, GAIA_SYNTH_OUT, GAIA_FROM_G = "synthetic", "synthetic, outside range", "from G"
+PAIR_KIND_SHARE = 0.02   # 2.4.0 #135: a pair member brighter than this share of the light sets the pair's kind
 
 
 def gaia_flag_false(value) -> bool:
@@ -7209,10 +7210,16 @@ def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCS
             new["mag_notes"] = notes
         else:
             new.pop("mag_notes", None)
-        # 2.4.0 #135: the pair's magnitude is as good as its worst member's (a GSPC V summed with a V from G is
-        # not a synthetic V)
+        # 2.4.0 #135: the pair's magnitude is as good as its worst member's when that member gives more than
+        # PAIR_KIND_SHARE of the pair's light in the band (a GSPC V summed with a bright V from G is not a synthetic
+        # V; a faint companion's V from G barely moves it: Fable R1 finding 2). Johnson bands only.
         rank = {GAIA_SYNTH: 0, GAIA_SYNTH_OUT: 1, GAIA_FROM_G: 2}
-        kinds = {b_: max((gaia_mag_kind(m, b_) for m in members), key=rank.get) for b_ in mags}
+        kinds = {}
+        for b_ in (x for x in mags if x in JOHNSON_BANDS):
+            light = [10.0 ** (-0.4 * float(m["mags"][b_])) for m in members]
+            tot = sum(light) or 1.0
+            kinds[b_] = max((gaia_mag_kind(m, b_) for m, w in zip(members, light)
+                             if m is head or w / tot > PAIR_KIND_SHARE), key=rank.get)
         if kinds:
             new["mag_kind"] = kinds
         else:
@@ -7511,7 +7518,7 @@ def fetch_comparison_stars(catalog: str, ra_hours: float, dec_deg: float, fov_ar
 # synthetic photometry comes before APASS (MAG_SLOTS, below).
 NAME_ORDER = ("Tycho-2", "APASS DR9", "Gaia DR4", "Gaia DR3", "AAVSO sequence")   # 9b: DR4 before DR3
 # 2.4.0 #135 (John, 14 Dec 2026 08:39): a magnitude's place goes by WHERE IT CAME FROM, not only by catalog. Gaia's
-# synthetic Johnson-Kron-Cousins photometry (GSPC, from the XP spectra; DR4 and DR3 standardised against external
+# synthetic Johnson-Kron-Cousins photometry (GSPC, from the XP spectra; DR4 and DR3 standardized against external
 # standards to 0.01-0.03 mag) comes before APASS DR9 (real Johnson but uneven field to field, poor faint and crowded);
 # a Gaia magnitude worked out from G and BP-RP (no GSPC: fainter stars, the ARI mirror, VizieR I/355) comes after
 # APASS. A GSPC magnitude Gaia flags outside its validated range keeps the GSPC place (John 14 Dec 09:4x, from the
@@ -7522,7 +7529,8 @@ NAME_ORDER = ("Tycho-2", "APASS DR9", "Gaia DR4", "Gaia DR3", "AAVSO sequence") 
 MAG_SLOTS = (("AAVSO sequence", None), ("Gaia DR4", GAIA_SYNTH), ("Gaia DR3", GAIA_SYNTH), ("APASS DR9", None),
              ("Gaia DR4", GAIA_FROM_G), ("Gaia DR3", GAIA_FROM_G), ("Tycho-2", None))
 MAG_ORDER_SLOAN = ("AAVSO sequence", "APASS DR9", "Gaia DR4", "Gaia DR3", "Tycho-2")   # as before 2.4.0 #135
-MAG_ORDER = tuple(dict.fromkeys(c for c, _k in MAG_SLOTS))   # catalogs, best first (for readers of the catalog order)
+MAG_ORDER = tuple(dict.fromkeys(c for c, _k in MAG_SLOTS))   # catalogs, best first (Johnson; kept for readers of
+# the catalog order: the merge itself goes by MAG_SLOTS)
 JOHNSON_BANDS = ("V", "B", "R", "I")
 
 
@@ -7539,6 +7547,15 @@ def gaia_mag_kind(rec: dict, band: str) -> str:
     if str((rec.get("mag_notes") or {}).get(band) or "") == GAIA_OUT_OF_RANGE:
         return GAIA_SYNTH_OUT
     return GAIA_SYNTH
+
+
+def gaia_slot_kind(rec: dict, band: str) -> str:
+    """2.4.0 #135: the MAG_SLOTS place of a Gaia record's magnitude: GAIA_SYNTH (GSPC, also when Gaia flags it outside
+    its validated range) or GAIA_FROM_G. A star whose G photometry DR4 calls unreliable (gaia_unreliable_g; never a
+    suggested comp) takes the after-APASS place too (Fable R1 finding 6: its photometry is in doubt)."""
+    if rec.get("gaia_unreliable_g"):
+        return GAIA_FROM_G
+    return GAIA_FROM_G if gaia_mag_kind(rec, band) == GAIA_FROM_G else GAIA_SYNTH
 
 
 def mag_slot_order(band: str):
@@ -7663,9 +7680,8 @@ def merge_catalogs(by_catalog: dict, band: str = "V", tol_arcsec: float = MERGE_
         for b in ("V", "B", "R", "I") + (SLOAN_BANDS if is_sloan(band) else ()):   # 2.2.17 (item 1)
             for c, kind in mag_slot_order(b):   # 2.4.0 #135: by where the magnitude came from
                 m = (src.get(c, {}).get("mags") or {}).get(b)
-                if kind is not None and m is not None and (GAIA_FROM_G if gaia_mag_kind(src[c], b) == GAIA_FROM_G
-                                                           else GAIA_SYNTH) != kind:
-                    continue   # GAIA_SYNTH_OUT takes the GSPC place
+                if kind is not None and m is not None and gaia_slot_kind(src[c], b) != kind:
+                    continue
                 if m is not None and math.isfinite(float(m)):
                     mags[b], mag_src[b] = float(m), c
                     note = (src[c].get("mag_notes") or {}).get(b)
@@ -7691,7 +7707,7 @@ def merge_catalogs(by_catalog: dict, band: str = "V", tol_arcsec: float = MERGE_
         if mag_notes:
             star["mag_notes"] = mag_notes   # 2.2.17 (item 1): e.g. a Sloan magnitude from Gaia G and BP-RP
         # 2.2.14 (item 1): every catalog's own magnitudes, and the colors taken from ONE catalog each
-        # ({"bv": [B-V, catalog], "vr": [V-R, catalog]}); "mags" stays the best magnitude per band (MAG_ORDER).
+        # ({"bv": [B-V, catalog], "vr": [V-R, catalog]}); "mags" stays the best magnitude per band (MAG_SLOTS).
         star["cat_mags"] = {c: dict(src[c].get("mags") or {}) for c in src}
         star["colors"] = star_colors(star)
         out.append(star)
@@ -10487,11 +10503,14 @@ VARIABLE_OTYPES = {
 # mixed zero points add scatter and a bias to the color fit and the comps' catalog colors). B-V: the AAVSO sequence
 # or APASS when that catalog has both bands, else Gaia's synthetic Johnson B and V (GSPC), else Tycho-2 (B and V both
 # from BT, VT). V-R: the AAVSO sequence when it has V and Rc, else Gaia (APASS has no R). The magnitude itself (V)
-# keeps MAG_ORDER.
+# keeps MAG_SLOTS.
+# 2.4.0 #135 (John 14 Dec, after Fable R1 finding 1): B-V follows the magnitudes' order: Gaia's synthetic B and V
+# (GSPC, DR4 then DR3) before APASS, so a new comp's V, B and B-V come from one catalog. A Gaia record has B only from
+# GSPC (V from G never comes with a B), so a star whose V Gaia only worked out from G takes APASS's B-V as before.
 COLOR_BANDS = {"bv": ("B", "V"), "vr": ("V", "R")}
-COLOR_ORDER = {"bv": ("AAVSO sequence", "APASS DR9", "Gaia DR4", "Gaia DR3", "Tycho-2"),
+COLOR_ORDER = {"bv": ("AAVSO sequence", "Gaia DR4", "Gaia DR3", "APASS DR9", "Tycho-2"),
                "vr": ("AAVSO sequence", "Gaia DR4", "Gaia DR3")}
-APASS_SATURATES_V = 10.0   # review: brighter than this, Gaia GSPC's B-V comes before APASS's
+APASS_SATURATES_V = 10.0   # review: brighter than this, Gaia GSPC's B-V comes before APASS's (2.4.0 #135: always)
 
 
 def _pair_from(mags: dict, first: str, second: str):

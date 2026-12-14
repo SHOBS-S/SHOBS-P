@@ -107,6 +107,47 @@ class MergeOrder(unittest.TestCase):
         self.assertEqual(st["mag_source"]["SR"], "APASS DR9")
         self.assertEqual(st["mag_source"]["V"], "Gaia DR4")   # V still by #135
 
+    def test_r_and_i_and_a_nan_gspc(self):
+        g = gaia(kind={"V": core.GAIA_SYNTH, "R": core.GAIA_SYNTH, "I": core.GAIA_SYNTH})
+        g["mags"].update(R=11.8, I=11.4)
+        a = apass()
+        a["mags"].update(R=11.7, I=11.3)   # (APASS has no R or I; a stand-in for any catalog after Gaia)
+        for band, want in (("R", 11.8), ("I", 11.4)):
+            st = merged({"Gaia DR4": [dict(g)], "APASS DR9": [dict(a)]}, band)
+            self.assertEqual(st["mag_source"][band], "Gaia DR4")
+            self.assertAlmostEqual(st["mags"][band], want)
+        nan = gaia(v=float("nan"), kind={"V": core.GAIA_SYNTH})
+        st = merged({"Gaia DR4": [nan], "APASS DR9": [apass()]})
+        self.assertEqual(st["mag_source"]["V"], "APASS DR9")
+
+    def test_every_v_from_g_service_line(self):
+        for rel, svc in (("DR3", "ESA Gaia archive (DR3) (V from G)"),
+                         ("DR3", "VizieR I/355 (ESA archive unavailable; V from G only)"),
+                         ("DR3", "VizieR I/355 (V from G and BP-RP)"),
+                         ("DR4", "ESA Gaia archive (DR4) (V from G, DR3 relation)")):
+            self.assertEqual(core.gaia_mag_kind(gaia(rel, service=svc), "V"), core.GAIA_FROM_G, svc)
+            st = merged({f"Gaia {rel}": [gaia(rel, service=svc)], "APASS DR9": [apass()]})
+            self.assertEqual(st["mag_source"]["V"], "APASS DR9", svc)
+
+    def test_unreliable_g_goes_after_apass(self):
+        g = gaia(kind={"V": core.GAIA_SYNTH})
+        g["gaia_unreliable_g"] = True
+        st = merged({"Gaia DR4": [g], "APASS DR9": [apass()]})
+        self.assertEqual(st["mag_source"]["V"], "APASS DR9")
+        st = merged({"Gaia DR4": [dict(g)], "Tycho-2": [tycho()]})
+        self.assertEqual(st["mag_source"]["V"], "Gaia DR4")
+
+    def test_b_minus_v_follows_the_same_order(self):
+        # Fable R1 finding 1, John 14 Dec: V, B and B-V from one catalog
+        g = gaia(b=13.05, kind={"V": core.GAIA_SYNTH, "B": core.GAIA_SYNTH})
+        st = merged({"Gaia DR4": [g], "APASS DR9": [apass(b=12.80)]})
+        self.assertEqual(st["mag_source"]["V"], "Gaia DR4")
+        self.assertEqual(st["colors"]["bv"][1], "Gaia DR4")
+        self.assertAlmostEqual(st["colors"]["bv"][0], 0.75)
+        # a V from G has no B: the color stays APASS's
+        st = merged({"Gaia DR4": [gaia(kind={"V": core.GAIA_FROM_G})], "APASS DR9": [apass(b=12.80)]})
+        self.assertEqual(st["colors"]["bv"][1], "APASS DR9")
+
     def test_order_constants(self):
         self.assertEqual(core.MAG_ORDER, ("AAVSO sequence", "Gaia DR4", "Gaia DR3", "APASS DR9", "Tycho-2"))
         cats = [c for c, _k in core.MAG_SLOTS]
@@ -134,13 +175,40 @@ class Kinds(unittest.TestCase):
         self.assertEqual(st["mag_kind"], {"V": core.GAIA_FROM_G})
 
     def test_pair_takes_its_worst_member(self):
-        head = gaia(v=12.0, kind={"V": core.GAIA_SYNTH}, bright=12.0)
-        mate = gaia(v=15.0, kind={"V": core.GAIA_FROM_G}, sid="2", ra=RA + 0.5 / 3600, bright=15.0)
-        out = core.merge_close_gaia_pairs([head, mate])
+        def pair(mate_v):
+            head = gaia(v=12.0, kind={"V": core.GAIA_SYNTH}, bright=12.0)
+            mate = gaia(v=mate_v, kind={"V": core.GAIA_FROM_G}, sid="2", ra=RA + 0.5 / 3600, bright=mate_v)
+            return head, mate
+        out = core.merge_close_gaia_pairs(list(pair(13.0)))
         self.assertEqual(len(out), 1)
-        self.assertEqual(out[0]["mag_kind"]["V"], core.GAIA_FROM_G)
-        st = merged({"Gaia DR4": [head, mate], "APASS DR9": [apass(v=11.9)]})
+        self.assertEqual(out[0]["mag_kind"]["V"], core.GAIA_FROM_G)   # the mate gives 28 % of the light
+        st = merged({"Gaia DR4": list(pair(13.0)), "APASS DR9": [apass(v=11.9)]})
         self.assertEqual(st["mag_source"]["V"], "APASS DR9")
+        # Fable R1 finding 2: a faint mate (0.4 % of the light) does not make the pair's V a V from G
+        out = core.merge_close_gaia_pairs(list(pair(18.0)))
+        self.assertEqual(out[0]["mag_kind"]["V"], core.GAIA_SYNTH)
+        # old-cache members (no mag_kind): the service line decides
+        head = gaia(v=12.0, bright=12.0)
+        mate = gaia(v=12.5, sid="2", ra=RA + 0.5 / 3600, bright=12.5, service="VizieR I/355 (V from G and BP-RP)")
+        out = core.merge_close_gaia_pairs([head, mate])
+        self.assertEqual(out[0]["mag_kind"]["V"], core.GAIA_FROM_G)
+
+    def test_mag_kind_survives_the_catalog_cache(self):
+        import json
+        a, _b = core.parse_gaia_csv(self.CSV, "V", release="DR4")
+        back = json.loads(json.dumps(a))
+        self.assertEqual(core.gaia_mag_kind(back, "B"), core.GAIA_SYNTH_OUT)
+        self.assertEqual(core.gaia_slot_kind(back, "B"), core.GAIA_SYNTH)
+
+    def test_dr3_b_fill_records_its_kind(self):
+        from unittest import mock
+        st = {"auid": "Gaia DR4 77", "catalog": "Gaia DR4", "mags": {"V": 12.0}, "service": "ESA Gaia archive (DR4)",
+              "band": "V"}
+        body = b"source_id,b_jkc_mag,b_jkc_flag\n77,12.6,0\n"
+        with mock.patch.object(core, "_http_post", return_value=body):
+            core.add_dr3_b([st], 5.0)
+        self.assertEqual(st["mags"]["B"], 12.6)
+        self.assertEqual(st["mag_kind"]["B"], core.GAIA_SYNTH_OUT)
 
 
 if __name__ == "__main__":

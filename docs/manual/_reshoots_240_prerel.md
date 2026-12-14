@@ -18,6 +18,6 @@ No screenshots are taken until 2.4.0 is complete (the 2.4.0 reshoot waits on JAA
 
 | Shot | Chapter | What changed in it | Action |
 |---|---|---|---|
-| any shot of the Stars panel or an S line showing a non-sequence comp's V and its source | 08 / 09 / 27 | the V and *(APASS DR9)* may now read *(Gaia DR4)* (Gaia's synthetic V comes before APASS); stars with only V from G still show APASS | CHECK |
+| any shot of the Stars panel or an S line showing a non-sequence comp's V and its source | 08 / 09 / 27 | the V and *(APASS DR9)* may now read *(Gaia DR4)* (Gaia's synthetic V comes before APASS), and B−V *(APASS DR9)* may read *(Gaia DR4)*; stars with only V from G still show APASS | CHECK |
 | any shot of the circle labels on a solved image (no sequence) | 08 | labels are the star's best V, which may now be Gaia's synthetic V (a tenth may change) | CHECK |
 | img/20-* Field scan summary hint | 20 | *(best of AAVSO, Gaia, APASS, Tycho per star)* (was *AAVSO, APASS, Gaia, Tycho*) | CHECK |

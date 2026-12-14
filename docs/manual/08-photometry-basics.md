@@ -301,17 +301,25 @@ catalog:
 3. **APASS DR9**: real Johnson B and V, but uneven from field to field, poorer for faint stars and in crowded fields,
    and it saturates brighter than about V 10.
 4. **Gaia's V worked out from G and BP−RP**: for stars Gaia has no spectra for (mostly the fainter ones), and on a
-   night when only Gaia's mirror answers. The star's source line says *(V from G …)*.
+   night when the ESA Gaia archive does not answer (its mirror and the VizieR copy have no synthetic photometry), so a
+   new comp may take APASS's V on such a night and Gaia's on the next. The star's source line says *(V from G …)*.
+   A star whose G photometry Gaia DR4 calls unreliable takes this place too.
 5. **Tycho-2**, converted to Johnson.
 
 Checked against 579 Landolt standard stars, Gaia DR3's synthetic V was off by about 0.008 mag (typical scatter) at G
 10–14, against 0.016–0.019 for APASS, and it stayed good for the brightest and the reddest stars, where APASS
 saturates (G 10 and brighter: Gaia 0.005, APASS 0.030 with 9 % of the stars off by more than 0.1 mag). A synthetic
 magnitude Gaia marks as outside the range it validated keeps its place in this order; its source line says *outside
-Gaia's validated range*. The Sloan bands (u′g′r′i′z′) keep the order they had: the sequence, APASS, Gaia, Tycho-2.
+Gaia's validated range*. B, R and I go in the same order, and so does a star's **B−V** color (both bands from one
+catalog, as before: Gaia's synthetic B and V first, then APASS's). The Sloan bands (u′g′r′i′z′) keep the order they
+had: the sequence, APASS, Gaia, Tycho-2.
 
-This only matters for a **new** comp: a comp with no sequence value may now read a few hundredths of a magnitude
-different from what 2.3 would have given it. A series keeps the magnitudes it already has for its comps.
+What this changes: a **new** comp with no sequence value, its B−V, the circle labels, the suggestions' distances in
+magnitude, and the magnitudes of a Discovery field scan (they are tied to the labeled stars) may read a few hundredths
+of a magnitude different from 2.3. A series keeps the magnitudes it already has for its comps. Clicking a comp or the
+check of a series made with APASS values will often show *Series uses … (APASS DR9); Gaia DR4 says …* in its row
+and the **Series magnitudes…** button (chapter 10): that is expected after 2.4.0; **Keep series value** keeps the
+series on one zero point.
 
 **Which name a star gets (from 2.4.0).** A star usually has several names, one per catalog. SHOBS-P shows one, always
 in the same order of preference: its AAVSO identifier (AUID) or chart label when it is an AAVSO sequence star, then its
