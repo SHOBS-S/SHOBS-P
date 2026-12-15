@@ -117,9 +117,10 @@ class TransitPage(unittest.TestCase):
         self.assertEqual(tc.RING_CUT_WORDS, core.RING_CUT_LABEL)
 
     def test_put_back_set_takes_ring_cut_frames(self):
-        src = open(tu.__file__, encoding="utf-8").read()
-        i = src.index("clouded = [o for o in app.observations")
-        self.assertIn("core.RING_CUT_FLAG", src[i:i + 400])
+        pts = [_obs(1, "cloud"), _obs(2, core.RING_CUT_FLAG), _obs(3, "sat"), _obs(4, "cloud " + core.RING_CUT_FLAG),
+               _obs(5, ""), _obs(6, core.RING_CUT_FLAG + " sat")]
+        got = tu.putback_frames(pts, "n", {id(pts[4])})
+        self.assertEqual([o.jd for o in got], [pts[0].jd, pts[1].jd, pts[3].jd])
 
     def test_notes_when_left_out_and_when_put_back(self):
         rc = {"n": 7, "frames": [str(k) for k in range(31, 38)], "text": core.frame_ranges_text(range(31, 38)),
@@ -139,9 +140,18 @@ class TransitPage(unittest.TestCase):
         self.assertTrue([x for lv, x in back if lv == "warn" and "sky ring cut by the frame edge" in x])
         cloud = tc.flagged_frame_flags({"with_flagged": {"n": 3, "label": "cloud", "factor": 2.0}})
         self.assertFalse([x for lv, x in cloud if "sky ring" in x])
-        src = open(tc.__file__, encoding="utf-8").read()
-        i = src.index("def transit_flags(")
-        self.assertIn("return flags + flagged_frame_flags(r)", src[i:src.index("def flagged_frame_flags(")])
+
+    def test_a_real_fit_carries_the_note(self):
+        rng = np.random.default_rng(4)
+        t = 2461000.62 + np.arange(200) * 0.0008
+        f = tc.occultation(tc.separation(t, 2461000.70, 2.0, 8.0, 0.3), 0.1, 0.45, 0.25) + rng.normal(0, 0.002, 200)
+        planet = tc.complete_planet({"period": 2.0, "t0": 2461000.70, "k": 0.1, "a_rs": 8.0, "b": 0.3,
+                                     "teff": 5600})
+        rc = {"n": 2, "frames": ["1", "2"], "text": "1–2", "min_on": 0.7}
+        r = tc.fit_transit(t, f, np.full(200, 0.002), 1.2 + 40 * (t - t.mean()) ** 2, planet, mcmc_steps=150,
+                           excluded={"t": np.array([2461000.9]), "jd": np.array([2461000.9]), "label": "sky ring cut",
+                                     "ring_cut": rc})
+        self.assertTrue([x for lv, x in r["flags"] if x.startswith("2 frames left out of the fit: the target's sky")])
 
     def test_share_words(self):
         self.assertEqual(tc.ring_share_words(0.62), "; as little as 62 % of the ring on the frame")
@@ -306,22 +316,126 @@ class RemeasureTarget(unittest.TestCase):
 
 
 class CompsKeepThem(unittest.TestCase):
-    def test_comp_health_and_spares_keep_ring_cut_frames(self):
-        # Fable R1 m8: the flag is about the target's sky; the comps were measured fine
-        src = open(sys.modules["clearv_app"].__file__, encoding="utf-8").read()
-        i = src.index("    def show_comp_health(self):")
-        self.assertIn('{"nocomp", core.TRANSIT_FLAG, core.RING_CUT_FLAG}', src[i:i + 1200])
-        i = src.index("    def _steadiest_spare(self):")
-        self.assertIn("- {core.RING_CUT_FLAG}", src[i:i + 1400])
+    """Fable R1 m8: the flag is about the target's sky; the comps were measured fine."""
+
+    def test_comp_health_keeps_ring_cut_frames(self):
+        pts = [_obs(1, ""), _obs(2, core.RING_CUT_FLAG), _obs(3, "cloud"), _obs(4, core.TRANSIT_FLAG)]
+        seen = {}
+
+        def health(points, *a, **k):
+            seen["jd"] = [o.jd for o in points]
+            raise RuntimeError("stop")
+        app = types.SimpleNamespace(observations=pts, comps_used=["A"], check_used=None, _star_aliases=lambda: {},
+                                    _spares_in_series=lambda: [], _pier_night_sign=lambda: None,
+                                    _linear_limit=lambda: None, _num=lambda v, d=None: d, sat_limit=None)
+        with mock.patch.object(core, "comp_health", health):
+            with self.assertRaises(RuntimeError):
+                App.show_comp_health(app)
+        self.assertEqual(seen["jd"], [pts[0].jd, pts[1].jd, pts[3].jd])
+
+    def test_steadiest_spare_keeps_them(self):
+        pts = []
+        for k in range(12):
+            o = _obs(k, core.RING_CUT_FLAG if k % 2 else "")
+            o.cmag, o.spare_insts = -5.0, {"S": -4.0 + (0.001 if k % 3 else 0.0)}
+            pts.append(o)
+        app = types.SimpleNamespace(spare_marks=[(10.0, 20.0, "S")], observations=pts, _latest_night=lambda: "n")
+        got = App._steadiest_spare(app)
+        self.assertEqual(got[0], "S")
+        pts2 = pts[1::2]   # only ring-cut frames: still 6 frames to judge on
+        app.observations = pts2
+        self.assertEqual(App._steadiest_spare(app)[0], "S")
 
 
 class RunLog(unittest.TestCase):
-    def test_named_after_the_run(self):
-        src = open(sys.modules["clearv_app"].__file__, encoding="utf-8").read()
-        i = src.index("    def _run_star_notes(")
-        body = src[i:i + 4000]
-        self.assertIn("core.RING_CUT_FLAG", body)
-        self.assertIn("sky ring runs past the frame edge in", body)
+    """The run's Log line, each wording (the mode's way back, all night or a drift, one frame, the share)."""
+
+    def _lines(self, flags, mode="transits", shares=None):
+        pts = []
+        for k, fl in enumerate(flags):
+            o = _obs(k + 1, fl, (shares or {}).get(k, 0.62) if fl else 1.0)
+            o.path = f"/nowhere/f{k + 1:03d}.fits"
+            pts.append(o)
+        app = types.SimpleNamespace(mode_key=mode, _frame_ranges=App._frame_ranges)
+        target = types.SimpleNamespace(name="Qatar-2")
+        lines = App._run_star_notes(app, pts, target, [], None, [], [p.path for p in pts], 4.0, False)
+        return [x for x in lines if "sky ring runs past" in x]
+
+    def test_drift_in_transits_mode(self):
+        cut = core.RING_CUT_FLAG
+        line = self._lines([""] * 30 + [cut] * 7)[0]
+        self.assertTrue(line.startswith("⚠ Qatar-2's sky ring runs past the frame edge in 7 of 37 frames (frames "
+                                        "31–37; as little as 62 % of the ring on the frame): those frames are flagged "
+                                        "'sky ring cut'"), line)
+        self.assertIn("(the Transit fit page's Refit with flagged frames puts them back)", line)
+        self.assertTrue(line.endswith("The field drifts toward the edge: center the target better on the next night."))
+
+    def test_one_frame_all_night_and_variables(self):
+        line = self._lines([core.RING_CUT_FLAG], mode="variables", shares={0: 0.998})[0]
+        self.assertIn("in 1 of 1 frames (frame 1; under 1 % of the ring off the frame): that frame is flagged", line)
+        self.assertIn("unticking Leave flagged points out on the Output page puts it back", line)
+        self.assertIn("The target sits too near the edge all night", line)
+
+    def test_none(self):
+        self.assertEqual(self._lines([""] * 5), [])
+
+
+class HelpRows(unittest.TestCase):
+    """Fable R2 M1/m1: every message #145 and #146 print gets its own chapter 23 row's 'what to do'."""
+
+    def test_each_message_finds_its_row(self):
+        import findings
+        hints = findings.load_hints()
+        cases = [   # (message, words from its own row's todo)
+            ("⚠ Qatar-2's sky ring runs past the frame edge in 1 of 37 frames (frame 31; under 1 % of the ring off "
+             "the frame): that frame is flagged 'sky ring cut' and left out like other flagged frames (x). The field "
+             "drifts toward the edge: center the target better on the next night.", "frames are flagged (night table"),
+            ("⚠ Qatar-2's sky ring runs past the frame edge in 7 of 37 frames (frames 31–37; as little as 62 % of the "
+             "ring on the frame): those frames are flagged 'sky ring cut' and left out like other flagged frames (x). "
+             "x.", "frames are flagged (night table"),
+            ("1 frame in this fit has the target's sky ring cut by the frame edge (frame 3): its sky there is "
+             "measured on part of the ring and can be wrong (it is in because Leave flagged points out is "
+             "unticked). Compare with a fit without it.", "Tick **Leave flagged points out**"),
+            ("7 frames in this fit have the target's sky ring cut by the frame edge (frames 1–7; as little as 62 % "
+             "of the ring on the frame): its sky there is measured on part of the ring and can be wrong (they are in "
+             "because Leave flagged points out is unticked). Compare with a fit without them.",
+             "Tick **Leave flagged points out**"),
+            ("1 frame left out of the fit: the target's sky ring (out to the sky-out radius) runs past the frame edge "
+             "there (frame 31; under 1 % of the ring off the frame), so its sky would be measured on part of the "
+             "ring. Refit with flagged frames puts it back (error bars doubled).", "compare with **Refit"),
+            ("n: 19 usable points: 1 frame is flagged 'sky ring cut' (the target's sky ring runs past the frame edge "
+             "there). Use a smaller sky-out radius on the Photometry page and run photometry again, or untick Leave "
+             "flagged points out on the Output page to fit them as they are.", "Do one of the two"),
+            ("⚠ the field drifts toward the frame edge on other frames of the night: it is off the frame edge on "
+             "frame 1, so it is not measured there. On the next night, center the target better.",
+             "center the target better"),
+            ("⚠ near the frame edge on this frame and others: its sky ring (out to 10 px) runs past the frame edge on "
+             "frame 4, so that frame is flagged 'sky ring cut' and left out like other flagged frames (this frame "
+             "too).", "center the target better"),
+            ("⚠ only 9.6 px from the frame edge: the target's sky ring (out to 10 px) runs past the edge, so this "
+             "frame and any like it are flagged 'sky ring cut' and left out like other flagged frames. x.",
+             "center the target better"),
+            ("⚠ only 2 px from the frame edge: the target's aperture is not on the frame, so this frame and any like "
+             "it are skipped.", "center the target better"),
+            ("Robustness check done: 1 refit ran to a fit limit (see the notes).", "Find out why"),
+            ("Robustness: 1 of 5 refits runs to a limit of the least-squares fit (Rp/R* at its upper limit 0.59). "
+             "Those choices gave the limit, not a measurement, so the spread leaves them out; find out why they do "
+             "before reporting (A left out).", "Find out why"),
+            ("Robustness check done: inconclusive, the fit runs to a limit (see the notes).", "Treat the depth"),
+        ]
+        for msg, want in cases:
+            got = findings.match_hint(msg, hints)
+            self.assertIn(want.replace("**", ""), got, msg)
+
+    def test_no_short_unanchored_pattern(self):
+        # Fable R2 M1: a short pattern that may sit anywhere in a message gives unrelated lines its advice
+        import findings
+        mine = ("sky ring", "fit limit", "limit of the least-squares", "flagged …", "Photometry done")
+        for row in findings.load_hints():
+            for pat in row["patterns"]:
+                if pat.lstrip().startswith("…") and any(w in " ".join(row["patterns"]) for w in mine):
+                    fixed = len(findings._EXAMPLE.sub("…", pat).replace("…", "").strip())
+                    self.assertGreaterEqual(fixed, 20, pat)
 
 
 if __name__ == "__main__":

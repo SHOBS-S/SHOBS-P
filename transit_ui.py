@@ -130,6 +130,16 @@ def flagged_label(frames) -> str:
     return " or ".join(parts) or "flagged"
 
 
+PUTBACK_FLAGS = frozenset({"cloud", "cloudedge", core.HAZE_FLAG, core.SMEAR_FLAG, core.RING_CUT_FLAG})
+
+
+def putback_frames(observations, night: str, used: set) -> list:
+    """The night's frames the fit leaves out that Refit with flagged frames can put back: flagged only cloud, cloud
+    edge, haze, smeared (2.2.14 items 10, 18) or, 2.4.0 (#146), sky ring cut. used: id()s of the frames in the fit."""
+    return [o for o in observations if o.night == night and id(o) not in used and math.isfinite(o.mag)
+            and o.flag and set(o.flag.split()) <= PUTBACK_FLAGS]
+
+
 def mark_ring_cut_in_fit(result: dict, meta: dict) -> None:
     """2.4.0 (#146, Fable R1 m2): frames flagged 'sky ring cut' that are IN the fit as they are (Leave flagged points
     out unticked): result["ring_cut_in_fit"] (ring_cut_info of those the fit kept, matched by time) and a caution."""
@@ -1542,10 +1552,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                  "jd": jd,   # 2.2.17 (item 5): JD UTC beside BJD_TDB, for the trim's local clock times
                  "obs": np.array(obs, dtype=object)}   # 2.4.0 (#35): the frames, for the robustness re-measure
         used = {id(o) for o in obs}
-        # 2.4.0 (#146): frames where the target's sky ring runs past the frame edge can be put back too
-        clouded = [o for o in app.observations if o.night == night and id(o) not in used and math.isfinite(o.mag)
-                   and o.flag and set(o.flag.split()) <= {"cloud", "cloudedge", core.HAZE_FLAG, core.SMEAR_FLAG,
-                                                          core.RING_CUT_FLAG}]   # 2.2.14 (items 10, 18)
+        clouded = putback_frames(app.observations, night, used)
         if clouded:
             cjd = np.array([o.jd for o in clouded])
             cmag = np.array([o.mag for o in clouded])
@@ -3848,9 +3855,12 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                     # 2.4.0 (#146, Fable R1 M2): the words follow the frames still there to put back
                     left["label"] = flagged_label(left["obs"])
                     left["ring_cut"] = ring_cut_info(left["obs"])
-        info = self._trim_info(t, flux, ~keep, n_flagged, (fl or {}).get("label") or "flagged", err)
+        cut_label = (fl or {}).get("label") or "flagged"
+        if fl is not None and n_flagged and fl.get("obs") is not None and len(fl["obs"]) == len(fl.get("t", [])):
+            cut_label = flagged_label(np.asarray(fl["obs"], dtype=object)[~fk])   # Fable R2 N4: those in the span
+        info = self._trim_info(t, flux, ~keep, n_flagged, cut_label, err)
         if flagged_cut and len(flagged_cut.get("t", [])) and len(flagged_cut.get("flux", [])):
-            info["flagged_cut"] = dict(flagged_cut, label=(fl or {}).get("label") or "flagged")
+            info["flagged_cut"] = dict(flagged_cut, label=cut_label)
         return t[keep], flux[keep], err[keep], am[keep], info
 
     def _trim_info(self, t, flux, cut, n_flagged=0, flag_label="flagged", err=None):
@@ -3869,8 +3879,8 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                           f"{'s' if s_['n'] != 1 else ''})" for s_ in spans)
         n = int(cut.sum())
         approx = "" if exact else " Local times are approximate (up to about 9½ min: the report's star position is not known)."
-        fl_text = (f" ({n_flagged} {flag_label}-flagged frame{'s' if n_flagged != 1 else ''} there are left out too)"
-                   if n_flagged else "")
+        fl_text = (f" ({n_flagged} frame{'s' if n_flagged != 1 else ''} flagged {flag_label} there "
+                   f"{'are' if n_flagged != 1 else 'is'} left out too)" if n_flagged else "")   # Fable R2 N4
         text = (f"Trimmed: {where}{fl_text}. These {n} points are left out of the fit, the verdict, the rms, the comp "
                 f"check and the saved files; Clear trim puts them back.{approx}")
         note = ("SHOBS-P: trimmed (left out of the fit) " + "; ".join(

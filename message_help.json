@@ -873,7 +873,7 @@
    "section": "Photometry",
    "patterns": [
     "… could not be left out (…); the series' comps in use stay as saved.",
-    "… stay as they are."
+    "… could not be left out (…); the series' comps in use stay as they are."
    ],
    "todo": "Open Use comps… on the Output page and choose the comps there."
   },
@@ -1437,8 +1437,6 @@
    "section": "Photometry",
    "patterns": [
     "Photometry done: … flagged (… cloud, … smeared …).",
-    "… at a cloud edge",
-    "… sky ring cut",
     "'smeared': the comps lost light in these frames while the target's star was much wider or longer than the night's usual (tracking or wind, not cloud: …). …"
    ],
    "todo": "Look at the frames on the Blink page; reject the bad ones if you like. They are left out like cloud frames either way."
@@ -1568,11 +1566,12 @@
   {
    "section": "Photometry",
    "patterns": [
-    "the field drifts toward the frame edge on other frames of the night: its sky ring (out to … px) runs past the frame edge on frames …, so those frames are flagged 'sky ring cut' and left out like other flagged frames …",
-    "… it is off the frame edge on frames …, so it is not measured there …",
+    "the field drifts toward the frame edge on other frames of the night: …",
     "near the frame edge on this frame and others: …",
-    "only … px from the frame edge: the target's sky ring (out to … px) runs past the edge, so this frame and any like it are flagged 'sky ring cut' …",
-    "only … px from the frame edge: the target's aperture is not on the frame, so this frame and any like it are skipped"
+    "its sky ring (out to … px) runs past the frame edge …, so th… flagged 'sky ring cut' and left out like other flagged frames",
+    "it is off the frame edge on frame…, so it is not measured there",
+    "only … px from the frame edge: the target's sky ring (out to … px) runs past the edge, so this frame and any like it are flagged 'sky ring cut' and left out like other flagged frames. …",
+    "only … px from the frame edge: the target's aperture is not on the frame, so this frame and any like it are skipped."
    ],
    "todo": "Nothing has to be done tonight: the frames are flagged and named. In Transits mode Refit with flagged frames can put them back; in the other modes, unticking Leave flagged points out. On the next night, center the target better."
   },
@@ -2584,7 +2583,7 @@
    "patterns": [
     "Robustness: … of … refits run to a limit of the least-squares fit (…). Those choices gave the limit, not a measurement, so the spread leaves them out; find out why they do before reporting (…).",
     "Robustness: 1 of … refits runs to a limit of the least-squares fit (…). …",
-    "Robustness check done: … refits ran to a fit limit (see the notes)."
+    "Robustness check done: … refit… ran to a fit limit (see the notes)."
    ],
    "todo": "Find out why: a comp whose leave-out sends Rp/R\\* to its limit carries the transit's shape (Comp health); a trimmed stretch that does it holds the only ingress or egress."
   },
@@ -2778,7 +2777,7 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "N frames left out of the fit: the target's sky ring (out to the sky-out radius) runs past the frame edge there (…; as little as … % of the ring on the frame), so its sky would be measured on part of the ring. Refit with flagged frames puts them back (error bars doubled)."
+    "… left out of the fit: the target's sky ring (out to the sky-out radius) runs past the frame edge there (…), so its sky would be measured on part of the ring. Refit with flagged frames puts … back (error bars doubled)."
    ],
    "todo": "Nothing. If the transit falls there, compare with Refit with flagged frames."
   },
@@ -2792,14 +2791,14 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "… frame(s) in this fit have (has) the target's sky ring cut by the frame edge (…): its sky there is measured on part of the ring and can be wrong (they are in because Leave flagged points out is unticked). Compare with a fit without them."
+    "… in this fit ha… the target's sky ring cut by the frame edge (…): its sky there is measured on part of the ring and can be wrong (…). Compare with a fit without …"
    ],
    "todo": "Tick Leave flagged points out and fit again to compare; report the fit with them only when the two agree."
   },
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "…: … usable points: … frames are flagged 'sky ring cut' (the target's sky ring runs past the frame edge there). Use a smaller sky-out radius on the Photometry page and run photometry again, or untick Leave flagged points out on the Output page to fit them as they are."
+    "…: … usable points: … flagged 'sky ring cut' (the target's sky ring runs past the frame edge there). Use a smaller sky-out radius on the Photometry page and run photometry again, or untick Leave flagged points out on the Output page to fit them as they are."
    ],
    "todo": "Do one of the two. A smaller sky-out radius keeps the ring on the frame; unticking fits the frames as they are, with a caution."
   },
@@ -4188,8 +4187,11 @@
   {
    "section": "Notes: Photometry",
    "patterns": [
-    "…'s sky ring runs past the frame edge in N of M frames (frames …; as little as … % of the ring on the frame): those frames are flagged 'sky ring cut' and left out like other flagged frames (…). The field drifts toward the edge: center the target better on the next night.",
-    "… The target sits too near the edge all night: …"
+    "…'s sky ring runs past the frame edge in N of M frames (frame…): th… flagged 'sky ring cut' and left out like other flagged frames (…). …",
+    "… as little as … % of the ring on the frame …",
+    "… under 1 % of the ring off the frame …",
+    "The field drifts toward the edge: center the target better on the next night.",
+    "The target sits too near the edge all night: …"
    ],
    "todo": "Nothing has to be done: the frames are flagged (night table and Photometry done line: sky ring cut). Center the target better next time; a smaller sky-out radius also helps."
   },

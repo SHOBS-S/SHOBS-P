@@ -2385,7 +2385,7 @@ def _bound_lead_words(rob: dict, ascii_only: bool = False) -> str:
             txt += f", and so {'does' if len(pegged) == 1 else 'do'} {_refit_count(len(pegged), len(rob['rows']))}"
         return txt + "."
     n = len(pegged)
-    return (f"{_refit_count(n, len(rob['rows'])).capitalize()} {'runs' if n == 1 and len(rob['rows']) > 1 else 'run'} "
+    return (f"{_refit_count(n, len(rob['rows'])).capitalize()} {'runs' if n == 1 else 'run'} "
             f"to a limit of the least-squares fit ({bound_words(_first_limits(pegged), ascii_only)}).")
 
 
@@ -2425,7 +2425,7 @@ def robustness_text(rob: dict | None, ascii_only: bool = False) -> str:
     what = ", ".join(names[g] for g in rob.get("groups") or [])
     if rob.get("inconclusive") and rob.get("bound_limited") and not rob.get("no_transit"):
         lw = _bound_lead_words(rob, ascii_only)
-        lead = ("Inconclusive: " + (lw[:1].lower() + lw[1:] if lw.startswith("The ") else lw) + " A value on a limit is not a measurement, "
+        lead = ("Inconclusive: " + (lw[:1].lower() + lw[1:]) + " A value on a limit is not a measurement, "
                 "so this check says nothing about how robust the depth or Tc are."
                 + (" The numbers of the fits inside the limits, for the record: " if len(dep) >= 2 else " "))
     else:
@@ -3186,9 +3186,9 @@ def ring_cut_in_fit_note(rc: dict, ascii_only: bool = False, report: bool = Fals
     share = ring_share_words(rc.get("min_on"))
     txt = (f"{n} frame{'s' if n != 1 else ''} in this fit {'have' if n != 1 else 'has'} the target's sky ring cut by "
            f"the frame edge (frame{'s' if n != 1 else ''} {where}{share})")
-    txt += (": their sky came from part of the ring." if report else
-            ": its sky there is measured on part of the ring and can be wrong (they are in because Leave flagged "
-            "points out is unticked). Compare with a fit without them.")
+    txt += (f": {'their' if n != 1 else 'its'} sky came from part of the ring." if report else
+            f": its sky there is measured on part of the ring and can be wrong ({'they are' if n != 1 else 'it is'} in "
+            f"because Leave flagged points out is unticked). Compare with a fit without {'them' if n != 1 else 'it'}.")
     return txt.replace("…", "...").replace("–", "-") if ascii_only else txt
 
 
@@ -3204,7 +3204,8 @@ def ring_cut_note(rc: dict, ascii_only: bool = False, report: bool = False) -> s
     else:
         txt = (f"{n} frame{'s' if n != 1 else ''} left out of the fit: the target's sky ring (out to the sky-out "
                f"radius) runs past the frame edge there (frame{'s' if n != 1 else ''} {where}{share}), so its sky "
-               "would be measured on part of the ring. Refit with flagged frames puts them back (error bars doubled).")
+               f"would be measured on part of the ring. Refit with flagged frames puts {'them' if n != 1 else 'it'} back "
+               "(error bars doubled).")
     return txt.replace("…", "...").replace("–", "-") if ascii_only else txt
 
 

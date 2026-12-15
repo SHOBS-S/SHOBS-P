@@ -4722,7 +4722,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if not (cut or lost):
             if here == "off":   # Fable R1 m5: this frame is skipped, not flagged
                 return (f"⚠ only {self._edge_px(dist, m)} px from the frame edge: the target's aperture is not on "
-                        "the frame, so this frame and any like it are skipped")
+                        "the frame, so this frame and any like it are skipped.")
             if here == "cut":
                 return (f"⚠ only {self._edge_px(dist, sky_out)} px from the frame edge: the target's sky ring (out "
                         f"to {sky_out:g} px) runs past the edge, so this frame and any like it are flagged "
@@ -14164,13 +14164,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if cut:
             labs = core.frame_labels_for([o.path for o in cut])
             shares = [float(o.ring_on) for o in cut if math.isfinite(float(getattr(o, "ring_on", float("nan"))))]
-            back = ("the Transit fit page's Refit with flagged frames puts them back" if self.mode_key == "transits"
-                    else "unticking Leave flagged points out on the Output page puts them back")   # Fable R1 m4
+            them = "them" if len(cut) != 1 else "it"
+            back = (f"the Transit fit page's Refit with flagged frames puts {them} back" if self.mode_key == "transits"
+                    else f"unticking Leave flagged points out on the Output page puts {them} back")   # Fable R1 m4
             lines.append(f"⚠ {target.name}'s sky ring runs past the frame edge in {len(cut)} of {len(night_points)} "
                          f"frames (frame{'s' if len(cut) != 1 else ''} {self._frame_ranges(labs)}"
                          + tcore.ring_share_words(min(shares) if shares else float("nan"))
-                         + f"): those frames are flagged '{core.RING_CUT_LABEL}' and left out like other flagged "
-                         f"frames ({back}). "
+                         + f"): {'those frames are' if len(cut) != 1 else 'that frame is'} flagged "
+                         f"'{core.RING_CUT_LABEL}' and left out like other flagged frames ({back}). "
                          + ("The target sits too near the edge all night: center it better on the next night."
                             if len(cut) == len(night_points) else
                             "The field drifts toward the edge: center the target better on the next night."))
