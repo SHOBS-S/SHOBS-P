@@ -1716,7 +1716,9 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                                                                                   "Robustness check: (", 1))
             for row in r["robust"]["rows"]:
                 lines.append(f"  {row['label']}: depth {row['depth'] * 100:.3f} %, Tc {row['tc']:.6f}, "
-                             f"rms {row['rms'] * 1000:.2f} ppt, {row['n']} points")
+                             f"rms {row['rms'] * 1000:.2f} ppt, {row['n']} points"
+                             + (f" (ON A FIT LIMIT: {tc.bound_words(row['bound'], ascii_only=True)})"
+                                if row.get("bound") else ""))   # 2.4.0 (#145)
         return lines
 
     @staticmethod
@@ -2473,13 +2475,17 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             sp, fe = rob["spread"], rob["formal"]
             done = getattr(self, "_robust_done_text", "")
             self.prog_text.set(done + ("   " if done else "")
-                               + ("Robustness (inconclusive, no transit measured): " if rob.get("inconclusive")
-                                  else "Robustness: ")   # 2.4.0 (#123)
+                               + (("Robustness (inconclusive, fit on a limit): " if rob.get("bound_limited")
+                                   and not rob.get("no_transit") else
+                                   "Robustness (inconclusive, no transit measured): ") if rob.get("inconclusive")
+                                  else "Robustness: ")   # 2.4.0 (#123, #145)
                                + f"depth {tc.robust_pm('depth', sp['depth'])} (formal "
                                + f"{tc.robust_pm('depth', fe['depth'])}), Tc {tc.robust_pm('tc', sp['tc'])} (formal "
                                + f"{tc.robust_pm('tc', fe['tc'])})")
             warned = any(lv == "warn" for lv, _x in rob["flags"])
-            if rob.get("inconclusive"):   # 2.4.0 (#123): never reads as a pass without a measured transit
+            if rob.get("inconclusive") and rob.get("bound_limited") and not rob.get("no_transit"):   # 2.4.0 (#145)
+                app.status.set("Robustness check done: inconclusive, the fit runs to a limit (see the notes).")
+            elif rob.get("inconclusive"):   # 2.4.0 (#123): never reads as a pass without a measured transit
                 app.status.set("Robustness check done: inconclusive, no transit was measured (see the notes).")
             else:
                 app.status.set("Robustness check done" + (": the result moves more than its formal error, see the "

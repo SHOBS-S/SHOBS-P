@@ -104,6 +104,12 @@ brackets; [Fable review] = from the independent review of all four SHOBS apps, D
      at G 10, so brighter stars took APASS's V or a V worked out from G. They now get Gaia DR3's synthetic B, V, R, I,
      as Gaia's own DR4 paper advises (Bellazzini et al. 2026), named 'Gaia DR3'. DR3's answer is kept by star, so it
      does not change from solve to solve. A saved catalog answer is asked again once.
+- T  Robustness check on a fit limit [145]: on a partial night the least-squares refits can all run to the fit's
+     limit for Rp/R* (0.59), so every refit gave the same depth and the check read "depth 34.81-34.81 %, +/- 0.000 %",
+     as if perfectly robust (Joanna Puszkarska's Qatar-2 b night). Each refit now records any limit it ran to
+     (Rp/R*, b at grazing, a/R*, Tc at the edge of its window). Those fits are named and left out of the depth range,
+     the spread and "moves it most"; when the night as fitted, or most refits, run to a limit, the check says
+     Inconclusive with a caution, under any verdict.
 - S  Gain from the night's sky [104]: with no EGAIN in the headers (MicroObservatory and others) the camera gain is
      now MEASURED from the night's own frames instead of estimated as a lower limit: a smooth background model
      and a source mask on up to 24 pairs of neighboring frames, the frames' difference (fixed pattern cancels),

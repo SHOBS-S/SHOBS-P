@@ -2558,6 +2558,24 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
+    "Robustness check (… least-squares refits: …): Inconclusive: the night as fitted runs to a limit of the least-squares fit (Rp/R* at its upper limit 0.59), and so do … refits. …",
+    "… of … refits run to a limit of the least-squares fit (…)",
+    "Robustness: inconclusive. …",
+    "Robustness check done: inconclusive, the fit runs to a limit (see the notes)."
+   ],
+   "todo": "Treat the depth with care: a one-sided night often cannot pin it. Look at the corner plot (a parameter piled against an edge) and compare with the published depth; report only what the night can show (Tc, if the ingress is clean)."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "… On a fit limit (left out of the range and spread): Rp/R* at its upper limit 0.59: …",
+    "… no transit left: …"
+   ],
+   "todo": "Nothing by itself; read it with the spread. Many such refits make the check inconclusive (above)."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
     "… Flip step: … of … refits need a flip step of their own, though the night as fitted has none (…)",
     "… keep no flip step, though the night as fitted keeps one (…)"
    ],

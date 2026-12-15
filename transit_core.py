@@ -459,6 +459,54 @@ class TransitProblem:
         return [lo[p] for p in self.free], [hi[p] for p in self.free]
 
 
+# 2.4.0 (#145, Joanna 15 Dec, Qatar-2 b): a least-squares fit that runs to a limit of its allowed range
+# (TransitProblem.bounds) gives the limit, not a measurement, and refits stuck on the same limit agree perfectly
+# (depth 34.81-34.81 %, +/- 0.000 %). Within LSQ_BOUND_TOL of the parameter's range counts as on the limit.
+LSQ_BOUND_TOL = 0.002
+LSQ_BOUND_PARAMS = ("k", "b", "a_rs", "tc")
+
+
+def lsq_bound_hits(problem: TransitProblem, p: dict) -> list:
+    """2.4.0 (#145): the shape parameters of a least-squares solution p (problem's own time origin) that sit on a limit
+    of problem.bounds(): [{"name", "side": "lo"/"hi", "edge"}]. b's upper limit is 1 + Rp/R* (best_fit refuses b
+    beyond it), and b = 0 is not a limit (a central transit is a real answer). Rp/R* on its LOWER limit means the
+    transit is gone in that fit: a real answer too, so it is named ("limits": False) but its depth still counts."""
+    lo, hi = problem.bounds()
+    out = []
+    for name, lo_, hi_ in zip(problem.free, lo, hi):
+        if name not in LSQ_BOUND_PARAMS or name not in p:
+            continue
+        sides = (("lo", lo_), ("hi", hi_))
+        if name == "b":
+            hi_ = min(hi_, 1.0 + float(p["k"]))
+            sides = (("hi", hi_),)
+        tol = LSQ_BOUND_TOL * (hi_ - lo_)
+        for side, edge in sides:
+            if abs(float(p[name]) - edge) <= tol:
+                out.append({"name": name, "side": side, "edge": float(edge),
+                            "limits": not (name == "k" and side == "lo")})
+    return out
+
+
+def bound_words(hits: list, ascii_only: bool = False) -> str:
+    """2.4.0 (#145): '' or e.g. 'Rp/R* at its upper limit 0.59; Tc at the end of its window'."""
+    words = []
+    for h in hits or []:
+        n, side = h["name"], h["side"]
+        if n == "k":
+            words.append(f"Rp/R* at its {'upper' if side == 'hi' else 'lower'} limit {h['edge']:.3g}"
+                         + ("" if side == "hi" else ", no transit left"))
+        elif n == "b":
+            words.append("b at 1 + Rp/R* (grazing limit)")
+        elif n == "a_rs":
+            words.append(f"a/R* at its {'upper' if side == 'hi' else 'lower'} limit {h['edge']:.3g}")
+        elif n == "tc":
+            words.append(f"Tc at the {'end' if side == 'hi' else 'start'} of its window (data "
+                         f"{'end + ' if side == 'hi' else 'start - '}0.2 d)")
+    txt = "; ".join(words)
+    return txt.replace("–", "-") if ascii_only else txt
+
+
 def best_fit(problem: TransitProblem, starts: list[dict] | None = None):
     """Least-squares fit (with the Gaussian priors as extra residuals), from a few starting points.
     Returns (x, chi2 of the light curve alone)."""
@@ -1495,6 +1543,7 @@ def lsq_fit(t, flux, err, airmass, planet: dict, detrend_airmass=True, detrend_t
            "detrend": detrend_names((detrend_airmass, detrend_time, detrend_curve), prob_s.has_airmass),
            "detrend_flags": (bool(detrend_airmass and prob_s.has_airmass), bool(detrend_time), bool(detrend_curve)),
            "detrend_choice": choice}
+    out["at_bound"] = lsq_bound_hits(prob_s, p)   # 2.4.0 (#145): before tc is moved to BJD (p is local)
     try:   # 2.4.0 (#35): the residual rms (flux units), for the robustness check
         out["rms"] = float(np.std(flux - prob_s.model(p)))
     except Exception:
@@ -2240,7 +2289,10 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
     def row_of(group, label, r_):
         return {"group": group, "label": label, "depth": float(r_["depth"][0]), "tc": float(r_["p"]["tc"]),
                 "rms": float(r_.get("rms", float("nan"))), "n": int(len(r_["t"])),
-                "step": r_.get("t_flip") is not None}   # 6c-2: this fit kept a flip step
+                "step": r_.get("t_flip") is not None,   # 6c-2: this fit kept a flip step
+                # 2.4.0 (#145): the limits this fit ran to; "pegged" when its depth or Tc is a limit, not a value
+                "bound": list(r_.get("at_bound") or []),
+                "pegged": any(h.get("limits", True) for h in (r_.get("at_bound") or []))}
 
     rows, skipped = [], []
     for i, (group, label, job) in enumerate(jobs):
@@ -2257,27 +2309,46 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
     if not rows:
         return None
     every = [ref_row] + rows
-    dep = np.array([r_["depth"] for r_ in every])
-    tcs = np.array([r_["tc"] for r_ in every])
+    # 2.4.0 (#145): a fit on a limit gives the limit, not a measurement: its depth and Tc stay out of the spread and
+    # of "moves it most", and are named. The reference on a limit, or most refits on one, and the check cannot say
+    # how robust the result is: inconclusive (as #123), never a pass.
+    pegged = [r_ for r_ in rows if r_["pegged"]]
+    bound_limited = bool(ref_row["pegged"]) or len(pegged) > 0.5 * len(rows)
+    free_ = [r_ for r_ in every if not r_["pegged"]]
+    dep = np.array([r_["depth"] for r_ in free_]) if len(free_) >= 2 else np.array([])
+    tcs = np.array([r_["tc"] for r_ in free_]) if len(free_) >= 2 else np.array([])
     rms = np.array([r_["rms"] for r_ in every])
-    spread = {"depth": 0.5 * float(np.ptp(dep)), "tc": 0.5 * float(np.ptp(tcs)),
+    spread = {"depth": 0.5 * float(np.ptp(dep)) if dep.size else float("nan"),
+              "tc": 0.5 * float(np.ptp(tcs)) if tcs.size else float("nan"),
               "rms_lo": float(np.nanmin(rms)) if np.isfinite(rms).any() else float("nan"),
               "rms_hi": float(np.nanmax(rms)) if np.isfinite(rms).any() else float("nan")}
     formal = {"depth": float((main_summary.get("depth") or (float("nan"), float("nan")))[1]),
               "tc": float((main_summary.get("tc") or (float("nan"), float("nan")))[1])}
-    most = {"depth": max(rows, key=lambda r_: abs(r_["depth"] - ref_row["depth"])),
-            "tc": max(rows, key=lambda r_: abs(r_["tc"] - ref_row["tc"]))}
+    movers = [r_ for r_ in rows if not r_["pegged"]]
+    if ref_row["pegged"] or not movers:
+        most = {"depth": None, "tc": None}
+    else:
+        most = {"depth": max(movers, key=lambda r_: abs(r_["depth"] - ref_row["depth"])),
+                "tc": max(movers, key=lambda r_: abs(r_["tc"] - ref_row["tc"]))}
     for k_ in ("depth", "tc"):   # Fable N4: say when the refit that moves it most also decided the step otherwise
-        if bool(most[k_].get("step")) != bool(ref_row.get("step")) and "(its flip step differs)" not in \
-                most[k_]["label"]:
+        if most[k_] is not None and bool(most[k_].get("step")) != bool(ref_row.get("step")) and \
+                "(its flip step differs)" not in most[k_]["label"]:
             most[k_] = dict(most[k_], label=most[k_]["label"] + " (its flip step differs)")
     out = {"rows": rows, "ref": ref_row, "spread": spread, "formal": formal, "most": most, "left_out": left_out,
            "skipped": skipped + [f"{x} (measured on too few frames)" for x in too_few], "groups": [g for g, _w in ROBUST_GROUPS if any(r_["group"] == g for r_ in rows)]}
     flags = []
-    out["inconclusive"] = not transit_measured   # 2.4.0 (#123)
+    out["bound_limited"] = bound_limited   # 2.4.0 (#145)
+    out["no_transit"] = not transit_measured   # #123's lead wins when both hold
+    out["inconclusive"] = (not transit_measured) or bound_limited   # 2.4.0 (#123, #145)
+    if bound_limited and transit_measured:
+        flags.append(("warn", "Robustness: inconclusive. " + _bound_lead_words(out) + " A value on a limit is the "
+                              "fit's limit, not a measurement, so this check cannot say how robust the depth and Tc "
+                              "are. Treat the result with care: a partial or one-sided night often cannot pin the "
+                              "depth."))
     for key, what in (("depth", "depth"), ("tc", "Tc")):
         sp, fe = spread[key], formal[key]
-        if transit_measured and math.isfinite(fe) and fe > 0 and sp > fe:
+        if transit_measured and not bound_limited and math.isfinite(sp) and math.isfinite(fe) and fe > 0 \
+                and sp > fe and most[key] is not None:
             m = most[key]
             move = (f"{_pct(abs(m['depth'] - ref_row['depth']))}" if key == "depth"
                     else f"{abs(m['tc'] - ref_row['tc']) * 1440:.1f} min")
@@ -2296,6 +2367,31 @@ ROBUST_INCONCLUSIVE = ("Inconclusive: no transit was measured, so this check say
                        "record:")
 
 
+def _bound_lead_words(rob: dict, ascii_only: bool = False) -> str:
+    """2.4.0 (#145): what ran to a limit, for the inconclusive lead and the caution."""
+    ref = rob["ref"]
+    pegged = [r_ for r_ in rob["rows"] if r_.get("pegged")]
+    if ref.get("pegged"):
+        txt = (f"The night as fitted runs to a limit of the least-squares fit "
+               f"({bound_words([h for h in ref['bound'] if h.get('limits', True)], ascii_only)})")
+        if pegged:
+            txt += (f", and so do {'all ' + str(len(pegged)) if len(pegged) == len(rob['rows']) else len(pegged)}"
+                    f"{'' if len(pegged) == len(rob['rows']) else ' of ' + str(len(rob['rows']))} refits")
+        return txt + "."
+    return (f"{len(pegged)} of {len(rob['rows'])} refits run to a limit of the least-squares fit "
+            f"({bound_words(_first_limits(pegged), ascii_only)}).")
+
+
+def _first_limits(rows: list) -> list:
+    seen, out = set(), []
+    for r_ in rows:
+        for h in r_.get("bound") or []:
+            if h.get("limits", True) and (h["name"], h["side"]) not in seen:
+                seen.add((h["name"], h["side"]))
+                out.append(h)
+    return out
+
+
 def robust_pm(key: str, v: float, ascii_only: bool = False) -> str:
     pm = "+/-" if ascii_only else "±"
     if not math.isfinite(v):
@@ -2309,19 +2405,47 @@ def robustness_text(rob: dict | None, ascii_only: bool = False) -> str:
         return ""
     pm = "+/-" if ascii_only else "±"
     sp, fe = rob["spread"], rob["formal"]
-    dep = [r_["depth"] for r_ in rob["rows"]] + [rob["ref"]["depth"]]
+    # 2.4.0 (#145): fits on a limit stay out of the depth range and the spread (older results have no "pegged")
+    dep = [r_["depth"] for r_ in rob["rows"] + [rob["ref"]] if not r_.get("pegged")]
     names = {g: w for g, w in ROBUST_GROUPS}
     what = ", ".join(names[g] for g in rob.get("groups") or [])
-    lead = (ROBUST_INCONCLUSIVE + " " if rob.get("inconclusive") else "")   # 2.4.0 (#123)
-    txt = (f"Robustness check ({len(rob['rows'])} least-squares refits: {what}): {lead}depth "
-           f"{min(dep) * 100:.2f}-{max(dep) * 100:.2f} %, {robust_pm('depth', sp['depth'], ascii_only)} across "
-           f"choices (formal {robust_pm('depth', fe['depth'], ascii_only)}); Tc "
-           f"{robust_pm('tc', sp['tc'], ascii_only)} across choices (formal {robust_pm('tc', fe['tc'], ascii_only)})")
+    if rob.get("inconclusive") and rob.get("bound_limited") and not rob.get("no_transit"):
+        lw = _bound_lead_words(rob, ascii_only)
+        lead = ("Inconclusive: " + (lw[:1].lower() + lw[1:] if lw.startswith("The ") else lw) + " A value on a limit is not a measurement, "
+                "so this check says nothing about how robust the depth or Tc are."
+                + (" The numbers of the fits inside the limits, for the record: " if len(dep) >= 2 else " "))
+    else:
+        lead = (ROBUST_INCONCLUSIVE + " " if rob.get("inconclusive") else "")   # 2.4.0 (#123)
+    if len(dep) >= 2:
+        nums = (f"depth {min(dep) * 100:.2f}-{max(dep) * 100:.2f} %, {robust_pm('depth', sp['depth'], ascii_only)} "
+                f"across choices (formal {robust_pm('depth', fe['depth'], ascii_only)}); Tc "
+                f"{robust_pm('tc', sp['tc'], ascii_only)} across choices (formal "
+                f"{robust_pm('tc', fe['tc'], ascii_only)})")
+    else:   # 2.4.0 (#145): every fit, or all but one, on a limit
+        nums = (f"depth and Tc spread not given (fewer than two fits inside the limits; formal depth "
+                f"{robust_pm('depth', fe['depth'], ascii_only)}, Tc {robust_pm('tc', fe['tc'], ascii_only)})")
+    txt = f"Robustness check ({len(rob['rows'])} least-squares refits: {what}): {lead}{nums}"
     if math.isfinite(sp.get("rms_lo", float("nan"))):
         txt += f"; rms {sp['rms_lo'] * 1000:.2f}-{sp['rms_hi'] * 1000:.2f} ppt"
     m = rob.get("most") or {}
     if m.get("depth") is not None:
         txt += (f". Moves the depth most: {m['depth']['label']}; Tc most: {m['tc']['label']}")
+    on_limit = [r_ for r_ in rob["rows"] + [rob["ref"]] if r_.get("bound")]   # 2.4.0 (#145): named, every one
+    if on_limit:
+        groups = {}   # the same limit words once, with every fit that ran to them
+        for r_ in on_limit:
+            groups.setdefault(bound_words(r_["bound"], ascii_only), []).append(r_)
+        parts = []
+        for words, fits in groups.items():
+            n_rows = sum(1 for r_ in fits if r_ is not rob["ref"])
+            if n_rows == len(rob["rows"]) and len(fits) > 1:
+                who = (f"the night as fitted and all {n_rows} refits" if any(r_ is rob["ref"] for r_ in fits)
+                       else f"all {n_rows} refits")
+            else:
+                who = ", ".join("the night as fitted" if r_ is rob["ref"] else r_["label"] for r_ in fits)
+            parts.append(f"{words}: {who}")
+        txt += (". On a fit limit" + (" (left out of the range and spread)" if any(r_.get("pegged") for r_ in on_limit)
+                                     else "") + ": " + "; ".join(parts))
     if rob.get("left_out"):
         txt += ". Not tried (not reasonable choices here): " + "; ".join(rob["left_out"])
     if rob.get("skipped"):

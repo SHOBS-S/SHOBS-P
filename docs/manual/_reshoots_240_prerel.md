@@ -33,3 +33,9 @@ No screenshots are taken until 2.4.0 is complete (the 2.4.0 reshoot waits on JAA
 | Shot | Chapter | What changed in it | Action |
 |---|---|---|---|
 | any shot showing a bright comp's catalog V, source line or label (HD 219134 fields) | 08 / 10 | a star brighter than G 10 now reads DR3's synthetic V, named *Gaia DR3*, source line *(Johnson from Gaia DR3 GSPC)* | CHECK; reshoot if a shot shows such a star |
+
+## #145 (15 Dec 2026): robustness refits on a fit limit
+
+| Shot | Chapter | What changed in it | Action |
+|---|---|---|---|
+| any Transit fit page shot with Robustness check notes or result line | 17 | a fit on a limit: notes *Inconclusive: the night as fitted runs to a limit …* with ⚠, result line *Robustness (inconclusive, fit on a limit): …*; any refit on a limit: *… On a fit limit (left out of the range and spread): …* | CHECK; reshoot if a shot shows a fit on a limit |

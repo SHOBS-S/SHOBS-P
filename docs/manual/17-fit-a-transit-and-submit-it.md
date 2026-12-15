@@ -481,6 +481,23 @@ depth or Tc (their formal errors are too large for the spread to mean anything).
 is still worth a look: it shows which reduction choice gave the quietest light curve. An INCONCLUSIVE fit has
 normal errors, so it gets the normal check (and its ⚠ when a choice moves the result).
 
+**When a fit runs to a limit (from 2.4.0).** The least-squares fits keep every parameter inside an allowed range
+(Rp/R\* at most 0.59, b at most 1 + Rp/R\*, a/R\* between 1.3 and 199, Tc within 0.2 d of the data). On a partial
+night with no egress the fit can run to such a limit, typically Rp/R\* 0.59, and then a refit gives the limit, not a
+measurement: refits stuck on the same limit agree perfectly and would read as a perfectly robust result (before
+2.4.0: *"depth 34.81-34.81 %, ± 0.000 %"*). Each refit now records the limits it ran to. Those fits are named,
+*"… On a fit limit (left out of the range and spread): Rp/R\* at its upper limit 0.59: A left out, B left out"*, and
+their depth and Tc stay out of the depth range, the spread and *Moves … most*. When the night as fitted runs to a
+limit, or more than half of the refits do, the check is inconclusive whatever the verdict: the note starts
+*"Robustness check (…): Inconclusive: the night as fitted runs to a limit of the least-squares fit (Rp/R\* at its
+upper limit 0.59), and so do all 8 refits. A value on a limit is not a measurement, so this check says nothing about
+how robust the depth or Tc are."*, the notes get a ⚠ *"Robustness: inconclusive. …"*, the result line reads
+*"Robustness (inconclusive, fit on a limit): …"* and the status line *"Robustness check done: inconclusive, the fit
+runs to a limit (see the notes)."* With fewer than two fits inside the limits the spread is *not given*. A refit whose
+Rp/R\* falls to its lower limit has lost the transit: that is a real answer, so it is named (*no transit left*) but
+its depth still counts in the spread. b = 0 is never a limit (a central transit). The settings file's list of refits
+marks each one *ON A FIT LIMIT*.
+
 On a night with a meridian flip, each refit decides the flip step for itself, as the fit does (above). When some
 refits decide otherwise than the fit on the page, the note says which: *"… Flip step: 2 of 10 refits need a flip step
 of their own, though the night as fitted has none (TYC 5936-2126-1 left out; Gaia DR3 2991287972537580288 left
