@@ -3377,6 +3377,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                            "settings, site and data are not touched."):
             return 0
         n = 0
+        core.dr3_gspc_forget()   # 2.4.0 #144 (Fable R2 m1)
         try:
             names = os.listdir(core.CATALOG_CACHE_DIR)
         except OSError:

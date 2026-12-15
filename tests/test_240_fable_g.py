@@ -222,7 +222,8 @@ class TestG3DR3B(unittest.TestCase):
         self.assertNotIn(b"12", post.call_args[0][1].split(b"QUERY")[1].split(b"IN")[-1])
         self.assertEqual(out[0]["mags"]["B"], 10.768)   # the first probable match
         self.assertEqual(out[0]["mag"], 10.768)        # a B night
-        self.assertEqual(out[0]["mag_notes"]["B"], "B from Gaia DR3, " + core.GAIA_OUT_OF_RANGE)
+        self.assertEqual(out[0]["mag_notes"]["B"], core.GAIA_OUT_OF_RANGE)   # #144: named Gaia DR3 by mag_from
+        self.assertEqual(core.mag_from(out[0], "B", "Gaia DR4"), "Gaia DR3")
         self.assertNotIn("B", out[2]["mags"])          # V from G: not asked
         self.assertEqual(out.b_missing, "")
 

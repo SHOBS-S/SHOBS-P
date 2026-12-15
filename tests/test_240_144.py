@@ -98,7 +98,8 @@ class TestFill(unittest.TestCase):
         st = _filled()[1]
         self.assertEqual(st["mags"]["V"], 11.1)            # DR4's own V kept
         self.assertEqual(st["mags"]["B"], 11.40)
-        self.assertEqual(st["mag_notes"]["B"], "B from Gaia DR3")
+        self.assertNotIn("B", st.get("mag_notes", {}))   # Fable R2 m2: named by mag_from, no second note
+        self.assertEqual(core.mag_from(st, "B", "Gaia DR4"), "Gaia DR3")
         self.assertEqual(st["mag_dr3"], ["B"])
         self.assertEqual(core.mag_from(st, "V", "Gaia DR4"), "Gaia DR4")
 
@@ -168,6 +169,37 @@ class TestKept(unittest.TestCase):
             self.assertEqual(_asked_ids(post), "99")
 
 
+class TestStoreThreads(unittest.TestCase):
+    """Fable R2 M1: two archive threads saving at once lose nothing and raise nothing."""
+
+    def test_four_threads(self):
+        import threading
+        errors = []
+        before = list(core.CATALOG_CACHE_ERRORS)
+        with mock.patch.object(core, "catalog_cache_active", return_value=True):
+            def work(t):
+                try:
+                    for i in range(150):
+                        core._dr3_gspc_save({f"{t}{i:04d}": {"v_jkc_mag": "9.0"}})
+                except Exception as exc:   # noqa: BLE001
+                    errors.append(exc)
+            threads = [threading.Thread(target=work, args=(t,)) for t in range(1, 5)]
+            for th in threads:
+                th.start()
+            for th in threads:
+                th.join(60)
+            self.assertEqual(errors, [])
+            self.assertEqual(core.CATALOG_CACHE_ERRORS, before)
+            core._DR3_GSPC_MEMO.clear()
+            kept = core._dr3_gspc_load()
+        self.assertEqual(len([k for k in kept if k != "__loaded__"]), 600)
+
+    def test_forget(self):
+        core._dr3_gspc_save({"1": {}})
+        core.dr3_gspc_forget()
+        self.assertEqual(core._DR3_GSPC_MEMO, {})
+
+
 class TestMergeAndNames(unittest.TestCase):
     def _merged(self, gaia):
         for s in gaia:
@@ -190,6 +222,15 @@ class TestMergeAndNames(unittest.TestCase):
         star = self._merged(_stars())
         self.assertEqual(star["mag_source"]["V"], "APASS DR9")
         self.assertEqual(star["mag_from"]["V"], "APASS DR9")
+
+    def test_pair_keeps_only_its_dr3_bands(self):
+        a = {"auid": "Gaia DR4 1", "ra": 10.0, "dec": 20.0, "bright": 9.0, "mags": {"V": 9.3, "B": 10.0},
+             "mag_dr3": ["V", "B"], "catalog": "Gaia DR4", "band": "V", "mag": 9.3}
+        b = {"auid": "Gaia DR4 2", "ra": 10.0, "dec": 20.0 + 0.2 / 3600, "bright": 12.0, "mags": {"V": 12.3},
+             "catalog": "Gaia DR4", "band": "V", "mag": 12.3}
+        merged = core.merge_close_gaia_pairs([a, b])
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(merged[0].get("mag_dr3"), ["V"])
 
     def test_cached_dr4_answers_are_asked_again(self):
         self.assertEqual(core.CATALOG_CACHE_VERSION_BY["Gaia DR4"], 3)

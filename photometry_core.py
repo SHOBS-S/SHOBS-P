@@ -6495,45 +6495,60 @@ def _dr3_gspc_wanted(st) -> str:
     return ""
 
 
-# Fable R1 (#144) S2: DR3's synthetic magnitudes never change, so each answer is kept by DR4 source id (beside the
-# field cache, same on/off rule): a later solve whose side question fails still has them, and a star's V does not
-# flip between solves. {"<DR4 source id>": row (the answer's columns) or {} (DR3 has none)}.
+# Fable R1 (#144) S2: DR3's synthetic magnitudes never change, so each answer is kept by DR4 source id in a small
+# file beside the field cache (pruned with it after CATALOG_CACHE_DAYS without a new answer, and removed by Clear
+# cached catalogs; held in memory only while the cache is off): a later solve whose side question fails still has
+# them, and a star's V does not flip between solves. {"<DR4 source id>": row (the answer's columns) or {} (none)}.
+# Fable R2 M1: one lock around reading and writing it (two solves' archive threads can meet here, #143).
 _DR3_GSPC_MEMO: dict = {}
+_DR3_GSPC_LOCK = threading.Lock()
+DR3_GSPC_STORE = "dr3_gspc_by_dr4_id.json"
 
 
 def _dr3_gspc_store_path() -> str:
-    return os.path.join(CATALOG_CACHE_DIR, "dr3_gspc_by_dr4_id.json")
+    return os.path.join(CATALOG_CACHE_DIR, DR3_GSPC_STORE)
 
 
 def _dr3_gspc_load() -> dict:
-    if not catalog_cache_active():
-        return _DR3_GSPC_MEMO
-    if not _DR3_GSPC_MEMO.get("__loaded__") == _dr3_gspc_store_path():
-        _DR3_GSPC_MEMO.clear()
-        try:
-            with open(_dr3_gspc_store_path(), encoding="utf-8") as f:
-                got = json.load(f)
-            if isinstance(got, dict):
-                _DR3_GSPC_MEMO.update({k: v for k, v in got.items() if isinstance(v, dict)})
-        except (OSError, ValueError):
-            pass
-        _DR3_GSPC_MEMO["__loaded__"] = _dr3_gspc_store_path()
-    return _DR3_GSPC_MEMO
+    """A copy of the kept DR3 answers (read from the file once per cache folder)."""
+    with _DR3_GSPC_LOCK:
+        if catalog_cache_active() and _DR3_GSPC_MEMO.get("__loaded__") != _dr3_gspc_store_path():
+            fresh = {}
+            try:
+                with open(_dr3_gspc_store_path(), encoding="utf-8") as f:
+                    got = json.load(f)
+                if isinstance(got, dict):
+                    fresh = {k: v for k, v in got.items() if isinstance(v, dict)}
+            except (OSError, ValueError):
+                pass
+            fresh.update({k: v for k, v in _DR3_GSPC_MEMO.items() if k != "__loaded__"})
+            _DR3_GSPC_MEMO.clear()
+            _DR3_GSPC_MEMO.update(fresh)
+            _DR3_GSPC_MEMO["__loaded__"] = _dr3_gspc_store_path()
+        return dict(_DR3_GSPC_MEMO)
 
 
 def _dr3_gspc_save(new: dict) -> None:
-    memo = _dr3_gspc_load()
-    memo.update(new)
-    if not catalog_cache_active():
-        return
-    try:
-        os.makedirs(CATALOG_CACHE_DIR, exist_ok=True)
-        tmp = _dr3_gspc_store_path() + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({k: v for k, v in memo.items() if k != "__loaded__"}, f)
-        os.replace(tmp, _dr3_gspc_store_path())
-    except OSError as exc:
-        CATALOG_CACHE_ERRORS.append(f"the Gaia DR3 synthetic magnitudes ({exc})")
+    _dr3_gspc_load()
+    with _DR3_GSPC_LOCK:
+        _DR3_GSPC_MEMO.update(new)
+        if not catalog_cache_active():
+            return
+        data = {k: v for k, v in _DR3_GSPC_MEMO.items() if k != "__loaded__"}
+        try:
+            os.makedirs(CATALOG_CACHE_DIR, exist_ok=True)
+            tmp = f"{_dr3_gspc_store_path()}.{os.getpid()}.{threading.get_ident()}.part"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+            os.replace(tmp, _dr3_gspc_store_path())
+        except OSError as exc:
+            CATALOG_CACHE_ERRORS.append(f"the Gaia DR3 synthetic magnitudes ({exc})")
+
+
+def dr3_gspc_forget() -> None:
+    """Fable R2 m1: Clear cached catalogs also clears the kept DR3 answers in memory."""
+    with _DR3_GSPC_LOCK:
+        _DR3_GSPC_MEMO.clear()
 
 
 def add_dr3_b(stars, timeout: float):
@@ -6584,7 +6599,10 @@ def add_dr3_b(stars, timeout: float):
         rows.update({sid: {} for sid in want if sid not in rows})   # DR3 has none for them: not asked again
         for sid, (st, need) in want.items():
             _fill_dr3(st, need, rows[sid])
-        _dr3_gspc_save(rows)
+        try:
+            _dr3_gspc_save(rows)
+        except Exception as exc:   # never a reason to call tonight's answer missing (Fable R2 M1)
+            CATALOG_CACHE_ERRORS.append(f"the Gaia DR3 synthetic magnitudes ({exc})")
     except Exception as exc:
         out.b_missing = (str(exc).splitlines() or [exc.__class__.__name__])[0][:160]
     return out
@@ -6597,7 +6615,7 @@ def _fill_dr3(st, need, row) -> None:
     if need == "B":
         b = _num(row.get("b_jkc_mag"))
         if b is not None and "B" not in st["mags"]:
-            _set_dr3_mag(st, "B", b, row.get("b_jkc_flag"), GAIA_DR3_B_NOTE)
+            _set_dr3_mag(st, "B", b, row.get("b_jkc_flag"), "")   # Fable R2 m2: named Gaia DR3, no second note
         return
     vals = {k: _num(row.get(f"{k.lower()}_jkc_mag")) for k in DR3_GSPC_BANDS}
     if vals["V"] is None:
@@ -7510,6 +7528,8 @@ def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCS
             if all(v is not None and math.isfinite(float(v)) for v in vals):
                 mags[band_] = _sum_mags(vals)
         new["mags"] = mags
+        if head.get("mag_dr3"):
+            new["mag_dr3"] = [b_ for b_ in head["mag_dr3"] if b_ in mags]   # #144 (Fable R2 nit)
         band = head.get("band")
         new["mag"] = mags.get(band) if band in mags else (
             _sum_mags(m["mag"] for m in members) if all(m.get("mag") is not None for m in members) else None)

@@ -101,7 +101,7 @@ keeps **Gaia DR3** where your earlier work used it:
 - Gaia marks each synthetic magnitude as inside or outside the color and brightness range it validated. A magnitude
   outside it is still used, and the star's source line says *outside Gaia's validated range*.
 - DR4 left out synthetic B for many blue stars (BP−RP under 0.5; a known DR4 issue). Such a star takes its B from
-  its own Gaia DR3 entry, and the source line says *B from Gaia DR3*. On a test field this was 2 stars in 736.
+  its own Gaia DR3 entry, and its B is named *Gaia DR3*. On a test field this was 2 stars in 736.
 - Gaia DR4 calls some stars' G photometry unreliable. Such a star is never a suggested comp or check (chapter 27).
 - Gaia DR4 lists some single stars twice, a few hundredths of an arcsecond apart. Two entries that close, of nearly
   the same brightness, are counted as one star, not added up as a pair.
