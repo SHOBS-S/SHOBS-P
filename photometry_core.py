@@ -5654,7 +5654,7 @@ class CatalogRows(list):
     incomplete = ""
     var_missing = ""   # 2.4.0 step 9c: why Gaia DR4's variability details are missing ('' when they came back)
     var_extra_missing = ""   # 2.4.0 Fable G-2/G-10: why the binary / instrumental-signal answer is missing
-    b_missing = ""   # 2.4.0 Fable G-3 (b): why the DR3 B for DR4's blue stars is missing
+    b_missing = ""   # 2.4.0 Fable G-3 (b) + #144: why the DR3 side answer (blue stars' B, bright stars' Johnson) is missing
     mirror = ""   # 2.4.0 Fable G-7: the mirror that answered instead of the ESA archive (never cached)
 
 
@@ -6460,37 +6460,88 @@ GAIA_DR3_B_NOTE = "B from Gaia DR3"
 # with DR4 to a few mmag where both have it. So the DR3 side question also asks DR3 GSPC V, R, I (and B) for the DR4
 # stars whose V would otherwise come from G, within DR3's GSPC range (G <= GAIA_DR3_GSPC_G_MAX): their place in the
 # #135 order is then Gaia DR3 GSPC (before APASS DR9), as the order says.
-GAIA_DR3_GSPC_NOTE = "from Gaia DR3"
 GAIA_DR3_GSPC_G_MAX = 17.65
+GAIA_DR4_GSPC_G_MIN = 10.0   # DR4 GSPC JKC V/R/I start here (paper Table 1)
+# Fable R1 (#144) S1: only the stars brighter than DR4's limit are asked: a star in DR4's range that DR4's quality
+# cuts left out (variable, RUWE, flux excess) is left out on purpose, and its DR3 synthetic V is often a blend (live:
+# 100 % blended BP transits, up to 0.7 mag too bright); it keeps V from G, after APASS DR9.
+GAIA_DR3_MATCH_DMAG = 0.1   # Fable R1 M2: a DR4-DR3 match whose G differs more than this is not used
 DR3_GSPC_BANDS = ("V", "B", "R", "I")
+GAIA_DR3_NAME = "Gaia DR3"   # Fable R1 M1: the source a DR3 value is named by (panel, series, colors)
 
 
 def dr3_b_adql(source_ids) -> str:
-    """The DR3 side question: DR3 GSPC B (#G-3) and, 2.4.0 #144, V, R, I with their flags, by DR4 source id."""
+    """The DR3 side question: DR3 GSPC B (#G-3) and, 2.4.0 #144, V, R, I with their flags, by DR4 source id, nearest
+    probable match first (Fable R1 M2)."""
     ids = ",".join(str(int(x)) for x in source_ids)
-    return ("SELECT n.source_id, s.v_jkc_mag, s.v_jkc_flag, s.b_jkc_mag, s.b_jkc_flag, s.r_jkc_mag, s.r_jkc_flag, "
-            "s.i_jkc_mag, s.i_jkc_flag FROM gaiadr4.dr3_neighbourhood AS n "
+    return ("SELECT n.source_id, n.angular_distance, n.magnitude_difference, s.v_jkc_mag, s.v_jkc_flag, s.b_jkc_mag, "
+            "s.b_jkc_flag, s.r_jkc_mag, s.r_jkc_flag, s.i_jkc_mag, s.i_jkc_flag FROM gaiadr4.dr3_neighbourhood AS n "
             "JOIN gaiadr3.synthetic_photometry_gspc AS s ON s.source_id = n.dr3_source_id "
-            f"WHERE n.probable_match = 'true' AND n.source_id IN ({ids})")
+            f"WHERE n.probable_match = 'true' AND n.source_id IN ({ids}) ORDER BY n.source_id, n.angular_distance")
 
 
 def _dr3_gspc_wanted(st) -> str:
-    """#144: what a DR4 star needs from DR3 GSPC: "B" (GSPC V but no B: the DR4 GSPC's blue-star gap), "all" (V from
-    G, bright enough for DR3 GSPC), or ""."""
+    """#144: what a DR4 star needs from DR3 GSPC: "all" (V from G and brighter than DR4's GSPC limit, G 10), "B" (GSPC
+    V but no B: the DR4 GSPC's blue-star gap; within DR3's G 17.65, Fable R1 m1), or ""."""
     m = st.get("mags") or {}
+    try:
+        g = float(st.get("bright"))
+    except (TypeError, ValueError):
+        g = None
     if gaia_mag_kind(st, "V") == GAIA_FROM_G or "V from G" in str(st.get("service") or ""):
+        return "all" if g is not None and g < GAIA_DR4_GSPC_G_MIN else ""
+    if "V" in m and "B" not in m:
+        return "" if g is not None and g > GAIA_DR3_GSPC_G_MAX else "B"
+    return ""
+
+
+# Fable R1 (#144) S2: DR3's synthetic magnitudes never change, so each answer is kept by DR4 source id (beside the
+# field cache, same on/off rule): a later solve whose side question fails still has them, and a star's V does not
+# flip between solves. {"<DR4 source id>": row (the answer's columns) or {} (DR3 has none)}.
+_DR3_GSPC_MEMO: dict = {}
+
+
+def _dr3_gspc_store_path() -> str:
+    return os.path.join(CATALOG_CACHE_DIR, "dr3_gspc_by_dr4_id.json")
+
+
+def _dr3_gspc_load() -> dict:
+    if not catalog_cache_active():
+        return _DR3_GSPC_MEMO
+    if not _DR3_GSPC_MEMO.get("__loaded__") == _dr3_gspc_store_path():
+        _DR3_GSPC_MEMO.clear()
         try:
-            return "all" if float(st.get("bright")) <= GAIA_DR3_GSPC_G_MAX else ""
-        except (TypeError, ValueError):
-            return ""   # no G known: not asked
-    return "B" if ("V" in m and "B" not in m) else ""
+            with open(_dr3_gspc_store_path(), encoding="utf-8") as f:
+                got = json.load(f)
+            if isinstance(got, dict):
+                _DR3_GSPC_MEMO.update({k: v for k, v in got.items() if isinstance(v, dict)})
+        except (OSError, ValueError):
+            pass
+        _DR3_GSPC_MEMO["__loaded__"] = _dr3_gspc_store_path()
+    return _DR3_GSPC_MEMO
+
+
+def _dr3_gspc_save(new: dict) -> None:
+    memo = _dr3_gspc_load()
+    memo.update(new)
+    if not catalog_cache_active():
+        return
+    try:
+        os.makedirs(CATALOG_CACHE_DIR, exist_ok=True)
+        tmp = _dr3_gspc_store_path() + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({k: v for k, v in memo.items() if k != "__loaded__"}, f)
+        os.replace(tmp, _dr3_gspc_store_path())
+    except OSError as exc:
+        CATALOG_CACHE_ERRORS.append(f"the Gaia DR3 synthetic magnitudes ({exc})")
 
 
 def add_dr3_b(stars, timeout: float):
     """The DR3 side question for a DR4 answer: fills B for the DR4 stars with GSPC V but no B (Fable G-3), and (2.4.0
-    #144) V, R, I and B from DR3 GSPC for the stars whose V would come from G (no DR4 GSPC V: brighter than G 10, or
-    left out by DR4's cuts), as GSPC magnitudes noted "from Gaia DR3". A failure leaves them as they were and says why
-    in .b_missing (that answer is used tonight, not cached)."""
+    #144) V, R, I and B from DR3 GSPC for the stars brighter than DR4's GSPC limit (G 10), whose V would otherwise come
+    from G. Their source is named Gaia DR3 (rec["mag_dr3"]); they take the Gaia-synthetic place before APASS DR9. Each
+    answer is kept by DR4 source id (they never change); only the stars not yet kept are asked. A failure leaves those
+    stars as they were and says why in .b_missing (that answer is used tonight, not cached)."""
     want = {}
     for st in stars:
         need = _dr3_gspc_wanted(st)
@@ -6500,13 +6551,18 @@ def add_dr3_b(stars, timeout: float):
                 want[sid] = (st, need)
     if not want:
         return stars
+    out = stars if isinstance(stars, CatalogRows) else CatalogRows(stars)
+    memo = _dr3_gspc_load()
+    for sid in [k for k in want if k in memo]:
+        _fill_dr3(*want.pop(sid), memo[sid])
+    if not want:
+        return out
     import csv
     import io
     import urllib.parse
 
     data = urllib.parse.urlencode({"REQUEST": "doQuery", "LANG": "ADQL", "FORMAT": "csv",
                                    "QUERY": dr3_b_adql(want)}).encode("ascii")
-    out = stars if isinstance(stars, CatalogRows) else CatalogRows(stars)
     try:
         body = _http_post("https://gea.esac.esa.int/tap-server/tap/sync", data, timeout=timeout)
         why = archive_answer_problem(body, None, "the Gaia ESA archive")
@@ -6514,46 +6570,69 @@ def add_dr3_b(stars, timeout: float):
             raise RuntimeError(why)
         reader = csv.DictReader(io.StringIO(body.decode("utf-8", errors="replace")))
         if "source_id" not in (reader.fieldnames or []):
-            raise RuntimeError("the Gaia ESA archive did not answer the DR3 GSPC question")
-        done = set()
+            raise RuntimeError("the Gaia ESA archive did not answer the DR3 synthetic-magnitude question")
+        rows: dict = {}
         for row in reader:
             sid = str(row.get("source_id") or "").strip()
-            got = want.get(sid)
-            if got is None or sid in done:
-                continue   # several DR3 rows for one star: the first probable match is kept
-            st, need = got
-            if need == "B":
-                b = _num(row.get("b_jkc_mag"))
-                if b is None or "B" in st["mags"]:
-                    continue
-                done.add(sid)
-                _set_dr3_mag(st, "B", b, row.get("b_jkc_flag"), GAIA_DR3_B_NOTE)
+            if sid not in want or sid in rows:
+                continue   # nearest probable match first (ORDER BY); the rest of a star's rows are not used
+            dmag = _num(row.get("magnitude_difference"))
+            if dmag is not None and abs(dmag) > GAIA_DR3_MATCH_DMAG:
+                rows[sid] = {}   # Fable R1 M2: not the same star (a blend or a split): not used
                 continue
-            vals = {k: _num(row.get(f"{k.lower()}_jkc_mag")) for k in DR3_GSPC_BANDS}
-            if vals["V"] is None:
-                continue   # no DR3 GSPC V either: V from G stays
-            done.add(sid)
-            st["mags"].pop("V", None)
-            st.setdefault("mag_kind", {}).pop("V", None)
-            for k in DR3_GSPC_BANDS:
-                if vals[k] is not None:
-                    _set_dr3_mag(st, k, vals[k], row.get(f"{k.lower()}_jkc_flag"), GAIA_DR3_GSPC_NOTE)
-            st["service"] = _re.sub(r" \(V from G[^)]*\)", "", str(st.get("service") or "")) + \
-                " (Johnson from Gaia DR3 GSPC)"
+            rows[sid] = {k: v for k, v in row.items() if k.endswith(("_jkc_mag", "_jkc_flag"))}
+        rows.update({sid: {} for sid in want if sid not in rows})   # DR3 has none for them: not asked again
+        for sid, (st, need) in want.items():
+            _fill_dr3(st, need, rows[sid])
+        _dr3_gspc_save(rows)
     except Exception as exc:
         out.b_missing = (str(exc).splitlines() or [exc.__class__.__name__])[0][:160]
     return out
 
 
+def _fill_dr3(st, need, row) -> None:
+    """#144: one star's DR3 GSPC answer (row: the answer's columns, {} when DR3 has none) into its DR4 record."""
+    if not row:
+        return
+    if need == "B":
+        b = _num(row.get("b_jkc_mag"))
+        if b is not None and "B" not in st["mags"]:
+            _set_dr3_mag(st, "B", b, row.get("b_jkc_flag"), GAIA_DR3_B_NOTE)
+        return
+    vals = {k: _num(row.get(f"{k.lower()}_jkc_mag")) for k in DR3_GSPC_BANDS}
+    if vals["V"] is None:
+        return   # no DR3 GSPC V either: V from G stays
+    st["mags"].pop("V", None)
+    st.setdefault("mag_kind", {}).pop("V", None)
+    for k in DR3_GSPC_BANDS:
+        if vals[k] is not None:
+            _set_dr3_mag(st, k, vals[k], row.get(f"{k.lower()}_jkc_flag"), "")
+    st["service"] = _re.sub(r" \(V from G[^)]*\)", "", str(st.get("service") or "")) + \
+        " (Johnson from Gaia DR3 GSPC)"
+
+
 def _set_dr3_mag(st, band, value, flag, note):
-    """#144: one DR3 GSPC magnitude into a DR4 star's record (its kind, its note, the star's mag on that band's night)."""
+    """#144: one DR3 GSPC magnitude into a DR4 star's record (its kind, the DR3 mark, its note, the star's mag on that
+    band's night)."""
     st["mags"][band] = value
     out_of_range = gaia_flag_false(flag)
-    st.setdefault("mag_notes", {})[band] = note + (", " + GAIA_OUT_OF_RANGE if out_of_range else "")
+    text = ", ".join(x for x in (note, GAIA_OUT_OF_RANGE if out_of_range else "") if x)
+    if text:
+        st.setdefault("mag_notes", {})[band] = text
+    else:
+        (st.get("mag_notes") or {}).pop(band, None)
     st.setdefault("mag_kind", {})[band] = GAIA_SYNTH_OUT if out_of_range else GAIA_SYNTH   # 2.4.0 #135
+    if band not in st.setdefault("mag_dr3", []):
+        st["mag_dr3"].append(band)   # Fable R1 M1: named Gaia DR3 where the source is said
     if st.get("band") == band:
         st["mag"] = value
         st["label"] = f"{value:.1f}"
+
+
+def mag_from(rec: dict, band: str, catalog: str) -> str:
+    """#144 (Fable R1 M1): the name of where a record's magnitude in `band` came from: Gaia DR3 for a DR3 value in a
+    DR4 record, else the catalog."""
+    return GAIA_DR3_NAME if is_gaia(catalog) and band in (rec.get("mag_dr3") or ()) else catalog
 
 
 def fetch_gaia_dr3(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V", glimit: float = 17.0,
@@ -7917,6 +7996,7 @@ def merge_catalogs(by_catalog: dict, band: str = "V", tol_arcsec: float = MERGE_
         src = entry["sources"]
         names = [str(src[c].get("auid") or "") for c in NAME_ORDER if c in src and src[c].get("auid")]
         mags, mag_src = {}, {}
+        mag_named = {}   # #144 (Fable R1 M1): where each band's magnitude came from, as said to the user
         mag_notes = {}
         for b in ("V", "B", "R", "I") + (SLOAN_BANDS if is_sloan(band) else ()):   # 2.2.17 (item 1)
             for c, kind in mag_slot_order(b):   # 2.4.0 #135: by where the magnitude came from
@@ -7925,6 +8005,7 @@ def merge_catalogs(by_catalog: dict, band: str = "V", tol_arcsec: float = MERGE_
                     continue
                 if m is not None and math.isfinite(float(m)):
                     mags[b], mag_src[b] = float(m), c
+                    mag_named[b] = mag_from(src[c], b, c)
                     note = (src[c].get("mag_notes") or {}).get(b)
                     if note:
                         mag_notes[b] = note
@@ -7939,7 +8020,7 @@ def merge_catalogs(by_catalog: dict, band: str = "V", tol_arcsec: float = MERGE_
         mag = mags.get(band)
         catalog = mag_src.get(band) or next(iter(src))
         star = {"auid": names[0] if names else "", "aka": names[1:], "ra": entry["ra"], "dec": entry["dec"],
-                "mag": mag, "mags": mags, "mag_source": mag_src, "band": band, "catalog": catalog,
+                "mag": mag, "mags": mags, "mag_source": mag_src, "mag_from": mag_named, "band": band, "catalog": catalog,
                 "bright": bright, "service": str(src[catalog].get("service") or catalog),
                 "sources": src, "seq": seq,
                 "label": (seq["label"] if seq and seq["label"] else (f"{mag:.1f}" if mag is not None else ""))}
@@ -10796,7 +10877,8 @@ def catalog_color(star: dict, key: str = "bv") -> tuple[float | None, str]:
                 continue
             value = _pair_from(entry.get("mags") or {}, first, second)
             if value is not None:
-                return value, cat
+                both_dr3 = first in (entry.get("mag_dr3") or ()) and second in (entry.get("mag_dr3") or ())
+                return value, (GAIA_DR3_NAME if is_gaia(cat) and both_dr3 else cat)   # #144 (Fable R1 M1)
         return None, ""
     # One catalog's own star (not merged): its own bands are one catalog by construction.
     cat = str(star.get("catalog") or "")

@@ -3927,7 +3927,7 @@
    "patterns": [
     "… (Gaia DR3's synthetic magnitudes did not come back: …; tonight the blue stars have no B, and the stars brighter than G 10 take APASS's V or a V from G)"
    ],
-   "todo": "Nothing; Solve again later (or wait: on a slow archive night it is asked again by itself)."
+   "todo": "Nothing; Solve again later. Once DR3 has answered for a star, its answer is kept, so this only matters until then."
   },
   {
    "section": "Notes: Photometry",

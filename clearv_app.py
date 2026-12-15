@@ -2843,7 +2843,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         """2.2.17 (item 1): how many labeled stars take their magnitude in `band` from each catalog."""
         out: dict = {}
         for _x, _y, st in self.chart_placed or []:
-            src = (st.get("mag_source") or {}).get(band)
+            src = (st.get("mag_from") or {}).get(band) or (st.get("mag_source") or {}).get(band)   # #144
             if src and (st.get("mags") or {}).get(band) is not None:
                 out[src] = out.get(src, 0) + 1
         return out
@@ -2856,7 +2856,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         star = self._chart_star_named(name) or (self._chart_star_at(xy) if xy is not None else None)
         if not star:
             return ""
-        src = (star.get("mag_source") or {}).get(band) or (star.get("catalog") if star.get("band") == band else "")
+        src = ((star.get("mag_from") or {}).get(band) or (star.get("mag_source") or {}).get(band)   # #144
+               or (star.get("catalog") if star.get("band") == band else ""))
         note = (star.get("mag_notes") or {}).get(band)
         return f"{src}, {note}" if src and note else (src or "")
 
@@ -18328,6 +18329,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         and core.gaia_mag_kind((star.get("sources") or {}).get(src) or {}, "V") == core.GAIA_FROM_G):
                     src = f"{src} (from G and BP-RP, ±0.03)"   # 2.2.14 (item 5): a faint star without GSPC
                 band_note = (star.get("mag_notes") or {}).get(star.get("band", "V"))
+                named = (star.get("mag_from") or {}).get(star.get("band", "V"))
+                if named and named != src_cat:
+                    src = src.replace(src_cat, named, 1)   # #144 (Fable R1 M1): a DR3 value in a DR4 record
                 if band_note:
                     src = f"{src} ({band_note})"   # 2.2.17 (item 1): e.g. i′ from Gaia G and BP-RP, ±0.04
                 # 2.4.0 step 9c fix (call A): a Gaia pair (DR4 or DR3) counted as one star says so
@@ -18911,7 +18915,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         target[0].set(name)
         target[1].set(mag)
         self.star_bands[mode] = {"name": name, "mags": dict(star.get("mags") or {}),
-                                 "source": star.get("catalog", ""), "seq": star.get("seq"),
+                                 # #144 (Fable R1 M1): the series names a DR3 value Gaia DR3
+                                 "source": (star.get("mag_from") or {}).get(star.get("band", "V"))
+                                 or star.get("catalog", ""), "seq": star.get("seq"),
                                  "colors": core.star_colors(star)}   # 2.2.14 (item 1): one catalog per color
         if star.get("ra") is not None and star.get("dec") is not None:
             pos = (float(star["ra"]), float(star["dec"]))
@@ -20997,8 +21003,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                          "peak": peaks.get(name, float("nan")), "linear": lin,
                                          "survey": self._survey_info(survey, name), "set_step": set_step,
                                          "series": name in series_kept,
-                                         "catalog": (st.get("mag_source") or {}).get(st.get("band", "V"))
-                                         or st.get("catalog", "")}
+                                         "catalog": (st.get("mag_from") or {}).get(st.get("band", "V"))
+                                         or (st.get("mag_source") or {}).get(st.get("band", "V"))
+                                         or st.get("catalog", "")}   # #144
         # 2.4.0 step 9a (#120, John 1 Dec): the button loads S1-S4 only when they are the survey's (never the
         # catalog fallback), and with them the survey's best check star
         self._suggest_from_survey = survey is not None and bool(picks)
@@ -23888,6 +23895,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                                 "dec": star.get("dec"), "colors": core.star_colors(star),
                                                 "aka": [n for n in core.star_names(star) if n != name],
                                                 "seq": star.get("seq"), "mag_source": dict(star.get("mag_source") or {}),
+                                                "mag_from": dict(star.get("mag_from") or {}),   # #144
                                                 "fainter_than_target": round(dm, 2) if dm is not None else None,
                                                 "widened": widen > 2.5}
                     taken.add(name)

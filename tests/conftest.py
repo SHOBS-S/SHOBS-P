@@ -182,3 +182,14 @@ def _no_real_gaia_extra_post(monkeypatch):
     def no_post(url, data, timeout=None):
         raise OSError("no network in the tests")
     monkeypatch.setattr(core, "_http_post", no_post)
+
+
+@pytest.fixture(autouse=True)
+def _dr3_gspc_store_of_its_own(tmp_path, monkeypatch):
+    """2.4.0 #144: the DR3 synthetic-magnitude store (kept by DR4 source id) starts empty in each test and is never
+    the user's own."""
+    import photometry_core as core
+    monkeypatch.setattr(core, "CATALOG_CACHE_DIR", str(tmp_path / "catalogs"))
+    core._DR3_GSPC_MEMO.clear()
+    yield
+    core._DR3_GSPC_MEMO.clear()

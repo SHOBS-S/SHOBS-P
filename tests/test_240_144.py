@@ -1,13 +1,15 @@
-"""2.4.0 #144 (15 Dec 2026): Gaia DR3 GSPC Johnson magnitudes for DR4 stars that have no DR4 GSPC V.
+"""2.4.0 #144 (15 Dec 2026): Gaia DR3 GSPC Johnson magnitudes for DR4 stars brighter than DR4's GSPC limit.
 
-The DR4 GSPC gives JKC V, R, I only for G 10.0-18.8 and leaves out stars its quality cuts drop (Bellazzini et al.
-2026, arXiv 2612.05304, Table 1); the paper sends users to DR3's standardized photometry for them. Live 15 Dec, HD
-219134 field: 18 stars brighter than G 11 got V from G; DR3 GSPC had V for them. The DR3 side question (add_dr3_b) now
-also asks DR3 GSPC V, R, I, B for the DR4 stars whose V would come from G (within DR3's G <= 17.65), and they take the
-Gaia DR3 GSPC place in the #135 order (before APASS DR9)."""
+The DR4 GSPC gives JKC V, R, I only for G 10.0-18.8 (Bellazzini et al. 2026, arXiv 2612.05304, Table 1); the paper
+sends users to DR3's standardized photometry for the bright regime. The DR3 side question (add_dr3_b) asks DR3 GSPC
+V, R, I, B for DR4 stars brighter than G 10 whose V would come from G; they take the Gaia-synthetic place in the #135
+order (before APASS DR9) and are named Gaia DR3. Fable R1: stars in DR4's range that DR4's cuts left out are NOT asked
+(S1); answers are kept by DR4 source id so a failed side question does not flip V between solves (S2); the source is
+named Gaia DR3 (M1); the nearest probable match is used and a G mismatch over 0.1 mag is refused (M2)."""
 import os
 import sys
 import unittest
+import urllib.parse
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -16,91 +18,115 @@ import photometry_core as core    # noqa: E402
 
 HEAD = ("source_id,ra,dec,pmra,pmdec,ref_epoch,phot_g_mean_mag,bp_rp,phot_variable_flag,phot_variable_score,"
         "v_jkc_mag,b_jkc_mag,r_jkc_mag,i_jkc_mag,v_jkc_flag,b_jkc_flag,r_jkc_flag,i_jkc_flag\n")
-# 21: bright (G 9.0), no DR4 GSPC -> V from G; 22: GSPC V, blue (no B); 23: faint V from G (G 18.2); 24: full GSPC
+# 21: bright (G 9.0), V from G; 22: GSPC V, blue (no B); 23: faint V from G (G 18.2); 24: full GSPC;
+# 25: G 12.7, V from G (left out by DR4's cuts: not asked); 26: G 18.0 blue (beyond DR3's GSPC: B not asked)
 DR4 = HEAD + ("21,348.30,57.16,0,0,2017.5,9.0,1.0,NON_VARIABLE,0.01,,,,,,,,\n"
               "22,348.31,57.17,0,0,2017.5,11.0,0.3,NON_VARIABLE,0.01,11.1,,11.0,10.9,true,,true,true\n"
               "23,348.32,57.18,0,0,2017.5,18.2,1.0,NON_VARIABLE,0.01,,,,,,,,\n"
-              "24,348.33,57.19,0,0,2017.5,12.0,0.9,NON_VARIABLE,0.01,12.3,12.9,12.0,11.6,true,true,true,true\n")
-DR3_ANSWER = (b"source_id,v_jkc_mag,v_jkc_flag,b_jkc_mag,b_jkc_flag,r_jkc_mag,r_jkc_flag,i_jkc_mag,i_jkc_flag\n"
-              b"21,9.31,0,10.05,0,8.95,0,8.60,1\n"
-              b"21,9.50,1,10.2,1,9.1,1,8.8,1\n"
-              b"22,11.12,1,11.40,1,11.01,1,10.92,1\n")
+              "24,348.33,57.19,0,0,2017.5,12.0,0.9,NON_VARIABLE,0.01,12.3,12.9,12.0,11.6,true,true,true,true\n"
+              "25,348.34,57.20,0,0,2017.5,12.7,1.0,VARIABLE,0.5,,,,,,,,\n"
+              "26,348.35,57.21,0,0,2017.5,18.0,0.3,NON_VARIABLE,0.01,18.1,,18.0,17.9,true,,true,true\n")
+COLS = (b"source_id,angular_distance,magnitude_difference,v_jkc_mag,v_jkc_flag,b_jkc_mag,b_jkc_flag,r_jkc_mag,"
+        b"r_jkc_flag,i_jkc_mag,i_jkc_flag\n")
+DR3_ANSWER = COLS + (b"21,0.005,0.01,9.31,0,10.05,0,8.95,0,8.60,1\n"
+                     b"21,0.900,0.02,9.50,1,10.2,1,9.1,1,8.8,1\n"
+                     b"22,0.004,0.00,11.12,1,11.40,1,11.01,1,10.92,1\n")
 
 
 def _stars(band="V"):
     return core.parse_gaia_csv(DR4, band, release="DR4")
 
 
-def _query(post):
-    return post.call_args[0][1].decode().split("IN%20%28")[-1] if b"IN%20%28" in post.call_args[0][1] else \
-        post.call_args[0][1].decode()
+def _asked_ids(post):
+    q = urllib.parse.parse_qs(post.call_args[0][1].decode())["QUERY"][0]
+    return q.split("IN (")[1].split(")")[0]
+
+
+def _filled(band="V", answer=DR3_ANSWER):
+    with mock.patch.object(core, "_http_post", return_value=answer):
+        return core.add_dr3_b(_stars(band), 5.0)
 
 
 class TestAsk(unittest.TestCase):
     def test_who_is_asked(self):
-        st = _stars()
-        self.assertEqual([core._dr3_gspc_wanted(s) for s in st], ["all", "B", "", ""])
+        self.assertEqual([core._dr3_gspc_wanted(s) for s in _stars()], ["all", "B", "", "", "", ""])
 
-    def test_no_g_known_not_asked(self):
+    def test_no_g_known(self):
         self.assertEqual(core._dr3_gspc_wanted({"mags": {"V": 9.0}, "mag_kind": {"V": core.GAIA_FROM_G}}), "")
+        self.assertEqual(core._dr3_gspc_wanted({"mags": {"V": 11.0}}), "B")   # as before #144
 
-    def test_query_has_every_band_and_flag(self):
+    def test_query(self):
         q = core.dr3_b_adql(["21", "22"])
-        for col in ("v_jkc_mag", "v_jkc_flag", "b_jkc_mag", "r_jkc_mag", "i_jkc_mag", "i_jkc_flag"):
+        for col in ("v_jkc_mag", "v_jkc_flag", "b_jkc_mag", "r_jkc_mag", "i_jkc_mag", "i_jkc_flag",
+                    "n.angular_distance", "n.magnitude_difference"):
             self.assertIn(col, q)
         self.assertIn("gaiadr4.dr3_neighbourhood", q)
         self.assertIn("probable_match = 'true'", q)
         self.assertIn("IN (21,22)", q)
+        self.assertTrue(q.endswith("ORDER BY n.source_id, n.angular_distance"))
 
     def test_asked_ids(self):
         with mock.patch.object(core, "_http_post", return_value=DR3_ANSWER) as post:
             core.add_dr3_b(_stars(), 5.0)
-        import urllib.parse
-        q = urllib.parse.parse_qs(post.call_args[0][1].decode())["QUERY"][0]
-        self.assertIn("IN (21,22)", q)   # not 23 (fainter than DR3's GSPC), not 24 (has all)
+        self.assertEqual(_asked_ids(post), "21,22")
+
+    def test_unreliable_g_is_asked_and_stays_after_apass(self):
+        # Fable R1 m2
+        st = _stars()
+        st[0]["gaia_unreliable_g"] = True
+        with mock.patch.object(core, "_http_post", return_value=DR3_ANSWER):
+            core.add_dr3_b(st, 5.0)
+        self.assertEqual(st[0]["mags"]["V"], 9.31)
+        self.assertEqual(core.gaia_slot_kind(st[0], "V"), core.GAIA_FROM_G)   # after APASS, as chapter 8 says
 
 
 class TestFill(unittest.TestCase):
-    def _filled(self, band="V"):
-        with mock.patch.object(core, "_http_post", return_value=DR3_ANSWER):
-            return core.add_dr3_b(_stars(band), 5.0)
-
     def test_bright_star_gets_dr3_gspc(self):
-        st = self._filled()[0]
-        self.assertEqual(st["mags"], {"V": 9.31, "B": 10.05, "R": 8.95, "I": 8.60})   # the first probable match
+        st = _filled()[0]
+        self.assertEqual(st["mags"], {"V": 9.31, "B": 10.05, "R": 8.95, "I": 8.60})   # the nearest match
         self.assertEqual(st["mag"], 9.31)
         self.assertEqual(st["mag_kind"]["V"], core.GAIA_SYNTH_OUT)
         self.assertEqual(st["mag_kind"]["I"], core.GAIA_SYNTH)
-        self.assertEqual(st["mag_notes"]["V"], "from Gaia DR3, " + core.GAIA_OUT_OF_RANGE)
-        self.assertEqual(st["mag_notes"]["I"], "from Gaia DR3")
-        self.assertNotIn("V from G", st["service"])
-        self.assertIn("Johnson from Gaia DR3 GSPC", st["service"])
+        self.assertEqual(st["mag_notes"]["V"], core.GAIA_OUT_OF_RANGE)
+        self.assertNotIn("I", st.get("mag_notes", {}))
+        self.assertEqual(sorted(st["mag_dr3"]), ["B", "I", "R", "V"])
+        self.assertEqual(st["service"], "ESA Gaia archive (DR4) (Johnson from Gaia DR3 GSPC)")
         self.assertEqual(core.gaia_slot_kind(st, "V"), core.GAIA_SYNTH)
+        self.assertEqual(core.mag_from(st, "V", "Gaia DR4"), "Gaia DR3")
 
     def test_blue_star_gets_b_only(self):
-        st = self._filled()[1]
+        st = _filled()[1]
         self.assertEqual(st["mags"]["V"], 11.1)            # DR4's own V kept
         self.assertEqual(st["mags"]["B"], 11.40)
         self.assertEqual(st["mag_notes"]["B"], "B from Gaia DR3")
-        self.assertNotIn("V", st.get("mag_notes", {}))
+        self.assertEqual(st["mag_dr3"], ["B"])
+        self.assertEqual(core.mag_from(st, "V", "Gaia DR4"), "Gaia DR4")
 
-    def test_faint_and_full_unchanged(self):
-        out = self._filled()
+    def test_others_unchanged(self):
+        out = _filled()
         self.assertEqual(out[2]["mag_kind"]["V"], core.GAIA_FROM_G)
         self.assertEqual(out[3]["mags"]["B"], 12.9)
+        self.assertEqual(out[4]["mag_kind"]["V"], core.GAIA_FROM_G)   # Fable R1 S1: a cut star is not filled
+        self.assertNotIn("B", out[5]["mags"])
 
     def test_b_night_mag(self):
-        st = self._filled("B")[0]
+        st = _filled("B")[0]
         self.assertEqual(st["mag"], 10.05)
         self.assertEqual(st["label"], "10.1")
 
     def test_no_dr3_v_keeps_v_from_g(self):
-        answer = (b"source_id,v_jkc_mag,v_jkc_flag,b_jkc_mag,b_jkc_flag,r_jkc_mag,r_jkc_flag,i_jkc_mag,i_jkc_flag\n"
-                  b"21,,0,10.0,0,,,,\n")
-        with mock.patch.object(core, "_http_post", return_value=answer):
-            st = core.add_dr3_b(_stars(), 5.0)[0]
+        st = _filled(answer=COLS + b"21,0.005,0.01,,0,10.0,0,,,,\n")[0]
         self.assertEqual(st["mag_kind"]["V"], core.GAIA_FROM_G)
         self.assertNotIn("B", st["mags"])
+
+    def test_dr3_v_without_b(self):
+        st = _filled(answer=COLS + b"21,0.005,0.01,9.31,1,,,8.95,1,8.60,1\n")[0]
+        self.assertEqual(st["mags"], {"V": 9.31, "R": 8.95, "I": 8.60})
+
+    def test_a_mismatched_dr3_star_is_not_used(self):
+        # Fable R1 M2: |magnitude_difference| over 0.1: not the same star
+        st = _filled(answer=COLS + b"21,0.050,0.28,9.31,1,10.05,1,8.95,1,8.60,1\n")[0]
+        self.assertEqual(st["mag_kind"]["V"], core.GAIA_FROM_G)
 
     def test_failure_kept_not_cached(self):
         out = core.add_dr3_b(_stars(), 5.0)   # conftest: no POST
@@ -109,28 +135,61 @@ class TestFill(unittest.TestCase):
         self.assertFalse(core._cacheable("Gaia DR4", out, {}))
 
 
-class TestOrder(unittest.TestCase):
-    def test_dr3_gspc_beats_apass_for_a_bright_star(self):
-        with mock.patch.object(core, "_http_post", return_value=DR3_ANSWER):
-            gaia = core.add_dr3_b(_stars(), 5.0)
+class TestKept(unittest.TestCase):
+    """Fable R1 S2: DR3's answer is kept by DR4 source id: a later failed side question changes nothing."""
+
+    def test_kept_answer_used_when_the_archive_fails(self):
+        with mock.patch.object(core, "catalog_cache_active", return_value=True):
+            _filled()
+            out = core.add_dr3_b(_stars(), 5.0)   # conftest: no POST: a failure, but nothing needs asking
+            self.assertEqual(out[0]["mags"]["V"], 9.31)
+            self.assertEqual(out[1]["mags"]["B"], 11.40)
+            self.assertEqual(getattr(out, "b_missing", ""), "")
+            path = core._dr3_gspc_store_path()
+            self.assertTrue(os.path.exists(path))
+            core._DR3_GSPC_MEMO.clear()   # a new run of SHOBS-P: read back from the file
+            out = core.add_dr3_b(_stars(), 5.0)
+            self.assertEqual(out[0]["mags"]["V"], 9.31)
+
+    def test_none_answers_are_kept_too(self):
+        with mock.patch.object(core, "catalog_cache_active", return_value=True):
+            with mock.patch.object(core, "_http_post", return_value=COLS) as post:
+                core.add_dr3_b(_stars(), 5.0)
+                core.add_dr3_b(_stars(), 5.0)
+            self.assertEqual(post.call_count, 1)
+
+    def test_only_new_stars_are_asked(self):
+        with mock.patch.object(core, "catalog_cache_active", return_value=True):
+            _filled()
+            more = _stars()
+            more[1]["auid"] = "Gaia DR4 99"
+            with mock.patch.object(core, "_http_post", return_value=COLS) as post:
+                core.add_dr3_b(more, 5.0)
+            self.assertEqual(_asked_ids(post), "99")
+
+
+class TestMergeAndNames(unittest.TestCase):
+    def _merged(self, gaia):
         for s in gaia:
             s["catalog"] = "Gaia DR4"
-        apass = [{"auid": "APASS 1", "ra": gaia[0]["ra"], "dec": gaia[0]["dec"], "mag": 9.40, "mags": {"V": 9.40},
-                  "band": "V", "catalog": "APASS DR9", "service": "APASS DR9"}]
+        apass = [{"auid": "APASS 1", "ra": gaia[0]["ra"], "dec": gaia[0]["dec"], "mag": 9.40,
+                  "mags": {"V": 9.40, "B": 10.2}, "band": "V", "catalog": "APASS DR9", "service": "APASS DR9"}]
         merged = core.merge_catalogs({"Gaia DR4": gaia, "APASS DR9": apass}, "V")
-        star = min(merged, key=lambda s: abs(s["ra"] - gaia[0]["ra"]) + abs(s["dec"] - gaia[0]["dec"]))
+        return min(merged, key=lambda s: abs(s["ra"] - gaia[0]["ra"]) + abs(s["dec"] - gaia[0]["dec"]))
+
+    def test_dr3_gspc_beats_apass_and_is_named_dr3(self):
+        star = self._merged(_filled())
         self.assertEqual(star["mags"]["V"], 9.31)
-        self.assertEqual(star["mag_source"]["V"], "Gaia DR4")
+        self.assertEqual(star["mag_source"]["V"], "Gaia DR4")   # the record it sits in (lookups)
+        self.assertEqual(star["mag_from"]["V"], "Gaia DR3")      # what the user is told
+        self.assertEqual(core.catalog_color(star, "bv"), (core.catalog_color(star, "bv")[0], "Gaia DR3"))
+        self.assertAlmostEqual(core.catalog_color(star, "bv")[0], 0.74, places=3)
+        self.assertEqual(core.star_colors(star)["bv"][1], "Gaia DR3")
 
     def test_before_the_fill_apass_won(self):
-        gaia = _stars()
-        for s in gaia:
-            s["catalog"] = "Gaia DR4"
-        apass = [{"auid": "APASS 1", "ra": gaia[0]["ra"], "dec": gaia[0]["dec"], "mag": 9.40, "mags": {"V": 9.40},
-                  "band": "V", "catalog": "APASS DR9", "service": "APASS DR9"}]
-        merged = core.merge_catalogs({"Gaia DR4": gaia, "APASS DR9": apass}, "V")
-        star = min(merged, key=lambda s: abs(s["ra"] - gaia[0]["ra"]) + abs(s["dec"] - gaia[0]["dec"]))
+        star = self._merged(_stars())
         self.assertEqual(star["mag_source"]["V"], "APASS DR9")
+        self.assertEqual(star["mag_from"]["V"], "APASS DR9")
 
     def test_cached_dr4_answers_are_asked_again(self):
         self.assertEqual(core.CATALOG_CACHE_VERSION_BY["Gaia DR4"], 3)
@@ -138,3 +197,23 @@ class TestOrder(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPanelWords(unittest.TestCase):
+    """Fable R1 M1: the Stars panel and the series name a DR3 value Gaia DR3."""
+
+    def test_band_source_text(self):
+        import types
+        import clearv_app
+        star = {"mags": {"V": 9.31}, "mag_source": {"V": "Gaia DR4"}, "mag_from": {"V": "Gaia DR3"},
+                "mag_notes": {"V": core.GAIA_OUT_OF_RANGE}, "band": "V", "catalog": "Gaia DR4"}
+        fake = types.SimpleNamespace(_band=lambda: "V", _chart_star_named=lambda n: star, comp1_xy=None)
+        text = clearv_app.App._band_source_text(fake, "comp1", "X")
+        self.assertEqual(text, "Gaia DR3, " + core.GAIA_OUT_OF_RANGE)
+
+    def test_band_source_counts(self):
+        import types
+        import clearv_app
+        star = {"mags": {"V": 9.31}, "mag_source": {"V": "Gaia DR4"}, "mag_from": {"V": "Gaia DR3"}}
+        fake = types.SimpleNamespace(chart_placed=[(0, 0, star)])
+        self.assertEqual(clearv_app.App._band_source_counts(fake, "V"), {"Gaia DR3": 1})

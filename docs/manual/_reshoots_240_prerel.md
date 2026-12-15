@@ -32,4 +32,4 @@ No screenshots are taken until 2.4.0 is complete (the 2.4.0 reshoot waits on JAA
 
 | Shot | Chapter | What changed in it | Action |
 |---|---|---|---|
-| any shot showing a bright comp's catalog V, source line or label (HD 219134 fields) | 08 / 10 | a star brighter than G 10 (or left out of the DR4 GSPC) now reads DR3's synthetic V, source line *(Johnson from Gaia DR3 GSPC)*, notes *from Gaia DR3* | CHECK; reshoot if a shot shows such a star |
+| any shot showing a bright comp's catalog V, source line or label (HD 219134 fields) | 08 / 10 | a star brighter than G 10 now reads DR3's synthetic V, named *Gaia DR3*, source line *(Johnson from Gaia DR3 GSPC)* | CHECK; reshoot if a shot shows such a star |

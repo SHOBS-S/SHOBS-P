@@ -310,12 +310,11 @@ catalog:
 
 1. **The AAVSO comparison-star sequence**: vetted values, and what AAVSO's reports expect.
 2. **Gaia's synthetic photometry** (Johnson-Cousins B, V, R, I worked out from Gaia's own spectra; DR4 first, then
-   DR3). Gaia DR4's catalog of it covers G 10–18.8 only, and leaves out some stars its quality checks drop, so on a
-   DR4 night a star with no DR4 synthetic V (every star brighter than G 10, and those left out) gets DR3's synthetic
-   B, V, R, I instead, as Gaia's own paper advises; its source line says *(Johnson from Gaia DR3 GSPC)* and each
-   magnitude *from Gaia DR3*. (In the HD 219134 field on 15 Dec 2026 that was 18 of the stars brighter than G 11,
-   which had taken V from G before; the target itself reads 5.56.) Only a star fainter than DR3's limit (G 17.65), or
-   one DR3 has no synthetic V for either, falls to the places below.
+   DR3). Gaia DR4's catalog of it starts at G 10, so on a DR4 night a star brighter than G 10 gets DR3's synthetic
+   B, V, R, I instead, as Gaia's own paper advises (Bellazzini et al. 2026); its source is named *Gaia DR3* and its
+   line says *(Johnson from Gaia DR3 GSPC)*. DR3's answer is kept, so later solves use it too. A star fainter than
+   G 10 that DR4 left out on purpose (its quality checks: variable, a close neighbor, too few measures) is not given
+   DR3's value, which for such stars is often blended with the neighbor's light: it takes the places below.
 3. **APASS DR9**: real Johnson B and V, but uneven from field to field, poorer for faint stars and in crowded fields,
    and it saturates brighter than about V 10.
 4. **Gaia's V worked out from G and BP−RP**: for stars Gaia has no spectra for (mostly the fainter ones), and on a
