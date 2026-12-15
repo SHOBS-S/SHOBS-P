@@ -2661,6 +2661,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.status.set("Another step is still running. Press it again when that one has finished.")
             return False
         self._flush_pending_lookup()   # 2.4.0 cleanup (review M1): a Star ID just typed is looked up first
+        self._site_lon_job = None
+        self._site_lon_job = self._site_lon_deg()   # 2.4.0 (15 Dec): the job's own copy (see _site_lon_deg)
         self.busy = True
         self._cancel = threading.Event()
         # Fable review P1-5 (house rule 5): no wait cursor; the window stays live and the busy bar says it
@@ -33251,6 +33253,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         return self._sync_save_scope()
 
     def _site_lon_deg(self) -> float:
+        # 2.4.0 (15 Dec, found with #143's test run): a worker thread reads the copy taken when its job started
+        # (_start_job): a Tk variable read off the window's thread fails when the window's loop is not running
+        # ("main thread is not in main loop": 4 in-app tests) and is a cross-thread Tk call when it is
+        if threading.current_thread() is not threading.main_thread():
+            snap = getattr(self, "_site_lon_job", None)
+            if snap is not None:
+                return snap
         try:
             lon = float(self.lon.get()) if self.lon.get().strip() else 0.0
         except (ValueError, AttributeError):
