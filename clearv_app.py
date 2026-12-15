@@ -4737,12 +4737,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if lost:
             parts.append(f"it is off the frame edge on frame{'s' if len(lost) != 1 else ''} "
                          f"{core.frame_list_text(lost, 12)}, so it is not measured there")
-        here_txt = {"cut": " (this frame too)", "off": " (this frame is off the edge too)", "": ""}[here]
+        # Fable R3 m1: this frame's own state as its own clause, never tacked onto another frame list
+        if here == "cut":
+            parts.append("on this frame its sky ring runs past the edge too")
+        elif here == "off":
+            parts.append("this frame is off the edge too")
         # Fable R1 N10: "drifts" only when this frame is clear and others are not; the Refit sentence only with
         # flagged frames
         lead = ("⚠ the field drifts toward the frame edge on other frames of the night: " if not here else
                 "⚠ near the frame edge on this frame and others: ")
-        return (lead + "; ".join(parts) + here_txt + checked + "."
+        return (lead + "; ".join(parts) + checked + "."
                 + (f" {back}." if cut or here == "cut" else "") + " On the next night, center the target better.")
 
     def _check_alternative_ring(self, xy, safe: float) -> str:

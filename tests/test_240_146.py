@@ -183,8 +183,14 @@ class TransitPage(unittest.TestCase):
         t = 2461000.6 + np.arange(100) * 0.003
         page = types.SimpleNamespace(_trims=[(2461000.79, 2461000.83)], _data_extra=ex)
         page._trim_mask = lambda tt, trims=None: tu.TransitPage._trim_mask(page, tt, trims)
-        page._trim_info = lambda *a, **k: {}
-        tu.TransitPage._apply_trim(page, t, np.ones(100), np.ones(100), np.ones(100))
+        page._trim_info = lambda *a, **k: tu.TransitPage._trim_info(page, *a, **k)
+        page._time_map = None
+        page._bjd_offset = lambda first, ascii_only=False: ""
+        page._bjd_to_clock = lambda *a, **k: "21:00"
+        *_rest, info = tu.TransitPage._apply_trim(page, t, np.ones(100), np.ones(100), np.ones(100))
+        # Fable R2 N4 / R3 N3: the trim note and the fit CSV's trimmed rows use the trimmed frames' own label
+        self.assertIn("(3 frames flagged sky ring cut there are left out too)", info["text"])
+        self.assertEqual(info["flagged_cut"]["label"], "sky ring cut")
         left = ex["flagged"]
         self.assertEqual(len(left["t"]), 1)
         self.assertEqual(left["label"], "cloud")
@@ -270,6 +276,16 @@ class PickTimeWarning(unittest.TestCase):
         self.assertIn("it is off the frame edge on frames", note)
         self.assertIn("Refit with flagged frames", note)
         self.assertNotIn("pick a star further in", note)
+
+    def test_this_frame_cut_others_off(self):
+        # Fable R3 m1: this frame's own state is its own clause
+        regs = [(f"{k}", k) for k in range(1, 3)]
+        app = _pick_app(drift_regs=regs)
+        with mock.patch.object(core, "move_points", _move_x(lambda k: 4.0 + k)):
+            note = App._edge_note(app, "target", (641.0, 100.0))
+        self.assertIn("it is off the frame edge on frames 1, 2, so it is not measured there; on this frame its sky "
+                      "ring runs past the edge too.", note)
+        self.assertIn("Refit with flagged frames", note)
 
     def test_this_frame_is_the_worst(self):
         # Fable R1 M1: the frame on the page is the one at the edge; the night's other frames are clear

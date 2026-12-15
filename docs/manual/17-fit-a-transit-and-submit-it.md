@@ -671,8 +671,8 @@ When the verdict is "detected" and you are happy with the fit:
    `trimmed outlier` (from 2.4.0). With an **Output** folder set, both files get the same number
    as the report and plot of this fit. **Which file holds what (from 2.4.0):** the light-curve CSV holds every
    measured frame, whatever the fit did with it; its last column, `in_fit`, says what the fit shown when you saved did
-   with each frame of the fitted night: `yes` (fitted, including a cloud-flagged frame put back with **Fit with
-   flagged**), `trimmed` (in a trimmed span, from **Trim** or **Trim high airmass**), `outlier` (left out as a
+   with each frame of the fitted night: `yes` (fitted, including a cloud-flagged frame put back with **Refit
+   with flagged frames**), `trimmed` (in a trimmed span, from **Trim** or **Trim high airmass**), `outlier` (left out as a
    single-point outlier) or `no` (a frame of that night the fit did not use: flagged, trimmed on the light curve, or
    without airmass). Other nights' rows, and every row when no fit is shown, are blank. If the photometry changed
    after the fit (a rerun, other comps, catalog magnitudes), the column is left blank rather than describe an old

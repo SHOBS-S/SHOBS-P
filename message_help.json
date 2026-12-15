@@ -1568,8 +1568,11 @@
    "patterns": [
     "the field drifts toward the frame edge on other frames of the night: …",
     "near the frame edge on this frame and others: …",
-    "its sky ring (out to … px) runs past the frame edge …, so th… flagged 'sky ring cut' and left out like other flagged frames",
-    "it is off the frame edge on frame…, so it is not measured there",
+    "its sky ring (out to … px) runs past the frame edge on frames …, so those frames are flagged 'sky ring cut' and left out like other flagged frames",
+    "… on frame …, so that frame is flagged 'sky ring cut' …",
+    "it is off the frame edge on frames …, so it is not measured there",
+    "on this frame its sky ring runs past the edge too",
+    "this frame is off the edge too",
     "only … px from the frame edge: the target's sky ring (out to … px) runs past the edge, so this frame and any like it are flagged 'sky ring cut' and left out like other flagged frames. …",
     "only … px from the frame edge: the target's aperture is not on the frame, so this frame and any like it are skipped."
    ],
@@ -2583,7 +2586,8 @@
    "patterns": [
     "Robustness: … of … refits run to a limit of the least-squares fit (…). Those choices gave the limit, not a measurement, so the spread leaves them out; find out why they do before reporting (…).",
     "Robustness: 1 of … refits runs to a limit of the least-squares fit (…). …",
-    "Robustness check done: … refit… ran to a fit limit (see the notes)."
+    "Robustness check done: … refits ran to a fit limit (see the notes).",
+    "Robustness check done: 1 refit ran to a fit limit (see the notes)."
    ],
    "todo": "Find out why: a comp whose leave-out sends Rp/R\\* to its limit carries the transit's shape (Comp health); a trimmed stretch that does it holds the only ingress or egress."
   },
@@ -2791,7 +2795,8 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "… in this fit ha… the target's sky ring cut by the frame edge (…): its sky there is measured on part of the ring and can be wrong (…). Compare with a fit without …"
+    "… frames in this fit have the target's sky ring cut by the frame edge (…): its sky there is measured on part of the ring and can be wrong (they are in because Leave flagged points out is unticked). Compare with a fit without them.",
+    "1 frame in this fit has the target's sky ring cut by the frame edge (…): its sky there is measured on part of the ring and can be wrong (it is in because Leave flagged points out is unticked). Compare with a fit without it."
    ],
    "todo": "Tick Leave flagged points out and fit again to compare; report the fit with them only when the two agree."
   },
@@ -4187,9 +4192,10 @@
   {
    "section": "Notes: Photometry",
    "patterns": [
-    "…'s sky ring runs past the frame edge in N of M frames (frame…): th… flagged 'sky ring cut' and left out like other flagged frames (…). …",
-    "… as little as … % of the ring on the frame …",
-    "… under 1 % of the ring off the frame …",
+    "…'s sky ring runs past the frame edge in N of M frames (frames …): those frames are flagged 'sky ring cut' and left out like other flagged frames (…). …",
+    "…'s sky ring runs past the frame edge in 1 of M frames (frame …): that frame is flagged 'sky ring cut' and left out like other flagged frames (…). …",
+    "… as little as … % of the ring on the frame",
+    "… under 1 % of the ring off the frame",
     "The field drifts toward the edge: center the target better on the next night.",
     "The target sits too near the edge all night: …"
    ],
@@ -4447,10 +4453,10 @@
    "section": "Notes: Output, Variables mode",
    "patterns": [
     "Loaded N points from M night(s). Reduce the new night: the run adds it; the series' comps and check are placed after the solve.",
-    "Loading NAME… reading the file",
-    "… the stars and settings",
-    "… the period search",
-    "… drawing the light curve"
+    "Loading … reading the file",
+    "Loading … the stars and settings",
+    "Loading … the period search",
+    "Loading … drawing the light curve"
    ],
    "todo": "Point Input at the new night's frames and run the flow; check the placed comps before Run photometry."
   },
