@@ -5907,7 +5907,7 @@ GAIA_ESA_G = 17.0
 GAIA_ESA_TIMEOUT_S = 25.0      # 2.2.13; the VizieR fallback then fits in what is left of CATALOG_TIMEOUT_S
 GAIA_VIZIER_TIMEOUT_S = 18.0
 GAIA_VIZIER_LATE_TIMEOUT_S = 60.0   # 2.2.16 (item 2): the deep half when it may finish after the solve
-# 2.4.0 #143 (15 Dec, live: the archive answered a 28' field's DR4 query in 32-56 s, past the 25 s above, so every solve
+# 2.4.0 #143 (15 Dec, live: the archive answered a 28' field's DR4 query in 32-106 s, past the 25 s above, so every solve
 # fell back to VizieR's DR3 with V from G and no GSPC): when the solve can take a late answer (on_late), the archive half
 # is asked with this longer timeout, like the deep half; the solve still goes on at its own deadline with what it has,
 # and the archive's stars are put to use when they come (the solve runs again by itself, from the saved copy).
@@ -5915,7 +5915,10 @@ GAIA_VIZIER_LATE_TIMEOUT_S = 60.0   # 2.2.16 (item 2): the deep half when it may
 # details and their extra answer) then get the late times below, so a late answer comes back whole and is kept.
 GAIA_ESA_LATE_TIMEOUT_S = 150.0
 GAIA_ESA_LATE_SIDE_S = 45.0
-_ESA_IN_FLIGHT: dict = {}   # #143: archive halves still being asked in the background ({key: start time})
+# #143: archive halves still being asked in the background, one per field: {key: {"t0", "done" (Event), "result",
+# "release", "esa_status"}}; a solve of the same field meanwhile waits on that ask's result (never asks again)
+_ESA_IN_FLIGHT: dict = {}
+_ESA_FLIGHT_LOCK = threading.Lock()
 
 
 def _esa_is_late(timeout) -> bool:
@@ -5926,12 +5929,17 @@ def _esa_is_late(timeout) -> bool:
         return False
 
 
+def _esa_late_wait() -> float:
+    """#143: the longest a late archive ask can take (main query, its side questions, the mirror): how long its
+    finish waits, and the age past which an in-flight mark is stale."""
+    return GAIA_ESA_LATE_TIMEOUT_S + 3.0 * GAIA_ESA_LATE_SIDE_S + GAIA_MIRROR_TIMEOUT_S + 5.0
+
+
 def _esa_flight_key(half_key) -> str | None:
     """#143: one archive half request (its cache key) as a string, for the in-flight list."""
     if not half_key:
         return None
-    import json as _json
-    return _json.dumps(half_key, sort_keys=True, default=str)
+    return json.dumps(half_key, sort_keys=True, default=str)
 
 
 def count_star_peaks(img: np.ndarray, nsigma: float = 5.0) -> int:
@@ -6417,15 +6425,25 @@ def _gaia_esa_main(ra_deg: float, dec_deg: float, radius_deg: float, band: str, 
         raise RuntimeError(why)
     text = body.decode("utf-8", errors="replace")
     stars = parse_gaia_csv(text, band, release=release)
+    # #143: a late ask whose main answer came after the on-time wait: its side questions get the late time
+    late_side = _esa_is_late(timeout) and (_time.monotonic() - t_main) > GAIA_ESA_TIMEOUT_S
+    side_timeout = float(timeout) if late_side else min(float(timeout), GAIA_ESA_TIMEOUT_S)
     if release == "DR4":
         # 2.4.0 Fable G-3 (b); independent review R1-5: inside what is left of this query's own timeout
-        # #143: a late ask (nobody waiting) gives it GAIA_ESA_LATE_SIDE_S, so the answer comes back whole and is kept
-        b_cap = GAIA_ESA_LATE_SIDE_S if _esa_is_late(timeout) else GAIA_DR3_B_TIMEOUT_S
-        stars = add_dr3_b(stars, b_cap if _esa_is_late(timeout) else
-                          min(b_cap, max(2.0, float(timeout) - (_time.monotonic() - t_main))))
+        # #143: when the main answer itself came late (nobody is waiting any more), the side questions get
+        # GAIA_ESA_LATE_SIDE_S, so the late answer comes back whole and is kept; an answer on time keeps the on-time
+        # caps, so a slow side question never costs a night the archive answered in time (Fable R1 M2)
+        if late_side:
+            stars = add_dr3_b(stars, GAIA_ESA_LATE_SIDE_S)
+        else:
+            stars = add_dr3_b(stars, min(GAIA_DR3_B_TIMEOUT_S,
+                                         max(2.0, side_timeout - (_time.monotonic() - t_main))))
     if var_job is not None:
-        stars = add_gaia_var_details(stars, var_job.result(timeout, after=GAIA_ESA_LATE_SIDE_S)
-                                     if _esa_is_late(timeout) else var_job.result(timeout))
+        # Fable R1 m2: on a late answer the details get GAIA_ESA_LATE_SIDE_S past the main answer, not only what is
+        # left of the main query's timeout
+        stars = add_gaia_var_details(stars, var_job.result((_time.monotonic() - var_job._t0) + GAIA_ESA_LATE_SIDE_S,
+                                                           after=GAIA_ESA_LATE_SIDE_S)
+                                     if late_side else var_job.result(side_timeout))
     return stars
 
 
@@ -6597,9 +6615,20 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
     # solve); one ask per field at a time: a solve while an earlier one is still out waits for that one instead
     esa_late = on_late is not None
     esa_timeout = GAIA_ESA_LATE_TIMEOUT_S if esa_late else GAIA_ESA_TIMEOUT_S
-    flight = _esa_flight_key(half_keys.get("esa")) if esa_late else None
-    esa_earlier = bool(flight and "esa" not in from_cache and flight in _ESA_IN_FLIGHT
-                       and _time.monotonic() - _ESA_IN_FLIGHT[flight] < GAIA_ESA_LATE_TIMEOUT_S + 2.0 * GAIA_ESA_LATE_SIDE_S + 30.0)
+    flight = _esa_flight_key(half_keys.get("esa")) if (esa_late and "esa" not in from_cache) else None
+    earlier, own = None, None
+    if flight:
+        # Fable R1 M1/m1: check and mark under one lock; a solve of the same field while an ask is out waits on
+        # that ask's result (a stand-in job below), so it gets the stars too; a stale mark is replaced
+        with _ESA_FLIGHT_LOCK:
+            entry = _ESA_IN_FLIGHT.get(flight)
+            if entry is not None and _time.monotonic() - entry["t0"] < _esa_late_wait():
+                earlier = entry
+            else:
+                own = {"t0": _time.monotonic(), "done": threading.Event(), "result": None, "release": None,
+                       "esa_status": {}}
+                _ESA_IN_FLIGHT[flight] = own
+    esa_earlier = earlier is not None
 
     def esa_job():
         args = (ra_deg, dec_deg, esa_radius, band, min(glimit, GAIA_ESA_G), GAIA_ESA_ROWS, esa_timeout)
@@ -6625,19 +6654,32 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
             return stars
 
     def run_esa():
-        # #143: the in-flight mark comes off however the ask ends
+        # #143: the in-flight mark comes off however the ask ends (only this ask's own mark: Fable R1 m1), and the
+        # solves waiting on it get its result
         try:
             run_timed("esa", esa_job)
         finally:
-            if flight:
-                _ESA_IN_FLIGHT.pop(flight, None)
+            if own is not None:
+                own.update(result=results.get("esa"), release=esa_release.get("r", release),
+                           esa_status=dict(esa_status))
+                with _ESA_FLIGHT_LOCK:
+                    if _ESA_IN_FLIGHT.get(flight) is own:
+                        _ESA_IN_FLIGHT.pop(flight, None)
+                own["done"].set()
 
-    jobs = {"esa": threading.Thread(target=run_esa, daemon=True),
+    def wait_earlier():
+        # #143 (Fable R1 M1): this solve's archive half is the earlier ask's answer, when it comes
+        earlier["done"].wait(max(1.0, _esa_late_wait() - (_time.monotonic() - earlier["t0"])))
+        got = earlier.get("result")
+        esa_release["r"] = earlier.get("release") or release
+        esa_status.update(earlier.get("esa_status") or {})
+        times["esa"] = _time.monotonic() - t0
+        results["esa"] = got if got else ("error", TimeoutError("the earlier ask for this field did not finish"))
+
+    jobs = {"esa": threading.Thread(target=wait_earlier if esa_earlier else run_esa, daemon=True),
             "deep": threading.Thread(target=run_timed, daemon=True, args=("deep", lambda: fetch_gaia_dr3_vizier(
                 ra_deg, dec_deg, radius_deg, band, glimit, max_rows, box, deep=True, timeout=deep_timeout)))}
-    jobs = {h: t for h, t in jobs.items() if h not in from_cache and not (h == "esa" and esa_earlier)}
-    if flight and "esa" in jobs:
-        _ESA_IN_FLIGHT[flight] = _time.monotonic()
+    jobs = {h: t for h, t in jobs.items() if h not in from_cache}
     for t in jobs.values():
         t.start()
     limit = GAIA_ESA_TIMEOUT_S + 2.0 * GAIA_VIZIER_TIMEOUT_S if wait_s is None else max(float(wait_s), 1.0)
@@ -6666,20 +6708,25 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
         status["mirror"] = esa[1].mirror   # 2.4.0 Fable G-7
     if status is not None and esa[0] == "ok" and getattr(esa[1], "b_missing", ""):
         status["b_missing"] = esa[1].b_missing   # independent review R1-5
-    if status is not None and (esa_pending or esa_earlier):
-        # #143: the archive is slow: tonight starts with the deep half's Gaia DR3, the archive's stars come later
+    if status is not None and esa_pending:
+        # #143: the archive is slow: tonight starts with the deep half's Gaia DR3, the archive's stars come later.
+        # "esa_wait" says it (the catalog line's words); a DR4 ask also says DR3 stands in for now (Fable R1 M4: a
+        # DR3 ask is still DR3, no "in place of")
         secs = _time.monotonic() - t0
-        status.update(release="DR3", esa_late="earlier" if esa_earlier else "asking",
-                      fallback=(f"Gaia {release} is still answering an earlier ask for this field" if esa_earlier
-                                else f"Gaia {release} has not answered yet after {secs:.0f} s (the ESA archive is "
-                                     "slow)") + "; its stars are put to use by themselves when they come")
+        wait_words = ((f"Gaia {release} is still answering an earlier ask for this field"
+                       if esa_earlier else
+                       f"Gaia {release} has not answered yet after {secs:.0f} s (the ESA archive is slow)")
+                      + "; its stars are put to use by themselves when they come")
+        status["esa_wait"] = wait_words
+        if release != "DR3":
+            status.update(release="DR3", fallback=wait_words)
     elif status is not None and esa[0] != "ok" and release != "DR3":
         # 2.4.0 step 9b: DR4's archive half did not answer: tonight's Gaia stars are the deep half's Gaia DR3
         status.update(release="DR3", fallback=f"Gaia {release} did not answer "
                                               f"({str(esa[1]).splitlines()[0][:120]})")
     if status is not None:
         # 2.2.14 (review S3): which half answered, so the solve can say what is missing tonight.
-        status.update({"esa": "ok" if esa[0] == "ok" else ("still running" if (esa_pending or esa_earlier)   # #143
+        status.update({"esa": "ok" if esa[0] == "ok" else ("still running" if esa_pending   # #143
                                                             else str(esa[1]).splitlines()[0][:120]),
                        "deep": "ok" if viz[0] == "ok" else ("still running" if pending
                                                             else str(viz[1]).splitlines()[0][:120]),
@@ -6699,8 +6746,7 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
 
         def finish():
             # 2.2.16 (item 2): the deep half, past the solve's deadline; #143: the archive half too (either or both).
-            waits = {"deep": deep_timeout * 2.0 + 5.0,
-                     "esa": esa_timeout + 3.0 * GAIA_ESA_LATE_SIDE_S + GAIA_MIRROR_TIMEOUT_S + 5.0}
+            waits = {"deep": deep_timeout * 2.0 + 5.0, "esa": _esa_late_wait() + 5.0}
             for h in late_halves:
                 jobs[h].join(waits[h])
             gone = f"no answer within {_time.monotonic() - t0:.0f} s"
@@ -6721,14 +6767,16 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
                     status["esa_late"] = "ok" if late["esa"][0] == "ok" else str(late["esa"][1]).splitlines()[0][:120]
                     status["esa_s"] = times.get("esa")
             # 2.2.16 (review): what really happened: cached or not, and the archive half's state, said apart.
-            # "cached": True only when every late half that answered was written (None: no cache in use).
-            kept = [saved[h] for h in late_halves if h in saved]
-            cached = (None if not half_keys else
-                      (bool(kept) and all(kept) and all(late[h][0] == "ok" and h in saved for h in late_halves)))
+            # "cached" (Fable R1 m4): None when no save was tried for any late half (no cache in use, or nothing
+            # whole to keep); else True only when every late half was written; each half also on its own below
+            cached = (None if not saved else
+                      (all(saved.values()) and all(h in saved for h in late_halves)))
             incomplete = "; ".join(str(getattr(late[h][1], "incomplete", "")) for h in late_halves
                                    if late[h][0] == "ok" and getattr(late[h][1], "incomplete", ""))
             extra = {"cached": cached, "incomplete": incomplete, "halves": list(late_halves),
                      "deep_cached": saved.get("deep"),   # #143: the deep half on its own, when both came late
+                     "esa_cached": saved.get("esa"),     # Fable R1 M5: the archive half on its own
+                     "no_cache": not half_keys,          # Fable R1 m5: the field cache is off
                      "archive_missing": "" if esa_fin[0] == "ok" else str(esa_fin[1]).splitlines()[0][:160]}
             if "esa" in late:
                 e = late["esa"]
@@ -6737,12 +6785,13 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
                              esa_n=len(e[1]) if e[0] == "ok" else 0,
                              n_gspc=sum(1 for st in e[1] if (st.get("mags") or {}).get("V") is not None
                                         and gaia_mag_kind(st, "V") != GAIA_FROM_G) if e[0] == "ok" else 0,
-                             esa_not_kept=("" if e[0] != "ok" or saved.get("esa") else
-                                           "; ".join(x for x in (getattr(e[1], "b_missing", ""),
-                                                                 getattr(e[1], "var_missing", ""),
-                                                                 getattr(e[1], "var_extra_missing", ""),
-                                                                 getattr(e[1], "mirror", ""),
-                                                                 getattr(e[1], "incomplete", "")) if x)
+                             esa_not_kept=("" if e[0] != "ok" or saved.get("esa") or not half_keys else
+                                           (f"from the {e[1].mirror}, with no synthetic photometry"
+                                            if getattr(e[1], "mirror", "") else
+                                            "; ".join(x for x in (getattr(e[1], "b_missing", ""),
+                                                                  getattr(e[1], "var_missing", ""),
+                                                                  getattr(e[1], "var_extra_missing", ""),
+                                                                  getattr(e[1], "incomplete", "")) if x))
                                            or ("the archive refused DR4; its DR3 answered"
                                                if esa_release.get("r", release) != release else "not saved")))
             try:
@@ -6759,8 +6808,11 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
 
         threading.Thread(target=finish, daemon=True).start()
     if esa[0] != "ok" and viz[0] != "ok":
-        raise ConnectionError(f"Gaia archive ({release}): {esa[1]}\nVizieR Gaia DR3: {viz[1]}"
-                              + (" (still running in the background)" if late_halves else ""))
+        # Fable R1 m3: each half worded on its own
+        esa_words = (("still answering an earlier ask for this field" if esa_earlier else
+                      "still being asked in the background") if esa_pending else str(esa[1]))
+        viz_words = "still being asked in the background" if pending else str(viz[1])
+        raise ConnectionError(f"Gaia archive ({release}): {esa_words}\nVizieR Gaia DR3: {viz_words}")
     return combine_gaia(esa[1] if esa[0] == "ok" else [], viz[1] if viz[0] == "ok" else [], max_rows)
 
 
@@ -8183,7 +8235,7 @@ def fetch_field_catalogs(ra_hours: float, dec_deg: float, fov_arcmin: float, ban
                                    # #143: which halves came late, and the archive half's own outcome
                                    "halves": list(extra.get("halves") or ["deep"]),
                                    **{k: extra[k] for k in ("esa_arrived", "esa_release", "esa_error", "esa_n",
-                                                            "deep_cached",
+                                                            "deep_cached", "esa_cached", "no_cache",
                                                             "n_gspc", "esa_not_kept") if k in extra}})
             cat_depth["on_late"] = late
             if key is not None:

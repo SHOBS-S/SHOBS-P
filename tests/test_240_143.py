@@ -1,11 +1,15 @@
 """2.4.0 #143 (15 Dec 2026): Gaia DR4 from the ESA archive answering after the solve's wait.
 
-Live 15 Dec: the archive answered a 28' field's DR4 query in 32-56 s, past GAIA_ESA_TIMEOUT_S (25 s), so every solve
+Live 15 Dec: the archive answered a 28' field's DR4 query in 32-106 s, past GAIA_ESA_TIMEOUT_S (25 s), so every solve
 fell back to VizieR's Gaia DR3 with V from G and no GSPC (S033 11 Dec: 0 GSPC stars instead of 966). Now, with a
 background finish (on_late), the archive half is asked with GAIA_ESA_LATE_TIMEOUT_S like the deep half; the solve goes
 on at its deadline with the deep half's DR3; the archive's stars, when they come whole, are saved for the field and
-the solve runs again by itself from the saved copy. One ask per field at a time; the DR4 side questions get the late
-time too; a late answer that is not whole is not kept (asked again by itself); fallbacks are never kept."""
+the solve runs again by itself from the saved copy. One ask per field at a time (a second solve takes that ask's
+answer); the DR4 side questions get the late time only when the main answer itself came late; a late answer that is
+not whole is not kept (asked again by itself); fallbacks are never kept.
+
+The fake archive is gated by an Event (released by the test after the solve has gone on), so no test depends on
+sleep margins against the solve's 1 s minimum wait."""
 import os
 import sys
 import threading
@@ -31,7 +35,7 @@ DR4_CSV = ("source_id,ra,dec,pmra,pmdec,ref_epoch,phot_g_mean_mag,bp_rp,phot_var
 DEEP_CSV = ("source_id,ra,dec,pmra,pmdec,ref_epoch,phot_g_mean_mag,bp_rp,phot_variable_flag,phot_variable_score,"
             "v_jkc_mag,b_jkc_mag,r_jkc_mag\n"
             "440500000000000001,42.0600,50.8900,0,0,2016.0,18.2,1.0,NOT_AVAILABLE,,,,\n")
-KEY = None
+WAIT = 10.0   # the longest a test waits for a late report (it normally comes in well under a second)
 
 
 def _dr4():
@@ -46,6 +50,11 @@ def _key():
     return core.catalog_cache_key("Gaia DR4", 2.8, 50.88, 30.0, "V", {"max_rows": 5000, "glimit": 19.0})
 
 
+def _flight():
+    return core._esa_flight_key(dict({k: v for k, v in _key().items() if k not in ("max_rows", "glimit")},
+                                     half="esa"))
+
+
 class _Late:
     """Collects on_late calls; .done is set by the first one."""
 
@@ -58,18 +67,30 @@ class _Late:
         self.done.set()
 
 
-def _slow(result, delay, asked=None):
-    def esa(*a):
-        if asked is not None:
-            asked.append(a)
-        time.sleep(delay)
-        if isinstance(result, Exception):
-            raise result
-        return result() if callable(result) else result
-    return esa
+class _Gate:
+    """A fake archive (or VizieR): answers make() (or raises it) only once the test opens the gate."""
+
+    def __init__(self, make, open_=False):
+        self.make = make
+        self.gate = threading.Event()
+        if open_:
+            self.gate.set()
+        self.asked = []
+
+    def __call__(self, *a, **k):
+        self.asked.append(a)
+        self.gate.wait(WAIT)
+        if isinstance(self.make, Exception):
+            raise self.make
+        return self.make(*a)
 
 
-class TestLateArchive(unittest.TestCase):
+def _A(fn):
+    """A maker that ignores the call's arguments."""
+    return lambda *a: fn()
+
+
+class _Base(unittest.TestCase):
     def setUp(self):
         core._ESA_IN_FLIGHT.clear()
         self.saved = []
@@ -84,30 +105,41 @@ class TestLateArchive(unittest.TestCase):
             p.stop()
         core._ESA_IN_FLIGHT.clear()
 
-    def _fetch(self, esa, deep=None, wait_s=0.3, late=None, key=True, status=None):
+    def _fetch(self, esa, deep=None, wait_s=0.1, late=None, key=True, status=None, release="DR4", after=None):
+        """fetch_gaia's deep path as the solve calls it; `after` runs once the solve has gone on (opens gates)."""
         status = {} if status is None else status
+        deep = deep or _Gate(_A(_deep), open_=True)
         with mock.patch.object(core, "_gaia_esa", side_effect=esa), \
-                mock.patch.object(core, "fetch_gaia_dr3_vizier", side_effect=deep or (lambda *a, **k: _deep())):
-            got = core.fetch_gaia(42.05, 50.88, 0.2, glimit=19.0, max_rows=5000, status=status, wait_s=wait_s,
-                                  on_late=late, cache_key=_key() if key else None, release="DR4")
-            if late is not None:
-                late.done.wait(8.0)
+                mock.patch.object(core, "fetch_gaia_dr3_vizier", side_effect=deep):
+            try:
+                got = core.fetch_gaia(42.05, 50.88, 0.2, glimit=19.0, max_rows=5000, status=status, wait_s=wait_s,
+                                      on_late=late, cache_key=_key() if key else None, release=release)
+            finally:
+                if after is not None:
+                    after()
+            if late is not None and after is not None:
+                late.done.wait(WAIT)
         return got, status
 
+    def _esa_saved(self):
+        return [k for k, _v in self.saved if k.get("half") == "esa"]
+
+
+class TestLateArchive(_Base):
     def test_a_late_archive_answer_is_kept_and_reported(self):
-        asked, late = [], _Late()
-        got, status = self._fetch(_slow(_dr4, 1.8, asked), late=late)
-        # the solve goes on with the deep half's DR3 (said as 'for now')
+        esa, late = _Gate(_A(_dr4)), _Late()
+        got, status = self._fetch(esa, late=late, after=esa.gate.set)
+        # the solve went on with the deep half's DR3 (said as 'for now')
         self.assertEqual({s["catalog"] for s in got}, {"Gaia DR3"})
         self.assertEqual(status["release"], "DR3")
         self.assertEqual(status["esa"], "still running")
-        self.assertEqual(status["esa_late"], "ok")            # (filled in by the finish)
-        self.assertIn("has not answered yet", status["fallback"])
+        self.assertIn("has not answered yet", status["esa_wait"])
+        self.assertEqual(status["fallback"], status["esa_wait"])
         self.assertIn("put to use by themselves when they come", status["fallback"])
         self.assertFalse(core._cacheable("Gaia DR4", got, status))   # the fallback is never kept as DR4
         # asked once, with the late timeout
-        self.assertEqual(len(asked), 1)
-        self.assertEqual(asked[0][6], core.GAIA_ESA_LATE_TIMEOUT_S)
+        self.assertEqual(len(esa.asked), 1)
+        self.assertEqual(esa.asked[0][6], core.GAIA_ESA_LATE_TIMEOUT_S)
         # the late answer: archive half saved for the field, on_late with every star, the GSPC count, kept
         self.assertEqual(len(late.calls), 1)
         stars, error, extra = late.calls[0]
@@ -115,195 +147,315 @@ class TestLateArchive(unittest.TestCase):
         self.assertEqual(extra["halves"], ["esa"])
         self.assertTrue(extra["esa_arrived"])
         self.assertIs(extra["cached"], True)
-        self.assertEqual(extra["n_gspc"], 1)
-        self.assertEqual(extra["esa_n"], 2)
-        self.assertEqual(extra["esa_release"], "DR4")
-        self.assertIn("Gaia DR4", {s["catalog"] for s in stars})
-        self.assertIn("Gaia DR3", {s["catalog"] for s in stars})
-        esa_saved = [k for k, _v in self.saved if k.get("half") == "esa"]
-        self.assertEqual(len(esa_saved), 1)
+        self.assertIs(extra["esa_cached"], True)
+        self.assertFalse(extra["no_cache"])
+        self.assertEqual((extra["n_gspc"], extra["esa_n"], extra["esa_release"]), (1, 2, "DR4"))
+        self.assertEqual({s["catalog"] for s in stars}, {"Gaia DR4", "Gaia DR3"})
+        self.assertEqual(len(self._esa_saved()), 1)
+        self.assertEqual(status["esa_late"], "ok")
         self.assertEqual(core._ESA_IN_FLIGHT, {})
 
     def test_an_archive_on_time_is_unchanged(self):
         late = _Late()
-        got, status = self._fetch(_slow(_dr4, 0.0), late=late, wait_s=2.0)
-        self.assertEqual(status["release"], "DR4")
-        self.assertEqual(status["esa"], "ok")
-        self.assertNotIn("esa_late", status)
-        self.assertNotIn("fallback", status)
+        got, status = self._fetch(_Gate(_A(_dr4), open_=True), late=late, wait_s=2.0)
+        self.assertEqual((status["release"], status["esa"]), ("DR4", "ok"))
+        for k in ("esa_wait", "esa_late", "fallback"):
+            self.assertNotIn(k, status)
         self.assertIn("Gaia DR4", {s["catalog"] for s in got})
         self.assertEqual(late.calls, [])
-
-    def test_without_a_background_finish_the_old_timeout(self):
-        asked = []
-        got, status = self._fetch(_slow(_dr4, 0.0, asked), late=None, wait_s=2.0)
-        self.assertEqual(asked[0][6], core.GAIA_ESA_TIMEOUT_S)
-        asked = []
-        with mock.patch.object(core, "_gaia_esa", side_effect=_slow(_dr4, 0.0, asked)):
-            core.fetch_gaia(42.05, 50.88, 0.2, status={}, release="DR4")   # the plain (not deep) ask
-        self.assertEqual(asked[0][6], core.GAIA_ESA_TIMEOUT_S)
-
-    def test_one_ask_per_field_at_a_time(self):
-        asked, late1, late2 = [], _Late(), _Late()
-        status1, status2 = {}, {}
-        with mock.patch.object(core, "_gaia_esa", side_effect=_slow(_dr4, 3.0, asked)), \
-                mock.patch.object(core, "fetch_gaia_dr3_vizier", side_effect=lambda *a, **k: _deep()):
-            core.fetch_gaia(42.05, 50.88, 0.2, glimit=19.0, max_rows=5000, status=status1, wait_s=0.2,
-                            on_late=late1, cache_key=_key(), release="DR4")
-            core.fetch_gaia(42.05, 50.88, 0.2, glimit=19.0, max_rows=5000, status=status2, wait_s=0.2,
-                            on_late=late2, cache_key=_key(), release="DR4")
-            late1.done.wait(8.0)
-        self.assertEqual(len(asked), 1)                      # the second solve did not ask again
-        self.assertEqual(status2["esa_late"], "earlier")
-        self.assertIn("still answering an earlier ask", status2["fallback"])
-        self.assertEqual(status2["esa"], "still running")
-        self.assertEqual(late2.calls, [])                    # the first ask's finish reports it
-        self.assertEqual(len(late1.calls), 1)
-        # once that ask is over, the next solve asks again
         self.assertEqual(core._ESA_IN_FLIGHT, {})
 
+    def test_without_a_background_finish_the_old_timeout(self):
+        esa = _Gate(_A(_dr4), open_=True)
+        self._fetch(esa, late=None, wait_s=2.0)
+        self.assertEqual(esa.asked[0][6], core.GAIA_ESA_TIMEOUT_S)
+        esa = _Gate(_A(_dr4), open_=True)
+        with mock.patch.object(core, "_gaia_esa", side_effect=esa):
+            core.fetch_gaia(42.05, 50.88, 0.2, status={}, release="DR4")   # the plain (not deep) ask
+        self.assertEqual(esa.asked[0][6], core.GAIA_ESA_TIMEOUT_S)
+
+    def test_a_second_solve_takes_the_first_asks_answer(self):
+        # Fable R1 M1: the second solve (another frame of the field) gets the stars too; the archive is asked once
+        esa, late1, late2 = _Gate(_A(_dr4)), _Late(), _Late()
+        status2 = {}
+        with mock.patch.object(core, "_gaia_esa", side_effect=esa), \
+                mock.patch.object(core, "fetch_gaia_dr3_vizier", side_effect=_Gate(_A(_deep), open_=True)):
+            core.fetch_gaia(42.05, 50.88, 0.2, glimit=19.0, max_rows=5000, status={}, wait_s=0.1,
+                            on_late=late1, cache_key=_key(), release="DR4")
+            core.fetch_gaia(42.05, 50.88, 0.2, glimit=19.0, max_rows=5000, status=status2, wait_s=0.1,
+                            on_late=late2, cache_key=_key(), release="DR4")
+            esa.gate.set()
+            late1.done.wait(WAIT)
+            late2.done.wait(WAIT)
+        self.assertEqual(len(esa.asked), 1)
+        self.assertIn("still answering an earlier ask for this field", status2["esa_wait"])
+        self.assertEqual(status2["esa"], "still running")
+        for late in (late1, late2):
+            self.assertEqual(len(late.calls), 1)
+            _stars, _error, extra = late.calls[0]
+            self.assertTrue(extra["esa_arrived"])
+            self.assertIs(extra["esa_cached"], True)
+        self.assertEqual(core._ESA_IN_FLIGHT, {})
+
+    def test_a_second_solve_gets_it_on_time_when_it_comes_in_its_wait(self):
+        esa, late1 = _Gate(_A(_dr4)), _Late()
+        status2 = {}
+        with mock.patch.object(core, "_gaia_esa", side_effect=esa), \
+                mock.patch.object(core, "fetch_gaia_dr3_vizier", side_effect=_Gate(_A(_deep), open_=True)):
+            core.fetch_gaia(42.05, 50.88, 0.2, glimit=19.0, max_rows=5000, status={}, wait_s=0.1,
+                            on_late=late1, cache_key=_key(), release="DR4")
+            threading.Timer(0.3, esa.gate.set).start()
+            got2 = core.fetch_gaia(42.05, 50.88, 0.2, glimit=19.0, max_rows=5000, status=status2, wait_s=3.0,
+                                   on_late=_Late(), cache_key=_key(), release="DR4")
+            late1.done.wait(WAIT)
+        self.assertEqual((status2["release"], status2["esa"]), ("DR4", "ok"))
+        self.assertIn("Gaia DR4", {s["catalog"] for s in got2})
+        self.assertEqual(len(esa.asked), 1)
+
     def test_a_stale_in_flight_mark_does_not_block(self):
-        flight = core._esa_flight_key(dict({k: v for k, v in _key().items() if k not in ("max_rows", "glimit")},
-                                           half="esa"))
-        core._ESA_IN_FLIGHT[flight] = time.monotonic() - 10_000
-        asked = []
-        self._fetch(_slow(_dr4, 0.0, asked), late=_Late(), wait_s=2.0)
-        self.assertEqual(len(asked), 1)
+        core._ESA_IN_FLIGHT[_flight()] = {"t0": time.monotonic() - 10_000, "done": threading.Event(),
+                                          "result": None, "release": None, "esa_status": {}}
+        esa = _Gate(_A(_dr4), open_=True)
+        self._fetch(esa, late=_Late(), wait_s=2.0)
+        self.assertEqual(len(esa.asked), 1)
+        self.assertEqual(core._ESA_IN_FLIGHT, {})
+
+    def test_an_ask_never_clears_another_asks_mark(self):
+        # Fable R1 m1: the mark is popped only by its own ask
+        esa, late = _Gate(_A(_dr4)), _Late()
+        newer = {"t0": time.monotonic(), "done": threading.Event(), "result": None, "release": None,
+                 "esa_status": {}}
+
+        def swap_then_open():
+            core._ESA_IN_FLIGHT[_flight()] = newer   # as if this ask's mark had gone stale and another replaced it
+            esa.gate.set()
+        self._fetch(esa, late=late, after=swap_then_open)
+        self.assertIs(core._ESA_IN_FLIGHT.get(_flight()), newer)
 
     def test_a_late_archive_that_fails_is_said(self):
-        late = _Late()
-        got, status = self._fetch(_slow(TimeoutError("the Gaia ESA archive did not answer in 150 s"), 1.8), late=late)
+        esa, late = _Gate(TimeoutError("the Gaia ESA archive did not answer in 150 s")), _Late()
+        _got, status = self._fetch(esa, late=late, after=esa.gate.set)
         stars, error, extra = late.calls[0]
         self.assertIsNone(stars)
         self.assertIn("did not answer in 150 s", error)
         self.assertFalse(extra["esa_arrived"])
         self.assertIn("150 s", extra["esa_error"])
+        self.assertIsNone(extra["cached"])                   # Fable R1 m4: no save was tried
         self.assertIn("did not answer in 150 s", status["esa_late"])
-        self.assertEqual([k for k, _v in self.saved if k.get("half") == "esa"], [])
+        self.assertEqual(self._esa_saved(), [])
         self.assertEqual(core._ESA_IN_FLIGHT, {})
 
     def test_a_late_answer_missing_a_side_answer_is_not_kept(self):
-        def short():
+        def short(*a):
             rows = core.CatalogRows(_dr4())
             rows.b_missing = "The read operation timed out"
             return rows
-        late = _Late()
-        self._fetch(_slow(short, 1.8), late=late)
-        stars, error, extra = late.calls[0]
+        esa, late = _Gate(short), _Late()
+        self._fetch(esa, late=late, after=esa.gate.set)
+        stars, _error, extra = late.calls[0]
         self.assertIsNotNone(stars)
         self.assertTrue(extra["esa_arrived"])
-        self.assertIs(extra["cached"], False)
+        self.assertIsNone(extra["cached"])
+        self.assertIsNone(extra["esa_cached"])
         self.assertIn("timed out", extra["esa_not_kept"])
-        self.assertEqual([k for k, _v in self.saved if k.get("half") == "esa"], [])
+        self.assertEqual(self._esa_saved(), [])
+
+    def test_a_late_mirror_answer_is_named_once(self):
+        def mirror(*a):
+            rows = core.CatalogRows(_dr4())
+            rows.mirror = core.GAIA_MIRROR_NAME
+            rows.var_missing = "the mirror has no G spreads"
+            return rows
+        esa, late = _Gate(mirror), _Late()
+        self._fetch(esa, late=late, after=esa.gate.set)
+        _stars, _error, extra = late.calls[0]
+        self.assertEqual(extra["esa_not_kept"], f"from the {core.GAIA_MIRROR_NAME}, with no synthetic photometry")
 
     def test_a_refused_dr4_answered_late_by_dr3_is_not_kept_as_dr4(self):
+        gate = threading.Event()
+
         def esa(*a):
-            time.sleep(1.8)
+            gate.wait(WAIT)
             if a[7] == "DR4":
                 raise core.GaiaQueryRefused("refused")
             return core.parse_gaia_csv(DR4_CSV.replace(",2017.5,", ",2016.0,"), "V", release="DR3")
         late = _Late()
-        self._fetch(esa, late=late)
-        late.done.wait(8.0)
+        self._fetch(esa, late=late, after=gate.set)
         _stars, _error, extra = late.calls[0]
         self.assertEqual(extra["esa_release"], "DR3")
-        self.assertIs(extra["cached"], False)
+        self.assertIsNone(extra["esa_cached"])
         self.assertIn("refused DR4", extra["esa_not_kept"])
-        self.assertEqual([k["catalog"] for k, _v in self.saved if k.get("half") == "esa"], ["Gaia DR3"])
+        self.assertEqual([k["catalog"] for k in self._esa_saved()], ["Gaia DR3"])
 
     def test_both_halves_late(self):
-        def deep(*a, **k):
-            time.sleep(2.0)
-            return _deep()
-        late = _Late()
+        esa, deep, late = _Gate(_A(_dr4)), _Gate(_A(_deep)), _Late()
+
+        def open_both():
+            esa.gate.set()
+            deep.gate.set()
         with self.assertRaises(ConnectionError) as ctx:   # nothing on time: the solve has no Gaia for now
-            self._fetch(_slow(_dr4, 1.6), deep=deep, late=late)
-        self.assertIn("still running in the background", str(ctx.exception))
-        late.done.wait(8.0)
-        stars, error, extra = late.calls[0]
+            self._fetch(esa, deep=deep, late=late, after=open_both)
+        self.assertIn("Gaia archive (DR4): still being asked in the background", str(ctx.exception))
+        self.assertIn("VizieR Gaia DR3: still being asked in the background", str(ctx.exception))
+        late.done.wait(WAIT)
+        stars, _error, extra = late.calls[0]
         self.assertEqual(extra["halves"], ["esa", "deep"])
         self.assertIs(extra["cached"], True)
         self.assertIs(extra["deep_cached"], True)
+        self.assertIs(extra["esa_cached"], True)
         self.assertEqual({s["catalog"] for s in stars}, {"Gaia DR4", "Gaia DR3"})
 
+    def test_both_late_archive_kept_deep_failed(self):
+        # Fable R1 M5: the archive half kept is said as kept, whatever the deep half did
+        esa, deep, late = _Gate(_A(_dr4)), _Gate(TimeoutError("VizieR did not answer")), _Late()
+
+        def open_both():
+            esa.gate.set()
+            deep.gate.set()
+        with self.assertRaises(ConnectionError):
+            self._fetch(esa, deep=deep, late=late, after=open_both)
+        late.done.wait(WAIT)
+        _stars, error, extra = late.calls[0]
+        self.assertIs(extra["esa_cached"], True)
+        self.assertIs(extra["cached"], False)
+        self.assertIn("VizieR did not answer", error)
+
     def test_deep_half_alone_late_is_as_before(self):
-        def deep(*a, **k):
-            time.sleep(1.8)
-            raise TimeoutError("VizieR did not answer")
-        late = _Late()
-        got, status = self._fetch(_slow(_dr4, 0.0), deep=deep, late=late, wait_s=0.3)
+        deep, late = _Gate(TimeoutError("VizieR did not answer")), _Late()
+        _got, status = self._fetch(_Gate(_A(_dr4), open_=True), deep=deep, late=late, wait_s=1.0,
+                                   after=deep.gate.set)
         self.assertEqual(status["release"], "DR4")
-        stars, error, extra = late.calls[0]
+        stars, _error, extra = late.calls[0]
         self.assertIsNone(stars)                    # a deep half that failed is never 'arrived'
         self.assertEqual(extra["halves"], ["deep"])
+        self.assertIsNone(extra["cached"])          # Fable R1 m4: None when no save was tried, as before
         self.assertNotIn("esa_arrived", extra)
 
-    def test_field_catalogs_pass_the_archive_outcome_on(self):
-        told = []
-        with mock.patch.object(core, "_gaia_esa", side_effect=_slow(_dr4, 2.5)), \
-                mock.patch.object(core, "fetch_gaia_dr3_vizier", side_effect=lambda *a, **k: _deep()), \
-                mock.patch.object(core, "fetch_tycho2", return_value=[]), \
-                mock.patch.object(core, "fetch_apass9", return_value=[]), \
-                mock.patch.object(core, "catalog_cache_active", return_value=True):
-            done = threading.Event()
+    def test_a_dr3_series_is_not_in_place_of_itself(self):
+        # Fable R1 M4: a DR3 ask whose archive part is late keeps release DR3 and has no fallback
+        esa = _Gate(lambda *a: core.parse_gaia_csv(DR4_CSV.replace(",2017.5,", ",2016.0,"), "V", release="DR3"))
+        late = _Late()
+        got, status = self._fetch(esa, late=late, release="DR3", after=esa.gate.set)
+        self.assertEqual(status["release"], "DR3")
+        self.assertNotIn("fallback", status)
+        self.assertIn("Gaia DR3 has not answered yet", status["esa_wait"])
+        text = App._catalog_times_text({"times": {"Gaia DR3": 1.2}, "gaia": status}, {"Gaia DR3": got}, {},
+                                       ["Gaia DR3"])
+        self.assertNotIn("in place of", text)
+        self.assertIn("Gaia DR3 1.2 s (1 stars) (the ESA archive part: Gaia DR3 has not answered yet", text)
 
-            def progress(cat, state, detail):
-                told.append((cat, state, detail))
-                if state == "late":
-                    done.set()
-            found, failed = core.fetch_field_catalogs(2.8, 50.88, 28.0, "V", catalogs=["Gaia DR4"], timeout=1.0,
-                                                      depth={"glimit": 19.0, "max_rows": 5000}, progress=progress,
-                                                      info={})
-            done.wait(8.0)
+    def test_cache_off_says_so(self):
+        esa, late = _Gate(_A(_dr4)), _Late()
+        self._fetch(esa, late=late, key=False, after=esa.gate.set)
+        _stars, _error, extra = late.calls[0]
+        self.assertTrue(extra["no_cache"])
+        self.assertEqual(extra["esa_not_kept"], "")
+        self.assertEqual(core._ESA_IN_FLIGHT, {})
+
+    def test_field_catalogs_pass_the_archive_outcome_on(self):
+        esa = _Gate(_A(_dr4))
+        told = []
+        done = threading.Event()
+
+        def progress(cat, state, detail):
+            told.append((cat, state, detail))
+            if state == "late":
+                done.set()
+        with mock.patch.object(core, "_gaia_esa", side_effect=esa), \
+                mock.patch.object(core, "fetch_gaia_dr3_vizier", side_effect=lambda *a, **k: _deep()), \
+                mock.patch.object(core, "catalog_cache_active", return_value=True):
+            found, _failed = core.fetch_field_catalogs(2.8, 50.88, 28.0, "V", catalogs=["Gaia DR4"], timeout=3.0,
+                                                       depth={"glimit": 19.0, "max_rows": 5000}, progress=progress,
+                                                       info={})
+            esa.gate.set()
+            done.wait(WAIT)
+        self.assertEqual(len(found["Gaia DR4"]), 1)      # the deep half's DR3 star, for now
         self.assertIn(("Gaia DR4", "fallback", 1), [(c, s, d) for c, s, d in told if s == "fallback"])
         late = [d for c, s, d in told if s == "late"][0]
         self.assertTrue(late["arrived"])
         self.assertEqual(late["halves"], ["esa"])
         self.assertTrue(late["esa_arrived"])
+        self.assertIs(late["esa_cached"], True)
         self.assertEqual(late["n_gspc"], 1)
-        self.assertIs(late["cached"], True)
 
 
-class TestLateSideQuestions(unittest.TestCase):
+class TestSideQuestions(unittest.TestCase):
     def test_is_late(self):
         self.assertFalse(core._esa_is_late(core.GAIA_ESA_TIMEOUT_S))
         self.assertTrue(core._esa_is_late(core.GAIA_ESA_LATE_TIMEOUT_S))
         self.assertFalse(core._esa_is_late(None))
 
-    def _main(self, timeout):
+    def _main(self, timeout, main_s=0.0, var_s=0.0, on_time_s=None):
+        """_gaia_esa_main with a fake archive answering in main_s and a real _GaiaVarJob answering in var_s."""
         seen = {}
 
-        class Job:
-            def result(self, t, after=core.GAIA_VAR_AFTER_S):
-                seen["after"] = after
-                return ({}, "")
+        def http(url, timeout=None):
+            time.sleep(main_s)
+            return DR4_CSV.encode()
+
+        def var_fetch(partial):
+            time.sleep(var_s)
+            return {"details": True}
 
         def b(stars, t):
             seen["b"] = t
             return stars
-        with mock.patch.object(core, "_http_get", return_value=DR4_CSV.encode()), \
-                mock.patch.object(core, "_start_gaia_var_details", return_value=Job()), \
-                mock.patch.object(core, "add_dr3_b", side_effect=b), \
-                mock.patch.object(core, "add_gaia_var_details", side_effect=lambda s, r: s), \
-                mock.patch.object(core, "gaia_archive_held", return_value=0.0):
+
+        def var(stars, r):
+            seen["var"] = r
+            return stars
+        patches = [mock.patch.object(core, "_http_get", side_effect=http),
+                   mock.patch.object(core, "_start_gaia_var_details",
+                                     side_effect=lambda *a: core._GaiaVarJob(var_fetch)),
+                   mock.patch.object(core, "add_dr3_b", side_effect=b),
+                   mock.patch.object(core, "add_gaia_var_details", side_effect=var),
+                   mock.patch.object(core, "gaia_archive_held", return_value=0.0)]
+        if on_time_s is not None:
+            patches.append(mock.patch.object(core, "GAIA_ESA_TIMEOUT_S", on_time_s))
+        for p in patches:
+            p.start()
+        try:
             core._gaia_esa_main(42.05, 50.88, 0.2, "V", 17.0, 3000, timeout, "DR4")
+        finally:
+            for p in patches:
+                p.stop()
         return seen
 
-    def test_side_questions_get_the_late_time_on_a_late_ask(self):
-        seen = self._main(core.GAIA_ESA_LATE_TIMEOUT_S)
+    def test_a_late_main_answer_gives_the_side_questions_the_late_time(self):
+        # the main answer came after the on-time wait (scaled down here): B gets the late cap, and the details
+        # (a real _GaiaVarJob, slower than the main answer) are waited for, so the answer is whole (Fable R1 m2)
+        seen = self._main(core.GAIA_ESA_LATE_TIMEOUT_S, main_s=0.3, var_s=0.8, on_time_s=0.1)
         self.assertEqual(seen["b"], core.GAIA_ESA_LATE_SIDE_S)
-        self.assertEqual(seen["after"], core.GAIA_ESA_LATE_SIDE_S)
+        self.assertEqual(seen["var"], ({"details": True}, ""))
 
-    def test_side_questions_keep_their_times_on_time(self):
-        seen = self._main(core.GAIA_ESA_TIMEOUT_S)
+    def test_an_on_time_main_answer_keeps_the_on_time_caps(self):
+        # Fable R1 M2: a late ask whose main answer is fast keeps the on-time side caps
+        seen = self._main(core.GAIA_ESA_LATE_TIMEOUT_S, main_s=0.0)
         self.assertLessEqual(seen["b"], core.GAIA_DR3_B_TIMEOUT_S)
-        self.assertEqual(seen["after"], core.GAIA_VAR_AFTER_S)
+        seen = self._main(core.GAIA_ESA_TIMEOUT_S, main_s=0.0)
+        self.assertLessEqual(seen["b"], core.GAIA_DR3_B_TIMEOUT_S)
+
+    def test_an_on_time_answer_does_not_wait_for_slow_details(self):
+        t = time.monotonic()
+        with mock.patch.object(core, "GAIA_VAR_AFTER_S", 0.2):
+            seen = self._main(core.GAIA_ESA_LATE_TIMEOUT_S, main_s=0.0, var_s=3.0, on_time_s=0.5)
+        self.assertLess(time.monotonic() - t, 2.5)
+        self.assertIsNone(seen["var"][0])
 
     def test_extra_question_gets_the_late_time(self):
-        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "photometry_core.py"),
-                   encoding="utf-8").read()
-        body = src[src.index("def _start_gaia_var_details"):src.index("def _ask_gaia_var_extra")]
-        self.assertIn("GAIA_ESA_LATE_SIDE_S if _esa_is_late(timeout)", body)
+        asked = {}
+
+        def extra(details, ids, timeout, url=None):
+            asked["t"] = timeout
+        with mock.patch.object(core, "_http_get", return_value=b"source_id\n1\n"), \
+                mock.patch.object(core, "parse_gaia_var_details", side_effect=lambda t: types.SimpleNamespace()), \
+                mock.patch.object(core, "gaia_var_extra_ids", return_value=[1]), \
+                mock.patch.object(core, "_ask_gaia_var_extra", side_effect=extra), \
+                mock.patch.object(core, "gaia_transit_table", return_value={}):
+            core._start_gaia_var_details(42.0, 50.0, 0.2, 17.0, core.GAIA_ESA_LATE_TIMEOUT_S).result(5.0)
+            self.assertEqual(asked["t"], core.GAIA_ESA_LATE_SIDE_S)
+            core._start_gaia_var_details(42.0, 50.0, 0.2, 17.0, core.GAIA_ESA_TIMEOUT_S).result(5.0)
+            self.assertEqual(asked["t"], core.GAIA_EXTRA_TIMEOUT_S)
 
 
 class _Var:
@@ -323,7 +475,7 @@ def _app():
         logged=logged, log=lambda t, **k: logged.append(t), status=_Var(""), busy=False, _solving=False,
         preview=np.zeros((4, 4)), preview_is_debayered=True, preview_path="/x/Light_0001.fits", _preview_token=3)
     for name in ("_late_key", "_catalog_retry_later", "_late_apply", "_late_resolve", "_catalog_late",
-                 "_catalog_late_esa"):
+                 "_catalog_late_esa", "_log_gaia_halves"):
         setattr(ns, name, types.MethodType(getattr(App, name), ns))
     ns._cat_retry_words = App._cat_retry_words
     for k in ("CATALOG_RETRY_S", "LATE_POLL_MS", "LATE_POLL_MAX"):
@@ -336,8 +488,9 @@ def _app():
 class TestAppWords(unittest.TestCase):
     def test_kept_late_archive_is_put_to_use(self):
         app, logged, timers, solved = _app()
-        app._catalog_late("Gaia DR4", {"arrived": True, "seconds": 52, "cached": True, "halves": ["esa"],
-                                       "esa_arrived": True, "esa_n": 1232, "n_gspc": 966, "esa_release": "DR4"}, True)
+        app._catalog_late("Gaia DR4", {"arrived": True, "seconds": 52, "cached": True, "esa_cached": True,
+                                       "halves": ["esa"], "esa_arrived": True, "esa_n": 1232, "n_gspc": 966,
+                                       "esa_release": "DR4"}, True)
         self.assertIn("Gaia DR4 (the ESA archive) answered after the solve, 52 s after it was asked: 1,232 stars, "
                       "966 of them with Gaia's own V. Kept for this field; they are put to use now, by themselves.",
                       logged[0])
@@ -345,45 +498,89 @@ class TestAppWords(unittest.TestCase):
         self.assertEqual(solved, [True])
         self.assertNotIn("deep part (VizieR", logged[0])
 
+    def test_kept_archive_with_a_failed_deep_part_is_kept(self):
+        # Fable R1 M5
+        app, logged, timers, _solved = _app()
+        app._catalog_late("Gaia DR4", {"arrived": True, "seconds": 70, "cached": False, "esa_cached": True,
+                                       "halves": ["esa", "deep"], "esa_arrived": True, "esa_n": 10, "n_gspc": 8,
+                                       "error": "VizieR did not answer"}, True)
+        self.assertIn("did not finish: VizieR did not answer). Kept for this field; they are put to use now",
+                      logged[0])
+        self.assertNotIn("could not be saved", logged[0])
+        self.assertEqual(timers[0][0], 200)
+
     def test_not_kept_is_asked_again_by_itself(self):
-        app, logged, timers, solved = _app()
-        app._catalog_late("Gaia DR4", {"arrived": True, "seconds": 60, "cached": False, "halves": ["esa"],
+        app, logged, timers, _solved = _app()
+        app._catalog_late("Gaia DR4", {"arrived": True, "seconds": 60, "cached": None, "halves": ["esa"],
                                        "esa_arrived": True, "esa_n": 1232, "n_gspc": 966,
                                        "esa_not_kept": "The read operation timed out"}, True)
         self.assertIn("It could not be kept for this field (The read operation timed out)", logged[0])
         self.assertIn("asked again by itself", logged[0])
         self.assertEqual(timers[0][0], App.CATALOG_RETRY_S[0] * 1000)
 
-    def test_no_answer_waits_for_the_next_solve(self):
-        app, logged, timers, solved = _app()
-        app._catalog_late("Gaia DR4", {"arrived": False, "seconds": 150, "halves": ["esa"], "esa_arrived": False,
-                                       "esa_error": "the Gaia ESA archive did not answer in 150 s"}, True)
+    def test_no_answer_while_held_solves_again_after_the_hold(self):
+        # Fable R1 M3
+        app, logged, timers, _solved = _app()
+        with mock.patch.object(clearv_app.core, "gaia_archive_held", return_value=300.0):
+            app._catalog_late("Gaia DR4", {"arrived": False, "seconds": 150, "halves": ["esa"], "esa_arrived": False,
+                                           "esa_error": "the Gaia ESA archive did not answer in 150 s"}, True)
         self.assertIn("still did not answer (the Gaia ESA archive did not answer in 150 s", logged[0])
-        self.assertIn("V from G. It is asked again at the next solve.", logged[0])
-        self.assertEqual(timers, [])
+        self.assertIn("Gaia stays Gaia DR3 from VizieR for now, with V from G. The image is solved again by itself "
+                      "in about 5 min, when the archive is asked again.", logged[0])
+        self.assertEqual(timers[0][0], 305_000)
+        self.assertNotIn("next solve", logged[0])
+
+    def test_no_answer_not_held_is_asked_again_by_itself(self):
+        app, logged, timers, _solved = _app()
+        with mock.patch.object(clearv_app.core, "gaia_archive_held", return_value=0.0):
+            app._catalog_late("Gaia DR4", {"arrived": False, "seconds": 150, "halves": ["esa"], "esa_arrived": False,
+                                           "esa_error": "x"}, True)
+        self.assertIn("asked again by itself", logged[0])
+        self.assertEqual(timers[0][0], App.CATALOG_RETRY_S[0] * 1000)
 
     def test_no_archive_but_a_kept_deep_part_is_used(self):
-        app, logged, timers, solved = _app()
-        app._catalog_late("Gaia DR4", {"arrived": True, "seconds": 70, "cached": False, "deep_cached": True,
-                                       "halves": ["esa", "deep"], "esa_arrived": False, "esa_error": "x"}, True)
+        app, logged, timers, _solved = _app()
+        with mock.patch.object(clearv_app.core, "gaia_archive_held", return_value=300.0):
+            app._catalog_late("Gaia DR4", {"arrived": True, "seconds": 70, "cached": False, "deep_cached": True,
+                                           "halves": ["esa", "deep"], "esa_arrived": False, "esa_error": "x"}, True)
         self.assertIn("The deep part (VizieR's Gaia DR3) did arrive late; it is put to use now, by itself.", logged[0])
-        self.assertEqual(len(timers), 1)
+        self.assertEqual([ms for ms, _fn in timers], [305_000, 200])
 
     def test_other_lights(self):
-        app, logged, timers, solved = _app()
-        app._catalog_late("Gaia DR4", {"arrived": True, "seconds": 52, "cached": True, "halves": ["esa"],
+        app, logged, timers, _solved = _app()
+        app._catalog_late("Gaia DR4", {"arrived": True, "seconds": 52, "esa_cached": True, "halves": ["esa"],
                                        "esa_arrived": True, "esa_n": 5, "n_gspc": 3}, False)
         self.assertIn("they are used when that field is solved again.", logged[0])
         self.assertEqual(timers, [])
 
+    def test_cache_off(self):
+        # Fable R1 m5
+        app, logged, timers, _solved = _app()
+        app._catalog_late("Gaia DR4", {"arrived": True, "seconds": 52, "halves": ["esa"], "esa_arrived": True,
+                                       "esa_n": 5, "n_gspc": 3, "no_cache": True, "cached": None}, True)
+        self.assertIn("The catalog cache is off (SHOBS_P_NO_CATALOG_CACHE), so it cannot be put to use", logged[0])
+        self.assertEqual(timers, [])
+
     def test_times_line_says_for_now(self):
-        info = {"times": {"Gaia DR4": 43.5}, "gaia": {"release": "DR3", "esa_late": "asking",
+        info = {"times": {"Gaia DR4": 43.5}, "gaia": {"release": "DR3", "esa_wait": "x",
                                                       "fallback": "Gaia DR4 has not answered yet after 43 s"}}
         text = App._catalog_times_text(info, {"Gaia DR4": [{}] * 10}, {}, ["Gaia DR4"])
         self.assertIn("Gaia DR3 used for now in place of Gaia DR4", text)
-        info["gaia"].pop("esa_late")
+        info["gaia"].pop("esa_wait")
         self.assertIn("Gaia DR3 used tonight in place of Gaia DR4",
                       App._catalog_times_text(info, {"Gaia DR4": [{}] * 10}, {}, ["Gaia DR4"]))
+
+    def test_still_running_is_not_did_not_answer(self):
+        # Fable R1 S1: the solve's halves lines say nothing and start no retry while the archive half is still out
+        app, logged, timers, _solved = _app()
+        app._log_gaia_halves({"esa": "still running", "deep": "ok", "esa_wait": "x"}, {})
+        self.assertEqual(logged, [])
+        self.assertEqual(timers, [])
+        # (a real failure is still said, with its retry)
+        with mock.patch.object(clearv_app.core, "gaia_archive_held", return_value=0.0):
+            app._log_gaia_halves({"esa": "HTTP 500", "deep": "ok"}, {})
+        self.assertIn("GSPC part did not answer (HTTP 500)", logged[0])
+        self.assertEqual(len(timers), 1)
 
 
 if __name__ == "__main__":

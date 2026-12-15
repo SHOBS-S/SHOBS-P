@@ -19681,6 +19681,41 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             except ValueError:
                 pass
 
+    def _log_gaia_halves(self, gst, diag):
+        """The solve's Log lines for a Gaia half that is missing or still running (from _label_done; 2.4.0 #143:
+        split out). gst: fetch_gaia's status; diag: the solve's _chart_diag."""
+        if gst.get("deep") == "still running" and gst.get("esa") == "ok":
+            # 2.2.16 (item 2): not lost: it finishes in the background (logged when it arrives).
+            faint = gst.get("esa_faintest")
+            self.log("  Gaia: the deep VizieR part is still running; the solve went on with the archive's stars (to G "
+                     + (f"{faint:.1f}" if faint else "about 17") + "). It finishes in the background"
+                     + (" and is kept for this field" if diag.get("cache_on") else "")
+                     + "; a line here follows when it arrives.", keep_status=True)
+        elif gst.get("deep") not in (None, "ok") and gst.get("esa") == "ok":
+            # 2.2.14 (review S3): half of Gaia missing; say what that costs tonight.
+            faint = gst.get("esa_faintest")
+            self.log("  Gaia: the deep VizieR part did not answer (" + str(gst["deep"]) + "); stars fainter than G "
+                     + (f"{faint:.1f}" if faint else "about 15") + " have no Gaia magnitude for now. "
+                     + self._catalog_retry_later())
+        # 2.4.0 #143 (Fable R1 S1): an archive half still being asked in the background is not "did not answer":
+        # the catalog line already says its stars come by themselves (no retries that could not help)
+        if gst.get("esa") not in (None, "ok", "still running") and gst.get("deep") == "ok":
+            held = core.gaia_archive_held()
+            if held > 0:
+                # 9b regression (Fable S1): the archive is left alone while it is busy: no 45 s / 2 min / 5 min
+                # retries that could not ask it; one solve by itself once the hold is over
+                mins = max(1, round(held / 60))
+                self.log("  Gaia: the ESA archive's GSPC part did not answer (" + str(gst["esa"]) + "); no Gaia "
+                         f"colors for now (V from G and BP-RP only). The image is solved again by itself in about "
+                         f"{mins} min, when the archive is asked again.")
+                try:
+                    self.after(int(held * 1000) + 5000, lambda k=self._late_key(): self._late_resolve(k, "retry"))
+                except Exception:
+                    pass
+            else:
+                self.log("  Gaia: the ESA archive's GSPC part did not answer (" + str(gst["esa"]) + "); no Gaia "
+                         "colors for now (V from G and BP-RP only). " + self._catalog_retry_later())
+
     def _catalog_late_esa(self, d, secs, same_lights):
         """2.4.0 #143: Gaia's ESA archive part (the stars with Gaia's own Johnson V, B, R) answering after the solve:
         kept for the field and put to use by itself (the solve runs again from the saved copy, nothing asked twice);
@@ -19694,26 +19729,46 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if deep_too:
                 text += (" (with the deep part, VizieR's Gaia DR3: " + ("arrived" if not d.get("error") else
                                                                         f"did not finish: {d['error']}") + ")")
-            if d.get("incomplete"):
+            kept = d.get("esa_cached") is True   # Fable R1 M5: the archive half on its own
+            if d.get("no_cache"):
+                # Fable R1 m5: with the field cache off a late answer has nowhere to be kept for the next solve
+                text += (". The catalog cache is off (SHOBS_P_NO_CATALOG_CACHE), so it cannot be put to use; the "
+                         "next solve asks the archive again.")
+                self.log(text)
+                return
+            if d.get("incomplete") and not kept:
                 text += f". The answer was cut short ({d['incomplete']}), so it is not kept"
-            elif d.get("cached") is True:
+            elif kept:
                 text += ". Kept for this field"
             elif d.get("esa_not_kept"):
                 text += f". It could not be kept for this field ({d['esa_not_kept']})"
-            elif d.get("cached") is False:
+            elif d.get("esa_cached") is False:
                 text += ". It could not be saved for this field (see the next lines)"
-            if same_lights and d.get("cached") is True and not d.get("incomplete"):
+            if same_lights and kept:
                 text += "; they are put to use now, by themselves."
                 self._late_apply()
             elif same_lights:
                 text += ". " + self._catalog_retry_later()
             else:
-                text += ("; they are used when that field is solved again." if d.get("cached") is True else
+                text += ("; they are used when that field is solved again." if kept else
                          " (that solve was for other lights).")
         else:
             text = (f"Gaia {rel} (the ESA archive) still did not answer ({d.get('esa_error') or 'no answer'}, "
-                    f"{secs}); tonight's Gaia stars stay Gaia DR3 from VizieR, with V from G. It is asked again "
-                    "at the next solve.")
+                    f"{secs}); Gaia stays Gaia DR3 from VizieR for now, with V from G.")
+            held = core.gaia_archive_held()
+            if same_lights and held > 0:
+                # Fable R1 M3: the archive is being left alone: one solve by itself when the hold is over (as the
+                # on-time path does), never a retry that could not ask it
+                text += (f" The image is solved again by itself in about {max(1, round(held / 60))} min, when the "
+                         "archive is asked again.")
+                try:
+                    self.after(int(held * 1000) + 5000, lambda k=self._late_key(): self._late_resolve(k, "retry"))
+                except Exception:
+                    pass
+            elif same_lights:
+                text += " " + self._catalog_retry_later()
+            else:
+                text += " (That solve was for other lights.)"
             if deep_too and d.get("arrived"):
                 text += " The deep part (VizieR's Gaia DR3) did arrive late" + (
                     "; it is put to use now, by itself." if same_lights and d.get("deep_cached") is True else ".")
@@ -19742,11 +19797,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             elif cat in (found or {}) and core.is_gaia(cat) and ((info or {}).get("gaia") or {}).get("fallback"):
                 # 2.4.0 nit (John 12 Dec, b): 'Gaia DR4 25.6 s (7,174 stars)' read as DR4's answer; the seconds were
                 # the wait for the archive and the stars Gaia DR3's
-                text = (f"Gaia DR3 used {'for now' if (info.get('gaia') or {}).get('esa_late') else 'tonight'} "
+                text = (f"Gaia DR3 used {'for now' if (info.get('gaia') or {}).get('esa_wait') else 'tonight'} "
                         f"in place of {cat} ({len(found[cat]):,} stars, after "
                         f"{times.get(cat, 0.0):.1f} s)")   # #143: 'for now' while the archive is still answering
             elif cat in (found or {}):
                 text = f"{cat} {times.get(cat, 0.0):.1f} s ({len(found[cat]):,} stars)"
+                g_wait = ((info or {}).get("gaia") or {}).get("esa_wait") if core.is_gaia(cat) else None
+                if g_wait:
+                    # #143 (Fable R1 M4): a DR3 ask whose archive part is still out (no "in place of")
+                    text += f" (the ESA archive part: {g_wait})"
             else:
                 text = f"{cat} failed after {times.get(cat, 0.0):.1f} s" if cat in times else f"{cat} no answer"
             if core.is_gaia(cat) and not cached.get(cat) and (info or {}).get("gaia"):
@@ -20101,36 +20160,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                      + ("; the frame's footprint from its plate solution" if gd.get("footprint") else "")
                      + (f". {with_mag} labeled stars with {band} on the frame for about {diag['n_peaks']} star-like "
                         "peaks." if diag.get("n_peaks") else "."))
-        gst = gd.get("status") or {}
-        if gst.get("deep") == "still running" and gst.get("esa") == "ok":
-            # 2.2.16 (item 2): not lost: it finishes in the background (logged when it arrives).
-            faint = gst.get("esa_faintest")
-            self.log("  Gaia: the deep VizieR part is still running; the solve went on with the archive's stars (to G "
-                     + (f"{faint:.1f}" if faint else "about 17") + "). It finishes in the background"
-                     + (" and is kept for this field" if diag.get("cache_on") else "")
-                     + "; a line here follows when it arrives.", keep_status=True)
-        elif gst.get("deep") not in (None, "ok") and gst.get("esa") == "ok":
-            # 2.2.14 (review S3): half of Gaia missing; say what that costs tonight.
-            faint = gst.get("esa_faintest")
-            self.log("  Gaia: the deep VizieR part did not answer (" + str(gst["deep"]) + "); stars fainter than G "
-                     + (f"{faint:.1f}" if faint else "about 15") + " have no Gaia magnitude for now. "
-                     + self._catalog_retry_later())
-        if gst.get("esa") not in (None, "ok") and gst.get("deep") == "ok":
-            held = core.gaia_archive_held()
-            if held > 0:
-                # 9b regression (Fable S1): the archive is left alone while it is busy: no 45 s / 2 min / 5 min
-                # retries that could not ask it; one solve by itself once the hold is over
-                mins = max(1, round(held / 60))
-                self.log("  Gaia: the ESA archive's GSPC part did not answer (" + str(gst["esa"]) + "); no Gaia "
-                         f"colors for now (V from G and BP-RP only). The image is solved again by itself in about "
-                         f"{mins} min, when the archive is asked again.")
-                try:
-                    self.after(int(held * 1000) + 5000, lambda k=self._late_key(): self._late_resolve(k, "retry"))
-                except Exception:
-                    pass
-            else:
-                self.log("  Gaia: the ESA archive's GSPC part did not answer (" + str(gst["esa"]) + "); no Gaia "
-                         "colors for now (V from G and BP-RP only). " + self._catalog_retry_later())
+        self._log_gaia_halves(gd.get("status") or {}, diag)   # #143 (Fable R1 S1): its own method, tested
         for cat, err in (diag.get("catalog_errors") or {}).items():
             if cat == "AAVSO sequence":
                 # 2.2.19 (#11): the HTTP status, "blocked" for a Cloudflare page, and the background retries.

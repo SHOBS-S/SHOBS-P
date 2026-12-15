@@ -225,7 +225,13 @@ class TestQueries(unittest.TestCase):
         self.assertNotIn("var", k3)
         src = inspect.getsource(core.fetch_gaia)
         self.assertIn('if k not in ("release", "var")}, half="deep"', src)   # the deep half's DR3 entry kept
-        self.assertIn('getattr(got[1], "var_missing", "")', src)
+        # #143: the keep rule (var_missing among it) is one helper for a half on time and a late one
+        self.assertIn("_half_keepable(got)", src)
+        self.assertIn('getattr(got[1], "var_missing", "")', inspect.getsource(core._half_keepable))
+        rows = core.CatalogRows([{"ra": 1.0}])
+        rows.var_missing = "no answer"
+        self.assertFalse(core._half_keepable(("ok", rows)))
+        self.assertTrue(core._half_keepable(("ok", core.CatalogRows([{"ra": 1.0}]))))
         self.assertIn('if k != "var"}', src)   # review S8: the DR3 fallback key is the DR3 half's own
 
 

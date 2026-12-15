@@ -4000,6 +4000,13 @@
   {
    "section": "Notes: Photometry",
    "patterns": [
+    "Gaia DR3 … s (… stars) (the ESA archive part: Gaia DR3 has not answered yet after … s (the ESA archive is slow); its stars are put to use by themselves when they come)"
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Notes: Photometry",
+   "patterns": [
     "… (Gaia DR4 is still answering an earlier ask for this field; its stars are put to use by themselves when they come)"
    ],
    "todo": "Nothing."
@@ -4021,9 +4028,10 @@
   {
    "section": "Notes: Photometry",
    "patterns": [
-    "Gaia DR4 (the ESA archive) still did not answer (…, … s after it was asked); tonight's Gaia stars stay Gaia DR3 from VizieR, with V from G. It is asked again at the next solve."
+    "Gaia DR4 (the ESA archive) still did not answer (…, … s after it was asked); Gaia stays Gaia DR3 from VizieR for now, with V from G. The image is solved again by itself in about N min, when the archive is asked again.",
+    "… It is asked again by itself in about …"
    ],
-   "todo": "Nothing tonight; Solve again later for DR4's own magnitudes."
+   "todo": "Nothing."
   },
   {
    "section": "Notes: Photometry",
