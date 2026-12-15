@@ -197,6 +197,40 @@ class TestLateArchive(_Base):
             self.assertIs(extra["esa_cached"], True)
         self.assertEqual(core._ESA_IN_FLIGHT, {})
 
+    def test_the_asking_solve_alone_writes_the_field(self):
+        # Fable R2 N1: one ask, one cache write, however many solves wait on it
+        esa, late1, late2 = _Gate(_A(_dr4)), _Late(), _Late()
+        with mock.patch.object(core, "_gaia_esa", side_effect=esa), \
+                mock.patch.object(core, "fetch_gaia_dr3_vizier", side_effect=_Gate(_A(_deep), open_=True)):
+            for late in (late1, late2):
+                core.fetch_gaia(42.05, 50.88, 0.2, glimit=19.0, max_rows=5000, status={}, wait_s=0.1,
+                                on_late=late, cache_key=_key(), release="DR4")
+            esa.gate.set()
+            late1.done.wait(WAIT)
+            late2.done.wait(WAIT)
+        self.assertEqual(len(self._esa_saved()), 1)
+        self.assertFalse(late1.calls[0][2]["esa_earlier"])
+        self.assertTrue(late2.calls[0][2]["esa_earlier"])
+        # each solve has its own star dicts
+        self.assertIsNot(late1.calls[0][0][0], late2.calls[0][0][0])
+
+    def test_a_second_solve_does_not_hold_its_whole_wait(self):
+        # Fable R2 N3: only what is left of the on-time wait from the earlier ask's start
+        esa = _Gate(_A(_dr4))
+        with mock.patch.object(core, "_gaia_esa", side_effect=esa), \
+                mock.patch.object(core, "fetch_gaia_dr3_vizier", side_effect=_Gate(_A(_deep), open_=True)), \
+                mock.patch.object(core, "GAIA_ESA_TIMEOUT_S", 0.5):
+            core.fetch_gaia(42.05, 50.88, 0.2, glimit=19.0, max_rows=5000, status={}, wait_s=0.1,
+                            on_late=_Late(), cache_key=_key(), release="DR4")
+            t = time.monotonic()
+            status2 = {}
+            core.fetch_gaia(42.05, 50.88, 0.2, glimit=19.0, max_rows=5000, status=status2, wait_s=5.0,
+                            on_late=_Late(), cache_key=_key(), release="DR4")
+            took = time.monotonic() - t
+            esa.gate.set()
+        self.assertLess(took, 2.5)
+        self.assertEqual(status2["esa"], "still running")
+
     def test_a_second_solve_gets_it_on_time_when_it_comes_in_its_wait(self):
         esa, late1 = _Gate(_A(_dr4)), _Late()
         status2 = {}
@@ -475,7 +509,7 @@ def _app():
         logged=logged, log=lambda t, **k: logged.append(t), status=_Var(""), busy=False, _solving=False,
         preview=np.zeros((4, 4)), preview_is_debayered=True, preview_path="/x/Light_0001.fits", _preview_token=3)
     for name in ("_late_key", "_catalog_retry_later", "_late_apply", "_late_resolve", "_catalog_late",
-                 "_catalog_late_esa", "_log_gaia_halves"):
+                 "_catalog_late_esa", "_log_gaia_halves", "_resolve_after_hold"):
         setattr(ns, name, types.MethodType(getattr(App, name), ns))
     ns._cat_retry_words = App._cat_retry_words
     for k in ("CATALOG_RETRY_S", "LATE_POLL_MS", "LATE_POLL_MAX"):
@@ -530,6 +564,61 @@ class TestAppWords(unittest.TestCase):
         self.assertEqual(timers[0][0], 305_000)
         self.assertNotIn("next solve", logged[0])
 
+    def test_one_pending_solve_per_image(self):
+        # Fable R2 N1: two late reports for one image start one solve; so do two hold-end schedules
+        app, logged, timers, solved = _app()
+        for _ in range(2):
+            app._catalog_late("Gaia DR4", {"arrived": True, "seconds": 52, "esa_cached": True, "halves": ["esa"],
+                                           "esa_arrived": True, "esa_n": 5, "n_gspc": 3}, True)
+        self.assertEqual(len(timers), 1)
+        timers.pop()[1]()
+        self.assertEqual(solved, [True])
+        app._late_apply()                       # a new late answer after that solve started: one more solve
+        self.assertEqual(len(timers), 1)
+        timers.pop()
+        with mock.patch.object(clearv_app.core, "gaia_archive_held", return_value=300.0):
+            for _ in range(2):
+                app._catalog_late("Gaia DR4", {"arrived": False, "seconds": 150, "halves": ["esa"],
+                                               "esa_arrived": False, "esa_error": "x"}, True)
+        self.assertEqual([ms for ms, _fn in timers], [305_000])
+        self.assertIn("solved again by itself in about 5 min", logged[-1])
+
+    def test_hold_end_solves_are_counted_with_the_retries(self):
+        app, logged, timers, _solved = _app()
+        app._cat_retry = {"key": app._late_key(), "n": len(App.CATALOG_RETRY_S), "pending": None}
+        with mock.patch.object(clearv_app.core, "gaia_archive_held", return_value=300.0):
+            app._catalog_late("Gaia DR4", {"arrived": False, "seconds": 150, "halves": ["esa"],
+                                           "esa_arrived": False, "esa_error": "x"}, True)
+        self.assertEqual(timers, [])
+        self.assertIn("It is asked again at the next solve.", logged[0])
+
+    def test_an_earlier_solves_ask_is_worded_as_such(self):
+        app, logged, _timers, _solved = _app()
+        app._catalog_late("Gaia DR4", {"arrived": True, "seconds": 20, "esa_cached": True, "halves": ["esa"],
+                                       "esa_arrived": True, "esa_n": 5, "n_gspc": 3, "esa_earlier": True}, True)
+        self.assertIn("answered after the solve, 20 s into this solve (the ask was an earlier solve's)", logged[0])
+
+    def test_help_patterns_do_not_catch_other_lines(self):
+        # Fable R2 N2: the #143 rows match their own lines only
+        import json
+        import findings
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        rows = json.load(open(os.path.join(here, "message_help.json"), encoding="utf-8"))["rows"]
+        marks = ("Gaia DR4 (the ESA archive)", "the ESA archive part:", "has not answered yet", "earlier ask",
+                 "Gaia DR3 used for now")
+        own = [r for r in rows if any(m in str(r.get("patterns")) for m in marks)]
+        self.assertTrue(own)
+        for line in ("Gaia: the deep VizieR part did not answer (x); stars fainter than G 17.0 have no Gaia magnitude "
+                     "for now. It is asked again by itself in about 45 s; its stars are added then, with nothing to "
+                     "press.",
+                     "AAVSO sequence did not answer (HTTP 502). It is asked again by itself in about 45 s; its stars "
+                     "are added then, with nothing to press.",
+                     "VSX did not answer (timeout). It is asked again by itself in about 2 min."):
+            self.assertEqual(findings.match_hint(line, own), "", line)
+        self.assertTrue(findings.match_hint(
+            "Gaia DR4 (the ESA archive) still did not answer (x, 150 s after it was asked); Gaia stays Gaia DR3 from "
+            "VizieR for now, with V from G. It is asked again by itself in about 45 s.", own))
+
     def test_no_answer_not_held_is_asked_again_by_itself(self):
         app, logged, timers, _solved = _app()
         with mock.patch.object(clearv_app.core, "gaia_archive_held", return_value=0.0):
@@ -581,6 +670,39 @@ class TestAppWords(unittest.TestCase):
             app._log_gaia_halves({"esa": "HTTP 500", "deep": "ok"}, {})
         self.assertIn("GSPC part did not answer (HTTP 500)", logged[0])
         self.assertEqual(len(timers), 1)
+
+
+
+class TestSiteLonCopy(unittest.TestCase):
+    """d875cfa (+ Fable R2 N4 / nits): a worker reads the job's Longitude copy; the window's thread too while the job
+    runs; the copy never stops a job from starting and ends with the job."""
+
+    def _fake(self, lon="-81.9", busy=False, snap=None):
+        return types.SimpleNamespace(lon=_Var(lon), busy=busy, _site_lon_job=snap)
+
+    def test_live_on_the_windows_thread_when_idle(self):
+        self.assertEqual(App._site_lon_deg(self._fake(snap=10.0)), -81.9)
+
+    def test_copy_on_the_windows_thread_while_busy(self):
+        self.assertEqual(App._site_lon_deg(self._fake(busy=True, snap=10.0)), 10.0)
+
+    def test_copy_on_a_worker(self):
+        fake, out = self._fake(snap=10.0), []
+
+        def boom():
+            raise RuntimeError("main thread is not in main loop")
+        fake.lon = types.SimpleNamespace(get=boom)
+        t = threading.Thread(target=lambda: out.append(App._site_lon_deg(fake)))
+        t.start()
+        t.join(5)
+        self.assertEqual(out, [10.0])
+
+    def test_snapshot_guarded_and_cleared(self):
+        import inspect
+        start = inspect.getsource(App._start_job)
+        self.assertIn("self._site_lon_job = self._site_lon_deg()", start)
+        self.assertIn("except Exception:\n            self._site_lon_job = None", start)
+        self.assertIn("self._site_lon_job = None", inspect.getsource(App._end_job))
 
 
 if __name__ == "__main__":

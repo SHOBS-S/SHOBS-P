@@ -4029,7 +4029,28 @@
    "section": "Notes: Photometry",
    "patterns": [
     "Gaia DR4 (the ESA archive) still did not answer (…, … s after it was asked); Gaia stays Gaia DR3 from VizieR for now, with V from G. The image is solved again by itself in about N min, when the archive is asked again.",
-    "… It is asked again by itself in about …"
+    "Gaia DR4 (the ESA archive) still did not answer (…); Gaia stays Gaia DR3 from VizieR for now, with V from G. It is asked again by itself in about …"
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Notes: Photometry",
+   "patterns": [
+    "Gaia DR4 (the ESA archive) answered after the solve, … The catalog cache is off (SHOBS_P_NO_CATALOG_CACHE), so it cannot be put to use; the next solve asks the archive again."
+   ],
+   "todo": "Clear SHOBS_P_NO_CATALOG_CACHE (or leave it: the night keeps Gaia DR3, V from G)."
+  },
+  {
+   "section": "Notes: Photometry",
+   "patterns": [
+    "Gaia DR4 (the ESA archive) still did not answer (the earlier ask for this field did not finish, …)"
+   ],
+   "todo": "Nothing: the archive is asked afresh by the next solve."
+  },
+  {
+   "section": "Notes: Photometry",
+   "patterns": [
+    "Gaia DR4 (the ESA archive) still did not answer (…); Gaia stays Gaia DR3 from VizieR for now, with V from G. (That solve was for other lights.)"
    ],
    "todo": "Nothing."
   },

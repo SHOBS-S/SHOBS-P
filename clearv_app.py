@@ -2662,7 +2662,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return False
         self._flush_pending_lookup()   # 2.4.0 cleanup (review M1): a Star ID just typed is looked up first
         self._site_lon_job = None
-        self._site_lon_job = self._site_lon_deg()   # 2.4.0 (15 Dec): the job's own copy (see _site_lon_deg)
+        try:
+            self._site_lon_job = self._site_lon_deg()   # 2.4.0 (15 Dec): the job's own copy (see _site_lon_deg)
+        except Exception:
+            self._site_lon_job = None   # (Fable R2 N4) never stops a job from starting; a worker then reads the box
         self.busy = True
         self._cancel = threading.Event()
         # Fable review P1-5 (house rule 5): no wait cursor; the window stays live and the busy bar says it
@@ -2695,6 +2698,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def _end_job(self, defer_close: bool = False):
         self.busy = False
+        self._site_lon_job = None   # 2.4.0 (Fable R2 nit): the job's Longitude copy ends with the job
         self.gates.refresh()   # 2.4.0 fit-in F2 (#79 item 6)
         self.busy_end(getattr(self, "_job_tok", None))   # 2.2.20 (item 3)
         self._job_tok = None
@@ -19585,11 +19589,38 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def _late_apply(self):
         """A late catalog answer for the image on the page: solve again by itself (at once: the answers are
-        kept, no new request), as soon as nothing else is running."""
+        kept, no new request), as soon as nothing else is running. 2.4.0 #143 (Fable R2 N1): one pending apply per
+        image; answers that come before it starts are all used by that one solve."""
+        key = self._late_key()
+        if getattr(self, "_late_apply_pending", None) == key:
+            return
+        self._late_apply_pending = key
         try:
-            self.after(200, lambda k=self._late_key(): self._late_resolve(k, "apply"))
+            self.after(200, lambda k=key: self._late_resolve(k, "apply"))
         except Exception:
-            pass
+            self._late_apply_pending = None
+
+    def _resolve_after_hold(self, held: float) -> str:
+        """2.4.0 #143 (Fable R2 N1): the ESA archive is being left alone: one solve by itself when the hold is over
+        (one pending per image, counted with the image's retries, so a dead archive is not asked every hold for
+        ever). Returns the words that end the Log line."""
+        key = self._late_key()
+        mins = max(1, round(held / 60))
+        words = f"The image is solved again by itself in about {mins} min, when the archive is asked again."
+        if getattr(self, "_hold_resolve_pending", None) == key:
+            return words
+        st = getattr(self, "_cat_retry", None)
+        if not isinstance(st, dict) or st.get("key") != key:
+            st = self._cat_retry = {"key": key, "n": 0, "pending": None}
+        if st["n"] >= len(self.CATALOG_RETRY_S):
+            return "It is asked again at the next solve."
+        st["n"] += 1
+        self._hold_resolve_pending = key
+        try:
+            self.after(int(held * 1000) + 5000, lambda k=key: self._late_resolve(k, "hold"))
+        except Exception:
+            self._hold_resolve_pending = None
+        return words
 
     def _late_resolve(self, key, kind: str = "apply", polls: int = 0):
         """The background solve for a late catalog answer ("apply") or a retry of a catalog that did not answer
@@ -19597,13 +19628,24 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         st = getattr(self, "_cat_retry", None)
         if kind == "retry" and isinstance(st, dict) and st.get("key") == key:
             st["pending"] = None
+
+        def done_waiting():
+            # #143 (Fable R2 N1): this apply / hold-end solve is no longer pending (it starts, or is dropped)
+            if kind == "apply" and getattr(self, "_late_apply_pending", None) == key:
+                self._late_apply_pending = None
+            if kind == "hold" and getattr(self, "_hold_resolve_pending", None) == key:
+                self._hold_resolve_pending = None
         try:
             if key != self._late_key() or self.preview is None or not self.preview_is_debayered:
+                done_waiting()
                 return
             if self.busy or getattr(self, "_solving", False):
                 if polls < self.LATE_POLL_MAX:
                     self.after(self.LATE_POLL_MS, lambda: self._late_resolve(key, kind, polls + 1))
+                else:
+                    done_waiting()
                 return
+            done_waiting()
             if kind == "release" and getattr(self, "_gaia_used", None) and getattr(
                     self, "_gaia_used_for", None) == getattr(self, "_solve_token", None):
                 return   # 2.4.0 step 9b (review): a solve with the new release has already run
@@ -19704,14 +19746,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if held > 0:
                 # 9b regression (Fable S1): the archive is left alone while it is busy: no 45 s / 2 min / 5 min
                 # retries that could not ask it; one solve by itself once the hold is over
-                mins = max(1, round(held / 60))
                 self.log("  Gaia: the ESA archive's GSPC part did not answer (" + str(gst["esa"]) + "); no Gaia "
-                         f"colors for now (V from G and BP-RP only). The image is solved again by itself in about "
-                         f"{mins} min, when the archive is asked again.")
-                try:
-                    self.after(int(held * 1000) + 5000, lambda k=self._late_key(): self._late_resolve(k, "retry"))
-                except Exception:
-                    pass
+                         "colors for now (V from G and BP-RP only). " + self._resolve_after_hold(held))
             else:
                 self.log("  Gaia: the ESA archive's GSPC part did not answer (" + str(gst["esa"]) + "); no Gaia "
                          "colors for now (V from G and BP-RP only). " + self._catalog_retry_later())
@@ -19723,6 +19759,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         at the next solve (the archive is left alone a few minutes)."""
         rel = d.get("esa_release") or core.GAIA_RELEASE
         deep_too = "deep" in (d.get("halves") or ())
+        if d.get("esa_earlier"):
+            # Fable R2 nit: this solve did not ask; the seconds are this solve's own
+            secs = f"{d.get('seconds', 0):.0f} s into this solve (the ask was an earlier solve's)"
         if d.get("esa_arrived"):
             text = (f"Gaia {rel} (the ESA archive) answered after the solve, {secs}: {d.get('esa_n', 0):,} stars, "
                     f"{d.get('n_gspc', 0):,} of them with Gaia's own V")
@@ -19759,12 +19798,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if same_lights and held > 0:
                 # Fable R1 M3: the archive is being left alone: one solve by itself when the hold is over (as the
                 # on-time path does), never a retry that could not ask it
-                text += (f" The image is solved again by itself in about {max(1, round(held / 60))} min, when the "
-                         "archive is asked again.")
-                try:
-                    self.after(int(held * 1000) + 5000, lambda k=self._late_key(): self._late_resolve(k, "retry"))
-                except Exception:
-                    pass
+                text += " " + self._resolve_after_hold(held)
             elif same_lights:
                 text += " " + self._catalog_retry_later()
             else:
@@ -33286,10 +33320,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # 2.4.0 (15 Dec, found with #143's test run): a worker thread reads the copy taken when its job started
         # (_start_job): a Tk variable read off the window's thread fails when the window's loop is not running
         # ("main thread is not in main loop": 4 in-app tests) and is a cross-thread Tk call when it is
-        if threading.current_thread() is not threading.main_thread():
-            snap = getattr(self, "_site_lon_job", None)
-            if snap is not None:
-                return snap
+        # (Fable R2 nit) the window's thread uses the same copy while the job runs, so a Longitude edited mid-job
+        # never gives the job's steps two different sites
+        snap = getattr(self, "_site_lon_job", None)
+        if snap is not None and (threading.current_thread() is not threading.main_thread()
+                                 or getattr(self, "busy", False)):
+            return snap
         try:
             lon = float(self.lon.get()) if self.lon.get().strip() else 0.0
         except (ValueError, AttributeError):

@@ -6441,7 +6441,7 @@ def _gaia_esa_main(ra_deg: float, dec_deg: float, radius_deg: float, band: str, 
     if var_job is not None:
         # Fable R1 m2: on a late answer the details get GAIA_ESA_LATE_SIDE_S past the main answer, not only what is
         # left of the main query's timeout
-        stars = add_gaia_var_details(stars, var_job.result((_time.monotonic() - var_job._t0) + GAIA_ESA_LATE_SIDE_S,
+        stars = add_gaia_var_details(stars, var_job.result(var_job.elapsed() + GAIA_ESA_LATE_SIDE_S,
                                                            after=GAIA_ESA_LATE_SIDE_S)
                                      if late_side else var_job.result(side_timeout))
     return stars
@@ -6626,7 +6626,7 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
                 earlier = entry
             else:
                 own = {"t0": _time.monotonic(), "done": threading.Event(), "result": None, "release": None,
-                       "esa_status": {}}
+                       "esa_status": {}, "saved": None}
                 _ESA_IN_FLIGHT[flight] = own
     esa_earlier = earlier is not None
 
@@ -6660,8 +6660,14 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
             run_timed("esa", esa_job)
         finally:
             if own is not None:
-                own.update(result=results.get("esa"), release=esa_release.get("r", release),
-                           esa_status=dict(esa_status))
+                got = results.get("esa")
+                saved_own = None
+                # Fable R2 N1: the asking solve alone writes the field's archive half (whether on time or late);
+                # the solves waiting on it read what it did
+                if half_keys and esa_release.get("r", release) == release and _half_keepable(got):
+                    saved_own = catalog_cache_save(half_keys["esa"], got[1])
+                own.update(result=got, release=esa_release.get("r", release), esa_status=dict(esa_status),
+                           saved=saved_own)
                 with _ESA_FLIGHT_LOCK:
                     if _ESA_IN_FLIGHT.get(flight) is own:
                         _ESA_IN_FLIGHT.pop(flight, None)
@@ -6671,6 +6677,11 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
         # #143 (Fable R1 M1): this solve's archive half is the earlier ask's answer, when it comes
         earlier["done"].wait(max(1.0, _esa_late_wait() - (_time.monotonic() - earlier["t0"])))
         got = earlier.get("result")
+        if got and got[0] == "ok":
+            # Fable R2 nit: this solve's own star dicts (the list keeps its notes: b_missing, mirror, ...)
+            rows = copy.copy(got[1])
+            rows[:] = [dict(st) for st in got[1]]
+            got = ("ok", rows)
         esa_release["r"] = earlier.get("release") or release
         esa_status.update(earlier.get("esa_status") or {})
         times["esa"] = _time.monotonic() - t0
@@ -6683,14 +6694,24 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
     for t in jobs.values():
         t.start()
     limit = GAIA_ESA_TIMEOUT_S + 2.0 * GAIA_VIZIER_TIMEOUT_S if wait_s is None else max(float(wait_s), 1.0)
-    for t in jobs.values():
-        t.join(max(0.0, limit - (_time.monotonic() - t0)))
+    for h, t in jobs.items():
+        lim = limit
+        if h == "esa" and esa_earlier:
+            # Fable R2 N3: a solve waiting on an earlier ask holds only what is left of the on-time wait from that
+            # ask's start; the stars then come with the late report
+            lim = min(limit, max(0.5, GAIA_ESA_TIMEOUT_S - (_time.monotonic() - earlier["t0"])))
+        t.join(max(0.0, lim - (_time.monotonic() - t0)))
     snap = dict(results)   # #143: read once; a half that answers after this is a late one
     saved_halves = {}
+    entry = own if own is not None else earlier   # #143: the in-flight ask this solve's archive half comes from
     for h in jobs:
         got = snap.get(h)
         if h == "esa" and esa_release.get("r", release) != release:
             continue   # 2.4.0 step 9b: DR3 stars are never kept as this release's archive half
+        if h == "esa" and entry is not None:
+            if got is not None and entry["done"].wait(5.0) and entry.get("saved") is not None:
+                saved_halves[h] = entry["saved"]   # Fable R2 N1: written once, by the asking solve
+            continue
         if h in half_keys and _half_keepable(got):
             saved_halves[h] = catalog_cache_save(half_keys[h], got[1])   # 2.2.16 (item 2): each half on its own
     esa_pending = esa_late and "esa" in jobs and "esa" not in snap   # #143: still being asked, in the background
@@ -6755,6 +6776,11 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
             for h, got in late.items():
                 if h == "esa" and esa_release.get("r", release) != release:
                     continue   # step 9b: DR3 stars are never kept as this release's archive half
+                if h == "esa" and entry is not None:
+                    entry["done"].wait(5.0)
+                    if entry.get("saved") is not None:
+                        saved[h] = entry["saved"]   # Fable R2 N1: written once, by the asking solve
+                    continue
                 if h in half_keys and _half_keepable(got):
                     saved[h] = catalog_cache_save(half_keys[h], got[1])
             esa_fin = late.get("esa", esa_now)
@@ -6781,6 +6807,7 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
             if "esa" in late:
                 e = late["esa"]
                 extra.update(esa_arrived=e[0] == "ok", esa_release=esa_release.get("r", release),
+                             esa_earlier=esa_earlier,   # Fable R2 nit: the ask was an earlier solve's
                              esa_error="" if e[0] == "ok" else str(e[1]).splitlines()[0][:160],
                              esa_n=len(e[1]) if e[0] == "ok" else 0,
                              n_gspc=sum(1 for st in e[1] if (st.get("mags") or {}).get("V") is not None
@@ -7115,6 +7142,11 @@ class _GaiaVarJob:
         except Exception as exc:
             if self._out[0] is None:
                 self._out = (None, (str(exc).splitlines() or [exc.__class__.__name__])[0][:160])
+
+    def elapsed(self) -> float:
+        """Seconds since the details were asked (#143: a late answer's wait is counted from here)."""
+        import time as _time
+        return _time.monotonic() - self._t0
 
     def _partial(self, details):
         """2.4.0 Fable G-2/G-10: the details are kept as soon as they are in, so a slow extra question never costs
@@ -8235,7 +8267,7 @@ def fetch_field_catalogs(ra_hours: float, dec_deg: float, fov_arcmin: float, ban
                                    # #143: which halves came late, and the archive half's own outcome
                                    "halves": list(extra.get("halves") or ["deep"]),
                                    **{k: extra[k] for k in ("esa_arrived", "esa_release", "esa_error", "esa_n",
-                                                            "deep_cached", "esa_cached", "no_cache",
+                                                            "deep_cached", "esa_cached", "no_cache", "esa_earlier",
                                                             "n_gspc", "esa_not_kept") if k in extra}})
             cat_depth["on_late"] = late
             if key is not None:
