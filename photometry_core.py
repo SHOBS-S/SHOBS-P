@@ -6449,10 +6449,9 @@ def _gaia_esa_main(ra_deg: float, dec_deg: float, radius_deg: float, band: str, 
 
 # 2.4.0 Fable G-3 (b): ESA's DR4 known issue: synthetic B was published only for BP-RP 0.5 to 2.8 (should be -0.5 to
 # 2.8), so blue stars have V and R but no B. Such a star's B comes from its Gaia DR3 entry (dr3_neighbourhood,
-# probable_match), labelled "B from Gaia DR3". Live 6 Dec (S033 field, 0.5 deg, G < 15): 2 of 736 stars, both
+# probable_match), named Gaia DR3 (mag_from; #144). Live 6 Dec (S033 field, 0.5 deg, G < 15): 2 of 736 stars, both
 # BP-RP 0.4-0.45, and DR3 flags their B outside its validated range too (said).
 GAIA_DR3_B_TIMEOUT_S = 10.0
-GAIA_DR3_B_NOTE = "B from Gaia DR3"
 # 2.4.0 #144 (15 Dec, from the DR4 synthetic photometry paper, Bellazzini et al. 2026, arXiv 2612.05304): the DR4
 # GSPC gives JKC V, R, I only for G 10.0-18.8, and leaves out stars its quality cuts drop (RUWE, variability, too few
 # transits); the paper sends users to DR3's standardized photometry for them. Live 15 Dec, HD 219134 field: 26 of the
