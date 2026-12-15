@@ -39,3 +39,12 @@ No screenshots are taken until 2.4.0 is complete (the 2.4.0 reshoot waits on JAA
 | Shot | Chapter | What changed in it | Action |
 |---|---|---|---|
 | any Transit fit page shot with Robustness check notes or result line | 17 | a fit on a limit: notes *Inconclusive: the night as fitted runs to a limit …* with ⚠, result line *Robustness (inconclusive, fit on a limit): …*; any refit on a limit: *… On a fit limit (left out of the range and spread): …* | CHECK; reshoot if a shot shows a fit on a limit |
+
+## #146 (15 Dec 2026): the target's sky ring cut by the frame edge
+
+| Shot | Chapter | What changed in it | Action |
+|---|---|---|---|
+| any Stars panel shot with the target near the frame edge | 07 / 08 | the target now gets a ⚠ when its sky ring runs past the edge on this frame or over the night | CHECK; reshoot if a shot shows such a target |
+| any Output-page night table shot | 12 | a night measured again where the target's ring reached the edge counts *sky ring cut* in Flags | CHECK |
+| any Log shot after a run | 08 / 23 | a *⚠ …'s sky ring runs past the frame edge in N of M frames …* line when it happened | CHECK |
+| any Transit fit shot with the Points row or the notes | 17 / 18 | *Refit with flagged frames* also for sky-ring-cut frames; the *N frames left out of the fit: the target's sky ring …* note | CHECK |

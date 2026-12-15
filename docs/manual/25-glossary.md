@@ -206,6 +206,10 @@ the cloud-hit frames out (chapter 5). SHOBS-P works fully without it.
 (gain, read noise, saturation, linear limit). SHOBS-P reads its linear limit and saturation, and its gain when the
 headers give no EGAIN and the night's sky cannot measure it (chapter 27). SHOBS-P only reads profiles.
 
+**Sky ring cut** — A flag (from 2.4.0) on a frame where the target's sky ring, out to the sky-out radius, runs past
+the frame edge, so its sky would be measured on part of the ring. Left out like other flagged frames; the Transit fit
+page's **Refit with flagged frames** can put such frames back (chapter 12).
+
 **Spare comp** — A catalog star near the comps' brightness that SHOBS-P measures on every frame, so you can swap it in
 later with **Use comps…** without reducing again.
 

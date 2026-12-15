@@ -116,6 +116,34 @@ def quality_text(r, plot_bin_min=None) -> str:
     return " · ".join(parts)
 
 
+def flagged_label(frames) -> str:
+    """2.2.13 / Fable P240-14 / 2.4.0 (#146): the words for the night's put-back-able flagged frames: 'cloud',
+    'cloud or smeared', 'sky ring cut', 'cloud or sky ring cut', …"""
+    words = set()
+    for o in frames:
+        words |= set(str(getattr(o, "flag", "") or "").split())
+    parts = []
+    if words & {"cloud", "cloudedge", core.HAZE_FLAG, core.SMEAR_FLAG}:
+        parts.append("cloud or smeared" if core.SMEAR_FLAG in words else "cloud")
+    if core.RING_CUT_FLAG in words:
+        parts.append(core.RING_CUT_LABEL)
+    return " or ".join(parts) or "flagged"
+
+
+def ring_cut_info(frames) -> dict | None:
+    """2.4.0 (#146): the frames flagged because the target's sky ring runs past the frame edge: {"n", "frames": [frame
+    labels in time order], "min_on": the smallest share of the ring on a frame (NaN if not recorded)}, or None."""
+    cut = sorted((o for o in frames if core.RING_CUT_FLAG in str(getattr(o, "flag", "") or "").split()),
+                 key=lambda o: o.jd)
+    if not cut:
+        return None
+    shares = [float(getattr(o, "ring_on", float("nan"))) for o in cut]
+    shares = [v for v in shares if math.isfinite(v)]
+    return {"n": len(cut), "frames": [core.frame_label(o.path) if getattr(o, "path", "") else f"JD {o.jd:.5f}"
+                                      for o in cut],
+            "min_on": min(shares) if shares else float("nan")}
+
+
 def detrend_step_words(done, total, label=None, sub=None) -> str:
     """2.4.0 fit-in F2 (banked nit 9): Auto's step in words: "reference fit (before 1 of 6)", "trying airmass + time
     slope (3 of 6)", "trying airmass (3 of 6, with the flip step)"; "2 of 6" when the step has no name."""
@@ -1487,8 +1515,10 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                  "jd": jd,   # 2.2.17 (item 5): JD UTC beside BJD_TDB, for the trim's local clock times
                  "obs": np.array(obs, dtype=object)}   # 2.4.0 (#35): the frames, for the robustness re-measure
         used = {id(o) for o in obs}
+        # 2.4.0 (#146): frames where the target's sky ring runs past the frame edge can be put back too
         clouded = [o for o in app.observations if o.night == night and id(o) not in used and math.isfinite(o.mag)
-                   and o.flag and set(o.flag.split()) <= {"cloud", "cloudedge", core.HAZE_FLAG, core.SMEAR_FLAG}]   # 2.2.14 (items 10, 18)
+                   and o.flag and set(o.flag.split()) <= {"cloud", "cloudedge", core.HAZE_FLAG, core.SMEAR_FLAG,
+                                                          core.RING_CUT_FLAG}]   # 2.2.14 (items 10, 18)
         if clouded:
             cjd = np.array([o.jd for o in clouded])
             cmag = np.array([o.mag for o in clouded])
@@ -1498,9 +1528,9 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             extra["flagged"] = {"t": core.convert_times(cjd, "BJD_TDB", ra, dec, lat, lon), "jd": cjd, "flux": cflux,
                                 "err": cerr, "airmass": cam, "after_flip": np.array([o.segment == "flip" for o in clouded],
                                                                                     dtype=bool),
-                                "label": ("cloud or smeared" if any(core.SMEAR_FLAG in o.flag.split() for o in clouded)
-                                          else "cloud"),   # Fable P240-14
-                                "obs": np.array(clouded, dtype=object)}   # 2.4.0 (#35)
+                                "label": flagged_label(clouded),   # Fable P240-14; 2.4.0 (#146)
+                                "obs": np.array(clouded, dtype=object),   # 2.4.0 (#35)
+                                "ring_cut": ring_cut_info(clouded)}   # 2.4.0 (#146)
         # 2.2.16 (item 6): each comp's instrumental magnitude in every frame, for the leave-one-comp-out check
         # (comps only: nothing here needs a plate solution, header pointing or a color camera).
         try:
@@ -1911,7 +1941,8 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                         after = np.concatenate([base_after, fl["after_flip"]])
                     flagged_mask = np.r_[np.zeros(n0, dtype=bool), np.ones(len(fl["t"]), dtype=bool)]
                 else:
-                    excluded = {"t": fl["t"], "jd": fl["jd"], "label": label}
+                    excluded = {"t": fl["t"], "jd": fl["jd"], "label": label,
+                                "ring_cut": fl.get("ring_cut")}   # 2.4.0 (#146): named in the notes
             if after is not None and not (np.any(after) and not np.all(after)):
                 after = None
             # 2.2.16 (item 6): the same data and settings for the leave-one-comp-out check after the fit (photometry
@@ -4095,6 +4126,9 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         wf = (self.result or {}).get("with_flagged")
         if wf:
             add(4, f"SHOBS-P: fit INCLUDES {wf['n']} frames flagged {wf['label']} (error bars x{wf['factor']:g})")
+        rc = ((self.result or {}).get("excluded") or {}).get("ring_cut") if not wf else None
+        if rc and rc.get("n"):   # 2.4.0 (#146): the frames left out because the target's sky ring is cut
+            add(4, ascii_("SHOBS-P: " + tc.ring_cut_note(rc, ascii_only=True)))
         own = self._own_time_system()
         if own and self.result is not None:
             # 2.2.17 review: never a silent mis-time: the times stayed JD_UTC (m812: or another system, named).

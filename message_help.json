@@ -1566,6 +1566,15 @@
   {
    "section": "Photometry",
    "patterns": [
+    "the field drifts toward the frame edge later in the night: its sky ring (out to … px) runs past the frame edge on frames …, so those frames are flagged 'sky ring cut' and left out like other flagged frames …",
+    "… it is off the frame edge on frames …, so it is not measured there …",
+    "only … px from the frame edge: the target's sky ring … runs past the edge, so this frame and any like it are flagged 'sky ring cut' …"
+   ],
+   "todo": "Nothing has to be done tonight: the frames are flagged and named. The transit fit's Refit with flagged frames can put them back. On the next night, center the target better."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
     "V from Gaia DR… (with Gaia DR… … 0.4″ away, counted as one)"
    ],
    "todo": "Nothing."
@@ -2751,6 +2760,20 @@
     "This fit includes N frames flagged cloud, error bars ×2. Without them: depth … %, Tc …."
    ],
    "todo": "Compare the two before reporting."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "N frames left out of the fit: the target's sky ring (out to the sky-out radius) runs past the frame edge there (…; as little as … % of the ring on the frame), so its sky would be measured on part of the ring. Refit with flagged frames puts them back (error bars doubled)."
+   ],
+   "todo": "Nothing. If the transit falls there, compare with Refit with flagged frames."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Some of the frames put back have the target's sky ring cut by the frame edge: its sky there is measured on part of the ring and can be wrong, and such frames have made a transit that was not there. Compare with the fit without them."
+   ],
+   "todo": "Report such a fit only when it agrees with the fit without them."
   },
   {
    "section": "Output, Transits mode",
@@ -4133,6 +4156,13 @@
     "… not on the frame in N of M images (frames …); those frames were skipped."
    ],
    "todo": "Nothing has to be done for a few frames: they are skipped. A large share comes with a ⚠ (check the pointing, or reject those frames in Blink)."
+  },
+  {
+   "section": "Notes: Photometry",
+   "patterns": [
+    "…'s sky ring runs past the frame edge in N of M frames (frames …; as little as … % of the ring on the frame): those frames are flagged 'sky ring cut' and left out like other flagged frames (the transit fit's Refit with flagged frames puts them back). The field drifts toward the edge: center the target better on the next night."
+   ],
+   "todo": "Nothing has to be done: the frames are flagged (night table: sky ring cut). Center the target better next time; a smaller sky-out radius also helps."
   },
   {
    "section": "Notes: Photometry",

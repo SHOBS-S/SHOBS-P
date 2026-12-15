@@ -2372,6 +2372,9 @@ class Obs:
     # the series; empty for points measured before 2.4.0.
     comp_names: list = field(default_factory=list)
     comps_in_use: list = field(default_factory=list)
+    # 2.4.0 (#146): the share of the target's sky ring (sky_in..sky_out) on the frame, 0-1; NaN = not recorded (measured
+    # before 2.4.0). Below 1 the frame carries the flag word RING_CUT_FLAG. Saved with the series.
+    ring_on: float = float("nan")
 
 
 SKY_DOMINATED_FRACTION = 0.20   # 2.4.0 fit-in F1 (#60): target under this share of the light in its aperture
@@ -2468,6 +2471,33 @@ def sky_ring_past_edge(shape, x: float, y: float, sky_out: float) -> bool:
     the end-of-run note (m028) and the scan's own-errors test (scan_near_edge) all use this one test."""
     d = edge_distance(shape, x, y)
     return not (d >= float(sky_out))   # NaN position counts as past the edge
+
+
+# 2.4.0 (#146, Joanna Puszkarska's Qatar-2 b night, 15 Dec 2026): the TARGET's sky ring past the frame edge. #119's edge
+# rule leaves a comp out of the whole night; the target cannot be left out, so each frame where its ring runs past the
+# edge (the same test, sky_ring_past_edge) carries this flag word: left out like other flagged frames (the transit fit
+# can put it back, with doubled errors), named, and its ring share recorded (Obs.ring_on).
+RING_CUT_FLAG = "ringcut"
+RING_CUT_LABEL = "sky ring cut"   # the flag in words (night table, fit notes)
+
+
+def sky_ring_on_frame(shape, x: float, y: float, sky_in: float, sky_out: float) -> float:
+    """2.4.0 (#146): the share (0-1) of the sky ring's pixels (centers between sky_in and sky_out px from (x, y)) that
+    lie on the frame. 1.0 when the whole ring is on it; NaN for a NaN position or an empty ring."""
+    h, w = int(shape[0]), int(shape[1])
+    if not (math.isfinite(x) and math.isfinite(y)) or not (0 <= sky_in < sky_out):
+        return float("nan")
+    r = int(math.ceil(sky_out)) + 1
+    xs = np.arange(math.floor(x) - r, math.floor(x) + r + 1)
+    ys = np.arange(math.floor(y) - r, math.floor(y) + r + 1)
+    gx, gy = np.meshgrid(xs, ys)
+    d2 = (gx - x) ** 2 + (gy - y) ** 2
+    ring = (d2 >= sky_in ** 2) & (d2 <= sky_out ** 2)
+    n = int(ring.sum())
+    if n == 0:
+        return float("nan")
+    on = ring & (gx >= 0) & (gx < w) & (gy >= 0) & (gy < h)
+    return float(on.sum()) / n
 
 
 def light_centroid(img: np.ndarray, x: float, y: float, window: float, sky_in: float | None = None,
@@ -4737,6 +4767,10 @@ def reduce_frame(
         flags.append("drift")
     if var["flux"] <= 0:
         flags.append("noflux")
+    ring_on = 1.0
+    if sky_ring_past_edge(img.shape, use_x, use_y, sky_outer):   # 2.4.0 (#146): the target's ring is cut
+        flags.append(RING_CUT_FLAG)
+        ring_on = sky_ring_on_frame(img.shape, use_x, use_y, sky_inner, sky_outer)
     dead_px = {}   # 2.4.0 (Fable P1c-4)
     if var.get("dead_filled"):
         dead_px["t"] = int(var["dead_filled"])
@@ -4772,6 +4806,7 @@ def reduce_frame(
         target_inst=float(v_inst),
         comp_cat=c_cat,
         pos={"t": [round(float(use_x), 2), round(float(use_y), 2)], "c": comp_pos, "k": k_pos},
+        ring_on=ring_on,   # 2.4.0 (#146)
         cen=cen,
         comp_drop=comp_drop,
         check_lost=check_lost,
@@ -11671,6 +11706,9 @@ def obs_to_dict(obs: Obs) -> dict:
         out["comp_names"] = [str(n) for n in obs.comp_names]   # 2.4.0 (#140)
     if getattr(obs, "comps_in_use", None):   # Fable P240-11: also on a pre-2.4.0 point after Use comps…
         out["comps_in_use"] = [str(n) for n in obs.comps_in_use]
+    ring = float(getattr(obs, "ring_on", float("nan")))
+    if math.isfinite(ring):
+        out["ring_on"] = round(ring, 4)   # 2.4.0 (#146)
     return out
 
 
@@ -11774,6 +11812,7 @@ def obs_from_dict(raw: dict) -> Obs:
         check_lost=str(raw.get("check_lost") or ""),
         comp_names=[str(n) for n in (raw.get("comp_names") or [])],   # 2.4.0 (#140)
         comps_in_use=[str(n) for n in (raw.get("comps_in_use") or [])],
+        ring_on=_float_or_nan(raw.get("ring_on")),   # 2.4.0 (#146): missing = not recorded
     )
 
 

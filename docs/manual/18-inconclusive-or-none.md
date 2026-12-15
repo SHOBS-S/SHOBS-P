@@ -167,7 +167,10 @@ The fit leaves those frames out. If they were the whole baseline on one side, th
 frames and their times.
 
 When a night has cloud-flagged frames, a button appears next to **Cancel**: **Refit with flagged frames (errors ×2)**.
-It puts those frames back with their error bars doubled and refits.
+It puts those frames back with their error bars doubled and refits. From 2.4.0 frames flagged *sky ring cut* (the
+target's sky ring runs past the frame edge, chapter 12) are put back the same way. A target drifting toward the edge
+late in the night often loses its ring just where the transit is; Joanna Puszkarska's Qatar-2 b night showed a
+23.6 % "detected" depth (the published one is 2.75 %) that vanished when those frames were left out.
 
 To try it:
 

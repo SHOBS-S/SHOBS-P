@@ -4610,7 +4610,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def _edge_note(self, role: str, xy) -> str:
         """2.2.19 (nit): a comp or check marked near the frame edge: say how far in a star must be (the sky ring plus
         room for drift; the run's edge check wants 3 × the sky-out radius), so the user knows where to click."""
-        if role == "target" or xy is None or self.preview is None:
+        if xy is None or self.preview is None:
             return ""
         try:
             sky_out = float(self.sky_out.get())
@@ -4618,6 +4618,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return ""
         h, w = self.preview.shape[:2]
         dist = min(xy[0], xy[1], (w - 1) - xy[0], (h - 1) - xy[1])
+        if role == "target":
+            return self._target_edge_note(xy, dist, sky_out)
         need = sky_out   # 2.4.0 cleanup (#119): the one edge rule (core.sky_ring_past_edge), not sky-out + 5 px
         safe = 3.0 * sky_out
         is_comp = bool(comp_number(role))
@@ -4676,6 +4678,40 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if alt:
                 note += f"; {alt} is farther in and would make a good check"
         return note
+
+    def _target_edge_note(self, xy, dist: float, sky_out: float) -> str:
+        """2.4.0 (#146): the target near the frame edge. Each frame where its sky ring (out to the sky-out radius) runs
+        past the edge is flagged 'sky ring cut' and left out like other flagged frames; a frame where its aperture is
+        off the frame is skipped. Said at pick time, over the night's drift (#78 _drift_clearance) when it is known,
+        else for this frame. Nothing when the ring stays on the frame (the target is not a choice among stars)."""
+        drift = self._series_drift()
+        night = self._drift_clearance(xy, drift) if drift else None
+        r_ap = self._num(self.radius) or 0.0
+        if night is not None:
+            _near, _at, per = night
+            lost = [lab for lab, d_ in per if d_ < r_ap + 1.0]   # as the run's edge margin: not measured
+            cut = [lab for lab, d_ in per if r_ap + 1.0 <= d_ < sky_out]
+            if not (lost or cut):
+                return ""
+            checked = ("" if drift.get("how") == "series" or drift.get("every") else
+                       f" (checked on {len(drift['regs'])} of the night's {drift.get('of', 0)} lights)")
+            parts = []
+            if cut:
+                parts.append(f"its sky ring (out to {sky_out:g} px) runs past the frame edge on frame"
+                             f"{'s' if len(cut) != 1 else ''} {core.frame_list_text(cut, 12)}, so "
+                             f"{'those frames are' if len(cut) != 1 else 'that frame is'} flagged "
+                             f"'{core.RING_CUT_LABEL}' and left out like other flagged frames")
+            if lost:
+                parts.append(f"it is off the frame edge on frame{'s' if len(lost) != 1 else ''} "
+                             f"{core.frame_list_text(lost, 12)}, so it is not measured there")
+            return ("⚠ the field drifts toward the frame edge later in the night: " + "; ".join(parts) + checked
+                    + ". The transit fit's Refit with flagged frames can put flagged frames back; on the next night, "
+                    "center the target better.")
+        if dist < sky_out:
+            return (f"⚠ only {max(dist, 0):.0f} px from the frame edge: the target's sky ring (out to {sky_out:g} px) "
+                    f"runs past the edge, so this frame and any like it are flagged '{core.RING_CUT_LABEL}' and left "
+                    "out like other flagged frames")
+        return ""
 
     def _check_alternative_ring(self, xy, safe: float) -> str:
         """2.3.1 (nit): the nearest-in-brightness suggested comp (green ring S1, S2 …) not marked, at least `safe` px
@@ -14104,6 +14140,17 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 text = ("⚠ " + text + " That is a large share of the night: frames in a run at the start point to "
                         "the pointing (the telescope had not reached the target); scattered ones to tracking or clouds.")
             lines.append(text)
+        # 2.4.0 (#146): frames where the target's sky ring runs past the frame edge carry the flag 'ringcut'
+        cut = sorted((o for o in night_points if core.RING_CUT_FLAG in str(o.flag or "").split()), key=lambda o: o.jd)
+        if cut:
+            labs = core.frame_labels_for([o.path for o in cut])
+            shares = [float(o.ring_on) for o in cut if math.isfinite(float(getattr(o, "ring_on", float("nan"))))]
+            lines.append(f"⚠ {target.name}'s sky ring runs past the frame edge in {len(cut)} of {len(night_points)} "
+                         f"frames (frames {self._frame_ranges(labs)}"
+                         + (f"; as little as {min(shares) * 100:.0f} % of the ring on the frame" if shares else "")
+                         + f"): those frames are flagged '{core.RING_CUT_LABEL}' and left out like other flagged "
+                         "frames (the transit fit's Refit with flagged frames puts them back). The field drifts toward "
+                         "the edge: center the target better on the next night.")
         # 2.4.0 (Fable P1c-4): dead (NaN) pixels inside an aperture were filled from their neighbors: say so once
         dead = {}
         for o in night_points:
@@ -29913,6 +29960,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 flags[core.HAZE_SHORT] = flags.pop(core.HAZE_FLAG)
             if "cloudedge" in flags:   # 2.2.14 (item 10): in words too
                 flags[core.CLOUD_EDGE_LABEL] = flags.pop("cloudedge")
+            if core.RING_CUT_FLAG in flags:   # 2.4.0 (#146)
+                flags[core.RING_CUT_LABEL] = flags.pop(core.RING_CUT_FLAG)
             if core.TRIM_FLAG in flags:   # 2.4.0 step 8 (#89): the night's trimmed count
                 flags["trimmed"] = flags.pop(core.TRIM_FLAG)
             kept_haze = self._transmission_summary(night)[0] \

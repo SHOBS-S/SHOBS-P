@@ -80,7 +80,10 @@ strip; the page has no progress bar of its own.
 - **Open AAVSO exoplanet report (EXOTIC)…** (same row): fit someone else's report instead (see [19. Reports](19-transit-reports.md)).
   **Close report** appears beside the Night box while a report is open.
 - **Points** row: **Trim** (below), and **Refit with flagged frames** when the night has cloud-flagged frames the fit
-  left out. After such a refit a plain note says *"This fit includes 12 frames flagged cloud, error bars ×2.
+  left out (from 2.4.0 also frames flagged *sky ring cut*, where the target's sky ring runs past the frame edge:
+  the fit's notes name them, *"7 frames left out of the fit: the target's sky ring (out to the sky-out radius) runs
+  past the frame edge there (#31, #32, …; as little as 62 % of the ring on the frame) …"*, and so do the report's
+  NOTES; put back, they get a ⚠: such frames have made a transit that was not there). After such a refit a plain note says *"This fit includes 12 frames flagged cloud, error bars ×2.
   Without them: depth 1.52 %, Tc 2461000.51234."*, so the two fits can be compared without fitting again (the
   "Without them" part is there when the fit without them was the one on the page just before). From 2.4.0, when some fitted frames are past airmass 3, a **Trim airmass > 3** button appears after the
   fit, with a note saying how many frames that is and how much out-of-transit baseline a trim would leave before and

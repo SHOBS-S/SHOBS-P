@@ -3123,13 +3123,48 @@ def transit_flags(r: dict) -> list[tuple[str, str]]:
                                   f"{FLIP_MIN_OOT_FRAMES} frames to tell the step from the depth."))
     for bf in r.get("bound_flags") or []:
         flags.append((bf.get("level", "warn"), bf["text"]))   # 2.2.19 (#31); b against 0 is a note (review)
+    return flags + flagged_frame_flags(r)
+
+
+def flagged_frame_flags(r: dict) -> list:
+    """The fit's notes on its flagged frames: put back (with doubled errors), or (2.4.0, #146) left out because the
+    target's sky ring runs past the frame edge."""
+    flags = []
     wf = r.get("with_flagged")
     if wf:
         # 2.4.0 fit-in F3 (m779): plain (the user pressed Refit with flagged frames, and the verdict line starts
         # with it). The page adds "Without them: depth …, Tc …" when that fit is still at hand (transit_ui).
         flags.append(("info", f"This fit includes {wf['n']} frame{'s' if wf['n'] != 1 else ''} flagged {wf['label']}, "
                               f"error bars ×{wf['factor']:g}."))
+        if RING_CUT_WORDS in str(wf.get("label") or ""):
+            # 2.4.0 (#146): the user put back frames whose target sky ring is cut: they can make or unmake a transit
+            flags.append(("warn", "Some of the frames put back have the target's sky ring cut by the frame edge: its "
+                                  "sky there is measured on part of the ring and can be wrong, and such frames have "
+                                  "made a transit that was not there. Compare with the fit without them."))
+    rc = (r.get("excluded") or {}).get("ring_cut") if not wf else None
+    if rc and rc.get("n"):
+        flags.append(("info", ring_cut_note(rc)))   # 2.4.0 (#146)
     return flags
+
+
+RING_CUT_WORDS = "sky ring cut"   # 2.4.0 (#146): photometry_core.RING_CUT_LABEL (transit_core does not import it)
+
+
+def ring_cut_note(rc: dict, ascii_only: bool = False) -> str:
+    """2.4.0 (#146): the fit's note on the frames left out because the target's sky ring runs past the frame edge."""
+    n = int(rc["n"])
+    frames = list(rc.get("frames") or [])
+    shown = ", ".join(frames[:8]) + (" …" if len(frames) > 8 else "")
+    share = rc.get("min_on")
+    try:
+        share_txt = (f"; as little as {float(share) * 100:.0f} % of the ring on the frame"
+                     if math.isfinite(float(share)) else "")
+    except (TypeError, ValueError):
+        share_txt = ""
+    txt = (f"{n} frame{'s' if n != 1 else ''} left out of the fit: the target's sky ring (out to the sky-out radius) "
+           f"runs past the frame edge there ({shown}{share_txt}), so its sky would be measured on part of the ring. "
+           "Refit with flagged frames puts them back (error bars doubled).")
+    return txt.replace("…", "...") if ascii_only else txt
 
 
 def excluded_baseline_text(excluded, t1, t4, pre_short, post_short, pre_min, post_min) -> str:
