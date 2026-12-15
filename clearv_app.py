@@ -19558,8 +19558,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def _catalog_retry_later(self) -> str:
         """A catalog (or VSX / SIMBAD) did not answer for the image on the page: ask again by itself, in the
-        background, after CATALOG_RETRY_S (one retry pending at a time, three per image; a Solve again by hand
-        starts the count again). Returns the words that end the Log line."""
+        background, after CATALOG_RETRY_S (one retry pending at a time, three per image, 2.4.0 #143: the solves after
+        an archive hold, _resolve_after_hold, count too; a Solve again by hand starts the count again). Returns the
+        words that end the Log line."""
         st = getattr(self, "_cat_retry", None)
         if not isinstance(st, dict) or st.get("key") != self._late_key():
             st = self._cat_retry = {"key": self._late_key(), "n": 0, "pending": None}
@@ -24662,7 +24663,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def _photometry_done(self, night_points, mode, color_info=None, cancelled=False, error=None):
         """2.3.6 (#79 items 1, 2; review MF2): the job's findings close here, after every end-of-run check, not at
         the next idle moment (a dialog in the done-step would close them early)."""
+        lon_copy = getattr(self, "_site_lon_job", None)   # 2.4.0 (Fable R3 n1): the run's Longitude, for its done-step
         self._end_job(defer_close=True)
+        self._site_lon_done = lon_copy
+        try:
+            self._photometry_done_steps(night_points, mode, color_info, cancelled, error)
+        finally:
+            self._site_lon_done = None
+
+    def _photometry_done_steps(self, night_points, mode, color_info=None, cancelled=False, error=None):
+        """The done-step of _photometry_done (split 15 Dec 2026 so the run's Longitude copy covers all of it)."""
         ok = False
         if not cancelled:
             # review (#101): a run that ended has new measurements, so the image saved with an earlier report is
@@ -33321,7 +33331,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # (_start_job): a Tk variable read off the window's thread fails when the window's loop is not running
         # ("main thread is not in main loop": 4 in-app tests) and is a cross-thread Tk call when it is
         # (Fable R2 nit) the window's thread uses the same copy while the job runs, so a Longitude edited mid-job
-        # never gives the job's steps two different sites
+        # never gives the job's steps two different sites; (Fable R3 n1) photometry's done-step, which runs right after
+        # the lock is released, uses the run's copy too
+        done = getattr(self, "_site_lon_done", None)
+        if done is not None:
+            return done
         snap = getattr(self, "_site_lon_job", None)
         if snap is not None and (threading.current_thread() is not threading.main_thread()
                                  or getattr(self, "busy", False)):

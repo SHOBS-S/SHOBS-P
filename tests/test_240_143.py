@@ -294,6 +294,23 @@ class TestLateArchive(_Base):
         self.assertIn("timed out", extra["esa_not_kept"])
         self.assertEqual(self._esa_saved(), [])
 
+    def test_a_failed_late_write_is_worded_as_such(self):
+        # Fable R3 n2: a write that failed is not "(not saved)"; the app words it from esa_cached False
+        self.patches[1].stop()
+        try:
+            with mock.patch.object(core, "catalog_cache_save", return_value=False):
+                esa, late = _Gate(_A(_dr4)), _Late()
+                self._fetch(esa, late=late, after=esa.gate.set)
+        finally:
+            self.patches[1].start()
+        _stars, _error, extra = late.calls[0]
+        self.assertIs(extra["esa_cached"], False)
+        self.assertEqual(extra["esa_not_kept"], "")
+        app, logged, timers, _solved = _app()
+        app._catalog_late("Gaia DR4", dict(extra, arrived=True, seconds=50), True)
+        self.assertIn("It could not be saved for this field (see the next lines)", logged[0])
+        self.assertEqual(len(timers), 1)
+
     def test_a_late_mirror_answer_is_named_once(self):
         def mirror(*a):
             rows = core.CatalogRows(_dr4())
@@ -615,9 +632,14 @@ class TestAppWords(unittest.TestCase):
                      "are added then, with nothing to press.",
                      "VSX did not answer (timeout). It is asked again by itself in about 2 min."):
             self.assertEqual(findings.match_hint(line, own), "", line)
-        self.assertTrue(findings.match_hint(
-            "Gaia DR4 (the ESA archive) still did not answer (x, 150 s after it was asked); Gaia stays Gaia DR3 from "
-            "VizieR for now, with V from G. It is asked again by itself in about 45 s.", own))
+        for line in ("Gaia DR4 (the ESA archive) still did not answer (x, 150 s after it was asked); Gaia stays Gaia DR3 "
+                     "from VizieR for now, with V from G. It is asked again by itself in about 45 s.",
+                     "Gaia DR4 (the ESA archive) still did not answer (x, 150 s after it was asked); Gaia stays Gaia DR3 "
+                     "from VizieR for now, with V from G. It is asked again at the next solve.",
+                     "Gaia DR4 (the ESA archive) answered after the solve, 20 s into this solve (the ask was an earlier "
+                     "solve's): 5 stars, 3 of them with Gaia's own V. Kept for this field; they are put to use now, by "
+                     "themselves."):
+            self.assertTrue(findings.match_hint(line, own), line)   # Fable R3 n3
 
     def test_no_answer_not_held_is_asked_again_by_itself(self):
         app, logged, timers, _solved = _app()
@@ -696,6 +718,19 @@ class TestSiteLonCopy(unittest.TestCase):
         t.start()
         t.join(5)
         self.assertEqual(out, [10.0])
+
+    def test_photometry_done_step_uses_the_runs_copy(self):
+        # Fable R3 n1: the done-step runs after the lock is released (and the job's copy cleared): it uses the
+        # run's Longitude, and the copy ends with it
+        seen = []
+        fake = self._fake(lon="-81.9", snap=10.0)
+        fake._end_job = lambda defer_close=False: setattr(fake, "_site_lon_job", None) or setattr(fake, "busy",
+                                                                                                    False)
+        fake._photometry_done_steps = lambda *a, **k: seen.append(App._site_lon_deg(fake))
+        App._photometry_done(fake, [], "green")
+        self.assertEqual(seen, [10.0])
+        self.assertIsNone(fake._site_lon_done)
+        self.assertEqual(App._site_lon_deg(fake), -81.9)
 
     def test_snapshot_guarded_and_cleared(self):
         import inspect

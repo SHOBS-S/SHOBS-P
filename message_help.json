@@ -4014,7 +4014,8 @@
   {
    "section": "Notes: Photometry",
    "patterns": [
-    "Gaia DR4 (the ESA archive) answered after the solve, … s after it was asked: … stars, … of them with Gaia's own V. Kept for this field; they are put to use now, by themselves."
+    "Gaia DR4 (the ESA archive) answered after the solve, … s after it was asked: … stars, … of them with Gaia's own V. Kept for this field; they are put to use now, by themselves.",
+    "Gaia DR4 (the ESA archive) answered after the solve, … s into this solve (the ask was an earlier solve's): … stars, … of them with Gaia's own V. …"
    ],
    "todo": "Nothing."
   },
@@ -4023,13 +4024,14 @@
    "patterns": [
     "Gaia DR4 (the ESA archive) answered after the solve, … It could not be kept for this field (…). It is asked again by itself in about …"
    ],
-   "todo": "Nothing: it is asked again by itself (up to three times), then at the next solve."
+   "todo": "Nothing: it is asked again by itself (up to three times per image, counting the solves after an archive hold), then at the next solve."
   },
   {
    "section": "Notes: Photometry",
    "patterns": [
     "Gaia DR4 (the ESA archive) still did not answer (…, … s after it was asked); Gaia stays Gaia DR3 from VizieR for now, with V from G. The image is solved again by itself in about N min, when the archive is asked again.",
-    "Gaia DR4 (the ESA archive) still did not answer (…); Gaia stays Gaia DR3 from VizieR for now, with V from G. It is asked again by itself in about …"
+    "Gaia DR4 (the ESA archive) still did not answer (…); Gaia stays Gaia DR3 from VizieR for now, with V from G. It is asked again by itself in about …",
+    "Gaia DR4 (the ESA archive) still did not answer (…); Gaia stays Gaia DR3 from VizieR for now, with V from G. It is asked again at the next solve."
    ],
    "todo": "Nothing."
   },

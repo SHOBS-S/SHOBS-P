@@ -87,7 +87,8 @@ keeps **Gaia DR3** where your earlier work used it:
   come from the saved copy, so later solves do not wait at all. While one such ask is out, a solve of the same field
   does not ask again: it takes that ask's stars when they come (*… still answering an earlier ask for this field …*).
   If the archive still does not answer, Gaia stays DR3 for now and the archive is left alone like a busy one (below);
-  the image is solved again by itself when it may be asked.
+  the image is solved again by itself when it may be asked. (An image is solved again by itself at most three times
+  for catalogs that did not answer, these solves after a hold included; then at the next solve.)
 - **When neither answers** (the archive refused, is held, or did not answer even in the background), the night uses DR3 instead, and the catalog timing line in the Log says so
   (*Gaia DR3 used tonight in place of Gaia DR4 (7,174 stars, after 25.6 s) (Gaia DR4 did not answer (…))*; the seconds are the wait for the archive). Such an answer is not kept as the field's DR4 stars. An archive that did not answer in time is left alone like a busy one (below), so the next solves do not wait for it again.
   When the archive says it is **busy** (too many requests, as on DR4's release day), it is left alone for 5

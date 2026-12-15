@@ -6812,7 +6812,8 @@ def fetch_gaia(ra_deg: float, dec_deg: float, radius_deg: float, band: str = "V"
                              esa_n=len(e[1]) if e[0] == "ok" else 0,
                              n_gspc=sum(1 for st in e[1] if (st.get("mags") or {}).get("V") is not None
                                         and gaia_mag_kind(st, "V") != GAIA_FROM_G) if e[0] == "ok" else 0,
-                             esa_not_kept=("" if e[0] != "ok" or saved.get("esa") or not half_keys else
+                             # Fable R3 n2: a write that failed (saved False) is worded by the app's own branch
+                             esa_not_kept=("" if e[0] != "ok" or saved.get("esa") is not None or not half_keys else
                                            (f"from the {e[1].mirror}, with no synthetic photometry"
                                             if getattr(e[1], "mirror", "") else
                                             "; ".join(x for x in (getattr(e[1], "b_missing", ""),
