@@ -4059,6 +4059,15 @@
   {
    "section": "Notes: Photometry",
    "patterns": [
+    "Gaia: the deep part (VizieR's Gaia DR3, to G 19) arrived after the solve, …. It could not be saved for this field (see the next lines)",
+    "Gaia DR4 (the ESA archive) answered after the solve, …. It could not be saved for this field (see the next lines)",
+    "Catalog cache: could not save …"
+   ],
+   "todo": "Check that there is free space on the drive with your user folder; the saved copies are in .shobs_p_cache\\catalogs there."
+  },
+  {
+   "section": "Notes: Photometry",
+   "patterns": [
     "Gaia DR3 used tonight in place of Gaia DR4 (… stars, after … s) (the Gaia ESA archive refused the DR4 query (HTTP 400); the archive's DR3 answered) […]"
    ],
    "todo": "Nothing tonight. If it happens every night, tell us: the DR4 query needs a change."
