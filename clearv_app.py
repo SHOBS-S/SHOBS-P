@@ -19870,9 +19870,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     text += (f" (Gaia DR4's binary and instrumental-signal answer did not come back: "
                              f"{g['var_extra_missing']}; comps judged by class and spread alone tonight)")
                 if g.get("b_missing"):
-                    # independent review R1-5: the DR3 B for DR4's blue stars did not come back
-                    text += (f" (Gaia DR3's B for the blue stars did not come back: {g['b_missing']}; those stars "
-                             "have no B tonight)")
+                    # independent review R1-5: the DR3 B for DR4's blue stars did not come back; 2.4.0 #144: the
+                    # same answer carries DR3's synthetic Johnson for the stars DR4 has none for (the bright ones)
+                    text += (f" (Gaia DR3's synthetic magnitudes did not come back: {g['b_missing']}; tonight the "
+                             "blue stars have no B, and the stars brighter than G 10 take APASS's V or a V from G)")
 
                 def half(name, ok, secs, n):
                     if ok == "ok":

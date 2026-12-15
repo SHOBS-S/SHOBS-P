@@ -100,6 +100,10 @@ brackets; [Fable review] = from the independent review of all four SHOBS apps, D
      archive is still asked in the background (up to 2 1/2 min). When its DR4 answer comes, it is kept for the field
      and the image is solved again by itself from that copy, with Gaia's own V; later solves read it at once. One
      ask per field at a time. Was: the archive was cut off at 25 s, so every solve that night used V from G.
+- S  Bright comps get Gaia's synthetic V again on a DR4 night [144]: Gaia DR4's synthetic photometry catalog stops at
+     G 10 (and drops some stars by its quality checks), so those stars took APASS's V or a V worked out from G. They
+     now get Gaia DR3's synthetic B, V, R, I, as Gaia's own DR4 paper advises (Bellazzini et al. 2026); the star's
+     line says 'from Gaia DR3'. HD 219134's field: 18 bright stars changed. A saved catalog answer is asked again once.
 - S  Gain from the night's sky [104]: with no EGAIN in the headers (MicroObservatory and others) the camera gain is
      now MEASURED from the night's own frames instead of estimated as a lower limit: a smooth background model
      and a source mask on up to 24 pairs of neighboring frames, the frames' difference (fixed pattern cancels),

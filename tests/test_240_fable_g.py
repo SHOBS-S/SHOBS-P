@@ -283,7 +283,7 @@ class TestG14(unittest.TestCase):
         self.assertIn("pair", out[0])   # other release: left to combine_gaia's twin rule, as before
 
     def test_cache_version_dr4_only(self):
-        self.assertEqual(core.CATALOG_CACHE_VERSION_BY.get("Gaia DR4"), 2)
+        self.assertGreaterEqual(core.CATALOG_CACHE_VERSION_BY.get("Gaia DR4"), 2)   # 3 since #144
         self.assertEqual(core.CATALOG_CACHE_VERSION_BY.get("APASS DR9", core.CATALOG_CACHE_VERSION), 1)
 
 

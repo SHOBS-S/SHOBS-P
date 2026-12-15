@@ -27,3 +27,9 @@ No screenshots are taken until 2.4.0 is complete (the 2.4.0 reshoot waits on JAA
 | Shot | Chapter | What changed in it | Action |
 |---|---|---|---|
 | any Log shot with the catalog timing line | 08 / 23 | only when the archive was slow: *Gaia DR3 used for now in place of Gaia DR4* (was *… used tonight …*), and a later line *Gaia DR4 (the ESA archive) answered after the solve …*; an archive on time reads as before | CHECK (no change expected) |
+
+## #144 (15 Dec 2026): DR3 synthetic Johnson for DR4 stars without it
+
+| Shot | Chapter | What changed in it | Action |
+|---|---|---|---|
+| any shot showing a bright comp's catalog V, source line or label (HD 219134 fields) | 08 / 10 | a star brighter than G 10 (or left out of the DR4 GSPC) now reads DR3's synthetic V, source line *(Johnson from Gaia DR3 GSPC)*, notes *from Gaia DR3* | CHECK; reshoot if a shot shows such a star |
