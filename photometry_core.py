@@ -264,6 +264,25 @@ def frame_list_text(labels: list[str], limit: int = 40) -> str:
     return text + (f" … (+{len(labels) - limit} more)" if len(labels) > limit else "")
 
 
+def frame_ranges_text(labels) -> str:
+    """2.2.19 (#9; in photometry_core from 2.4.0, #146): "1–5, 9" for numbered frames (runs joined), else the plain
+    list (frame_list_text)."""
+    try:
+        nums = sorted({int(str(t).lstrip("#")) for t in labels})
+    except (TypeError, ValueError):
+        return frame_list_text(list(labels))
+    parts, start, prev = [], None, None
+    for n in nums + [None]:
+        if start is None:
+            start = prev = n
+        elif n is not None and n == prev + 1:
+            prev = n
+        else:
+            parts.append(f"{start}" if start == prev else f"{start}–{prev}")
+            start = prev = n
+    return ", ".join(parts)
+
+
 def unreadable_files(folder: str) -> list[str]:
     """Files in a folder that are not images SHOBS-P reads (raw camera files, TIFF, JPEG …), ignoring
     hidden files and the usual side files."""
@@ -2372,8 +2391,8 @@ class Obs:
     # the series; empty for points measured before 2.4.0.
     comp_names: list = field(default_factory=list)
     comps_in_use: list = field(default_factory=list)
-    # 2.4.0 (#146): the share of the target's sky ring (sky_in..sky_out) on the frame, 0-1; NaN = not recorded (measured
-    # before 2.4.0). Below 1 the frame carries the flag word RING_CUT_FLAG. Saved with the series.
+    # 2.4.0 (#146): the share of the target's sky ring (sky_in..sky_out) on the frame, 0-1 (sky_ring_on_frame); NaN = not
+    # recorded (measured before 2.4.0). Set on frames flagged RING_CUT_FLAG (1.0 on the others). Saved with the series.
     ring_on: float = float("nan")
 
 
@@ -2441,13 +2460,8 @@ def aperture_clip_reason(shape, x: float, y: float, radius: float, sky_inner: fl
     so = float(sky_outer)
     if so <= x <= w - 1 - so and so <= y <= h - 1 - so:
         return ""
-    xs = np.arange(math.floor(x - so), math.ceil(x + so) + 1)
-    ys = np.arange(math.floor(y - so), math.ceil(y + so) + 1)
-    d2 = (xs[None, :] - x) ** 2 + (ys[:, None] - y) ** 2
-    ring = (d2 >= float(sky_inner) ** 2) & (d2 <= so ** 2)
-    inside = ((xs >= 0) & (xs < w))[None, :] & ((ys >= 0) & (ys < h))[:, None]
-    total = int(ring.sum())
-    if total and (ring & inside).sum() < SKY_RING_MIN_ON_FRAME * total:
+    share = sky_ring_on_frame(shape, x, y, float(sky_inner), so, sub=1)   # 2.4.0 (Fable R1 N12): one ring count
+    if math.isfinite(share) and share < SKY_RING_MIN_ON_FRAME:
         return "sky ring mostly off the frame edge"
     return ""
 
@@ -2481,23 +2495,27 @@ RING_CUT_FLAG = "ringcut"
 RING_CUT_LABEL = "sky ring cut"   # the flag in words (night table, fit notes)
 
 
-def sky_ring_on_frame(shape, x: float, y: float, sky_in: float, sky_out: float) -> float:
-    """2.4.0 (#146): the share (0-1) of the sky ring's pixels (centers between sky_in and sky_out px from (x, y)) that
-    lie on the frame. 1.0 when the whole ring is on it; NaN for a NaN position or an empty ring."""
+def sky_ring_on_frame(shape, x: float, y: float, sky_in: float, sky_out: float, sub: int = 4) -> float:
+    """2.4.0 (#146): the share (0-1) of the sky ring (between sky_in and sky_out px from (x, y)) on the frame, the frame
+    being the span of its pixel centers (0 .. w - 1, as edge_distance and sky_ring_past_edge measure it). Sampled sub x
+    sub times per pixel (sub = 1: the pixel centers, as aperture_clip_reason counts them). A ring that only grazes the
+    edge (within a fraction of a pixel) can read 1.0 though sky_ring_past_edge calls it past (Fable R1 m1: the words
+    say 'under 1 % of the ring off the frame' then). NaN for a NaN position or an empty ring."""
     h, w = int(shape[0]), int(shape[1])
     if not (math.isfinite(x) and math.isfinite(y)) or not (0 <= sky_in < sky_out):
         return float("nan")
-    r = int(math.ceil(sky_out)) + 1
-    xs = np.arange(math.floor(x) - r, math.floor(x) + r + 1)
-    ys = np.arange(math.floor(y) - r, math.floor(y) + r + 1)
-    gx, gy = np.meshgrid(xs, ys)
-    d2 = (gx - x) ** 2 + (gy - y) ** 2
-    ring = (d2 >= sky_in ** 2) & (d2 <= sky_out ** 2)
+    sub = max(1, int(sub))
+    step = 1.0 / sub
+    lo_x, lo_y = math.floor(x - sky_out), math.floor(y - sky_out)
+    xs = lo_x + np.arange(int((math.ceil(x + sky_out) - lo_x) * sub) + 1) * step
+    ys = lo_y + np.arange(int((math.ceil(y + sky_out) - lo_y) * sub) + 1) * step
+    d2 = (xs[None, :] - x) ** 2 + (ys[:, None] - y) ** 2
+    ring = (d2 >= float(sky_in) ** 2) & (d2 <= float(sky_out) ** 2)
     n = int(ring.sum())
     if n == 0:
         return float("nan")
-    on = ring & (gx >= 0) & (gx < w) & (gy >= 0) & (gy < h)
-    return float(on.sum()) / n
+    inside = ((xs >= 0) & (xs <= w - 1))[None, :] & ((ys >= 0) & (ys <= h - 1))[:, None]
+    return float((ring & inside).sum()) / n
 
 
 def light_centroid(img: np.ndarray, x: float, y: float, window: float, sky_in: float | None = None,

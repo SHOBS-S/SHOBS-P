@@ -108,14 +108,15 @@ brackets; [Fable review] = from the independent review of all four SHOBS apps, D
      limit for Rp/R* (0.59), so every refit gave the same depth and the check read "depth 34.81-34.81 %, +/- 0.000 %",
      as if perfectly robust (Joanna Puszkarska's Qatar-2 b night). Each refit now records any limit it ran to
      (Rp/R*, b at grazing, a/R*, Tc at the edge of its window). Those fits are named and left out of the depth range,
-     the spread and "moves it most"; when the night as fitted, or most refits, run to a limit, the check says
-     Inconclusive with a caution, under any verdict.
+     the spread and "moves it most", with a caution (never a pass); when the night as fitted, or most refits, run
+     to a limit, the check says Inconclusive with a caution, under any verdict. The aperture and sky-ring variations
+     leave out a frame where their own wider ring cuts the target's.
 - S  The target's sky ring cut by the frame edge is flagged [146]: on a frame where the target's sky ring runs past the
      frame edge (the edge rule comps already follow), the frame is flagged 'sky ring cut' (ringcut) and left out like
      other flagged frames, with the share of the ring on the frame kept with the point; the run's Log names the
      frames, the Stars panel warns at pick time over the night's drift, and the Transit fit page names them in its
      notes and the report NOTES. Refit with flagged frames puts them back (with a caution), and the robustness check
-     tries them both ways. Was: measured silently; on Joanna Puszkarska's Qatar-2 b night the last frames, in
+     tries them both ways; Comp health keeps them (the comps were measured fine). Was: measured silently; on Joanna Puszkarska's Qatar-2 b night the last frames, in
      transit, lost part of the ring and made a 23.6 % "detected" depth (published 2.75 %). RESULTS CHANGE on nights
      measured again where the target's ring reached the edge.
 - S  Gain from the night's sky [104]: with no EGAIN in the headers (MicroObservatory and others) the camera gain is

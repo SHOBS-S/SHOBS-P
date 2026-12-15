@@ -461,9 +461,10 @@ class TransitProblem:
 
 # 2.4.0 (#145, Joanna 15 Dec, Qatar-2 b): a least-squares fit that runs to a limit of its allowed range
 # (TransitProblem.bounds) gives the limit, not a measurement, and refits stuck on the same limit agree perfectly
-# (depth 34.81-34.81 %, +/- 0.000 %). Within LSQ_BOUND_TOL of the parameter's range counts as on the limit.
-LSQ_BOUND_TOL = 0.002
-LSQ_BOUND_PARAMS = ("k", "b", "a_rs", "tc")
+# (depth 34.81-34.81 %, +/- 0.000 %). Within LSQ_BOUND_TOL of the limit (the parameter's own units; Tc in days) counts as
+# on it: a least-squares solution held by a limit sits within about 1e-8 of it, a measured one is not that close.
+LSQ_BOUND_TOL = {"k": 0.001, "b": 0.002, "a_rs": 0.01, "tc": 0.0005}
+LSQ_BOUND_PARAMS = tuple(LSQ_BOUND_TOL)
 
 
 def lsq_bound_hits(problem: TransitProblem, p: dict) -> list:
@@ -480,7 +481,7 @@ def lsq_bound_hits(problem: TransitProblem, p: dict) -> list:
         if name == "b":
             hi_ = min(hi_, 1.0 + float(p["k"]))
             sides = (("hi", hi_),)
-        tol = LSQ_BOUND_TOL * (hi_ - lo_)
+        tol = LSQ_BOUND_TOL[name]
         for side, edge in sides:
             if abs(float(p[name]) - edge) <= tol:
                 out.append({"name": name, "side": side, "edge": float(edge),
@@ -1722,8 +1723,8 @@ def fit_transit(t, flux, err, airmass, planet: dict, detrend_airmass=True, detre
         v["depth_unreliable"] = flip["reason"] + ("; and " + v["depth_unreliable"] if v["depth_unreliable"] else "")
     if result["with_flagged"]:
         wf = result["with_flagged"]
-        v["includes_flagged"] = (f"Includes {wf['n']} {wf['label']}-flagged frame{'s' if wf['n'] != 1 else ''} "
-                                 f"(error bars ×{wf['factor']:g}).")
+        v["includes_flagged"] = (f"Includes {wf['n']} frame{'s' if wf['n'] != 1 else ''} flagged {wf['label']} "
+                                 f"(error bars ×{wf['factor']:g}).")   # 2.4.0 (#146, Fable R1 N9): any label reads
     note = ""
     if v["state"] == "none":
         note = ("NO TRANSIT MEASURED: " + v["reason"] + " The numbers are shown for reference only; do not report "
@@ -2345,6 +2346,12 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
                               "fit's limit, not a measurement, so this check cannot say how robust the depth and Tc "
                               "are. Treat the result with care: a partial or one-sided night often cannot pin the "
                               "depth."))
+    out["pegged_some"] = bool(pegged) and not bound_limited   # 2.4.0 (#145, Fable R1 S1)
+    if out["pegged_some"] and transit_measured:
+        # a reasonable choice that sends the fit to a limit is the strongest sign of an unstable result: never a pass
+        flags.append(("warn", "Robustness: " + _bound_lead_words(out) + " Those choices gave the limit, not a "
+                              "measurement, so the spread leaves them out; find out why they do before reporting "
+                              f"({'; '.join(r_['label'] for r_ in pegged)})."))
     for key, what in (("depth", "depth"), ("tc", "Tc")):
         sp, fe = spread[key], formal[key]
         if transit_measured and not bound_limited and math.isfinite(sp) and math.isfinite(fe) and fe > 0 \
@@ -2375,11 +2382,18 @@ def _bound_lead_words(rob: dict, ascii_only: bool = False) -> str:
         txt = (f"The night as fitted runs to a limit of the least-squares fit "
                f"({bound_words([h for h in ref['bound'] if h.get('limits', True)], ascii_only)})")
         if pegged:
-            txt += (f", and so do {'all ' + str(len(pegged)) if len(pegged) == len(rob['rows']) else len(pegged)}"
-                    f"{'' if len(pegged) == len(rob['rows']) else ' of ' + str(len(rob['rows']))} refits")
+            txt += f", and so {'does' if len(pegged) == 1 else 'do'} {_refit_count(len(pegged), len(rob['rows']))}"
         return txt + "."
-    return (f"{len(pegged)} of {len(rob['rows'])} refits run to a limit of the least-squares fit "
-            f"({bound_words(_first_limits(pegged), ascii_only)}).")
+    n = len(pegged)
+    return (f"{_refit_count(n, len(rob['rows'])).capitalize()} {'runs' if n == 1 and len(rob['rows']) > 1 else 'run'} "
+            f"to a limit of the least-squares fit ({bound_words(_first_limits(pegged), ascii_only)}).")
+
+
+def _refit_count(n: int, of: int) -> str:
+    """2.4.0 (#145, Fable R1 N1): 'the only refit', 'both refits', 'all 5 refits', '1 of 5 refits', '3 of 5 refits'."""
+    if n == of:
+        return "the only refit" if n == 1 else ("both refits" if n == 2 else f"all {n} refits")
+    return f"{n} of {of} refit{'s' if of != 1 else ''}"
 
 
 def _first_limits(rows: list) -> list:
@@ -2422,7 +2436,7 @@ def robustness_text(rob: dict | None, ascii_only: bool = False) -> str:
                 f"{robust_pm('tc', sp['tc'], ascii_only)} across choices (formal "
                 f"{robust_pm('tc', fe['tc'], ascii_only)})")
     else:   # 2.4.0 (#145): every fit, or all but one, on a limit
-        nums = (f"depth and Tc spread not given (fewer than two fits inside the limits; formal depth "
+        nums = (f"{'D' if lead.endswith('. ') else 'd'}epth and Tc spread not given (fewer than two fits inside the limits; formal depth "
                 f"{robust_pm('depth', fe['depth'], ascii_only)}, Tc {robust_pm('tc', fe['tc'], ascii_only)})")
     txt = f"Robustness check ({len(rob['rows'])} least-squares refits: {what}): {lead}{nums}"
     if math.isfinite(sp.get("rms_lo", float("nan"))):
@@ -2432,20 +2446,21 @@ def robustness_text(rob: dict | None, ascii_only: bool = False) -> str:
         txt += (f". Moves the depth most: {m['depth']['label']}; Tc most: {m['tc']['label']}")
     on_limit = [r_ for r_ in rob["rows"] + [rob["ref"]] if r_.get("bound")]   # 2.4.0 (#145): named, every one
     if on_limit:
+        on_limit = sorted(on_limit, key=lambda r_: r_ is not rob["ref"])   # Fable R1 N3: the reference first
         groups = {}   # the same limit words once, with every fit that ran to them
         for r_ in on_limit:
-            groups.setdefault(bound_words(r_["bound"], ascii_only), []).append(r_)
+            groups.setdefault((bound_words(r_["bound"], ascii_only), bool(r_.get("pegged"))), []).append(r_)
         parts = []
-        for words, fits in groups.items():
+        for (words, pegged_), fits in groups.items():
             n_rows = sum(1 for r_ in fits if r_ is not rob["ref"])
             if n_rows == len(rob["rows"]) and len(fits) > 1:
-                who = (f"the night as fitted and all {n_rows} refits" if any(r_ is rob["ref"] for r_ in fits)
-                       else f"all {n_rows} refits")
+                who = (f"the night as fitted and {_refit_count(n_rows, n_rows)}" if any(r_ is rob["ref"] for r_ in fits)
+                       else _refit_count(n_rows, n_rows))
             else:
                 who = ", ".join("the night as fitted" if r_ is rob["ref"] else r_["label"] for r_ in fits)
-            parts.append(f"{words}: {who}")
-        txt += (". On a fit limit" + (" (left out of the range and spread)" if any(r_.get("pegged") for r_ in on_limit)
-                                     else "") + ": " + "; ".join(parts))
+            # Fable R1 m3: only a fit whose value IS the limit is left out (no transit left is a real answer)
+            parts.append(f"{words}{' (left out of the range and spread)' if pegged_ else ''}: {who}")
+        txt += ". On a fit limit: " + "; ".join(parts)
     if rob.get("left_out"):
         txt += ". Not tried (not reasonable choices here): " + "; ".join(rob["left_out"])
     if rob.get("skipped"):
@@ -3150,21 +3165,47 @@ def flagged_frame_flags(r: dict) -> list:
 RING_CUT_WORDS = "sky ring cut"   # 2.4.0 (#146): photometry_core.RING_CUT_LABEL (transit_core does not import it)
 
 
-def ring_cut_note(rc: dict, ascii_only: bool = False) -> str:
-    """2.4.0 (#146): the fit's note on the frames left out because the target's sky ring runs past the frame edge."""
-    n = int(rc["n"])
-    frames = list(rc.get("frames") or [])
-    shown = ", ".join(frames[:8]) + (" …" if len(frames) > 8 else "")
-    share = rc.get("min_on")
+def ring_share_words(share) -> str:
+    """2.4.0 (#146, Fable R1 m1): '; as little as 62 % of the ring on the frame', '; under 1 % of the ring off the
+    frame' (a ring that only grazes the edge), or '' when not recorded."""
     try:
-        share_txt = (f"; as little as {float(share) * 100:.0f} % of the ring on the frame"
-                     if math.isfinite(float(share)) else "")
+        v = float(share)
     except (TypeError, ValueError):
-        share_txt = ""
-    txt = (f"{n} frame{'s' if n != 1 else ''} left out of the fit: the target's sky ring (out to the sky-out radius) "
-           f"runs past the frame edge there ({shown}{share_txt}), so its sky would be measured on part of the ring. "
-           "Refit with flagged frames puts them back (error bars doubled).")
-    return txt.replace("…", "...") if ascii_only else txt
+        return ""
+    if not math.isfinite(v):
+        return ""
+    if v >= 0.995:
+        return "; under 1 % of the ring off the frame"
+    return f"; as little as {v * 100:.0f} % of the ring on the frame"
+
+
+def ring_cut_in_fit_note(rc: dict, ascii_only: bool = False, report: bool = False) -> str:
+    """2.4.0 (#146, Fable R1 m2): sky-ring-cut frames fitted as they are ('Leave flagged points out' unticked)."""
+    n = int(rc["n"])
+    where = str(rc.get("text") or "")
+    share = ring_share_words(rc.get("min_on"))
+    txt = (f"{n} frame{'s' if n != 1 else ''} in this fit {'have' if n != 1 else 'has'} the target's sky ring cut by "
+           f"the frame edge (frame{'s' if n != 1 else ''} {where}{share})")
+    txt += (": their sky came from part of the ring." if report else
+            ": its sky there is measured on part of the ring and can be wrong (they are in because Leave flagged "
+            "points out is unticked). Compare with a fit without them.")
+    return txt.replace("…", "...").replace("–", "-") if ascii_only else txt
+
+
+def ring_cut_note(rc: dict, ascii_only: bool = False, report: bool = False) -> str:
+    """2.4.0 (#146): the fit's note on the frames left out because the target's sky ring runs past the frame edge.
+    report: the AAVSO report's NOTES wording (no page buttons). rc["text"] is the frames as the Log names them."""
+    n = int(rc["n"])
+    where = str(rc.get("text") or "")
+    share = ring_share_words(rc.get("min_on"))
+    if report:
+        txt = (f"{n} frame{'s' if n != 1 else ''} left out of the fit: the target's sky ring ran past the frame edge "
+               f"(frame{'s' if n != 1 else ''} {where}{share}).")
+    else:
+        txt = (f"{n} frame{'s' if n != 1 else ''} left out of the fit: the target's sky ring (out to the sky-out "
+               f"radius) runs past the frame edge there (frame{'s' if n != 1 else ''} {where}{share}), so its sky "
+               "would be measured on part of the ring. Refit with flagged frames puts them back (error bars doubled).")
+    return txt.replace("…", "...").replace("–", "-") if ascii_only else txt
 
 
 def excluded_baseline_text(excluded, t1, t4, pre_short, post_short, pre_min, post_min) -> str:

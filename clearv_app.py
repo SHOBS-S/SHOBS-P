@@ -4656,7 +4656,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         f"{near_px:.0f} px on frame {at}{checked}; stars at least {safe:.0f} px in all night (3 × the "
                         "sky-out radius) stay clear of the edge and the weakest part of the flat")
         elif dist < need:
-            note = (f"⚠ only {max(dist, 0):.0f} px from the frame edge: its sky ring (out to {sky_out:g} px) runs past "
+            note = (f"⚠ only {self._edge_px(dist, need)} px from the frame edge: its sky ring (out to {sky_out:g} px) runs past "
                     "the edge" + (", so it would be left out of the whole night" if is_comp else "")
                     + " — pick a star further in")
         elif dist < safe and night is not None and night[0] >= need:
@@ -4679,39 +4679,71 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 note += f"; {alt} is farther in and would make a good check"
         return note
 
+    @staticmethod
+    def _edge_px(dist: float, need: float) -> str:
+        """2.4.0 (#146, Fable R1 N6): a distance from the edge in whole px, with one decimal when whole px would read
+        as enough ('only 10 px ... ring out to 10 px' for 9.6 px)."""
+        d = max(float(dist), 0.0)
+        return f"{d:.1f}" if (round(d) >= need > d) else f"{d:.0f}"
+
     def _target_edge_note(self, xy, dist: float, sky_out: float) -> str:
         """2.4.0 (#146): the target near the frame edge. Each frame where its sky ring (out to the sky-out radius) runs
         past the edge is flagged 'sky ring cut' and left out like other flagged frames; a frame where its aperture is
-        off the frame is skipped. Said at pick time, over the night's drift (#78 _drift_clearance) when it is known,
-        else for this frame. Nothing when the ring stays on the frame (the target is not a choice among stars)."""
-        drift = self._series_drift()
-        night = self._drift_clearance(xy, drift) if drift else None
+        off the frame (the run's own test: radius + 1 px in) is skipped. Said at pick time for the night's frames
+        (#78's drift, each frame at its own position) and this frame; nothing when the ring stays on every frame."""
+        h, w = self.preview.shape[:2]
         r_ap = self._num(self.radius) or 0.0
-        if night is not None:
-            _near, _at, per = night
-            lost = [lab for lab, d_ in per if d_ < r_ap + 1.0]   # as the run's edge margin: not measured
-            cut = [lab for lab, d_ in per if r_ap + 1.0 <= d_ < sky_out]
-            if not (lost or cut):
-                return ""
+        m = r_ap + 1.0
+
+        def state(x, y):   # "off" (not measured), "cut" (flagged) or "" (fine)
+            if not (m <= x < w - m and m <= y < h - m):   # Fable R1 N11: exactly the run's edge_margin test
+                return "off"
+            return "cut" if core.sky_ring_past_edge((h, w), x, y, sky_out) else ""
+
+        here = state(float(xy[0]), float(xy[1]))
+        frames = []   # (label, state) for the night's other frames, each at its own position (Fable R1 M1)
+        drift = self._series_drift()
+        checked = ""
+        if drift and drift.get("regs"):
+            pts = np.asarray([xy], dtype=float)
+            for lab, reg in drift["regs"]:
+                if reg is None:
+                    continue
+                p = core.move_points(pts, reg, (h, w))[0]
+                frames.append((lab, state(float(p[0]), float(p[1]))))
             checked = ("" if drift.get("how") == "series" or drift.get("every") else
                        f" (checked on {len(drift['regs'])} of the night's {drift.get('of', 0)} lights)")
-            parts = []
-            if cut:
-                parts.append(f"its sky ring (out to {sky_out:g} px) runs past the frame edge on frame"
-                             f"{'s' if len(cut) != 1 else ''} {core.frame_list_text(cut, 12)}, so "
-                             f"{'those frames are' if len(cut) != 1 else 'that frame is'} flagged "
-                             f"'{core.RING_CUT_LABEL}' and left out like other flagged frames")
-            if lost:
-                parts.append(f"it is off the frame edge on frame{'s' if len(lost) != 1 else ''} "
-                             f"{core.frame_list_text(lost, 12)}, so it is not measured there")
-            return ("⚠ the field drifts toward the frame edge later in the night: " + "; ".join(parts) + checked
-                    + ". The transit fit's Refit with flagged frames can put flagged frames back; on the next night, "
-                    "center the target better.")
-        if dist < sky_out:
-            return (f"⚠ only {max(dist, 0):.0f} px from the frame edge: the target's sky ring (out to {sky_out:g} px) "
-                    f"runs past the edge, so this frame and any like it are flagged '{core.RING_CUT_LABEL}' and left "
-                    "out like other flagged frames")
-        return ""
+        cut = [lab for lab, st in frames if st == "cut"]
+        lost = [lab for lab, st in frames if st == "off"]
+        if self.mode_key == "transits":   # Fable R1 m4: the way back in each mode
+            back = "The Transit fit page's Refit with flagged frames can put the flagged frames back"
+        else:
+            back = "Unticking Leave flagged points out on the Output page puts the flagged frames back"
+        if not (cut or lost):
+            if here == "off":   # Fable R1 m5: this frame is skipped, not flagged
+                return (f"⚠ only {self._edge_px(dist, m)} px from the frame edge: the target's aperture is not on "
+                        "the frame, so this frame and any like it are skipped")
+            if here == "cut":
+                return (f"⚠ only {self._edge_px(dist, sky_out)} px from the frame edge: the target's sky ring (out "
+                        f"to {sky_out:g} px) runs past the edge, so this frame and any like it are flagged "
+                        f"'{core.RING_CUT_LABEL}' and left out like other flagged frames. {back}.")
+            return ""
+        parts = []
+        if cut:
+            parts.append(f"its sky ring (out to {sky_out:g} px) runs past the frame edge on frame"
+                         f"{'s' if len(cut) != 1 else ''} {core.frame_list_text(cut, 12)}, so "
+                         f"{'those frames are' if len(cut) != 1 else 'that frame is'} flagged "
+                         f"'{core.RING_CUT_LABEL}' and left out like other flagged frames")
+        if lost:
+            parts.append(f"it is off the frame edge on frame{'s' if len(lost) != 1 else ''} "
+                         f"{core.frame_list_text(lost, 12)}, so it is not measured there")
+        here_txt = {"cut": " (this frame too)", "off": " (this frame is off the edge too)", "": ""}[here]
+        # Fable R1 N10: "drifts" only when this frame is clear and others are not; the Refit sentence only with
+        # flagged frames
+        lead = ("⚠ the field drifts toward the frame edge on other frames of the night: " if not here else
+                "⚠ near the frame edge on this frame and others: ")
+        return (lead + "; ".join(parts) + here_txt + checked + "."
+                + (f" {back}." if cut or here == "cut" else "") + " On the next night, center the target better.")
 
     def _check_alternative_ring(self, xy, safe: float) -> str:
         """2.3.1 (nit): the nearest-in-brightness suggested comp (green ring S1, S2 …) not marked, at least `safe` px
@@ -5795,7 +5827,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             messagebox.showinfo(APP_TITLE, text)
             return ""
         # 2.2.20 (review): the measurement errors (ExoClock rescales them itself), and flagged frames put back with
-        # "Fit with flagged" (errors doubled) are left out, as the file's header says.
+        # "Refit with flagged frames" (errors doubled) are left out, as the file's header says.
         err = np.asarray(r.get("err") if r.get("err") is not None else r.get("err_scaled"), float)
         flux = np.asarray(r["flux"], float)
         jd = np.asarray(jd, float)
@@ -13939,21 +13971,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     # ---- 2.2.19: notes after a run (#9, #30, #24, #16) ----------------------------------------------------
     @staticmethod
     def _frame_ranges(labels) -> str:
-        """2.2.19 (#9): "1–5, 9" for numbered frames (runs joined), else the plain list."""
-        try:
-            nums = sorted({int(str(t).lstrip("#")) for t in labels})
-        except (TypeError, ValueError):
-            return core.frame_list_text(list(labels))
-        parts, start, prev = [], None, None
-        for n in nums + [None]:
-            if start is None:
-                start = prev = n
-            elif n is not None and n == prev + 1:
-                prev = n
-            else:
-                parts.append(f"{start}" if start == prev else f"{start}–{prev}")
-                start = prev = n
-        return ", ".join(parts)
+        """2.2.19 (#9): "1–5, 9" for numbered frames (runs joined), else the plain list (core.frame_ranges_text)."""
+        return core.frame_ranges_text(labels)
 
     @staticmethod
     def flip_like_text(fl: dict) -> str:
@@ -14145,12 +14164,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if cut:
             labs = core.frame_labels_for([o.path for o in cut])
             shares = [float(o.ring_on) for o in cut if math.isfinite(float(getattr(o, "ring_on", float("nan"))))]
+            back = ("the Transit fit page's Refit with flagged frames puts them back" if self.mode_key == "transits"
+                    else "unticking Leave flagged points out on the Output page puts them back")   # Fable R1 m4
             lines.append(f"⚠ {target.name}'s sky ring runs past the frame edge in {len(cut)} of {len(night_points)} "
-                         f"frames (frames {self._frame_ranges(labs)}"
-                         + (f"; as little as {min(shares) * 100:.0f} % of the ring on the frame" if shares else "")
+                         f"frames (frame{'s' if len(cut) != 1 else ''} {self._frame_ranges(labs)}"
+                         + tcore.ring_share_words(min(shares) if shares else float("nan"))
                          + f"): those frames are flagged '{core.RING_CUT_LABEL}' and left out like other flagged "
-                         "frames (the transit fit's Refit with flagged frames puts them back). The field drifts toward "
-                         "the edge: center the target better on the next night.")
+                         f"frames ({back}). "
+                         + ("The target sits too near the edge all night: center it better on the next night."
+                            if len(cut) == len(night_points) else
+                            "The field drifts toward the edge: center the target better on the next night."))
         # 2.4.0 (Fable P1c-4): dead (NaN) pixels inside an aperture were filled from their neighbors: say so once
         dead = {}
         for o in night_points:
@@ -15058,7 +15081,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if not marks or not self.observations:
             return None
         night = self._latest_night()
-        pts = [o for o in self.observations if o.night == night and not o.flag and math.isfinite(o.cmag)]
+        # 2.4.0 (#146, Fable R1 m8): a frame flagged only for the target's sky ring says nothing against the comps
+        pts = [o for o in self.observations if o.night == night and math.isfinite(o.cmag)
+               and not (set((o.flag or "").split()) - {core.RING_CUT_FLAG})]
         best = None
         for name, xy in marks.items():
             d = [o.spare_insts[name] - o.cmag for o in pts
@@ -24107,7 +24132,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._run_ref_frame = (lights[0] if (rebase_from is not None and lights) else self.preview_path) or ""
         # 2.2.19 (#9): frames the reference search found without the target (they are skipped and listed).
         known_missing = self._target_missing_now(lights)   # 2.2.19 (r2: M1): only for the target it was found for
-        edge_margin = radius + 1.0   # the target's aperture must be on the frame (a clipped sky ring is measured as before)
+        edge_margin = radius + 1.0   # the target's aperture must be on the frame (2.4.0, #146: a frame whose sky ring is cut is measured and flagged ringcut)
         target_off = []
         linear_limit = self._linear_limit()   # 2.2.19 (#16)
         ref_label = core.frame_label(self.preview_path) if self.preview_path else ""
@@ -25022,10 +25047,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         edges = sum(1 for obs in night_points if "cloudedge" in obs.flag.split())   # 2.2.14 (item 10)
         hazy = sum(1 for obs in night_points if core.HAZE_FLAG in obs.flag.split())   # 2.2.14 (item 18)
         smear = sum(1 for obs in night_points if core.SMEAR_FLAG in obs.flag.split())   # 2.4.0 nit (12 Dec, 2)
+        ringcut = sum(1 for obs in night_points if core.RING_CUT_FLAG in obs.flag.split())
         self.log(f"Photometry done: {len(night_points)} points, {flagged} flagged ({clouds} cloud"
                  + (f", {smear} smeared" if smear else "")
                  + (f", {edges} at a cloud edge" if edges else "")
-                 + (f", {hazy} {core.HAZE_LABEL}" if hazy else "") + ").")
+                 + (f", {hazy} {core.HAZE_LABEL}" if hazy else "")
+                 + (f", {ringcut} {core.RING_CUT_LABEL}" if ringcut else "") + ").")   # 2.4.0 (#146, Fable R1 N8)
         if smear:
             self.log(f"  'smeared': the comps lost light in {'this frame' if smear == 1 else 'these frames'} while the "
                      "target's star was much wider or longer than the night's usual (tracking or wind, not cloud: the "
@@ -32302,9 +32329,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return   # 2.4.0 fit-in F2 (m566): greyed without a series
         names = list(self.comps_used) or ["comp"]
         aliases = self._star_aliases()
-        # 2.2.15 (item 1): a planet transit dims the target only, so those frames still count for the comps.
+        # 2.2.15 (item 1): a planet transit dims the target only, so those frames still count for the comps; so does
+        # 2.4.0 (#146, Fable R1 m8) the target's sky ring cut by the frame edge.
         result = core.comp_health([o for o in self.observations
-                                   if not (set(o.flag.split()) - {"nocomp", core.TRANSIT_FLAG})]
+                                   if not (set(o.flag.split()) - {"nocomp", core.TRANSIT_FLAG, core.RING_CUT_FLAG})]
                                   or self.observations, names, self.check_used, self._spares_in_series(), aliases,
                                   night_sign=self._pier_night_sign(),
                                   linear_limit=self._linear_limit() or self._num(self.sat_limit, None),   # 2.2.19 (#16)

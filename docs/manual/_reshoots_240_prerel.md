@@ -48,3 +48,4 @@ No screenshots are taken until 2.4.0 is complete (the 2.4.0 reshoot waits on JAA
 | any Output-page night table shot | 12 | a night measured again where the target's ring reached the edge counts *sky ring cut* in Flags | CHECK |
 | any Log shot after a run | 08 / 23 | a *⚠ …'s sky ring runs past the frame edge in N of M frames …* line when it happened | CHECK |
 | any Transit fit shot with the Points row or the notes | 17 / 18 | *Refit with flagged frames* also for sky-ring-cut frames; the *N frames left out of the fit: the target's sky ring …* note | CHECK |
+| any Log shot with the *Photometry done: …* line | 08 / 12 | can end *…, N sky ring cut).* | CHECK |

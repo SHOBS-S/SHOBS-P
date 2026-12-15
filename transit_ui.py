@@ -130,6 +130,20 @@ def flagged_label(frames) -> str:
     return " or ".join(parts) or "flagged"
 
 
+def mark_ring_cut_in_fit(result: dict, meta: dict) -> None:
+    """2.4.0 (#146, Fable R1 m2): frames flagged 'sky ring cut' that are IN the fit as they are (Leave flagged points
+    out unticked): result["ring_cut_in_fit"] (ring_cut_info of those the fit kept, matched by time) and a caution."""
+    rin = (meta or {}).get("ring_cut_in_fit")
+    if not rin:
+        return
+    tt = np.asarray(result.get("t", []), dtype=float)
+    keep = [o for o, t0 in zip(rin["obs"], rin["t"]) if tt.size and float(np.min(np.abs(tt - t0))) < 1e-7]
+    info = ring_cut_info(keep)
+    if info:
+        result["ring_cut_in_fit"] = info
+        result.setdefault("flags", []).append(("warn", tc.ring_cut_in_fit_note(info)))
+
+
 def ring_cut_info(frames) -> dict | None:
     """2.4.0 (#146): the frames flagged because the target's sky ring runs past the frame edge: {"n", "frames": [frame
     labels in time order], "min_on": the smallest share of the ring on a frame (NaN if not recorded)}, or None."""
@@ -139,8 +153,12 @@ def ring_cut_info(frames) -> dict | None:
         return None
     shares = [float(getattr(o, "ring_on", float("nan"))) for o in cut]
     shares = [v for v in shares if math.isfinite(v)]
-    return {"n": len(cut), "frames": [core.frame_label(o.path) if getattr(o, "path", "") else f"JD {o.jd:.5f}"
-                                      for o in cut],
+    paths = [str(getattr(o, "path", "") or "") for o in cut]
+    try:   # Fable R1 m7, N13: the labels and ranges the run's Log uses
+        labels = core.frame_labels_for(paths) if all(paths) else [f"JD {o.jd:.5f}" for o in cut]
+    except Exception:
+        labels = [os.path.basename(p_) for p_ in paths]
+    return {"n": len(cut), "frames": labels, "text": core.frame_ranges_text(labels),
             "min_on": min(shares) if shares else float("nan")}
 
 
@@ -1459,6 +1477,15 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         night = self.night.get()
         obs = [o for o in app._usable() if o.night == night]
         if len(obs) < 20:
+            # 2.4.0 (#146, Fable R1 M4): when flagged frames are why, say so and name the way out
+            cut = sum(1 for o in app.observations if o.night == night and math.isfinite(o.mag)
+                      and core.RING_CUT_FLAG in str(o.flag or "").split() and o not in obs)
+            if night and cut:
+                raise ValueError(
+                    f"{night}: {len(obs)} usable points: {cut} frame{'s are' if cut != 1 else ' is'} flagged "
+                    f"'{core.RING_CUT_LABEL}' (the target's sky ring runs past the frame edge there). Use a smaller "
+                    "sky-out radius on the Photometry page and run photometry again, or untick Leave flagged points "
+                    "out on the Output page to fit them as they are.")
             raise ValueError(f"{night or 'No night'}: {len(obs)} usable points. Run photometry in Transits mode "
                              "first (or open an exoplanet report).")
         ra, dec = app.target_radec_deg()
@@ -1556,6 +1583,11 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                     extra["flagged"]["comp_mags"] = insts(clouded)
         except Exception:
             extra.pop("comp_mags", None)
+        # 2.4.0 (#146, Fable R1 m2): with Leave flagged points out unticked, sky-ring-cut frames are IN the fit: named
+        in_fit = [k for k, o in enumerate(obs) if core.RING_CUT_FLAG in str(o.flag or "").split()]
+        meta.pop("ring_cut_in_fit", None)
+        if in_fit:
+            meta["ring_cut_in_fit"] = {"obs": [obs[k] for k in in_fit], "t": np.asarray(t, dtype=float)[in_fit]}
         self._data_extra = extra
         return t, flux, err, am, meta
 
@@ -2418,6 +2450,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         tm = np.full((len(sets), n), np.nan)
         cm = np.full((len(sets), n, m), np.nan)
         failed = 0
+        ring_cut = [0] * len(sets)   # 2.4.0 (#146, Fable R1 M3): frames each variant's own ring cuts for the target
         for i, o in enumerate(obs):
             if cancel.is_set():
                 raise RuntimeError("Canceled")
@@ -2444,6 +2477,13 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                                                                                    r_, si, so)
                                      and not (j > 0 and core.sky_ring_past_edge(img.shape, xy[j, 0], xy[j, 1], so))
                                      for j in range(len(xy))])
+                    # 2.4.0 (#146, Fable R1 M3): the target too, when THIS variant's ring is what reaches the edge
+                    # (a frame already flagged at the night's ring is the flagged-frames refit's business): left
+                    # out of that refit, and counted for the note
+                    if k > 0 and edge[0] and core.sky_ring_past_edge(img.shape, xy[0, 0], xy[0, 1], so) and \
+                            not core.sky_ring_past_edge(img.shape, xy[0, 0], xy[0, 1], sets[0][4]):
+                        edge[0] = False
+                        ring_cut[k] += 1
                     flux = np.where(edge & (np.asarray(flux) > 0), flux, np.nan)
                     with np.errstate(divide="ignore", invalid="ignore"):
                         mags = -2.5 * np.log10(flux)
@@ -2463,6 +2503,10 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             out.append((g, label, 10 ** (-0.4 * d)))
         why = f"{failed} frame{'s' if failed != 1 else ''} could not be read again (left out of those refits)" \
             if failed else ""
+        cut_words = [f"{sets[k][1]}: {c} frame{'s' if c != 1 else ''}" for k, c in enumerate(ring_cut) if c]
+        if cut_words:   # 2.4.0 (#146, Fable R1 M3)
+            why = ((why + "; ") if why else "") + ("the target's sky ring runs past the frame edge, so those frames "
+                                                   "are left out of that refit (" + "; ".join(cut_words) + ")")
         # re-review 4: a comp in use found in no frame's positions is not quietly dropped from the ensemble
         lost = [nm for j, (_c, nm) in enumerate(cols) if not np.isfinite(cm[0, :, j]).any()]
         if lost:
@@ -2516,6 +2560,10 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             warned = any(lv == "warn" for lv, _x in rob["flags"])
             if rob.get("inconclusive") and rob.get("bound_limited") and not rob.get("no_transit"):   # 2.4.0 (#145)
                 app.status.set("Robustness check done: inconclusive, the fit runs to a limit (see the notes).")
+            elif rob.get("pegged_some") and not rob.get("inconclusive"):   # 2.4.0 (#145, Fable R1 S1)
+                n_p = sum(1 for r_ in rob["rows"] if r_.get("pegged"))
+                app.status.set(f"Robustness check done: {n_p} refit{'s' if n_p != 1 else ''} ran to a fit limit "
+                               "(see the notes).")
             elif rob.get("inconclusive"):   # 2.4.0 (#123): never reads as a pass without a measured transit
                 app.status.set("Robustness check done: inconclusive, no transit was measured (see the notes).")
             else:
@@ -2605,6 +2653,8 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             result["trim"] = meta["trim"]
             result.setdefault("flags", []).append(("info", meta["trim"]["text"]))
             self.app.log("Transit fit: " + meta["trim"]["text"])
+        if self.report is None:
+            mark_ring_cut_in_fit(result, meta)   # 2.4.0 (#146, Fable R1 m2)
         self._outliers_after_fit(result, meta)   # 2.4.0 fit-in F3 (#117): a plain note and the offer, nothing dropped
         lines = self.settings_lines(meta, result)
         if lines:   # 2.2.19 (#40): the run's settings, in full, in the log (one line per fit)
@@ -3793,6 +3843,11 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                                if fl.get(k) is not None and len(fl[k]) == len(fk)}
                 ex["flagged"] = ({k: (np.asarray(v)[fk] if isinstance(v, np.ndarray) and len(v) == len(fk) else v)
                                   for k, v in fl.items()} if fk.any() else None)
+                left = ex["flagged"]
+                if left is not None and left.get("obs") is not None and len(left["obs"]) == int(fk.sum()):
+                    # 2.4.0 (#146, Fable R1 M2): the words follow the frames still there to put back
+                    left["label"] = flagged_label(left["obs"])
+                    left["ring_cut"] = ring_cut_info(left["obs"])
         info = self._trim_info(t, flux, ~keep, n_flagged, (fl or {}).get("label") or "flagged", err)
         if flagged_cut and len(flagged_cut.get("t", [])) and len(flagged_cut.get("flux", [])):
             info["flagged_cut"] = dict(flagged_cut, label=(fl or {}).get("label") or "flagged")
@@ -4128,7 +4183,10 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             add(4, f"SHOBS-P: fit INCLUDES {wf['n']} frames flagged {wf['label']} (error bars x{wf['factor']:g})")
         rc = ((self.result or {}).get("excluded") or {}).get("ring_cut") if not wf else None
         if rc and rc.get("n"):   # 2.4.0 (#146): the frames left out because the target's sky ring is cut
-            add(4, ascii_("SHOBS-P: " + tc.ring_cut_note(rc, ascii_only=True)))
+            add(4, ascii_("SHOBS-P: " + tc.ring_cut_note(rc, ascii_only=True, report=True)))
+        rin = (self.result or {}).get("ring_cut_in_fit")
+        if rin and rin.get("n"):   # 2.4.0 (#146, Fable R1 m2)
+            add(4, ascii_("SHOBS-P: " + tc.ring_cut_in_fit_note(rin, ascii_only=True, report=True)))
         own = self._own_time_system()
         if own and self.result is not None:
             # 2.2.17 review: never a silent mis-time: the times stayed JD_UTC (m812: or another system, named).
@@ -4306,7 +4364,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
     def frame_fit_status(self) -> dict | None:
         """2.4.0 (#122): {"night", "status": {frame path: "yes" | "trimmed" | "outlier" | "no"}} for the fit on
         the page, or None (no fit, a fit of an opened report, or a fit whose frames no longer match the photometry).
-        yes = fitted (also a flagged frame put back with Fit with flagged); trimmed = in a trimmed span (Trim, Trim
+        yes = fitted (also a flagged frame put back with Refit with flagged frames); trimmed = in a trimmed span (Trim, Trim
         high airmass); outlier = left out as a single-point outlier; no = a frame of the night the fit did not use
         (flagged, trimmed on the light curve, or without airmass)."""
         r = self.result
@@ -4800,7 +4858,7 @@ def write_fit_csv(path: str, r: dict, jd_utc=False, meta: dict | None = None) ->
     """2.2.18 (item 18): the transit fit as a CSV: time, relative flux, its error (as the fit weighted it), the model,
     the residual, and a flag column, one row per point in time order. Trimmed points (2.2.17 Trim) are rows too,
     flagged "trimmed", with no error, model or residual (they were left out of the fit); frames put back from a flag
-    (Fit with flagged) carry that flag ("trimmed cloud" when also trimmed). Returns the number of data rows.
+    (Refit with flagged frames) carry that flag ("trimmed cloud" when also trimmed). Returns the number of data rows.
     2.2.20 (#45): two more columns after the old six (so older readers still work): airmass (blank when the data had
     none, and on trimmed rows) and segment ("before flip" / "after flip" on a night with a meridian flip, else blank);
     the flip time and what rel_flux is (raw, not detrended) in the header comments."""
@@ -4835,7 +4893,7 @@ def write_fit_csv(path: str, r: dict, jd_utc=False, meta: dict | None = None) ->
         rows += [(lt[k], lf[k], nan, nan, nan, "trimmed outlier", nan, nan) for k in range(lt.size)]
     fc = trim.get("flagged_cut") or {}
     if r.get("with_flagged") and len(fc.get("t", [])):
-        # review: frames both flagged (put back with Fit with flagged) and trimmed: "trimmed" first, then the flag
+        # review: frames both flagged (put back with Refit with flagged frames) and trimmed: "trimmed" first, then the flag
         ff = np.asarray(fc["flux"], dtype=float) / med
         rows += [(float(fc["t"][k]), ff[k], nan, nan, nan, f"trimmed {fc.get('label')}", nan, nan)
                  for k in range(len(fc["t"]))]

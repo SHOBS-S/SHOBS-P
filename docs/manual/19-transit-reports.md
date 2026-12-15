@@ -90,6 +90,9 @@ settings file beside it. The items:
 - any trimmed span,
 - any point left out as a single-point outlier (from 2.4.0: the frame, its BJD_TDB and how far it was from the fit),
 - cloud-flagged frames put back into the fit,
+- from 2.4.0, frames left out because the target's sky ring ran past the frame edge (`SHOBS-P: 7 frames left out
+  of the fit: the target's sky ring ran past the frame edge (frames 31-37; as little as 62 % of the ring on the
+  frame).`), or such frames fitted as they are (with **Leave flagged points out** unticked),
 - times left in JD_UTC from a source report (see below),
 - SHOBS-P's processing bin (see above),
 - the O − C against the predicted Tc, for example `SHOBS-P O - C +5.38 +/- 11.15 min (+0.48 sigma; …) vs predicted Tc
@@ -227,7 +230,7 @@ ExoClock (exoclock.space) collects transit times to keep planets' ephemerides up
   time in **JD_UTC** at **mid-exposure**, the relative flux (divided by its median, not detrended; ExoClock fits its
   own baseline; from 2.4.0 a meridian-flip step the fit kept is taken out of the points after the flip, and a header
   line says so) and its measurement error (ExoClock scales the errors itself). Only the frames the fit used are in
-  it, as in the AAVSO report; flagged frames you put back with **Fit with flagged** are left out too.
+  it, as in the AAVSO report; flagged frames you put back with **Refit with flagged frames** are left out too.
 - `ExoClock_info.txt` (always this name, since each folder holds its own): what to pick on ExoClock's upload form for that file: **Planet** (for example `TOI-2046b`),
   **Time format** `JD_UTC`, **Time stamp** `Mid-exposure`, **Flux format** `Flux`, **Filter** (a color camera's `TG`
   is listed as Johnson V), **Exposure time** in seconds, and the upload page's address.

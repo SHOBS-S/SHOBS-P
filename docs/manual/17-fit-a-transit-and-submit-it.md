@@ -82,8 +82,11 @@ strip; the page has no progress bar of its own.
 - **Points** row: **Trim** (below), and **Refit with flagged frames** when the night has cloud-flagged frames the fit
   left out (from 2.4.0 also frames flagged *sky ring cut*, where the target's sky ring runs past the frame edge:
   the fit's notes name them, *"7 frames left out of the fit: the target's sky ring (out to the sky-out radius) runs
-  past the frame edge there (#31, #32, …; as little as 62 % of the ring on the frame) …"*, and so do the report's
-  NOTES; put back, they get a ⚠: such frames have made a transit that was not there). After such a refit a plain note says *"This fit includes 12 frames flagged cloud, error bars ×2.
+  past the frame edge there (frames 31–37; as little as 62 % of the ring on the frame), so its sky would be measured
+  on part of the ring. Refit with flagged frames puts them back (error bars doubled)."*, and so do the report's NOTES;
+  put back, they get a ⚠: such frames have made a transit that was not there. With **Leave flagged points out**
+  unticked on the Output page they are fitted as they are, and a ⚠ says so: *"7 frames in this fit have the target's
+  sky ring cut by the frame edge (…): its sky there is measured on part of the ring and can be wrong …"*). After such a refit a plain note says *"This fit includes 12 frames flagged cloud, error bars ×2.
   Without them: depth 1.52 %, Tc 2461000.51234."*, so the two fits can be compared without fitting again (the
   "Without them" part is there when the fit without them was the one on the page just before). From 2.4.0, when some fitted frames are past airmass 3, a **Trim airmass > 3** button appears after the
   fit, with a note saying how many frames that is and how much out-of-transit baseline a trim would leave before and
@@ -489,17 +492,27 @@ normal errors, so it gets the normal check (and its ⚠ when a choice moves the 
 night with no egress the fit can run to such a limit, typically Rp/R\* 0.59, and then a refit gives the limit, not a
 measurement: refits stuck on the same limit agree perfectly and would read as a perfectly robust result (before
 2.4.0: *"depth 34.81-34.81 %, ± 0.000 %"*). Each refit now records the limits it ran to. Those fits are named,
-*"… On a fit limit (left out of the range and spread): Rp/R\* at its upper limit 0.59: A left out, B left out"*, and
-their depth and Tc stay out of the depth range, the spread and *Moves … most*. When the night as fitted runs to a
-limit, or more than half of the refits do, the check is inconclusive whatever the verdict: the note starts
+*"… On a fit limit: Rp/R\* at its upper limit 0.59 (left out of the range and spread): A left out, B left out"*, and
+their depth and Tc stay out of the depth range, the spread and *Moves … most*. A choice that sends the fit to a
+limit is the strongest sign that the result is not stable, so it is never a pass: the notes get a ⚠ *"Robustness:
+2 of 5 refits run to a limit of the least-squares fit (Rp/R\* at its upper limit 0.59). Those choices gave the limit,
+not a measurement, so the spread leaves them out; find out why they do before reporting (A left out; B left out)."*
+and the status line says *"Robustness check done: 2 refits ran to a fit limit (see the notes)."* When the night as
+fitted runs to a limit, or more than half of the refits do, the check is inconclusive whatever the verdict: the note starts
 *"Robustness check (…): Inconclusive: the night as fitted runs to a limit of the least-squares fit (Rp/R\* at its
 upper limit 0.59), and so do all 8 refits. A value on a limit is not a measurement, so this check says nothing about
 how robust the depth or Tc are."*, the notes get a ⚠ *"Robustness: inconclusive. …"*, the result line reads
 *"Robustness (inconclusive, fit on a limit): …"* and the status line *"Robustness check done: inconclusive, the fit
 runs to a limit (see the notes)."* With fewer than two fits inside the limits the spread is *not given*. A refit whose
-Rp/R\* falls to its lower limit has lost the transit: that is a real answer, so it is named (*no transit left*) but
-its depth still counts in the spread. b = 0 is never a limit (a central transit). The settings file's list of refits
-marks each one *ON A FIT LIMIT*.
+Rp/R\* falls to its lower limit has lost the transit: that is a real answer, so it is named (*Rp/R\* at its lower
+limit 0.006, no transit left*) but its depth still counts in the spread. b = 0 is never a limit (a central transit).
+A fit counts as on a limit when it is within 0.001 of Rp/R\*'s, 0.002 of b's, 0.01 of a/R\*'s or 0.0005 d of Tc's.
+The settings file's list of refits marks each one *ON A FIT LIMIT*.
+
+The aperture and sky-ring variations follow the target's sky ring too (from 2.4.0): on a frame where a variation's
+own sky ring runs past the frame edge while the night's ring does not, that frame is left out of that refit, and the
+note says so: *"(the target's sky ring runs past the frame edge, so those frames are left out of that refit (sky ring
+8.5–11.5 px: 3 frames).)"*.
 
 On a night with a meridian flip, each refit decides the flip step for itself, as the fit does (above). When some
 refits decide otherwise than the fit on the page, the note says which: *"… Flip step: 2 of 10 refits need a flip step

@@ -166,7 +166,7 @@ Photometry flags frames where the comparison stars lose light (see [12. Flags an
 The fit leaves those frames out. If they were the whole baseline on one side, the baseline note says so, naming the
 frames and their times.
 
-When a night has cloud-flagged frames, a button appears next to **Cancel**: **Refit with flagged frames (errors ×2)**.
+When a night has cloud-flagged frames, the **Points** row has a button **Refit with flagged frames (errors ×2)**.
 It puts those frames back with their error bars doubled and refits. From 2.4.0 frames flagged *sky ring cut* (the
 target's sky ring runs past the frame edge, chapter 12) are put back the same way. A target drifting toward the edge
 late in the night often loses its ring just where the transit is; Joanna Puszkarska's Qatar-2 b night showed a
@@ -175,7 +175,8 @@ late in the night often loses its ring just where the transit is; Joanna Puszkar
 To try it:
 
 1. Click **Refit with flagged frames (errors ×2)**.
-2. Read the verdict. It starts with *[Includes N cloud-flagged frames (error bars ×2).]*, and the plot shows those
+2. Read the verdict. It starts with *[Includes N frames flagged cloud (error bars ×2).]* (or *… flagged sky ring cut …*, *… flagged cloud
+   or sky ring cut …*), and the plot shows those
    frames as hollow orange circles.
 3. Compare it with the normal fit (click **Fit transit** to get it back).
 
