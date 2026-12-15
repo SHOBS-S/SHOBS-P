@@ -19638,6 +19638,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.log(text)
             return
         secs = f"{d.get('seconds', 0):.0f} s after it was asked"
+        if "esa" in (d.get("halves") or ()):
+            self._catalog_late_esa(d, secs, same_lights)
+            return
         if d.get("arrived"):
             text = (f"Gaia: the deep part (VizieR's Gaia DR3, to G {core.GAIA_DEEP_G:g}) arrived after the solve, {secs}: "
                     f"{d.get('n', 0):,} Gaia stars")
@@ -19676,6 +19679,52 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             except ValueError:
                 pass
 
+    def _catalog_late_esa(self, d, secs, same_lights):
+        """2.4.0 #143: Gaia's ESA archive part (the stars with Gaia's own Johnson V, B, R) answering after the solve:
+        kept for the field and put to use by itself (the solve runs again from the saved copy, nothing asked twice);
+        one that answered but could not be kept is asked again by itself; one that did not answer is asked again
+        at the next solve (the archive is left alone a few minutes)."""
+        rel = d.get("esa_release") or core.GAIA_RELEASE
+        deep_too = "deep" in (d.get("halves") or ())
+        if d.get("esa_arrived"):
+            text = (f"Gaia {rel} (the ESA archive) answered after the solve, {secs}: {d.get('esa_n', 0):,} stars, "
+                    f"{d.get('n_gspc', 0):,} of them with Gaia's own V")
+            if deep_too:
+                text += (" (with the deep part, VizieR's Gaia DR3: " + ("arrived" if not d.get("error") else
+                                                                        f"did not finish: {d['error']}") + ")")
+            if d.get("incomplete"):
+                text += f". The answer was cut short ({d['incomplete']}), so it is not kept"
+            elif d.get("cached") is True:
+                text += ". Kept for this field"
+            elif d.get("esa_not_kept"):
+                text += f". It could not be kept for this field ({d['esa_not_kept']})"
+            elif d.get("cached") is False:
+                text += ". It could not be saved for this field (see the next lines)"
+            if same_lights and d.get("cached") is True and not d.get("incomplete"):
+                text += "; they are put to use now, by themselves."
+                self._late_apply()
+            elif same_lights:
+                text += ". " + self._catalog_retry_later()
+            else:
+                text += ("; they are used when that field is solved again." if d.get("cached") is True else
+                         " (that solve was for other lights).")
+        else:
+            text = (f"Gaia {rel} (the ESA archive) still did not answer ({d.get('esa_error') or 'no answer'}, "
+                    f"{secs}); tonight's Gaia stars stay Gaia DR3 from VizieR, with V from G. It is asked again "
+                    "at the next solve.")
+            if deep_too and d.get("arrived"):
+                text += " The deep part (VizieR's Gaia DR3) did arrive late" + (
+                    "; it is put to use now, by itself." if same_lights and d.get("deep_cached") is True else ".")
+                if same_lights and d.get("deep_cached") is True:
+                    self._late_apply()
+        self.log(text)
+        for err in core.CATALOG_CACHE_ERRORS[:]:
+            self.log(f"  Catalog cache: could not save {err}")
+            try:
+                core.CATALOG_CACHE_ERRORS.remove(err)
+            except ValueError:
+                pass
+
     @staticmethod
     def _catalog_times_text(info, found, failed, catalogs=None) -> str:
         """2.2.16 (item 2): one log line: each catalog's time (or "saved copy") and star count; Gaia's two halves."""
@@ -19691,8 +19740,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             elif cat in (found or {}) and core.is_gaia(cat) and ((info or {}).get("gaia") or {}).get("fallback"):
                 # 2.4.0 nit (John 12 Dec, b): 'Gaia DR4 25.6 s (7,174 stars)' read as DR4's answer; the seconds were
                 # the wait for the archive and the stars Gaia DR3's
-                text = (f"Gaia DR3 used tonight in place of {cat} ({len(found[cat]):,} stars, after "
-                        f"{times.get(cat, 0.0):.1f} s)")
+                text = (f"Gaia DR3 used {'for now' if (info.get('gaia') or {}).get('esa_late') else 'tonight'} "
+                        f"in place of {cat} ({len(found[cat]):,} stars, after "
+                        f"{times.get(cat, 0.0):.1f} s)")   # #143: 'for now' while the archive is still answering
             elif cat in (found or {}):
                 text = f"{cat} {times.get(cat, 0.0):.1f} s ({len(found[cat]):,} stars)"
             else:

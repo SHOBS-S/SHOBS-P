@@ -76,7 +76,18 @@ keeps **Gaia DR3** where your earlier work used it:
   answer: Gaia DR4 from the ARI Heidelberg mirror, V from G and BP−RP for every star; the archive is asked again at the
   next solve)*). Such an answer is never kept, so the next solve asks ESA again, unless the archive is being left
   alone after it was busy or did not answer in time (see below); then the next solves go to the mirror at once.
-- **When neither answers,** the night uses DR3 instead, and the catalog timing line in the Log says so
+- **When the ESA archive is slow** (2.4.0; on 15 Dec 2026 it took 32–56 s for a 28′ field), the solve does not wait
+  past its usual deadline: it goes on with Gaia DR3 from VizieR for now, and the catalog timing line says so
+  (*Gaia DR3 used for now in place of Gaia DR4 (… stars, after … s) (Gaia DR4 has not answered yet after … s (the ESA
+  archive is slow); its stars are put to use by themselves when they come)*). The archive is still asked, in the
+  background, for up to 2½ minutes. When it answers, its stars are kept for the field and the image is solved again
+  by itself from that saved copy, with nothing to press and nothing asked twice; the Log says how many stars came with
+  Gaia's own V (*Gaia DR4 (the ESA archive) answered after the solve, 52 s after it was asked: 1,232 stars, 966 of them
+  with Gaia's own V. Kept for this field; they are put to use now, by themselves.*). From then on the field's DR4 stars
+  come from the saved copy, so later solves do not wait at all. While one such ask is out, a solve of the same field
+  waits for it instead of asking again (*… still answering an earlier ask for this field …*). If it still does not
+  answer, the night keeps DR3 and the archive is asked again at the next solve.
+- **When neither answers** (the archive refused, is held, or did not answer even in the background), the night uses DR3 instead, and the catalog timing line in the Log says so
   (*Gaia DR3 used tonight in place of Gaia DR4 (7,174 stars, after 25.6 s) (Gaia DR4 did not answer (…))*; the seconds are the wait for the archive). Such an answer is not kept as the field's DR4 stars. An archive that did not answer in time is left alone like a busy one (below), so the next solves do not wait for it again.
   When the archive says it is **busy** (too many requests, as on DR4's release day), it is left alone for 5
   minutes (30 when it is busy again within 2 hours), and from 2.4.0 the same holds when it did not answer in time:

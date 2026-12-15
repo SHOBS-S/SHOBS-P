@@ -3993,6 +3993,41 @@
   {
    "section": "Notes: Photometry",
    "patterns": [
+    "Gaia DR3 used for now in place of Gaia DR4 (… stars, after … s) (Gaia DR4 has not answered yet after … s (the ESA archive is slow); its stars are put to use by themselves when they come)"
+   ],
+   "todo": "Nothing: when the archive answers, the image is solved again by itself with Gaia DR4's own magnitudes (next line)."
+  },
+  {
+   "section": "Notes: Photometry",
+   "patterns": [
+    "… (Gaia DR4 is still answering an earlier ask for this field; its stars are put to use by themselves when they come)"
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Notes: Photometry",
+   "patterns": [
+    "Gaia DR4 (the ESA archive) answered after the solve, … s after it was asked: … stars, … of them with Gaia's own V. Kept for this field; they are put to use now, by themselves."
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Notes: Photometry",
+   "patterns": [
+    "Gaia DR4 (the ESA archive) answered after the solve, … It could not be kept for this field (…). It is asked again by itself in about …"
+   ],
+   "todo": "Nothing: it is asked again by itself (up to three times), then at the next solve."
+  },
+  {
+   "section": "Notes: Photometry",
+   "patterns": [
+    "Gaia DR4 (the ESA archive) still did not answer (…, … s after it was asked); tonight's Gaia stars stay Gaia DR3 from VizieR, with V from G. It is asked again at the next solve."
+   ],
+   "todo": "Nothing tonight; Solve again later for DR4's own magnitudes."
+  },
+  {
+   "section": "Notes: Photometry",
+   "patterns": [
     "Gaia DR3 used tonight in place of Gaia DR4 (… stars, after … s) (the Gaia ESA archive refused the DR4 query (HTTP 400); the archive's DR3 answered) […]"
    ],
    "todo": "Nothing tonight. If it happens every night, tell us: the DR4 query needs a change."

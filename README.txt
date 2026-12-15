@@ -95,6 +95,11 @@ brackets; [Fable review] = from the independent review of all four SHOBS apps, D
      few hundredths of a magnitude) for new comps without a sequence value, their B-V, circle labels and Discovery
      field-scan magnitudes; a series keeps the magnitudes it already has (clicking a series comp now often offers
      Gaia's value under Series magnitudes...: Keep series value keeps it).
+- S  A slow Gaia archive no longer costs the night its Gaia magnitudes [143]: when the ESA archive takes longer
+     than the solve waits (32-56 s on 15 Dec 2026), the solve goes on with Gaia DR3 from VizieR for now and the
+     archive is still asked in the background (up to 2 1/2 min). When its DR4 answer comes, it is kept for the field
+     and the image is solved again by itself from that copy, with Gaia's own V; later solves read it at once. One
+     ask per field at a time. Was: the archive was cut off at 25 s, so every solve that night used V from G.
 - S  Gain from the night's sky [104]: with no EGAIN in the headers (MicroObservatory and others) the camera gain is
      now MEASURED from the night's own frames instead of estimated as a lower limit: a smooth background model
      and a source mask on up to 24 pairs of neighboring frames, the frames' difference (fixed pattern cancels),
