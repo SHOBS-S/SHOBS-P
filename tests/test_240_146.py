@@ -438,6 +438,8 @@ class HelpRows(unittest.TestCase):
              "Those choices gave the limit, not a measurement, so the spread leaves them out; find out why they do "
              "before reporting (A left out).", "Find out why"),
             ("Robustness check done: inconclusive, the fit runs to a limit (see the notes).", "Treat the depth"),
+            ("This fit includes 7 frames flagged sky ring cut, error bars ×2.", "Compare the two"),
+            ("This fit includes 1 frame flagged cloud or sky ring cut, error bars ×2.", "Compare the two"),
         ]
         for msg, want in cases:
             got = findings.match_hint(msg, hints)

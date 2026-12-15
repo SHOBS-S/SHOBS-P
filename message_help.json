@@ -2774,7 +2774,9 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "This fit includes N frames flagged …, error bars ×2. Without them: depth … %, Tc …."
+    "This fit includes N frames flagged …, error bars ×2. Without them: depth … %, Tc ….",
+    "This fit includes N frames flagged …, error bars ×2.",
+    "This fit includes 1 frame flagged …"
    ],
    "todo": "Compare the two before reporting."
   },
