@@ -2303,18 +2303,19 @@
    "section": "Output, Variables mode",
    "patterns": [
     "the maximum is not covered on both sides (3 points before, 3 after within the automatic half-window of 10 min; 5 needed on each side): type a wider Half-window (min) and press Measure again",
-    "… within the typed Half-window of 8 min …: type a wider Half-window, unless the night ends on that side",
-    "…: the night starts only 8 min before it"
+    "the … is not covered on both sides (… within the automatic half-window of … min; … needed on each side): type a wider Half-window (min) and press Measure again",
+    "the … is not covered on both sides (… within the typed Half-window of … min; …): type a wider Half-window (min) and press Measure again",
+    "the … is not covered on both sides (… needed on each side): the night … only … min … it"
    ],
-   "todo": "Type a wider Half-window (min) and press Measure again. When the night starts or ends too close to the extremum, a wider window cannot help: that night cannot time it. See 14."
+   "todo": "Type a wider Half-window (min) and press Measure again. When the night itself is too short on that side, a wider window cannot help: that night cannot time this extremum. See 14."
   },
   {
    "section": "Output, Variables mode",
    "patterns": [
-    "note: automatic half-window widened from 10 to 37 min (0.25 of P 0.10294 d): a window inside a flat top gives too small an error",
-    "… (to where the night starts; 0.25 of P … d is 37 min) …"
+    "the maximum is at the start of the night: not covered on both sides",
+    "the … is at the … of the night: not covered on both sides"
    ],
-   "todo": "Nothing. A typed Half-window is used as typed. See 14."
+   "todo": "Nothing to do for this night: it cannot time this extremum. See 14."
   },
   {
    "section": "Output, Variables mode",
@@ -3372,7 +3373,7 @@
    "section": "Discovery mode",
    "patterns": [
     "not measured: S286, 5.4″ away, is a brighter star (V 15.80; this variable is r 18.80 at its brightest), so it was not taken for this one; the variable itself: …",
-    "… is a fainter star …; this variable is V 12.50 at its faintest …"
+    "not measured: …, …″ away, is a fainter star (…; this variable is … at its faintest), so it was not taken for this one…"
    ],
    "todo": "Nothing. To measure the variable, do what its own reason says (for example raise Most stars to measure). See \"Known variables\" in 20."
   },

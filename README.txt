@@ -122,18 +122,26 @@ brackets; [Fable review] = from the independent review of all four SHOBS apps, D
 - D  Known variables tied by brightness as well as position [147]: a scan star was tied to a VSX/SIMBAD variable by
      position only, within a fixed 8". In a crowded field at 0.27"/px the r 18.8 EW ZTF J051915.07+374302.0 was tied
      to S286, a V 15.8 star 5.4" away, and called "steady tonight". Now the star must also fit the variable's VSX
-     brightness range (1.5 mag either side in a V-like band; 3 mag in B, U, I; 2 mag with no band; position only
-     for infrared, SIMBAD, or an unsolved scan), within 2.5 x the seeing (4-8", never under 3 px). A refused variable
-     says which star was measured near it instead and why the variable itself was not; that star keeps its own
-     status (not KNOWN), in the suspects table, Hide known variables, the Known variables window and the late field
-     check alike. RESULTS CHANGE: some stars that were "known" are now suspects again, and the other way round.
+     range in the scan's band: 1.5 mag either side when both bands are near V, 3 mag when either is blue or red (B,
+     U, I, Sloan u' i' z') or the star is a red long-period variable; 1 mag more on the faint side when VSX gives no
+     minimum, and no faint-side test for a "fainter than" minimum. Position only for infrared or band-less ranges,
+     SIMBAD, saturated stars, and a scan with no catalog zero point. The radius is 2.5 x the seeing (4-8", never under
+     3 px). VSX's amplitude flag and limits are now read from VizieR too, so both VSX servers give the same answer.
+     A star that is VSX and SIMBAD at once is judged by its VSX range; each variable marks only its nearest fitting
+     star. A refused variable says which star was measured near it instead and why the variable itself was not;
+     that star keeps its own status (not KNOWN), in the suspects table, Hide known variables, the Known variables
+     window and the late field check alike. RESULTS CHANGE: some stars that were "known" are now suspects again, and
+     the other way round.
 - V  Time of max/min, flat-topped maxima [148]: the coverage test ("not covered on both sides") counted points in
      the AUTOMATIC window even when a Half-window was typed, so the box could never get past it (S033, 15-16 Dec,
      "4 points before, 3 after"). The count is now within the window used, and the message says what to do (or that
-     the night starts or ends too close). John 16 Dec: a maximum's automatic window is at least 0.25 of the period
-     when SHOBS-P has one (short of the night's ends), with a note: inside a flat top the fit followed the noise and
-     its error was too small (simulation: 72% of times within 3 sigma, now 99%). Minima unchanged. RESULTS CHANGE:
-     a maximum measured again can move slightly, within its error.
+     the night itself is too short on that side). The cause (John 16 Dec: fix what caused it): a maximum's window was
+     centered on the smoothed curve's brightest point, on a flat top just its highest noise bump, and the fit never
+     left it. A maximum's automatic window is now centered between its two shoulders and reaches to them. House
+     simulation: flat tops 70% -> 100% of times within 3 sigma (and timed without typing), rounded maxima 95% -> 97%;
+     lopsided maxima (RR Lyrae, many delta Scuti) get larger, still honest errors. Minima unchanged. The Half-window
+     box now refuses 0 or less (0 meant automatic without a word). RESULTS CHANGE: a maximum measured again can move
+     slightly, within its error.
 - S  Gain from the night's sky [104]: with no EGAIN in the headers (MicroObservatory and others) the camera gain is
      now MEASURED from the night's own frames instead of estimated as a lower limit: a smooth background model
      and a source mask on up to 24 pairs of neighboring frames, the frames' difference (fixed pattern cancels),

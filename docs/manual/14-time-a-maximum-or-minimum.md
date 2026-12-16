@@ -75,25 +75,30 @@ in the **Period** box (no epoch needed), and press **Measure** again.
 1. On the Output page, press **Time of max/min…**. The **Time of maximum / minimum** window opens.
 2. In **Night**, choose the night. It starts on the highlighted night, or the last one.
 3. In **Type**, choose **maximum** or **minimum**. SHOBS-P sets this from the VSX variable type: minimum for eclipsing binaries, maximum for pulsators and the rest.
-4. Leave **Half-window (min)** blank. SHOBS-P then picks how much of the light curve on each side of the extremum to fit. Type a number of minutes only if the automatic window catches something it should not, such as a nearby shoulder of the light curve, or if the result asks for a wider one (below).
+4. Leave **Half-window (min)** blank. SHOBS-P then picks how much of the light curve on each side of the extremum to fit. Type a number of minutes only if the automatic window catches something it should not, such as a nearby bump in the light curve, or if the result asks for a wider one (below).
 
-   **The automatic window.** SHOBS-P finds where the smoothed light curve has moved about a third of the night's
-   range from the extremum, on the nearer side, and fits that far each side. From 2.4.0, for a **maximum**, when
-   SHOBS-P has a period for the star (the elements' **Period**, or else the period the error uses), the window is at
-   least **0.25 of the period** each side, short of where the night starts or ends. The result says so in a note:
-   *automatic half-window widened from 10 to 37 min (0.25 of P 0.10294 d): a window inside a flat top gives too small
-   an error*. Why: on a broad, flat-topped maximum (S033 on 15–16 Dec 2026 has a flat top of about 0.03 mag) the
-   older window sat inside the flat top. Then either too few points were left to time it, or the fit followed the
-   noise and its error came out too small (in a simulation of such nights, only about 72% of the times fell within
-   3 σ of the truth; with the wider window, 99%). Minima are not widened: a total eclipse's flat bottom is narrower
-   than that. A time measured again in 2.4.0 can therefore differ a little from an earlier one, well within its error.
+   **The automatic window.** SHOBS-P smooths the light curve and finds its two **shoulders**: where it has moved
+   about a third of the night's range away from the extremum, on each side. From 2.4.0 a **maximum's** window is
+   centered midway between the shoulders and reaches to them. Before, it was centered on the brightest point of the
+   smoothed curve and reached only as far as the nearer shoulder. On a broad, flat-topped maximum (S033 on 15–16 Dec
+   2026 has a flat top of about 0.03 mag) the brightest point is just the highest noise bump on the top, so the old
+   window sat off-center on the flat part and the fit never left it: some nights could not be timed at all, and on
+   the rest the error was too small (in a simulation of such nights, only about 70% of the times fell within 3 σ of
+   the truth; now 100%). Rounded maxima time a little better too. A lopsided maximum (fast rise, slow fall, as in RR
+   Lyrae and many δ Scuti stars) now gets a somewhat larger error, which is still honest. A time measured again in
+   2.4.0 can differ a little from an earlier one, within its error. Minima keep the old window: an eclipse's steep
+   branches already bound it. When the night starts or ends before one shoulder, the window reaches only as far as
+   the night allows, as before.
 
    **When a side has too few points**, the result says how many there are within the window used, and what to do:
    *⚠ the maximum is not covered on both sides (3 points before, 3 after within the automatic half-window of 10 min;
    5 needed on each side): type a wider Half-window (min) and press Measure again*. With a typed **Half-window** the
-   count is within that window (before 2.4.0 a typed window could not get past this check: the count was always the
-   automatic window's). If the night itself ends too soon on one side, it says *… the night starts only 8 min before
-   it*: a wider window cannot help then.
+   count is within that window (*… within the typed Half-window of 8 min …*). Before 2.4.0 a typed window could not
+   get past this check, because the count was always the automatic window's. If the night itself has fewer than 5
+   points on one side, it says *… the night starts only 8 min before it* (or *ends only … after it*) instead: a wider
+   window cannot help then. The Half-window box takes minutes above 0 (from 2.4.0, **0** or less is refused instead of
+   meaning automatic).
+
 5. Check **Period (d)** and **Epoch**, under **Elements for the predicted time and O−C (optional)**. They are for
    the predicted time and the O − C only; the error does not use them. For a star with times already saved in its times CSV (below), the window
    opens with them filled from those times (from 2.4.0; 2.3.3 had only the button): **Period** is the one used last

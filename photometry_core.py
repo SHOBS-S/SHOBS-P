@@ -11133,65 +11133,82 @@ def merge_known_variables(known: list[dict], tol_arcsec: float) -> list[dict]:
 # ---- 2.4.0 #147: tying scan stars to known variables by position AND magnitude --------------------------------------
 # A VSX star was matched to the nearest scan star within 8" by position only: in a crowded field (Auriga, 0.27"/px)
 # the r 18.8 EW ZTF J051915.07+374302.0 was tied to S286, a V 15.8 star 5.4" away, and reported "steady tonight".
-KNOWN_MAG_TOL_NEAR = 1.5   # mag: VSX's band is V-like (V, G, g, r, R, clear, Hipparcos ...): scan V vs catalog max
-KNOWN_MAG_TOL_FAR = 3.0    # mag: B, U or I-like bands (a red star's I is mags brighter than its V)
-KNOWN_MAG_TOL_ANY = 2.0    # mag: no band given (an answer kept from before 2.4.0)
+KNOWN_MAG_TOL_NEAR = 1.5   # mag: both bands near V (V, G, g, r, R, clear, Hipparcos ...)
+KNOWN_MAG_TOL_FAR = 3.0    # mag: either band is B, U or I-like, or the star is a red long-period variable
 KNOWN_MAG_NO_MIN = 1.0     # mag: added on the faint side when VSX gives no faint limit
-KNOWN_BANDS_NEAR = {"v", "vis", "vis.", "cv", "cr", "clear", "tg", "tr", "g", "gp", "r", "rc", "rp", "hp", "o",
-                    "c", "w", "sg", "sr", "zg", "zr", "gaia", "unfiltered", "p", "pg", "pv"}
-KNOWN_BANDS_FAR = {"b", "u", "i", "ic", "ip", "su", "sz", "z", "zi", "y", "t", "tess", "bp", "si", "ui"}
+KNOWN_BANDS_NEAR = {"v", "vis", "cv", "cr", "clear", "tg", "tr", "g", "gp", "r", "rc", "rp", "hp", "o", "c", "w",
+                    "sg", "sr", "zg", "zr", "gaia", "unfiltered", "pv"}
+KNOWN_BANDS_FAR = {"b", "u", "i", "ic", "ip", "su", "sz", "si", "z", "zi", "y", "t", "tess", "bp", "ui", "p", "pg"}
+KNOWN_RED_TYPES = ("M", "SR", "L")   # Fable R1 m1: Miras, semiregulars, irregulars: G, r, R run mags brighter than V
 
 
-def _vsx_mag_text(value, band) -> str:
-    """'18.798' + 'r' -> '18.798 r' (VizieR keeps the band in its own column; the VSX API gives them together)."""
-    value, band = str(value or "").strip(), str(band or "").strip()
+def _vsx_mag_text(value, band, limit="", amplitude=False) -> str:
+    """'18.798' + 'r' -> '18.798 r'; with amplitude '(0.443) r', with a limit '<14.0 V' (as the VSX API gives them;
+    VizieR keeps the band, the amplitude flag f_min = 'Y' and the limit flags l_max / l_min in columns of their own)."""
+    value, band, limit = str(value or "").strip(), str(band or "").strip(), str(limit or "").strip()
     if not value:
         return ""
+    if amplitude and not value.startswith("("):
+        value = f"({value})"
+    elif limit in ("<", ">") and value[0] not in "<>(":
+        value = limit + value
     return f"{value} {band}" if band and band not in value.split() else value
 
 
 def parse_vsx_mag(text) -> tuple:
-    """2.4.0 #147: (magnitude, band, is_amplitude) from a VSX max/min ('18.798 r', '<15.2 V', '(0.443) r', '15.2: V',
-    '11.20'); (None, '', False) when there is no number."""
+    """2.4.0 #147: (magnitude, band, is_amplitude, limit) from a VSX max/min ('18.798 r', '<15.2 V', '(0.443) r',
+    '15.2: V', '11.20'); limit is '<', '>' or ''. (None, '', False, '') when there is no number."""
     text = str(text or "").strip()
     if not text:
-        return None, "", False
+        return None, "", False, ""
     amp = text.startswith("(")
-    m = _re.match(r"^[(<>\s]*([+-]?\d+(?:\.\d*)?)\)?[:\s]*(.*)$", text)
+    m = _re.match(r"^\(?\s*([<>]?)\s*([+-]?\d+(?:\.\d*)?)\)?[:\s]*(.*)$", text)
     if not m:
-        return None, "", False
+        return None, "", False, ""
     try:
-        value = float(m.group(1))
+        value = float(m.group(2))
     except ValueError:
-        return None, "", False
-    band = m.group(2).strip().strip(":").strip()
-    return value, band, amp
+        return None, "", False, ""
+    band = m.group(3).strip().strip(":").strip()
+    return value, band, amp, m.group(1)
+
+
+def _band_key(band) -> str:
+    """'g′', "r'", 'R1' -> 'g', 'r', 'r' (Fable R1 m2: primes and a plate number are not a band of their own)."""
+    key = str(band or "").strip().lower().replace("'", "").replace("′", "").rstrip(".")
+    if key not in KNOWN_BANDS_NEAR | KNOWN_BANDS_FAR and len(key) > 1 and key[-1].isdigit():
+        key = key[:-1]
+    return key
 
 
 def known_mag_range(entry: dict):
-    """2.4.0 #147: (brightest, faintest, band, faint_known) of a known variable from its VSX max and min, or None
-    (no magnitude: SIMBAD entries, VSX rows without one). An amplitude min is added to max."""
+    """2.4.0 #147: what VSX says of a known variable's brightness: {"bright", "faint" (None: no faint limit to test),
+    "faint_known", "band"}, or None when there is nothing to judge by (SIMBAD; no magnitude; no band, as in a VSX
+    answer kept from before 2.4.0; an amplitude only). A '<' limit on the minimum ("fainter than") is no faint limit;
+    any limit on the maximum is no bright one ("bright" None)."""
     if not isinstance(entry, dict):
         return None
-    hi, band, amp = parse_vsx_mag(entry.get("max"))
-    if hi is None or amp or not 0.0 < hi < 30.0:
+    hi, band, amp, hi_lim = parse_vsx_mag(entry.get("max"))
+    if hi is None or amp or not band or not 0.0 < hi < 30.0:
         return None
-    lo, _lo_band, lo_amp = parse_vsx_mag(entry.get("min"))
+    lo, _lo_band, lo_amp, lo_lim = parse_vsx_mag(entry.get("min"))
     faint, faint_known = hi, False
     if lo is not None:
         if lo_amp and 0.0 <= lo < 15.0:
             faint, faint_known = hi + lo, True
         elif not lo_amp and lo >= hi:
             faint, faint_known = lo, True
-    return hi, faint, band, faint_known
+        if lo_lim == "<":
+            faint, faint_known = None, False   # Fable R1 M2: '<14.0' = fainter than 14: no faint-side test
+    return {"bright": None if hi_lim else hi, "faint": faint, "faint_known": faint_known, "band": band}
 
 
-def known_mag_check(scan_mag, entry: dict):
-    """2.4.0 #147: is a scan star of magnitude scan_mag (the scan's catalog-V scale) this known variable, by brightness?
-    Returns (ok, side, text): side '' (ok, or no check possible), 'brighter' (the scan star is far brighter than the
-    variable ever gets: a neighbor) or 'fainter' (far fainter than it ever gets). The tolerance allows for the
-    band: KNOWN_MAG_TOL_NEAR for V-like bands, KNOWN_MAG_TOL_FAR for B, U and I-like, KNOWN_MAG_TOL_ANY for none;
-    infrared or unknown bands are not checked."""
+def known_mag_check(scan_mag, entry: dict, scan_band: str = "V"):
+    """2.4.0 #147: is a scan star of magnitude scan_mag (the scan's catalog scale, in scan_band) this known variable,
+    by brightness? Returns (ok, side, text): side '' (ok, or no check possible), 'brighter' (the scan star is far
+    brighter than the variable ever gets: a neighbor) or 'fainter' (far fainter than it ever gets). The tolerance is
+    KNOWN_MAG_TOL_NEAR when both bands are near V, KNOWN_MAG_TOL_FAR when either is B, U or I-like or the star is a
+    red long-period variable (VSX type M, SR..., L...); bands that are neither (infrared ...) are not judged."""
     rng = known_mag_range(entry)
     try:
         sm = float(scan_mag)
@@ -11199,23 +11216,38 @@ def known_mag_check(scan_mag, entry: dict):
         return True, "", ""
     if rng is None or not math.isfinite(sm):
         return True, "", ""
-    hi, faint, band, faint_known = rng
-    key = band.lower()
-    if not key:
-        tol = KNOWN_MAG_TOL_ANY
-    elif key in KNOWN_BANDS_NEAR:
-        tol = KNOWN_MAG_TOL_NEAR
-    elif key in KNOWN_BANDS_FAR:
-        tol = KNOWN_MAG_TOL_FAR
-    else:
-        return True, "", ""   # J, H, K, ...: too far from V to judge
-    band_word = f"{band} " if band else ""
-    if sm < hi - tol:
-        return False, "brighter", f"{band_word}{hi:.2f} at its brightest"
-    if sm > faint + tol + (0.0 if faint_known else KNOWN_MAG_NO_MIN):
-        return False, "fainter", (f"{band_word}{faint:.2f} at its faintest" if faint_known
-                                  else f"{band_word}{hi:.2f} at its brightest")
+    keys = {_band_key(rng["band"]), _band_key(scan_band or "V")}
+    if not keys <= (KNOWN_BANDS_NEAR | KNOWN_BANDS_FAR):
+        return True, "", ""   # J, H, K, ...: too far from the scan's band to judge
+    vtype = str(entry.get("type") or "").strip().upper()
+    red = any(vtype.startswith(x) for x in KNOWN_RED_TYPES)
+    tol = KNOWN_MAG_TOL_FAR if (keys & KNOWN_BANDS_FAR or red) else KNOWN_MAG_TOL_NEAR
+    band = rng["band"]
+    if rng["bright"] is not None and sm < rng["bright"] - tol:
+        return False, "brighter", f"{band} {rng['bright']:.2f} at its brightest"
+    faint = rng["faint"]
+    if faint is not None and sm > faint + tol + (0.0 if rng["faint_known"] else KNOWN_MAG_NO_MIN):
+        return False, "fainter", (f"{band} {faint:.2f} at its faintest" if rng["faint_known"]
+                                  else f"{band} {faint:.2f} at its brightest")
     return True, "", ""
+
+
+def known_entry_check(scan_mag, entry: dict, scan_band: str = "V"):
+    """Fable R1 M4: a merged entry (two VSX names, or VSX + SIMBAD, for one position) fits a star when ANY member
+    with a magnitude fits it (two different variables can sit inside the radius); with no member to judge by, it
+    fits. Returns (ok, side, text) of the first member that does not fit, when none does."""
+    members = entry.get("members") or [entry]
+    judged = []
+    for pm in members:
+        if known_mag_range(pm) is None:
+            continue
+        res = known_mag_check(scan_mag, pm, scan_band)
+        if res[0]:
+            return True, "", ""
+        judged.append(res)
+    if not judged:
+        return known_mag_check(scan_mag, entry, scan_band) if entry.get("members") else (True, "", "")
+    return judged[0]
 
 
 def known_match_radius(scale_arcsec: float, fwhm_px=None) -> float:
@@ -11233,16 +11265,19 @@ def known_match_radius(scale_arcsec: float, fwhm_px=None) -> float:
     return float(max(r, 3.0 * scale))
 
 
-def match_known_variables(radec, mags, known, tol_arcsec: float) -> dict:
+def match_known_variables(radec, mags, known, tol_arcsec: float, scan_band: str = "V", skip=()) -> dict:
     """2.4.0 #147: tie each scan star to a known variable (merged entries: every member's position counts) by position
-    within tol_arcsec AND by brightness (known_mag_check). A scan star takes the nearest entry that passes both; a
-    star too bright or too faint for every entry near it keeps its own status (no match).
+    within tol_arcsec AND by brightness (known_entry_check; mags None: position only; star indices in skip, e.g.
+    saturated ones, whose magnitude is not real: position only). A star takes the nearest entry that fits; an entry
+    goes to its nearest fitting star only (Fable R1 m9: a second star of like brightness nearby is not marked known
+    too); a star too bright or too faint for every entry near it keeps its own status.
     Returns {"matches": [entry or None per scan star], "refused": {id(entry): {"entry", "star", "sep", "side",
     "text"}}}: an entry that had a scan star within reach but was refused on brightness and matched no star."""
     mags = list(mags) if mags is not None else [None] * len(radec)
-    matches, refused = [], {}
+    skip = set(skip or ())
+    cands, refused = [], {}
     for i, (ra, dec) in enumerate(radec):
-        cands = []
+        near = []
         for k in known:
             best_d = None
             for pm in (k.get("members") or [k]):
@@ -11250,39 +11285,43 @@ def match_known_variables(radec, mags, known, tol_arcsec: float) -> dict:
                 if d < tol_arcsec and (best_d is None or d < best_d):
                     best_d = d
             if best_d is not None:
-                cands.append((best_d, k))
-        cands.sort(key=lambda c: c[0])
-        hit = None
-        for d, k in cands:
-            ok, side, text = known_mag_check(mags[i] if i < len(mags) else None, k)
-            if not ok:
-                for pm in (k.get("members") or [k]):   # a merged entry's VSX member may hold the magnitude
-                    ok2, side2, text2 = known_mag_check(mags[i] if i < len(mags) else None, pm)
-                    if pm is not k and not text and text2:
-                        side, text = side2, text2
-                old = refused.get(id(k))
-                if old is None or d < old["sep"]:
-                    refused[id(k)] = {"entry": k, "star": i, "sep": float(d), "side": side, "text": text}
+                near.append((best_d, k))
+        near.sort(key=lambda c: c[0])
+        ok_list = []
+        mag = None if (i in skip or i >= len(mags)) else mags[i]
+        for d, k in near:
+            ok, side, text = known_entry_check(mag, k, scan_band)
+            if ok:
+                ok_list.append((d, k))
                 continue
-            hit = k
-            break
-        matches.append(hit)
-    matched = {id(m) for m in matches if m is not None}
-    refused = {key: v for key, v in refused.items() if key not in matched}
+            old = refused.get(id(k))
+            if old is None or d < old["sep"]:
+                refused[id(k)] = {"entry": k, "star": i, "sep": float(d), "side": side, "text": text}
+        cands.append(ok_list)
+    matches = [None] * len(radec)
+    taken = {}
+    # nearest pairs first, so each entry goes to its nearest fitting star and each star to its nearest free entry
+    pairs = [(d, i, k) for i, lst in enumerate(cands) for d, k in lst]
+    for _d, i, k in sorted(pairs, key=lambda p: (p[0], p[1])):
+        if matches[i] is not None or id(k) in taken:
+            continue
+        matches[i] = k
+        taken[id(k)] = i
+    refused = {key: v for key, v in refused.items() if key not in taken}
     return {"matches": matches, "refused": refused}
 
 
-def known_refused_why(ref: dict, label: str, scan_mag, base_why: str = "") -> str:
+def known_refused_why(ref: dict, label: str, scan_mag, base_why: str = "", scan_band: str = "V") -> str:
     """2.4.0 #147: the Known variables window's words for a variable whose nearest scan star is another star:
-    'not measured: S286, 5.4" away, is a brighter star (V 15.80; this variable is r 18.80 at its brightest), so it is
-    not this one; …' + why the variable itself has no scan star (base_why, its 'not measured: ' dropped)."""
+    'not measured: S286, 5.4″ away, is a brighter star (V 15.80; this variable is r 18.80 at its brightest), so it
+    was not taken for this one; the variable itself: …' (why the variable itself has no scan star, from base_why)."""
     try:
-        mag = f"V {float(scan_mag):.2f}; " if math.isfinite(float(scan_mag)) else ""
+        mag = (f"{band_label(scan_band or 'V')} {float(scan_mag):.2f}; " if math.isfinite(float(scan_mag)) else "")
     except (TypeError, ValueError):
         mag = ""
-    side = ref.get("side") or "another"
-    text = (f"not measured: {label}, {ref['sep']:.1f}\" away, is a {side} star ({mag}this variable is "
-            f"{ref.get('text') or 'another brightness'}), so it was not taken for this one")
+    side = ref.get("side") or "different"
+    text = (f"not measured: {label}, {ref['sep']:.1f}″ away, is a {side} star ({mag}this variable is "
+            f"{ref.get('text') or 'of another brightness'}), so it was not taken for this one")
     rest = str(base_why or "")
     if rest.startswith("not measured: "):
         rest = rest[len("not measured: "):]
@@ -13514,7 +13553,8 @@ def fetch_vsx_cone(ra_deg: float, dec_deg: float, radius_deg: float) -> list[dic
     try:
         rows = _vizier_query(
             "B/vsx/vsx", ra_deg, dec_deg, radius_deg,
-            ["Name", "Type", "Period", "max", "n_max", "min", "n_min", "RAJ2000", "DEJ2000"], "Name", 2000,
+            ["Name", "Type", "Period", "max", "n_max", "l_max", "min", "n_min", "l_min", "f_min", "RAJ2000",
+             "DEJ2000"], "Name", 2000,
             timeout=VSX_CONE_TIMEOUT_S,
         )
         out = CatalogRows()
@@ -13526,8 +13566,10 @@ def fetch_vsx_cone(ra_deg: float, dec_deg: float, radius_deg: float) -> list[dic
                 continue
             # 2.4.0 #147: the magnitude with its band ("18.798 r"), as the VSX API gives it, for the magnitude check
             out.append({"name": row.get("Name", ""), "type": row.get("Type", ""), "period": _num(row.get("Period")),
-                        "max": _vsx_mag_text(row.get("max", ""), row.get("n_max", "")),
-                        "min": _vsx_mag_text(row.get("min", ""), row.get("n_min", "")), "ra": ra, "dec": dec})
+                        "max": _vsx_mag_text(row.get("max", ""), row.get("n_max", ""), row.get("l_max", "")),
+                        "min": _vsx_mag_text(row.get("min", ""), row.get("n_min", ""), row.get("l_min", ""),
+                                             amplitude=str(row.get("f_min", "")).strip().upper() == "Y"),
+                        "ra": ra, "dec": dec})   # Fable R1 M1: the amplitude flag and limits, as the API gives them
         if not getattr(rows, "incomplete", ""):
             lookup_cache.put("vsx_cone", key, list(out))
         return out
@@ -14736,7 +14778,8 @@ def extremum_window(t, m, kind: str = "max", t_guess: float | None = None, perio
     The curve is smoothed with a running median; the extremum is the brightest (kind 'max', smallest magnitude) or
     faintest point of the smoothed curve (near t_guess when given: within a quarter period, or a quarter of the
     night). The half-width is where the smoothed curve has moved `depart` x the night's amplitude from the extreme,
-    taking the nearer side so the window is symmetric (Kwee-van Woerden needs both branches).
+    taking the nearer side so the window is symmetric (Kwee-van Woerden needs both branches). #148: a maximum with
+    both shoulders in the night is centered midway between them instead, half as wide as they are apart.
     Returns {"t0", "half_width", "amplitude", "short_side": '' | 'before' | 'after', "n_before", "n_after"}."""
     t, m = _clean_sorted(t, m)
     if t.size < 12:
@@ -14773,6 +14816,15 @@ def extremum_window(t, m, kind: str = "max", t_guess: float | None = None, perio
     short = "" if ok_before and ok_after else ("before" if not ok_before else "after")
     hw = min(d_before, d_after)
     t0 = float(t[i0])
+    if kind == "max" and ok_before and ok_after:
+        # 2.4.0 #148 (John 16 Dec): a maximum's window is centered midway between its two shoulders (where the smoothed
+        # curve has moved `depart` x the amplitude on each side), half as wide as they are apart. Centered on the
+        # smoothed curve's brightest point, a flat top's window sat on its highest noise bump and the fit never left
+        # it (house simulation: window center and final time both wandered ~14 min while the error said ~7; 70% of
+        # nights within 3 sigma, now 100%; rounded maxima 95% -> 97%; lopsided maxima get larger, still honest errors).
+        # Minima keep the nearer side: a total eclipse's flat bottom is bounded by steep branches already.
+        t0 = 0.5 * ((t0 - d_before) + (t0 + d_after))
+        hw = 0.5 * (d_before + d_after)
     n_before = int(np.sum((t >= t0 - hw) & (t < t0)))
     n_after = int(np.sum((t > t0) & (t <= t0 + hw)))
     return {"t0": t0, "half_width": float(hw), "amplitude": amp, "short_side": short,
@@ -14903,8 +14955,7 @@ def poly_extremum(t, m, t_guess: float, half_width: float, kind: str = "max", de
     beta = 1.0 if prayer_bead else _red_beta_max(pool, max(2, n), min_bins=4)
     boot_err = float(np.std(boots, ddof=1)) * hw * beta
     return {"t": float(t_guess + x0 * hw), "err": float(math.hypot(boot_err, model_err)), "boot_err": boot_err,
-            "model_err": float(model_err), "beta": float(beta), "degree": int(degree), "n": n,
-            "boot_found": float(boots.size) / float(max(1, int(n_boot)))}
+            "model_err": float(model_err), "beta": float(beta), "degree": int(degree), "n": n}
 
 
 def _bic_degree(x, y) -> int:
@@ -15054,7 +15105,6 @@ def tune_noise_period(t, m, period: float, reach: float = 0.20, n_harm: int = 3)
 
 
 EXTREMUM_MIN_SIDE = 5            # points needed on each side of an extremum inside the half-window
-EXTREMUM_FLOOR_FRACTION = 0.25   # #148: a maximum's automatic half-window is at least this fraction of the period
 
 
 def _extremum_side_counts(t, t0: float, hw: float):
@@ -15072,13 +15122,11 @@ def measure_extremum(t, m, kind: str = "max", period: float | None = None, t_gue
     enough with tune_period=True, see tune_noise_period and extremum_noise_period); `window_period` is the elements'
     period, which only sets where the extremum is looked for around t_guess (default: the same as `period`, as before
     2.4.0). The two are separate so the error has its period whether or not elements were given, and so a noise
-    period cannot move where the window is centered (#148: for a maximum it does set the window's least width,
-    EXTREMUM_FLOOR_FRACTION of the elements' period, else of this one).
+    period cannot move the window.
     #148: EXTREMUM_MIN_SIDE points are needed on each side of the extremum within the half-window USED (typed, or
-    automatic); for a maximum with a period known (window_period, else period), the automatic window is at least
-    EXTREMUM_FLOOR_FRACTION of the period, short of where the night ends (a note says so).
-    Returns {"t", "err", "method", "kind", "half_width", "half_width_auto", "half_width_typed",
-    "half_width_widened_from" (None unless widened), "n_before", "n_after" (within half_width), "window", "kvw",
+    automatic; a maximum's automatic window is centered between its shoulders, see extremum_window).
+    Returns {"t", "err", "method", "kind", "half_width", "n_before", "n_after" (within
+    half_width), "window", "kvw",
     "poly", "fourier", "warnings", "notes", "noise_period" (the period asked for, None when the noise model was not
     fitted), "noise_period_tuned" (the period the model was fitted at)}; raises ValueError when the extremum cannot
     be timed."""
@@ -15100,39 +15148,16 @@ def measure_extremum(t, m, kind: str = "max", period: float | None = None, t_gue
     if win["short_side"] and win["half_width"] <= 0 and not typed:
         raise ValueError(f"the {word} is at the "
                          f"{'start' if win['short_side'] == 'before' else 'end'} of the night: not covered on both sides")
-    auto_hw = float(win["half_width"])
-    hw = float(half_width) if typed else auto_hw
+    hw = float(half_width) if typed else float(win["half_width"])
     # 2.4.0 #148 (John 16 Dec, S033's flat-topped maximum): the coverage test counted the points inside the AUTOMATIC
     # window even when a Half-window was typed, so the box could never get past it. The points are now counted inside
     # the half-window actually used.
     n_before, n_after = _extremum_side_counts(t, win["t0"], hw)
-    widened_from = None
-    floor_p = window_period or period
-    if kind == "max" and not typed and floor_p:
-        # #148 (John 16 Dec: "Floor 0.25 P always"): on a flat-topped maximum the automatic window (where the smoothed
-        # curve has moved 35% of the night's amplitude, nearer side) sits inside the flat top: too few points to time
-        # it at all (S033, 15-16 Dec: 4 before, 3 after), or a fit that follows the noise, whose bootstrap then
-        # repeats the same answer (house simulation, a flat top of 0.03 mag at 0.005 mag noise: 72% of nights within
-        # 3 sigma at the automatic window, 99% at 0.25 P; rounded maxima as good or better). So with a period known
-        # the automatic half-window of a maximum is at least EXTREMUM_FLOOR_FRACTION of it, but never past where the
-        # night ends on its shorter side. Maxima only: a total eclipse's flat-bottomed minimum is narrower than that,
-        # and a window reaching outside the eclipse would bend the fit.
-        wide = min(EXTREMUM_FLOOR_FRACTION * floor_p, win["t0"] - float(t[0]), float(t[-1]) - win["t0"])
-        if wide > hw * 1.02:
-            widened_from, hw = hw, wide
-            n_before, n_after = _extremum_side_counts(t, win["t0"], hw)
-            end_cut = wide < EXTREMUM_FLOOR_FRACTION * floor_p * 0.999
-            notes.append(f"automatic half-window widened from {widened_from * 1440:.0f} to {hw * 1440:.0f} min "
-                         + (f"(to where the night {'starts' if win['t0'] - float(t[0]) <= float(t[-1]) - win['t0'] else 'ends'}; "
-                            f"{EXTREMUM_FLOOR_FRACTION:g} of P {floor_p:.5f} d is "
-                            f"{EXTREMUM_FLOOR_FRACTION * floor_p * 1440:.0f} min)" if end_cut else
-                            f"({EXTREMUM_FLOOR_FRACTION:g} of P {floor_p:.5f} d)")
-                         + ": a window inside a flat top gives too small an error")
     if n_before < EXTREMUM_MIN_SIDE or n_after < EXTREMUM_MIN_SIDE:
         counts = f"{n_before} point{'' if n_before == 1 else 's'} before, {n_after} after"
-        # the short side ends with the night inside the window: a wider Half-window cannot help
-        edge_before = n_before < EXTREMUM_MIN_SIDE and win["t0"] - float(t[0]) <= hw
-        edge_after = n_after < EXTREMUM_MIN_SIDE and float(t[-1]) - win["t0"] <= hw
+        # the whole night has too few points on the short side: a wider Half-window cannot help (Fable R1 m8)
+        edge_before = n_before < EXTREMUM_MIN_SIDE and int(np.sum(t < win["t0"])) < EXTREMUM_MIN_SIDE
+        edge_after = n_after < EXTREMUM_MIN_SIDE and int(np.sum(t > win["t0"])) < EXTREMUM_MIN_SIDE
         if edge_before or edge_after:
             gap = (win["t0"] - float(t[0])) if edge_before else (float(t[-1]) - win["t0"])
             raise ValueError(f"the {word} is not covered on both sides ({counts}; {EXTREMUM_MIN_SIDE} needed on each "
@@ -15141,7 +15166,7 @@ def measure_extremum(t, m, kind: str = "max", period: float | None = None, t_gue
         if typed:
             raise ValueError(f"the {word} is not covered on both sides ({counts} within the typed Half-window of "
                              f"{hw * 1440:.0f} min; {EXTREMUM_MIN_SIDE} needed on each side): type a wider "
-                             "Half-window, unless the night ends on that side")
+                             "Half-window (min) and press Measure again")
         raise ValueError(f"the {word} is not covered on both sides ({counts} within the automatic half-window of "
                          f"{hw * 1440:.0f} min; {EXTREMUM_MIN_SIDE} needed on each side): type a wider Half-window "
                          "(min) and press Measure again")
@@ -15206,8 +15231,7 @@ def measure_extremum(t, m, kind: str = "max", period: float | None = None, t_gue
     # so is gone from here; the caller finds a period for every measurement (extremum_noise_period) and, when there is
     # none anywhere, says so itself next to the result ("noise_period" None tells it).
     return {"t": poly["t"], "err": err, "method": f"polynomial deg {poly['degree']} + bootstrap",
-            "kind": kind, "half_width": hw, "half_width_auto": auto_hw, "half_width_typed": typed,
-            "half_width_widened_from": widened_from, "n_before": n_before, "n_after": n_after,
+            "kind": kind, "half_width": hw, "n_before": n_before, "n_after": n_after,
             "window": win, "kvw": kvw, "poly": poly, "fourier": fourier,
             "warnings": warnings, "notes": notes, "noise_period": asked if noise is not None else None,
             "noise_period_tuned": period if noise is not None else None}

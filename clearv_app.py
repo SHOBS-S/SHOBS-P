@@ -16161,7 +16161,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def _arcsec_per_px(self):
         """2.4.0 #147: the solved scale of the preview (arcsec per pixel), as the field scan uses it, or None."""
         try:
-            sc = float((self.chart_solution or {})["scale"])
+            sol = self.chart_solution or {}
+            sc = float(sol["scale"]) * float(sol.get("scale_factor", 1.0) or 1.0)   # Fable R1 N5
             return sc if math.isfinite(sc) and sc > 0 else None
         except Exception:
             return None
@@ -22801,6 +22802,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             scan_fwhm = self._seeing() if solution else float("nan")
         except Exception:
             scan_fwhm = float("nan")
+        try:   # Fable R1 M3: the band the scan's magnitudes are in (the comps' band)
+            scan_band = self._band()
+        except Exception:
+            scan_band = "V"
         field_known = (list(self.field_variables), list(self.field_check_sources)) if self.field_check_sources else None
         # Catalog colors for scan stars that sit on a labeled chart star (for the color fit).
         n_xy = len(xy)
@@ -23237,6 +23242,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                             "B-V" if key == "bv" else "V-R", fit) + f"  -> {method}")
                 result["radec"] = None
                 result["vsx"] = None
+                result["scan_band"] = scan_band   # Fable R1 M3: the band of result["mag"] (the known-variable check)
                 # P4-19: what the Known variables window needs to say why a star was not measured, kept so a late
                 # field check (_scan_known_refresh) can fill the list too
                 result["known_why"] = (list(left_out), (h, w), float(edge), bool(cap_reached), int(cap))
@@ -23270,34 +23276,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                              + (f" ({sources.vsx_error})" if getattr(sources, "vsx_error", "") else "")
                                              + "; only SIMBAD was checked. Scan again later before reporting a "
                                                "new variable.")   # 2.4.0 fit-in F4 (sheet sweep, m367); P4-6 wording
-                            # 2.4.0 #147: a radius from the seeing (was a fixed 8", ~30 px at 0.27"/px), and the
-                            # scan star must also be about as bright as the variable (core.match_known_variables)
-                            tol = core.known_match_radius(solution["scale"], scan_fwhm)
-                            # 2.4.0 cleanup (F4 card 3, G): one entry per star: VSX and SIMBAD (or two VSX names) for the
-                            # same position are merged, so the star is listed (and counted) once
-                            # #147: this scan's own copies (the notes written on them below never reach the field
-                            # check's list, which the image marks and the next scan share)
-                            known = core.merge_known_variables([dict(k) for k in known], tol)
-                            result["known"] = [k for k in known
-                                               if 0 <= core.sky_to_pixel(k["ra"], k["dec"], solution)[0] < w
-                                               and 0 <= core.sky_to_pixel(k["ra"], k["dec"], solution)[1] < h]
-                            for k in result["known"]:   # G: where it sits, and why a star there was not measured
-                                kx, ky = core.sky_to_pixel(k["ra"], k["dec"], solution)
-                                k["why_not"] = core.known_not_measured_why(
-                                    (kx, ky), left_out, (h, w), edge, max(tol / solution["scale"], 3.0), cap_reached, cap)
-                            # review M2: a merged star is matched at every catalog's position for it (VSX's can sit
-                            # several arcsec off SIMBAD's), the hit being the merged entry. #147: and by brightness,
-                            # on the catalog scale (an instrumental scan has no magnitude to compare: position only)
-                            scan_mags = result["mag"] if result.get("calibrated") else None
-                            got = core.match_known_variables(result["radec"], scan_mags, known, tol)
-                            result["vsx"] = got["matches"]
-                            result["known_match"] = {"tol_arcsec": float(tol), "by_mag": scan_mags is not None}
-                            for ref in got["refused"].values():
-                                k, i = ref["entry"], ref["star"]
-                                k["why_not"] = core.known_refused_why(
-                                    ref, result["labels"][i], result["mag"][i] if scan_mags is not None else None,
-                                    k.get("why_not", ""))
-                                k["refused_star"] = int(i)
+                            self._scan_match_known(result, known, solution, scan_fwhm, scan_band,
+                                                   (left_out, (h, w), edge, cap_reached, cap))
                     except Exception as exc:
                         traceback.print_exc()
                         result["vsx"] = None
@@ -23311,6 +23291,39 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
         self._blink_worker = threading.Thread(target=work, daemon=True)
         self._blink_worker.start()
+
+    @staticmethod
+    def _scan_match_known(result, known, solution, scan_fwhm, scan_band, why_args) -> None:
+        """The field scan's known-variable check (worker thread: no Tk). 2.4.0 #147: a scan star is tied to a known
+        variable by position within known_match_radius (from the seeing; was a fixed 8", ~30 px at 0.27"/px) AND by
+        brightness on the scan's catalog scale (core.match_known_variables; an instrumental scan, and saturated
+        stars, by position only). Fills result["known"] (the entries in the frame, each with why_not) and
+        result["vsx"] (the entry per scan star, or None)."""
+        left_out, (h, w), edge, cap_reached, cap = why_args
+        scale = float(solution["scale"]) * float(solution.get("scale_factor", 1.0) or 1.0)   # Fable R1 N5
+        tol = core.known_match_radius(scale, scan_fwhm)
+        # 2.4.0 cleanup (F4 card 3, G): one entry per star: VSX and SIMBAD (or two VSX names) for the same position
+        # are merged, so the star is listed (and counted) once. #147: on this scan's own copies (the notes written on
+        # them below never reach the field check's list, which the image marks and the next scan share)
+        known = core.merge_known_variables([dict(k) for k in known], tol)
+        result["known"] = [k for k in known
+                           if 0 <= core.sky_to_pixel(k["ra"], k["dec"], solution)[0] < w
+                           and 0 <= core.sky_to_pixel(k["ra"], k["dec"], solution)[1] < h]
+        for k in result["known"]:   # G: where it sits, and why a star there was not measured
+            kx, ky = core.sky_to_pixel(k["ra"], k["dec"], solution)
+            k["why_not"] = core.known_not_measured_why((kx, ky), left_out, (h, w), edge, max(tol / scale, 3.0),
+                                                       cap_reached, cap)
+        # review M2: a merged star is matched at every catalog's position for it (VSX's can sit several arcsec off
+        # SIMBAD's), the hit being the merged entry
+        scan_mags = result["mag"] if result.get("calibrated") else None
+        got = core.match_known_variables(result["radec"], scan_mags, known, tol, scan_band,
+                                         skip=result.get("saturated") or ())
+        result["vsx"] = got["matches"]
+        for refusal in got["refused"].values():   # Fable R1 S1: never named 'ref' (the scan's image, in the worker)
+            k, i = refusal["entry"], refusal["star"]
+            k["why_not"] = core.known_refused_why(refusal, result["labels"][i], result["mag"][i], k.get("why_not", ""),
+                                                  scan_band)
+            k["refused_star"] = int(i)
 
     def _scan_done(self, result, error):
         self._end_job()
@@ -23505,31 +23518,52 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         vsx = list(r["vsx"]) if r.get("vsx") is not None else [None] * len(r["xy"])
         added = 0
         # 2.4.0 #147: as in the scan itself, a star must also be about as bright as the variable (on the catalog
-        # scale; an instrumental scan is matched by position only)
+        # scale; an instrumental scan, and saturated stars, by position only). Fable R1 S2: the marks are the field
+        # check's entries one by one, so a variable's SIMBAD twin (no magnitude) is judged with its VSX entry: marks
+        # within reach of each other are one star, which fits when any of them with a magnitude fits.
         mags = r.get("mag") if r.get("calibrated") else None
+        sat = set(r.get("saturated") or ())
+        band = r.get("scan_band") or "V"
         scale = self._arcsec_per_px()
-        refused = {}
+        marks = list(self.variable_marks)
+        twins = [[v2 for x2, y2, v2 in marks if math.hypot(x2 - x1, y2 - y1) <= reach] for x1, y1, _v in marks]
+
+        def fits(i, j):
+            mag = None if (mags is None or i in sat) else mags[i]
+            judged = [core.known_mag_check(mag, v, band) for v in twins[j] if core.known_mag_range(v) is not None]
+            if not judged or any(res[0] for res in judged):
+                return True, "", ""
+            return judged[0]
+
+        taken = {id(m) for m in vsx if m is not None}
+        pairs, refused = [], {}
         for i, (x, y) in enumerate(r["xy"]):
             if vsx[i]:
                 continue
-            near = sorted(((math.hypot(vx - x, vy - y), v) for vx, vy, v in self.variable_marks
-                           if math.hypot(vx - x, vy - y) <= reach), key=lambda e: e[0])
-            for d, v in near:
-                ok, side, text = core.known_mag_check(mags[i] if mags is not None else None, v)
+            for j, (vx, vy, v) in enumerate(marks):
+                d = math.hypot(vx - x, vy - y)
+                if d > reach:
+                    continue
+                ok, side, text = fits(i, j)
                 if ok:
-                    vsx[i] = v
-                    added += 1
-                    break
+                    pairs.append((d, i, v))
+                    continue
                 sep = d * scale if scale else float("nan")
                 if id(v) not in refused or d < refused[id(v)][1]:
                     refused[id(v)] = (v, d, {"star": i, "sep": sep, "side": side, "text": text})
-        matched = {id(m) for m in vsx if m is not None}
+        for _d, i, v in sorted(pairs, key=lambda p: (p[0], p[1])):   # Fable R1 m9: each entry to its nearest star
+            if vsx[i] is not None or id(v) in taken:
+                continue
+            vsx[i] = v
+            taken.add(id(v))
+            added += 1
+        own = {id(k) for k in (r.get("known") or [])}   # Fable R1 m5: notes only on this scan's own entries
         for key, (v, _d, ref) in refused.items():
-            if key in matched or not math.isfinite(ref["sep"]) or v.get("refused_star") is not None:
-                continue   # matched after all, or already explained by the scan's own check
+            if key in taken or key not in own or not math.isfinite(ref["sep"]) or v.get("refused_star") is not None:
+                continue   # matched after all, not this scan's entry, or already explained by the scan's own check
             i = ref["star"]
             v["why_not"] = core.known_refused_why(ref, r["labels"][i], mags[i] if mags is not None else None,
-                                                  v.get("why_not", ""))
+                                                  v.get("why_not", ""), band)
             v["refused_star"] = int(i)
         if r.get("vsx") is not None and not added:
             return
@@ -35070,7 +35104,10 @@ class ExtremumWindow:
             try:
                 hw = float(self.window_min.get()) / 1440.0
             except ValueError:
-                messagebox.showerror(APP_TITLE, "Half-window: minutes, or blank for automatic.", parent=self.win)
+                hw = float("nan")
+            if not (math.isfinite(hw) and hw > 0):   # Fable R1 N6: '0' meant automatic without a word, '-5' was used
+                messagebox.showerror(APP_TITLE, "Half-window: minutes (more than 0), or blank for automatic.",
+                                     parent=self.win)
                 return
         t = np.array([o.jd for o in pts], dtype=float)
         vals = np.array(vals, dtype=float)

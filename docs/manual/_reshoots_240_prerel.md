@@ -57,8 +57,8 @@ No screenshots are taken until 2.4.0 is complete (the 2.4.0 reshoot waits on JAA
 | img/20-field-scan-output.png (Field scan page: table's VSX column, orange known-variable squares, Hide known variables) | 20 | a star tied to a known variable by position only, where the brightness does not fit, is no longer marked known (its VSX column reads *not in VSX or SIMBAD*) | CHECK; reshoot if a shot shows such a star |
 | any Known variables window shot | 20 | a refused variable reads *not measured: S…, N″ away, is a brighter/fainter star (…), so it was not taken for this one; the variable itself: …* | CHECK; reshoot if a shot shows one |
 
-## #148 (16 Dec 2026): Time of max/min half-window
+## #148 (16 Dec 2026): Time of max/min: a maximum's window between its shoulders
 
 | Shot | Chapter | What changed in it | Action |
 |---|---|---|---|
-| img/14-extremum.png (GSC 03308-00462, a measured maximum) | 14 | with a period known the automatic window of a maximum is at least 0.25 P: the result adds *note: automatic half-window widened from … to … min (0.25 of P … d): …*, the *polynomial deg N … (… points, ±… min)* line shows the wider window, and the time and ± can differ a little | RESHOOT (the result text changes whenever the old automatic window was under 0.25 P) |
+| img/14-extremum.png (GSC 03308-00462, a measured maximum) | 14 | a maximum's automatic window is now centered between its shoulders: the *polynomial deg N … (… points, ±… min)* line shows the new window, and the time and ± can differ a little | RESHOOT |
