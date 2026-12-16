@@ -57,8 +57,8 @@ No screenshots are taken until 2.4.0 is complete (the 2.4.0 reshoot waits on JAA
 | img/20-field-scan-output.png (Field scan page: table's VSX column, orange known-variable squares, Hide known variables) | 20 | a star tied to a known variable by position only, where the brightness does not fit, is no longer marked known (its VSX column reads *not in VSX or SIMBAD*) | CHECK; reshoot if a shot shows such a star |
 | any Known variables window shot | 20 | a refused variable reads *not measured: S…, N″ away, is a brighter/fainter star (…), so it was not taken for this one; the variable itself: …* | CHECK; reshoot if a shot shows one |
 
-## #148 (16 Dec 2026): Time of max/min: a maximum's window between its shoulders
+## #148 (16 Dec 2026): Time of max/min half-window
 
 | Shot | Chapter | What changed in it | Action |
 |---|---|---|---|
-| img/14-extremum.png (GSC 03308-00462, a measured maximum) | 14 | a maximum's automatic window is now centered between its shoulders: the *polynomial deg N … (… points, ±… min)* line shows the new window, and the time and ± can differ a little | RESHOOT |
+| img/14-extremum.png (GSC 03308-00462, a measured maximum) | 14 | nothing for a night that times (the automatic window is unchanged); only refusals read differently | CHECK (no change expected) |

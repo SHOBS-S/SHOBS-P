@@ -136,6 +136,9 @@ class MagnitudeCheck(unittest.TestCase):
         lpv = {"max": "13.5 G", "min": "14.2 G", "type": "SR"}
         self.assertTrue(core.known_mag_check(16.0, lpv)[0])
         self.assertFalse(core.known_mag_check(16.0, dict(lpv, type="EA"))[0])
+        self.assertFalse(core.known_mag_check(16.0, dict(lpv, type="MISC"))[0])     # not a Mira
+        self.assertTrue(core.known_mag_check(16.0, dict(lpv, type="SRB:"))[0])
+        self.assertTrue(core.known_mag_check(16.0, dict(lpv, type="M|SR"))[0])
 
     def test_band_spellings(self):
         """Fable R1 m2: primes and a plate number are the band itself; photographic is blue-like."""

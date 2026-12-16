@@ -467,8 +467,10 @@ if __name__ == "__main__":
 
 class TestReviewFixes(unittest.TestCase):
     def test_m2_a_scan_star_matches_any_catalog_position_of_a_merged_star(self):
-        src = _src()
-        self.assertIn('for pm in (k.get("members") or [k]):', src)
+        # 2.4.0 #147: the matching moved into photometry_core.match_known_variables (called by App._scan_match_known)
+        import inspect
+        self.assertIn('for pm in (k.get("members") or [k]):', inspect.getsource(core.match_known_variables))
+        self.assertIn("core.match_known_variables(", _src())
 
     def _app(self):
         return types.SimpleNamespace(_last_flip_signature=False)

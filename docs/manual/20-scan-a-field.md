@@ -353,7 +353,7 @@ Tick **Suspects only** in the **View** box to hide everything else on the image.
   maximum, and no more than 1.5 mag fainter than its minimum. With no minimum in VSX, the faint side allows 1 mag more,
   from the maximum; with only a "fainter than" minimum (*<14.0*), the faint side is not tested. The 1.5 becomes 3 mag
   when either the scan's band or VSX's is blue or red
-  (B, U, I, Sloan u′ i′ z′, photographic) or the star is a red long-period variable (VSX type M, SR…, L…), whose
+  (B, U, I, Sloan u′ i′ z′, photographic) or the star is a red long-period variable (VSX type M, SR, SRA–SRD, SRS, L, LB, LC or LPV), whose
   G, r or R runs magnitudes brighter than its V. A VSX range in a band far from both (J, H, K, …), or with no band,
   and SIMBAD entries (which have no magnitude) are judged by position alone, as are saturated stars and a scan whose
   magnitudes have no catalog zero point (instrumental). When VSX and SIMBAD list the same star, it is judged by its

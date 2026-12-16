@@ -3,11 +3,9 @@ on both sides (4 points before, 3 after)" and a typed Half-window could not get 
 counted the points inside the AUTOMATIC window. Now the points are counted inside the half-window used (typed or
 automatic), and the refusal says what to do (or that the night itself is too short on that side).
 
-The cause of the refusal and of too-small errors on flat tops (John 16 Dec: "fix what caused it"): a maximum's window
-was centered on the smoothed curve's brightest point, which on a flat top is its highest noise bump, and the fit never
-left it. A maximum's automatic window is now centered midway between its two shoulders, half as wide as they are
-apart (house simulation: flat tops 70% -> 100% of nights within 3 sigma; rounded 95% -> 97%; lopsided maxima get
-larger, still honest errors). Minima are unchanged."""
+The automatic window itself is as in 2.3.6 (John 16 Dec): every automatic rule tried for flat-topped maxima (a 0.25 P
+floor, a curvature-gated floor or warning, a window centered between the shoulders) hurt another kind of star, so
+flat-top timing is a study of its own; on a broad flat top the user types a Half-window of about a quarter period."""
 import os
 import sys
 import unittest
@@ -28,24 +26,6 @@ def flat_night(seed, clip=2.5, noise=0.005, start_h=3.3, end_h=5.2, cadence_min=
     t = np.arange(2461390.5 + start_h / 24, 2461390.5 + end_h / 24, cadence_min / 1440.0)
     shape = sign * 0.015 * np.clip(np.cos(2 * np.pi * (t - T0) / P) * clip, -1, 1)
     return t, 13.407 + shape + rng.normal(0, noise, t.size)
-
-
-def lopsided_night(seed, noise=0.008, rise=0.16, period=0.35, hours=6.0, cadence_min=2.0, amp=0.4):
-    """An RR Lyrae ab-like maximum: a fast rise (rise x P) and a slow fall, smoothed to six harmonics."""
-    ph = np.linspace(0, 1, 2000, endpoint=False)
-    y = np.where(ph < rise, ph / rise, (1 - ph) / (1 - rise))
-    y = np.roll(y, -int(rise * 2000))
-    c = np.fft.rfft(y)
-    c[7:] = 0
-    y = np.fft.irfft(c, 2000)
-    y = (y - y.min()) / (y.max() - y.min())
-    pp = np.linspace(-0.2, 0.2, 40001)
-    f = lambda p: np.interp(p % 1, ph, y, period=1)  # noqa: E731
-    mid = 2461000.5 + hours / 48
-    tmax = mid + pp[np.argmax(f(pp))] * period
-    t = np.arange(2461000.5, 2461000.5 + hours / 24, cadence_min / 1440.0)
-    rng = np.random.default_rng(seed)
-    return t, 12 - amp * f((t - mid) / period) + rng.normal(0, noise, t.size), tmax
 
 
 def counts(t, t0, hw):
@@ -103,73 +83,42 @@ class CoverageUsesTheHalfWindowUsed(unittest.TestCase):
         self.assertNotIn("wider", text)
 
 
-class ShoulderCenteredMaxima(unittest.TestCase):
-    def test_window_is_centered_between_the_shoulders(self):
+class FlatMaximumTypedWindow(unittest.TestCase):
+    def test_s033_like_night_refused_automatically_then_timed_with_a_typed_window(self):
+        """The #148 night itself: the automatic window holds too few points on a flat top; a typed Half-window of
+        about a quarter period (here 37 min, 0.25 x 0.10294 d) times it, and the count follows the typed window."""
         t, m = flat_night(9)
-        w = core.extremum_window(t, m, "max", None, P)
-        self.assertEqual(w["short_side"], "")
-        tt, mm = core._clean_sorted(t, m)
-        dt = float(np.median(np.diff(tt)))
-        sm = core._running_median(tt, mm, max(7.0 * dt, 0.03 * P))
-        i0 = int(np.argmin(sm))
-        level = 0.35 * (sm.max() - sm.min())
-        k = i0
-        while abs(sm[k] - sm[i0]) < level:
-            k -= 1
-        left = tt[k]
-        k = i0
-        while abs(sm[k] - sm[i0]) < level:
-            k += 1
-        right = tt[k]
-        self.assertAlmostEqual(w["t0"], 0.5 * (left + right), places=9)
-        self.assertAlmostEqual(w["half_width"], 0.5 * (right - left), places=9)
-        self.assertNotAlmostEqual(w["t0"], tt[i0], places=6)   # not the brightest (noise) point any more
-
-    def test_s033_like_night_times_without_typing(self):
-        """A flat top whose old (brightest-point) window held 3 points a side, and was refused, now times by itself."""
-        t, m = flat_night(9)
-        r = core.measure_extremum(t, m, "max", period=P, tune_period=True, n_boot=60)
-        self.assertGreaterEqual(min(r["n_before"], r["n_after"]), core.EXTREMUM_MIN_SIDE)
+        with self.assertRaises(ValueError) as cm:
+            core.measure_extremum(t, m, "max", period=P, tune_period=True, n_boot=50)
+        self.assertIn("within the automatic half-window of", str(cm.exception))
+        r = core.measure_extremum(t, m, "max", period=P, tune_period=True, half_width=0.25 * P, n_boot=60)
+        self.assertEqual((r["n_before"], r["n_after"]), counts(t, r["window"]["t0"], 0.25 * P))
         self.assertLessEqual(abs(r["t"] - T0), 3.0 * r["err"])
 
-    def test_flat_maxima_errors_are_honest(self):
-        """30 noisy flat-topped nights: the time lies within 3 sigma of the truth on nearly every one (at the old
-        brightest-point window about 70% did)."""
+    def test_typed_quarter_period_is_honest_on_flat_tops(self):
+        """What ch 14 advises: over 30 noisy flat-topped nights a typed quarter-period window times the maximum within
+        3 sigma nearly every time."""
         good = total = 0
         for seed in range(30):
             t, m = flat_night(seed)
             try:
-                r = core.measure_extremum(t, m, "max", period=P, tune_period=True, n_boot=60)
+                r = core.measure_extremum(t, m, "max", period=P, tune_period=True, half_width=0.25 * P, n_boot=60)
             except ValueError:
                 continue
             total += 1
             good += abs(r["t"] - T0) <= 3.0 * r["err"]
         self.assertGreaterEqual(total, 28)
-        self.assertGreaterEqual(good / total, 0.93, (good, total))
+        self.assertGreaterEqual(good / total, 0.9, (good, total))
 
-    def test_steep_lopsided_maxima_stay_honest_and_unbiased(self):
-        """Fable R1 S3: an RR Lyrae ab-like maximum must not be biased by a wide window (0.25 P gave 7-12 min)."""
-        d, ok = [], 0
-        for seed in range(12):
-            t, m, tmax = lopsided_night(seed)
-            r = core.measure_extremum(t, m, "max", period=0.35, tune_period=True, n_boot=60)
-            d.append((r["t"] - tmax) * 1440.0)
-            ok += abs(r["t"] - tmax) <= 3.0 * r["err"]
-        self.assertLess(abs(np.mean(d)), 2.0, d)
-        self.assertEqual(ok, 12)
-
-    def test_minimum_keeps_the_brightest_point_window(self):
-        t, m = flat_night(9, sign=+1.0)
-        w = core.extremum_window(t, m, "min", None, P)
-        tt, _mm = core._clean_sorted(t, m)
-        self.assertTrue(np.any(np.isclose(tt, w["t0"], rtol=0, atol=1e-9)))   # on a measured point, as before
-
-    def test_a_maximum_at_the_night_edge_keeps_the_nearer_side(self):
-        t, m = flat_night(0, clip=1.0, noise=0.001, start_h=(T0 - 2461390.5) * 24 - 0.17)
+    def test_automatic_window_is_the_old_one(self):
+        """No automatic widening or re-centering: the window is the brightest smoothed point, nearer shoulder."""
+        t, m = flat_night(3, clip=1.0)
         w = core.extremum_window(t, m, "max", None, P)
-        self.assertEqual(w["short_side"], "before")
         tt, _mm = core._clean_sorted(t, m)
         self.assertTrue(np.any(np.isclose(tt, w["t0"], rtol=0, atol=1e-9)))
+        r = core.measure_extremum(t, m, "max", period=P, tune_period=True, n_boot=50)
+        self.assertAlmostEqual(r["half_width"], w["half_width"])
+        self.assertFalse(any("widened" in n for n in r["notes"]))
 
 
 class InTheWindow(unittest.TestCase):
@@ -186,16 +135,15 @@ class InTheWindow(unittest.TestCase):
         self.assertEqual(len(results), 1)
         self.assertAlmostEqual(results[0]["half_width"] * 1440.0, 50.0)
 
-    def test_measure_work_times_the_flat_maximum_with_elements(self):
+    def test_measure_work_times_the_flat_maximum_with_a_typed_window(self):
         import clearv_app as ca
         t, m = flat_night(9)
         job = dict(kind="max", period=P, epoch=T0 - 120 * P, t=t, vals=m,
                    guesses=core.predicted_extrema(float(t.min()), float(t.max()), P, T0 - 120 * P, margin=0.1 * P),
-                   noise=(P, "series", "", None), source_words="series period", hw=None,
+                   noise=(P, "series", "", None), source_words="series period", hw=0.25 * P,
                    coords=(None, None, None, None), use_bjd=False)
         results, problems = ca.ExtremumWindow._measure_work(job)
         self.assertEqual(len(results), 1, problems)
-
 
 class HelpRows(unittest.TestCase):
     """Fable R1 m7: every form of the #148 and #147 messages finds its chapter 23 row; loose fragments do not."""

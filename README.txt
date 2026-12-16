@@ -135,13 +135,9 @@ brackets; [Fable review] = from the independent review of all four SHOBS apps, D
 - V  Time of max/min, flat-topped maxima [148]: the coverage test ("not covered on both sides") counted points in
      the AUTOMATIC window even when a Half-window was typed, so the box could never get past it (S033, 15-16 Dec,
      "4 points before, 3 after"). The count is now within the window used, and the message says what to do (or that
-     the night itself is too short on that side). The cause (John 16 Dec: fix what caused it): a maximum's window was
-     centered on the smoothed curve's brightest point, on a flat top just its highest noise bump, and the fit never
-     left it. A maximum's automatic window is now centered between its two shoulders and reaches to them. House
-     simulation: flat tops 70% -> 100% of times within 3 sigma (and timed without typing), rounded maxima 95% -> 97%;
-     lopsided maxima (RR Lyrae, many delta Scuti) get larger, still honest errors. Minima unchanged. The Half-window
-     box now refuses 0 or less (0 meant automatic without a word). RESULTS CHANGE: a maximum measured again can move
-     slightly, within its error.
+     the night itself is too short on that side). The Half-window box now refuses 0 or less (0 meant automatic
+     without a word). The automatic window is unchanged: on a broad flat-topped maximum, type a Half-window of about
+     a quarter of the period (manual ch 14); an automatic rule for flat tops is being studied.
 - S  Gain from the night's sky [104]: with no EGAIN in the headers (MicroObservatory and others) the camera gain is
      now MEASURED from the night's own frames instead of estimated as a lower limit: a smooth background model
      and a source mask on up to 24 pairs of neighboring frames, the frames' difference (fixed pattern cancels),

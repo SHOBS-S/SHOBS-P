@@ -11139,7 +11139,8 @@ KNOWN_MAG_NO_MIN = 1.0     # mag: added on the faint side when VSX gives no fain
 KNOWN_BANDS_NEAR = {"v", "vis", "cv", "cr", "clear", "tg", "tr", "g", "gp", "r", "rc", "rp", "hp", "o", "c", "w",
                     "sg", "sr", "zg", "zr", "gaia", "unfiltered", "pv"}
 KNOWN_BANDS_FAR = {"b", "u", "i", "ic", "ip", "su", "sz", "si", "z", "zi", "y", "t", "tess", "bp", "ui", "p", "pg"}
-KNOWN_RED_TYPES = ("M", "SR", "L")   # Fable R1 m1: Miras, semiregulars, irregulars: G, r, R run mags brighter than V
+# Fable R1 m1: Miras, semiregulars, slow irregulars and long-period variables (whole VSX type names: 'MISC' is not one)
+KNOWN_RED_TYPES = {"M", "SR", "SRA", "SRB", "SRC", "SRD", "SRS", "L", "LB", "LC", "LPV"}
 
 
 def _vsx_mag_text(value, band, limit="", amplitude=False) -> str:
@@ -11208,7 +11209,7 @@ def known_mag_check(scan_mag, entry: dict, scan_band: str = "V"):
     by brightness? Returns (ok, side, text): side '' (ok, or no check possible), 'brighter' (the scan star is far
     brighter than the variable ever gets: a neighbor) or 'fainter' (far fainter than it ever gets). The tolerance is
     KNOWN_MAG_TOL_NEAR when both bands are near V, KNOWN_MAG_TOL_FAR when either is B, U or I-like or the star is a
-    red long-period variable (VSX type M, SR..., L...); bands that are neither (infrared ...) are not judged."""
+    red long-period variable (a VSX type in KNOWN_RED_TYPES); bands that are neither (infrared ...) are not judged."""
     rng = known_mag_range(entry)
     try:
         sm = float(scan_mag)
@@ -11219,8 +11220,8 @@ def known_mag_check(scan_mag, entry: dict, scan_band: str = "V"):
     keys = {_band_key(rng["band"]), _band_key(scan_band or "V")}
     if not keys <= (KNOWN_BANDS_NEAR | KNOWN_BANDS_FAR):
         return True, "", ""   # J, H, K, ...: too far from the scan's band to judge
-    vtype = str(entry.get("type") or "").strip().upper()
-    red = any(vtype.startswith(x) for x in KNOWN_RED_TYPES)
+    # a type can be 'SRB:', 'M|SR' or 'L+EA': any of its names counts
+    red = bool(set(_re.split(r"[|+/,:\s]+", str(entry.get("type") or "").strip().upper())) & KNOWN_RED_TYPES)
     tol = KNOWN_MAG_TOL_FAR if (keys & KNOWN_BANDS_FAR or red) else KNOWN_MAG_TOL_NEAR
     band = rng["band"]
     if rng["bright"] is not None and sm < rng["bright"] - tol:
@@ -14778,8 +14779,7 @@ def extremum_window(t, m, kind: str = "max", t_guess: float | None = None, perio
     The curve is smoothed with a running median; the extremum is the brightest (kind 'max', smallest magnitude) or
     faintest point of the smoothed curve (near t_guess when given: within a quarter period, or a quarter of the
     night). The half-width is where the smoothed curve has moved `depart` x the night's amplitude from the extreme,
-    taking the nearer side so the window is symmetric (Kwee-van Woerden needs both branches). #148: a maximum with
-    both shoulders in the night is centered midway between them instead, half as wide as they are apart.
+    taking the nearer side so the window is symmetric (Kwee-van Woerden needs both branches).
     Returns {"t0", "half_width", "amplitude", "short_side": '' | 'before' | 'after', "n_before", "n_after"}."""
     t, m = _clean_sorted(t, m)
     if t.size < 12:
@@ -14816,15 +14816,6 @@ def extremum_window(t, m, kind: str = "max", t_guess: float | None = None, perio
     short = "" if ok_before and ok_after else ("before" if not ok_before else "after")
     hw = min(d_before, d_after)
     t0 = float(t[i0])
-    if kind == "max" and ok_before and ok_after:
-        # 2.4.0 #148 (John 16 Dec): a maximum's window is centered midway between its two shoulders (where the smoothed
-        # curve has moved `depart` x the amplitude on each side), half as wide as they are apart. Centered on the
-        # smoothed curve's brightest point, a flat top's window sat on its highest noise bump and the fit never left
-        # it (house simulation: window center and final time both wandered ~14 min while the error said ~7; 70% of
-        # nights within 3 sigma, now 100%; rounded maxima 95% -> 97%; lopsided maxima get larger, still honest errors).
-        # Minima keep the nearer side: a total eclipse's flat bottom is bounded by steep branches already.
-        t0 = 0.5 * ((t0 - d_before) + (t0 + d_after))
-        hw = 0.5 * (d_before + d_after)
     n_before = int(np.sum((t >= t0 - hw) & (t < t0)))
     n_after = int(np.sum((t > t0) & (t <= t0 + hw)))
     return {"t0": t0, "half_width": float(hw), "amplitude": amp, "short_side": short,
@@ -15124,7 +15115,8 @@ def measure_extremum(t, m, kind: str = "max", period: float | None = None, t_gue
     2.4.0). The two are separate so the error has its period whether or not elements were given, and so a noise
     period cannot move the window.
     #148: EXTREMUM_MIN_SIDE points are needed on each side of the extremum within the half-window USED (typed, or
-    automatic; a maximum's automatic window is centered between its shoulders, see extremum_window).
+    automatic). A flat-topped maximum is timed best with a typed half-window of about a quarter period (ch 14); an
+    automatic rule for it is a study of its own (John 16 Dec: every rule tried hurt another kind of star).
     Returns {"t", "err", "method", "kind", "half_width", "n_before", "n_after" (within
     half_width), "window", "kvw",
     "poly", "fourier", "warnings", "notes", "noise_period" (the period asked for, None when the noise model was not

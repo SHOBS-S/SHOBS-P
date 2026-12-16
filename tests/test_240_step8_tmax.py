@@ -80,10 +80,7 @@ class MeasureWithNoisePeriod(unittest.TestCase):
         with_p = core.measure_extremum(t, m, "max", period=P_TRUE, window_period=None, n_boot=100)
         self.assertAlmostEqual(none["t"], with_p["t"], places=9)
         self.assertEqual(with_p["noise_period"], P_TRUE)
-        # the red noise is now counted. 2.4.0 #148: with a maximum's window centered between its shoulders the ratio
-        # on this night is 1.17 (was > 1.5); over 40 such nights the error with a period is honest (100% within
-        # 3 sigma, +- 1.2 min against a scatter of 1.34 min) and the one without it is not (95%, +- 0.8 min)
-        self.assertGreater(with_p["err"], 1.1 * none["err"])
+        self.assertGreater(with_p["err"], 1.5 * none["err"])     # the red noise is now counted
         self.assertIsNotNone(with_p["fourier"])
 
     def test_default_window_period_is_the_period_as_before(self):

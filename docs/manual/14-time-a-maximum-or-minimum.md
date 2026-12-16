@@ -77,18 +77,15 @@ in the **Period** box (no epoch needed), and press **Measure** again.
 3. In **Type**, choose **maximum** or **minimum**. SHOBS-P sets this from the VSX variable type: minimum for eclipsing binaries, maximum for pulsators and the rest.
 4. Leave **Half-window (min)** blank. SHOBS-P then picks how much of the light curve on each side of the extremum to fit. Type a number of minutes only if the automatic window catches something it should not, such as a nearby bump in the light curve, or if the result asks for a wider one (below).
 
-   **The automatic window.** SHOBS-P smooths the light curve and finds its two **shoulders**: where it has moved
-   about a third of the night's range away from the extremum, on each side. From 2.4.0 a **maximum's** window is
-   centered midway between the shoulders and reaches to them. Before, it was centered on the brightest point of the
-   smoothed curve and reached only as far as the nearer shoulder. On a broad, flat-topped maximum (S033 on 15–16 Dec
-   2026 has a flat top of about 0.03 mag) the brightest point is just the highest noise bump on the top, so the old
-   window sat off-center on the flat part and the fit never left it: some nights could not be timed at all, and on
-   the rest the error was too small (in a simulation of such nights, only about 70% of the times fell within 3 σ of
-   the truth; now 100%). Rounded maxima time a little better too. A lopsided maximum (fast rise, slow fall, as in RR
-   Lyrae and many δ Scuti stars) now gets a somewhat larger error, which is still honest. A time measured again in
-   2.4.0 can differ a little from an earlier one, within its error. Minima keep the old window: an eclipse's steep
-   branches already bound it. When the night starts or ends before one shoulder, the window reaches only as far as
-   the night allows, as before.
+   **The automatic window.** SHOBS-P smooths the light curve, finds its brightest (or faintest) point, and fits as
+   far each side as the nearer **shoulder**: where the smoothed curve has moved about a third of the night's range
+   away from it. That suits sharp and lopsided maxima and eclipse minima. On a **broad, flat-topped maximum** (S033 on
+   15–16 Dec 2026 has a flat top of about 0.03 mag) the brightest point is just the highest noise bump on the top, so
+   the automatic window can be too narrow to time it (see below), or time it with too small an error (in a simulation
+   of such nights only about 70% of the times fell within 3 σ of the truth). For such a maximum, type a
+   **Half-window** of about a quarter of the period, so the fit reaches the shoulders on both sides: 37 min for
+   S033's 0.103 d (in the same simulation about 95% of the times then fell within 3 σ). An automatic rule for flat
+   tops is being studied: every rule tried for 2.4.0 made other kinds of maxima worse.
 
    **When a side has too few points**, the result says how many there are within the window used, and what to do:
    *⚠ the maximum is not covered on both sides (3 points before, 3 after within the automatic half-window of 10 min;
