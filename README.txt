@@ -119,6 +119,21 @@ brackets; [Fable review] = from the independent review of all four SHOBS apps, D
      tries them both ways; Comp health keeps them (the comps were measured fine). Was: measured silently; on Joanna Puszkarska's Qatar-2 b night the last frames, in
      transit, lost part of the ring and made a 23.6 % "detected" depth (published 2.75 %). RESULTS CHANGE on nights
      measured again where the target's ring reached the edge.
+- D  Known variables tied by brightness as well as position [147]: a scan star was tied to a VSX/SIMBAD variable by
+     position only, within a fixed 8". In a crowded field at 0.27"/px the r 18.8 EW ZTF J051915.07+374302.0 was tied
+     to S286, a V 15.8 star 5.4" away, and called "steady tonight". Now the star must also fit the variable's VSX
+     brightness range (1.5 mag either side in a V-like band; 3 mag in B, U, I; 2 mag with no band; position only
+     for infrared, SIMBAD, or an unsolved scan), within 2.5 x the seeing (4-8", never under 3 px). A refused variable
+     says which star was measured near it instead and why the variable itself was not; that star keeps its own
+     status (not KNOWN), in the suspects table, Hide known variables, the Known variables window and the late field
+     check alike. RESULTS CHANGE: some stars that were "known" are now suspects again, and the other way round.
+- V  Time of max/min, flat-topped maxima [148]: the coverage test ("not covered on both sides") counted points in
+     the AUTOMATIC window even when a Half-window was typed, so the box could never get past it (S033, 15-16 Dec,
+     "4 points before, 3 after"). The count is now within the window used, and the message says what to do (or that
+     the night starts or ends too close). John 16 Dec: a maximum's automatic window is at least 0.25 of the period
+     when SHOBS-P has one (short of the night's ends), with a note: inside a flat top the fit followed the noise and
+     its error was too small (simulation: 72% of times within 3 sigma, now 99%). Minima unchanged. RESULTS CHANGE:
+     a maximum measured again can move slightly, within its error.
 - S  Gain from the night's sky [104]: with no EGAIN in the headers (MicroObservatory and others) the camera gain is
      now MEASURED from the night's own frames instead of estimated as a lower limit: a smooth background model
      and a source mask on up to 24 pairs of neighboring frames, the frames' difference (fixed pattern cancels),

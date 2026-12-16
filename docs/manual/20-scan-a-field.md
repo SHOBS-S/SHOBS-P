@@ -347,6 +347,18 @@ Tick **Suspects only** in the **View** box to hide everything else on the image.
   catches the variables you know are there. From 2.4.0 each star has **one row**: when VSX and SIMBAD (or two VSX
   entries) list the same star, the row carries every name ("GSC 03308-00462 / ATO J041.8228+50.7518") and both
   sources, and the count above the table counts it once.
+- **How a scan star is tied to a known variable** (from 2.4.0): by position **and** brightness. The star must sit
+  within 2.5 × the seeing (FWHM) of the catalog position, at least 4″ and at most 8″ (never under 3 pixels), and its
+  magnitude on the scan's catalog scale must fit the variable's VSX range: no more than 1.5 mag brighter than its
+  maximum, and no more than 1.5 mag fainter than its minimum, when VSX gives them in a band near V (V, G, g, r, R,
+  clear, Hipparcos). VSX ranges in B, U or I allow 3 mag; a range with no band, 2 mag; infrared ranges, and SIMBAD
+  entries (which have no magnitude), are judged by position alone, as is a scan with no catalog zero point (not
+  solved). Before 2.4.0 any star within 8″ was taken: in a crowded field at 0.27″ per pixel that tied an r 18.8 EW
+  (ZTF J051915.07+374302.0) to S286, a V 15.8 star 5.4″ away, and the window called the EW "steady tonight". Now that
+  row reads, for example, *not measured: S286, 5.4″ away, is a brighter star (V 15.80; this variable is r 18.80 at its
+  brightest), so it was not taken for this one; the variable itself: fainter than the brightest 800 stars the scan
+  measured …*, and S286 keeps its own status in the table (it is not marked as known). The other way round matters
+  more: a real new variable a few arcseconds from a much brighter or fainter VSX star is no longer labeled known.
 - **Hide known variables** removes known variables from the table, the plot and the marks on the image, so the new
   ones stand out. Their rank numbers are kept, so the table may jump from #1 to #3, matching the marks on the image.
   It also works when the field's variable-star check finishes after the scan.

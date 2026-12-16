@@ -78,7 +78,14 @@ class MeasureWithNoisePeriod(unittest.TestCase):
         t, m = night()
         none = core.measure_extremum(t, m, "max", n_boot=100)
         with_p = core.measure_extremum(t, m, "max", period=P_TRUE, window_period=None, n_boot=100)
-        self.assertAlmostEqual(none["t"], with_p["t"], places=9)
+        # 2.4.0 #148 (John 16 Dec, "Floor 0.25 P always"): a known period now also sets a maximum's least window
+        # width, so the time may move, but by a small part of its error (2.5 s against ~3 min here); a minimum has no
+        # floor and does not move at all
+        self.assertLess(abs(none["t"] - with_p["t"]), 0.1 * with_p["err"])
+        self.assertIsNotNone(with_p["half_width_widened_from"])
+        mn = core.measure_extremum(t, m, "min", n_boot=100)
+        mn_p = core.measure_extremum(t, m, "min", period=P_TRUE, window_period=None, n_boot=100)
+        self.assertAlmostEqual(mn["t"], mn_p["t"], places=9)
         self.assertEqual(with_p["noise_period"], P_TRUE)
         self.assertGreater(with_p["err"], 1.5 * none["err"])     # the red noise is now counted
         self.assertIsNotNone(with_p["fourier"])
@@ -105,7 +112,9 @@ class MeasureWithNoisePeriod(unittest.TestCase):
             self.assertAlmostEqual(tuned["t"], true["t"], places=9)
             ratios_raw.append(off["err"] / true["err"])
             ratios_tuned.append(tuned["err"] / true["err"])
-        self.assertGreater(np.median(ratios_raw), 2.0)
+        # 2.4.0 #148: a maximum's automatic window is now at least 0.25 P (53.6 min here, was ~25), and over that
+        # wider window a 5%-off period inflates the error less (median 1.65x, was > 2x); tuning still matters
+        self.assertGreater(np.median(ratios_raw), 1.4)
         self.assertLess(np.median(ratios_tuned), 1.4)
         self.assertGreater(np.median(ratios_tuned), 0.7)
 

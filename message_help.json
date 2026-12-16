@@ -2302,6 +2302,23 @@
   {
    "section": "Output, Variables mode",
    "patterns": [
+    "the maximum is not covered on both sides (3 points before, 3 after within the automatic half-window of 10 min; 5 needed on each side): type a wider Half-window (min) and press Measure again",
+    "… within the typed Half-window of 8 min …: type a wider Half-window, unless the night ends on that side",
+    "…: the night starts only 8 min before it"
+   ],
+   "todo": "Type a wider Half-window (min) and press Measure again. When the night starts or ends too close to the extremum, a wider window cannot help: that night cannot time it. See 14."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "note: automatic half-window widened from 10 to 37 min (0.25 of P 0.10294 d): a window inside a flat top gives too small an error",
+    "… (to where the night starts; 0.25 of P … d is 37 min) …"
+   ],
+   "todo": "Nothing. A typed Half-window is used as typed. See 14."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
     "No elements: type the period and epoch (or Elements from VSX) for the O−C (optional); the error does not need them.",
     "Period without an epoch: no predicted time or O−C. Type an epoch for them (optional); the error does not need one."
    ],
@@ -3350,6 +3367,14 @@
     "VSX and SIMBAD could not be reached during the scan. Scan again when online."
    ],
    "todo": "Scan again when online."
+  },
+  {
+   "section": "Discovery mode",
+   "patterns": [
+    "not measured: S286, 5.4″ away, is a brighter star (V 15.80; this variable is r 18.80 at its brightest), so it was not taken for this one; the variable itself: …",
+    "… is a fainter star …; this variable is V 12.50 at its faintest …"
+   ],
+   "todo": "Nothing. To measure the variable, do what its own reason says (for example raise Most stars to measure). See \"Known variables\" in 20."
   },
   {
    "section": "Discovery mode",
