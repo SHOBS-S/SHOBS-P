@@ -62,3 +62,14 @@ No screenshots are taken until 2.4.0 is complete (the 2.4.0 reshoot waits on JAA
 | Shot | Chapter | What changed in it | Action |
 |---|---|---|---|
 | img/14-extremum.png (GSC 03308-00462, a measured maximum) | 14 | nothing for a night that times (the automatic window is unchanged); only refusals read differently | CHECK (no change expected) |
+
+## #147/#148 build fixes (18 Dec 2026): Fable R2/R3, and John's 17 Dec additions (a)-(c)
+
+| Shot | Chapter | What changed in it | Action |
+|---|---|---|---|
+| img/20-field-scan-output.png (Field scan page: Best period column, periodogram title) | 20 / 21 | a star whose best peak lies in the gray zone (longer than half its run) reads *no period (longer than the data can test)* in Best period, and the periodogram title says so with the highest peak; a short run (the Auriga 16-17 Dec one, 0.087 d) shows it on most rows | RESHOOT if the shot's run is short enough for any listed star to show it, else CHECK |
+| img/20-field-scan-output.png (VSX column) | 20 | two different VSX variables closer than the match radius, both measured, are now both KNOWN, each under its own name | CHECK; reshoot if a shot shows such a pair |
+| any Known variables window shot | 20 | such a pair is two rows (one per star), each with its own scan star | CHECK; reshoot if a shot shows one |
+| any Log or status-line shot with a catalog that did not answer | 08 / 23 | a server error inside a sentence has no stray '.' (*VizieR request failed, 138 s …*, was *failed., 138 s*) | CHECK; reshoot if a shot shows one |
+| any Log shot of a second solve of the same field (target marked after a field solve) | 08 | the Gaia archive is no longer asked twice for one field: the second solve reads the first's answer (or waits for it) | CHECK |
+| img/14-extremum.png | 14 | nothing for a night that times; the night-edge refusal now gives the whole night's count on the short side | CHECK (no change expected) |
