@@ -87,14 +87,15 @@ in the **Period** box (no epoch needed), and press **Measure** again.
    S033's 0.103 d (in the same simulation about 95% of the times then fell within 3 σ). An automatic rule for flat
    tops is being studied: every rule tried for 2.4.0 made other kinds of maxima worse.
 
-   **When a side has too few points**, the result says how many there are within the window used, and what to do:
-   *⚠ the maximum is not covered on both sides (3 points before, 3 after within the automatic half-window of 10 min;
-   5 needed on each side): type a wider Half-window (min) and press Measure again*. With a typed **Half-window** the
+   **When a side has too few points**, the result says how many there are within the window used, and what to do: *⚠
+   the maximum is not covered on both sides (3 points before, 3 after within the automatic half-window of 10 min; 5
+   needed on each side): type a wider Half-window (min) and press Measure again*. With a typed **Half-window** the
    count is within that window (*… within the typed Half-window of 8 min …*). Before 2.4.0 a typed window could not
    get past this check, because the count was always the automatic window's. If the night itself has fewer than 5
-   points on one side, it says *… the night starts only 8 min before it* (or *ends only … after it*) instead: a wider
-   window cannot help then. The Half-window box takes minutes above 0 (from 2.4.0, **0** or less is refused instead of
-   meaning automatic).
+   points on one side, it gives the whole night's count on that side instead and says where the night stops: *… (the
+   whole night has 3 points before it; 5 needed on each side): the night starts only 8 min before it* (or *ends only …
+   after it*). A wider window cannot help then. The Half-window box takes minutes above 0 (from 2.4.0, **0** or less
+   is refused instead of meaning automatic).
 
 5. Check **Period (d)** and **Epoch**, under **Elements for the predicted time and O−C (optional)**. They are for
    the predicted time and the O − C only; the error does not use them. For a star with times already saved in its times CSV (below), the window

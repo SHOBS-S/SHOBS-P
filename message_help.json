@@ -2305,7 +2305,8 @@
     "the maximum is not covered on both sides (3 points before, 3 after within the automatic half-window of 10 min; 5 needed on each side): type a wider Half-window (min) and press Measure again",
     "the … is not covered on both sides (… within the automatic half-window of … min; … needed on each side): type a wider Half-window (min) and press Measure again",
     "the … is not covered on both sides (… within the typed Half-window of … min; …): type a wider Half-window (min) and press Measure again",
-    "the … is not covered on both sides (… needed on each side): the night … only … min … it"
+    "the … is not covered on both sides (the whole night has … it; … needed on each side): the night … only … min … it",
+    "the maximum is not covered on both sides (the whole night has 3 points before it; 5 needed on each side): the night starts only 8 min before it"
    ],
    "todo": "Type a wider Half-window (min) and press Measure again. When the night itself is too short on that side, a wider window cannot help: that night cannot time this extremum. See 14."
   },
@@ -3373,7 +3374,8 @@
    "section": "Discovery mode",
    "patterns": [
     "not measured: S286, 5.4″ away, is a brighter star (V 15.80; this variable is r 18.80 at its brightest), so it was not taken for this one; the variable itself: …",
-    "not measured: …, …″ away, is a fainter star (…; this variable is … at its faintest), so it was not taken for this one…"
+    "not measured: …, …″ away, is a fainter star (…; this variable is … at its faintest), so it was not taken for this one…",
+    "… is a fainter star (…; this variable is V 12.50 at its brightest) …"
    ],
    "todo": "Nothing. To measure the variable, do what its own reason says (for example raise Most stars to measure). See \"Known variables\" in 20."
   },
@@ -3426,6 +3428,14 @@
     "Lomb-Scargle   no period (drift)  (the peak is at the edge of the search)"
    ],
    "todo": "Look at the light curve. To test a longer or shorter period, change the Period search boxes above the table."
+  },
+  {
+   "section": "Discovery mode",
+   "patterns": [
+    "Lomb-Scargle   no period (longer than the data can test)  (highest peak 0.3199 d, in the gray zone)",
+    "no period (longer than the data can test)"
+   ],
+   "todo": "Nothing. More nights (a multi-night series) can test a longer period. See 20."
   },
   {
    "section": "Discovery mode",

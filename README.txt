@@ -119,25 +119,41 @@ brackets; [Fable review] = from the independent review of all four SHOBS apps, D
      tries them both ways; Comp health keeps them (the comps were measured fine). Was: measured silently; on Joanna Puszkarska's Qatar-2 b night the last frames, in
      transit, lost part of the ring and made a 23.6 % "detected" depth (published 2.75 %). RESULTS CHANGE on nights
      measured again where the target's ring reached the edge.
-- D  Known variables tied by brightness as well as position [147]: a scan star was tied to a VSX/SIMBAD variable by
-     position only, within a fixed 8". In a crowded field at 0.27"/px the r 18.8 EW ZTF J051915.07+374302.0 was tied
-     to S286, a V 15.8 star 5.4" away, and called "steady tonight". Now the star must also fit the variable's VSX
-     range in the scan's band: 1.5 mag either side when both bands are near V, 3 mag when either is blue or red (B,
-     U, I, Sloan u' i' z') or the star is a red long-period variable; 1 mag more on the faint side when VSX gives no
-     minimum, and no faint-side test for a "fainter than" minimum. Position only for infrared or band-less ranges,
-     SIMBAD, saturated stars, and a scan with no catalog zero point. The radius is 2.5 x the seeing (4-8", never under
-     3 px). VSX's amplitude flag and limits are now read from VizieR too, so both VSX servers give the same answer.
-     A star that is VSX and SIMBAD at once is judged by its VSX range; each variable marks only its nearest fitting
-     star. A refused variable says which star was measured near it instead and why the variable itself was not;
-     that star keeps its own status (not KNOWN), in the suspects table, Hide known variables, the Known variables
-     window and the late field check alike. RESULTS CHANGE: some stars that were "known" are now suspects again, and
-     the other way round.
+- D  Known variables tied by brightness as well as position [147]: a scan star was tied to a VSX/SIMBAD
+     variable by position only, within a fixed 8". In a crowded field at 0.27"/px the r 18.8 EW ZTF
+     J051915.07+374302.0 was tied to S286, a V 15.8 star 5.4" away, and called "steady tonight". Now the star
+     must also fit the variable's VSX range in the scan's band: 1.5 mag either side when both bands are near
+     V, 3 mag when either is blue or red (B, U, I, Sloan u' i' z', photographic p/pg) or the star is a red
+     long-period variable; 1 mag more on the faint side when VSX gives no minimum, and no faint-side test for
+     a "fainter than" minimum. Position only for infrared or band-less ranges, SIMBAD, saturated stars, and a
+     scan with no catalog zero point. The radius is 2.5 x the seeing (4-8", never under 3 px). VSX's amplitude
+     flag and limits are now read from VizieR too, so both VSX servers give the same answer. Each catalog
+     entry is judged by its own position and its own range (a star that is VSX and SIMBAD at once, by its VSX
+     range); each variable marks only its nearest fitting star, and two different variables closer together
+     than the radius each mark their own star. A refused variable says which star was measured near it instead
+     and why the variable itself was not; that star keeps its own status (not KNOWN), in the suspects table,
+     Hide known variables, the Known variables window and the late field check alike. RESULTS CHANGE: some
+     stars that were "known" are now suspects again, and the other way round.
 - V  Time of max/min, flat-topped maxima [148]: the coverage test ("not covered on both sides") counted points in
      the AUTOMATIC window even when a Half-window was typed, so the box could never get past it (S033, 15-16 Dec,
      "4 points before, 3 after"). The count is now within the window used, and the message says what to do (or that
      the night itself is too short on that side). The Half-window box now refuses 0 or less (0 meant automatic
      without a word). The automatic window is unchanged: on a broad flat-topped maximum, type a Half-window of about
      a quarter of the period (manual ch 14); an automatic rule for flat tops is being studied.
+- S  One Gaia ask per field, whatever the solve [147/148 build]: a solve with the target marked asks the catalogs
+     for a circle reaching from the target, one without (or a field solve) for a wider circle from the center. With
+     the frame's plate-solved box known, Gaia and APASS are asked for the box alone, yet the width was part of the
+     field's catalog-cache key, so one field had two keys: S033's slow Gaia DR4 archive ask ran twice, 2 min apart
+     (fov 49 and 41; in October 40/49 and 48/49). The width is no longer in the key when the box is known, and a
+     second solve waits for the first ask. Fields kept before are asked once more.
+- S  Status words [147/148 build]: 'did not finish (VizieR request failed., 138 s after it was asked)' lost its
+     stray full stop (any server error inside a sentence).
+- D  Best period longer than the data can test [147/148 build]: when a star's best Lomb-Scargle peak lies in the
+     periodogram's gray zone (longer than half its run of data), the Best period column and the periodogram title
+     say 'no period (longer than the data can test)' instead of a number (the Auriga scan of 16-17 Dec gave 0.3199,
+     0.1439 and 0.4124 d on a 0.087 d run). The suspects CSV leaves it blank, and Outside data and Check neighbors
+     treat it as the night's trend, as they treat 'no period (drift)'. RESULTS CHANGE for those stars' period
+     column.
 - S  Gain from the night's sky [104]: with no EGAIN in the headers (MicroObservatory and others) the camera gain is
      now MEASURED from the night's own frames instead of estimated as a lower limit: a smooth background model
      and a source mask on up to 24 pairs of neighboring frames, the frames' difference (fixed pattern cancels),

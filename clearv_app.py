@@ -2218,6 +2218,13 @@ class NewVersionWindow:
 SKIP_FINDING_SHARE = 0.10
 
 
+
+def _clause(err) -> str:
+    """An error's words to go inside a sentence: its first line, without a closing full stop ('VizieR request
+    failed.' -> 'VizieR request failed'), so '(…failed., 138 s)' never shows (#147/#148 build, b)."""
+    text = (str(err or "").strip().splitlines() or [""])[0].strip()
+    return text[:-1].rstrip() if text.endswith(".") and not text.endswith("...") else text
+
 class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixin = the Stack step (stack_ui.py); 2.4.0 step 7d: NeighborsMixin = the Field scan checks
     STACK_STEP_OUTPUT = STEP_OUTPUT   # 2.3.0 (#54)
 
@@ -19771,7 +19778,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     self._late_apply()
             else:
                 text = (f"AAVSO sequence still did not answer after {tries} retr{'y' if tries == 1 else 'ies'} "
-                        f"({d.get('error') or 'no answer'}); its stars are missing for now."
+                        f"({_clause(d.get('error')) or 'no answer'}); its stars are missing for now."
                         + (" " + self._catalog_retry_later() if same_lights else ""))
             self.log(text)
             return
@@ -19800,7 +19807,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 text += ("; they are used when that field is solved again." if cached is True else
                          " (that solve was for other lights).")
         else:
-            text = (f"Gaia: the deep part (VizieR's Gaia DR3) did not finish ({d.get('error') or 'no answer'}, {secs}); "
+            # #147/#148 build (b), John 17 Dec: 'VizieR request failed., 138 s': the error's own full stop is dropped
+            text = (f"Gaia: the deep part (VizieR's Gaia DR3) did not finish "
+                    f"({_clause(d.get('error')) or 'no answer'}, {secs}); "
                     "stars fainter than the archive's G 17 have no Gaia magnitude for now."
                     + (" " + self._catalog_retry_later() if same_lights else ""))
         self.log(text)
@@ -19861,7 +19870,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     f"{d.get('n_gspc', 0):,} of them with Gaia's own V")
             if deep_too:
                 text += (" (with the deep part, VizieR's Gaia DR3: " + ("arrived" if not d.get("error") else
-                                                                        f"did not finish: {d['error']}") + ")")
+                                                                        f"did not finish: {_clause(d['error'])}") + ")")
             kept = d.get("esa_cached") is True   # Fable R1 M5: the archive half on its own
             if d.get("no_cache"):
                 # Fable R1 m5: with the field cache off a late answer has nowhere to be kept for the next solve
@@ -19886,7 +19895,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 text += ("; they are used when that field is solved again." if kept else
                          " (that solve was for other lights).")
         else:
-            text = (f"Gaia {rel} (the ESA archive) still did not answer ({d.get('esa_error') or 'no answer'}, "
+            text = (f"Gaia {rel} (the ESA archive) still did not answer ({_clause(d.get('esa_error')) or 'no answer'}, "
                     f"{secs}); Gaia stays Gaia DR3 from VizieR for now, with V from G.")
             held = core.gaia_archive_held()
             if same_lights and held > 0:
@@ -23319,6 +23328,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         got = core.match_known_variables(result["radec"], scan_mags, known, tol, scan_band,
                                          skip=result.get("saturated") or ())
         result["vsx"] = got["matches"]
+        # Fable R2 M1: two variables in one merged entry, each measured: one entry per star
+        result["known"] = core.apply_known_split(result["known"], got["split"])
         for refusal in got["refused"].values():   # Fable R1 S1: never named 'ref' (the scan's image, in the worker)
             k, i = refusal["entry"], refusal["star"]
             k["why_not"] = core.known_refused_why(refusal, result["labels"][i], result["mag"][i], k.get("why_not", ""),
@@ -23487,89 +23498,109 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if not r or not self.variable_marks or not r.get("xy") or r.get("ref_path") != self.preview_path:
             return   # no scan, or a scan of other frames
         reach = self._variable_reach()
+        scale = None
         try:   # 2.4.0 #147: the same reach as the scan's own check (from the seeing), when the field is solved
             scale = self._arcsec_per_px()
             if scale:
                 reach = core.known_match_radius(scale, self._seeing()) / scale
         except Exception:
-            pass
+            scale = None
+        # 2.4.0 #147 (Fable R2 M3, N4): the field check's entries are compared with the scan's by catalog name
+        # (core.known_entry_key), never by object, and grouped into one entry per star once (merge), not mark x mark.
+        # The scan keeps COPIES (Fable R1 m5: no notes on the field check's own entries, which the image marks share).
+        where = {}
+        for vx, vy, v in self.variable_marks:
+            where.setdefault(core.known_entry_key(v), (float(vx), float(vy)))
+        why_in = r.get("known_why")
+
+        def entries_from_marks(skip_keys: set) -> list:
+            """One entry per star from the marks (copies); a star any of whose names is in skip_keys is left out
+            whole (a SIMBAD twin of an entry the scan listed is that entry's star, never one of its own)."""
+            seen, copies = set(), []
+            for _x, _y, v in self.variable_marks:
+                if id(v) in seen:
+                    continue
+                seen.add(id(v))
+                c = dict(v)
+                c.pop("refused_star", None)   # a note from an earlier scan is not this one's
+                c.pop("why_not", None)
+                copies.append(c)
+            def px(a, b):   # N4: grouped once, by where the marks sit on this image
+                pa, pb = where.get(core.known_entry_key(a)), where.get(core.known_entry_key(b))
+                return math.inf if pa is None or pb is None else math.hypot(pa[0] - pb[0], pa[1] - pb[1])
+            out = [k for k in core.merge_known_variables(copies, reach, sep=px)
+                   if not core.known_entry_keys(k) & skip_keys]
+            for k in out:
+                xy = where.get(core.known_entry_key((k.get("members") or [k])[0]))
+                if why_in and xy is not None:
+                    lo, shape, edge, cap_reached, cap = why_in
+                    try:
+                        k["why_not"] = core.known_not_measured_why(xy, lo, shape, edge, max(reach, 3.0),
+                                                                   cap_reached, cap)
+                    except Exception:
+                        pass
+            return out
+
+        changed = False
         if r.get("known") is None:
             # 2.4.0 Fable review P4-19: the scan's own check failed and the field check came later: the Known
             # variables window lists what the image's marks hold (one entry per star), with why each unmatched one
             # was not measured, instead of "could not be reached"
-            known, seen = [], set()
-            why_in = r.get("known_why")
-            for vx, vy, v in self.variable_marks:
-                if id(v) in seen:
-                    continue
-                seen.add(id(v))
-                v.pop("refused_star", None)   # 2.4.0 #147: a note from an earlier scan is not this one's
-                if why_in:
-                    lo, shape, edge, cap_reached, cap = why_in
-                    try:
-                        v["why_not"] = core.known_not_measured_why((vx, vy), lo, shape, edge, max(reach, 3.0),
-                                                                   cap_reached, cap)
-                    except Exception:
-                        pass
-                known.append(v)
-            r["known"] = known
-            if not r.get("vsx_sources"):
-                r["vsx_sources"] = list(self.field_check_sources or ["VSX"])
-        vsx = list(r["vsx"]) if r.get("vsx") is not None else [None] * len(r["xy"])
-        added = 0
-        # 2.4.0 #147: as in the scan itself, a star must also be about as bright as the variable (on the catalog
-        # scale; an instrumental scan, and saturated stars, by position only). Fable R1 S2: the marks are the field
-        # check's entries one by one, so a variable's SIMBAD twin (no magnitude) is judged with its VSX entry: marks
-        # within reach of each other are one star, which fits when any of them with a magnitude fits.
-        mags = r.get("mag") if r.get("calibrated") else None
-        sat = set(r.get("saturated") or ())
-        band = r.get("scan_band") or "V"
-        scale = self._arcsec_per_px()
-        marks = list(self.variable_marks)
-        twins = [[v2 for x2, y2, v2 in marks if math.hypot(x2 - x1, y2 - y1) <= reach] for x1, y1, _v in marks]
-
-        def fits(i, j):
-            mag = None if (mags is None or i in sat) else mags[i]
-            judged = [core.known_mag_check(mag, v, band) for v in twins[j] if core.known_mag_range(v) is not None]
-            if not judged or any(res[0] for res in judged):
-                return True, "", ""
-            return judged[0]
-
-        taken = {id(m) for m in vsx if m is not None}
-        pairs, refused = [], {}
-        for i, (x, y) in enumerate(r["xy"]):
-            if vsx[i]:
-                continue
-            for j, (vx, vy, v) in enumerate(marks):
-                d = math.hypot(vx - x, vy - y)
-                if d > reach:
-                    continue
-                ok, side, text = fits(i, j)
-                if ok:
-                    pairs.append((d, i, v))
-                    continue
-                sep = d * scale if scale else float("nan")
-                if id(v) not in refused or d < refused[id(v)][1]:
-                    refused[id(v)] = (v, d, {"star": i, "sep": sep, "side": side, "text": text})
-        for _d, i, v in sorted(pairs, key=lambda p: (p[0], p[1])):   # Fable R1 m9: each entry to its nearest star
-            if vsx[i] is not None or id(v) in taken:
-                continue
-            vsx[i] = v
-            taken.add(id(v))
-            added += 1
-        own = {id(k) for k in (r.get("known") or [])}   # Fable R1 m5: notes only on this scan's own entries
-        for key, (v, _d, ref) in refused.items():
-            if key in taken or key not in own or not math.isfinite(ref["sep"]) or v.get("refused_star") is not None:
-                continue   # matched after all, not this scan's entry, or already explained by the scan's own check
-            i = ref["star"]
-            v["why_not"] = core.known_refused_why(ref, r["labels"][i], mags[i] if mags is not None else None,
-                                                  v.get("why_not", ""), band)
-            v["refused_star"] = int(i)
-        if r.get("vsx") is not None and not added:
-            return
-        r["vsx"] = vsx
+            r["known"] = entries_from_marks(set())
+            new = {id(k) for k in r["known"]}
+            changed = True
+        else:
+            # the scan's own check ran: entries the field check found that the scan's list lacks (its query answered
+            # only in part) are added; the scan's own entries keep the scan's own notes
+            have = set().union(*(core.known_entry_keys(k) for k in r["known"])) if r["known"] else set()
+            extra = entries_from_marks(have)
+            new = {id(k) for k in extra}
+            if extra:
+                r["known"] = list(r["known"]) + extra
+                changed = True
         if not r.get("vsx_sources"):
             r["vsx_sources"] = list(self.field_check_sources or ["VSX"])
+        vsx = list(r["vsx"]) if r.get("vsx") is not None else [None] * len(r["xy"])
+        # Fable R2 M3: an entry the scan matched already (by name: after a re-solve its mark sits elsewhere) is not
+        # matched again to a second star
+        matched = set().union(*(core.known_entry_keys(m) for m in vsx if m is not None)) if any(vsx) else set()
+        todo = [k for k in r["known"] if not core.known_entry_keys(k) & matched]
+        # 2.4.0 #147: as in the scan itself, a star must also be about as bright as the variable (on the catalog
+        # scale; an instrumental scan, and saturated stars, by position only), each member by its own position and
+        # brightness (core.match_known_variables), here in pixels on the image
+        mags = r.get("mag") if r.get("calibrated") else None
+        band = r.get("scan_band") or "V"
+        xs = np.array([float(p[0]) for p in r["xy"]])
+        ys = np.array([float(p[1]) for p in r["xy"]])
+        free = np.array([m is None for m in vsx])
+
+        def dist(entry):
+            xy = where.get(core.known_entry_key(entry))
+            if xy is None:
+                return np.full(len(xs), np.nan)
+            return np.where(free, np.hypot(xs - xy[0], ys - xy[1]), np.nan)
+
+        got = core.match_known_variables(r["xy"], mags, todo, reach, band, skip=r.get("saturated") or (), dist=dist)
+        added = 0
+        for i, m in enumerate(got["matches"]):
+            if m is not None and vsx[i] is None:
+                vsx[i] = m
+                added += 1
+        if got["split"]:
+            r["known"] = core.apply_known_split(r["known"], got["split"])
+        # Fable R2 N5: refusal notes go only on the entries this call made (P4-19, or the extras above): where the
+        # scan's own check ran, its entries keep the scan's own words, and the late check writes none on them
+        for ref in got["refused"].values():
+            k, i = ref["entry"], ref["star"]
+            if id(k) not in new or not scale:
+                continue
+            ref = dict(ref, sep=ref["sep"] * scale)   # pixels -> arcsec, for the words
+            k["why_not"] = core.known_refused_why(ref, r["labels"][i], mags[i] if mags is not None else None,
+                                                  k.get("why_not", ""), band)
+            k["refused_star"] = int(i)
+        if r.get("vsx") is not None and not added and not changed:
+            return
+        r["vsx"] = vsx
         view = getattr(self, "scan_view", None)
         if view is not None and getattr(view, "r", None) is r:
             try:
@@ -32609,7 +32640,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         r["period_range"] = rng
         checks = r.get("neighbor_checks") or {}
         for i in list(checks):   # a saved Check neighbors was made at the star's old period
-            new_p = core.scan_period_value(periods.get(i))
+            new_p = core.scan_period_value(periods.get(i), core.scan_star_span(r, i))
             old_p = (checks[i] or {}).get("period")
             if not new_p or not old_p or abs(new_p - old_p) > 1e-6 * old_p:
                 checks.pop(i)
@@ -36098,15 +36129,23 @@ class KnownVariablesWindow:
         self.view.watch_selected()
 
 
-def period_cell(per: dict) -> str:
+UNTESTABLE_PERIOD = "no period (longer than the data can test)"
+
+
+def period_cell(per: dict, span_days=None) -> str:
     """2.2.19 (nit): a field-scan star's best period for the table: "no period (drift)" when the best peak sits at the
     long end of the search (a slow drift, not a period; it read "20 d (edge)"), "at the short end: search shorter" at
-    the short end, else the period in days."""
+    the short end, else the period in days.
+    #147/#148 build (c), John 17 Dec: a best peak in the periodogram's gray zone (longer than half the star's span of
+    data, shade_long_periods) is no period either: the Auriga scan of 16-17 Dec gave 0.3199, 0.1439 and 0.4124 d on a
+    0.087 d run. It says so (UNTESTABLE_PERIOD) instead of a precise number; span_days None: not judged."""
     edge = (per.get("ls") or {}).get("edge")
     if edge == "max":
         return "no period (drift)"
     if edge == "min":
         return "at the short end: search shorter"
+    if core.period_untestable(per, span_days):
+        return UNTESTABLE_PERIOD
     return f"{per['period']:.4f}"
 
 
@@ -36439,7 +36478,7 @@ class ScanView:
             item = self.tree.insert("", END, values=(
                 rank, where, f"{result['mag'][i]:.2f}", f"{result['scatter'][i]:.3f}", f"{result['excess'][i]:.1f}",
                 f"{ex2_i:.1f}" if math.isfinite(ex2_i) else "", core.suspect_by_text(result, i), again,
-                period_cell(per) if per else "",
+                period_cell(per, core.scan_star_span(result, i)) if per else "",
                 f"{bv:.2f}" if math.isfinite(bv) else "", "; ".join(self.cautions(i)), vsx_text,
             ))
             self.rows[item] = i
@@ -36495,7 +36534,8 @@ class ScanView:
                     for item, k in self.rows.items():   # the row filled a moment ago shows the new search
                         if k == i:
                             try:
-                                self.tree.set(item, "period", period_cell(r["periods"][i]))
+                                self.tree.set(item, "period", period_cell(r["periods"][i],
+                                                                          core.scan_star_span(r, i)))
                             except Exception:
                                 pass
         parts = []
@@ -36647,9 +36687,14 @@ class ScanView:
             # 2.2.19 (nit): a peak at the search edge is not a period ("20 d (edge)" for a drifting star).
             # 2.4.0 fit-in F4 (8c): plain words in the title, no ⚠ and no red (a peak at the edge is a note; a
             # known variable is searched over a range that holds its VSX period, see _update_range_note)
-            ax.set_title((f"Lomb-Scargle   {period_cell(per)}  (the peak is at the edge of the search)" if edge
-                          else f"Lomb-Scargle   best {per['period']:.4f} d"),
-                         fontsize=10, color="black")
+            span_ok = float(np.ptp(jd_ok)) if jd_ok.size else None
+            if edge:
+                title = f"Lomb-Scargle   {period_cell(per)}  (the peak is at the edge of the search)"
+            elif core.period_untestable(per, span_ok):   # (c): the peak sits in the gray zone
+                title = f"Lomb-Scargle   {UNTESTABLE_PERIOD}  (highest peak {per['period']:.4f} d, in the gray zone)"
+            else:
+                title = f"Lomb-Scargle   best {per['period']:.4f} d"
+            ax.set_title(title, fontsize=10, color="black")
             ax.set_xlabel("Period (days)")
             ax.set_ylabel("Power")
         else:

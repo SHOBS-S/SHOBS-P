@@ -1222,7 +1222,7 @@ class P4_9_18_19_InTheApp(unittest.TestCase):
             app.variable_marks = [(50.0, 60.0, v), (300.0, 300.0, dict(v, name="V2 Cas"))]
             app._scan_known_refresh()
             self.assertEqual([k["name"] for k in r["known"]], ["V1 Cas", "V2 Cas"])
-            self.assertIs(r["vsx"][0], v)
+            self.assertEqual(r["vsx"][0]["name"], v["name"])   # 2.4.0 #147: a copy, matched by name
             self.assertIn("not measured", r["known"][1]["why_not"])
         finally:
             app.last_scan, app.variable_marks, app.preview_path = old

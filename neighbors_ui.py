@@ -80,8 +80,9 @@ def scan_star_period(scan, i: int):
     lists one for it; else (the best period of its own light curve that night, "search"), found as the Check
     neighbors window finds it; (None, "") when the star has too few points for a search. 2.4.0 Fable review P4-3:
     (None, "drift") when that best peak is only the night's trend (at the top of the search, or longer than half
-    the night): no period to compare."""
-    P = core.scan_period_value((scan.get("periods") or {}).get(i))
+    the night): no period to compare. #147/#148 build (c): a scan period longer than its data can test is not the
+    scan's (it goes to the search, which calls it the night's trend)."""
+    P = core.scan_period_value((scan.get("periods") or {}).get(i), core.scan_star_span(scan, i))   # (c)
     if P:
         return float(P), "scan"
     c = scan_curve(scan, i, "target")

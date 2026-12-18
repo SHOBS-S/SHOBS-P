@@ -42,7 +42,9 @@ Work down the scan table (see [20. Scan a field](20-scan-a-field.md)) and, for e
 3. Look at its light curve (click the row). A real variable usually changes smoothly, or repeats; a single-frame
    spike is usually a cosmic ray, a satellite or a hot pixel. A **Best period** of **no period (drift)** means the
    periodogram's best peak sat at the long end of the search: the star drifts slowly, which may be the star or may be
-   the instrument. Click the row again (or press **Esc**) to clear the selection.
+   the instrument. **no period (longer than the data can test)** means the best peak lies in the gray zone, longer
+   than half the night's run: a slow change this night, but no period you can trust; more nights can test it. Click
+   the row again (or press **Esc**) to clear the selection.
 4. Click **Mark suspects on image** and look at the star in the image. A bright neighbor, a diffraction spike,
    a column defect or the frame edge can each make a star "vary".
 5. Look at **× normal** together with **Scatter**. A faint star at 3× normal may scatter 0.1 mag from noise alone; a

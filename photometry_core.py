@@ -8232,6 +8232,12 @@ def catalog_cache_key(catalog: str, ra_hours: float, dec_deg: float, fov_arcmin:
         key["max_rows"] = int(depth.get("max_rows", 3000))
         if depth.get("_box"):
             key["box"] = [round(float(x), 4) for x in depth["_box"]]
+            # #147/#148 build (a), John 17 Dec: with the frame's box known, Gaia (both halves) and APASS are asked for
+            # the box, never the circle, so the field's width is no part of the answer. It was in the key, and a solve
+            # with the target marked (the circle reaches from the target) and one without (from the center, wider)
+            # gave one field two keys: S033's DR4 archive half was asked twice, fov 49 and 41, 2 min apart (and in
+            # October 40/49, 48/49). Entries kept before with a width are asked once more.
+            key.pop("fov", None)
     if is_gaia(catalog) and depth:
         key["glimit"] = round(float(depth.get("glimit", 17.0)), 2)
     if catalog == "Gaia DR4":
@@ -11082,23 +11088,28 @@ def field_variables(ra_deg: float, dec_deg: float, radius_deg: float) -> tuple[l
     return found, answered
 
 
-def merge_known_variables(known: list[dict], tol_arcsec: float) -> list[dict]:
+def merge_known_variables(known: list[dict], tol_arcsec: float, sep=None) -> list[dict]:
     """2.4.0 cleanup (F4 card 3, G): one entry per star. Entries (VSX, SIMBAD, or two VSX names) within tol_arcsec of
     each other are the same star: merged into the first (a VSX entry first), with every name ("name": "A / B"),
     every source ("source": "VSX + SIMBAD"), the descriptions joined, and the originals in "members". A list that
-    was merged already is returned as it is (idempotent)."""
+    was merged already is returned as it is (idempotent). sep(a, b): the distance between two entries, in the units
+    of tol_arcsec (2.4.0 #147, Fable R2 N4: the late field check groups its marks once, in pixels on the image);
+    by default their sky separation."""
     order = sorted(range(len(known)), key=lambda i: (not str(known[i].get("source") or "").startswith("VSX"), i))
     groups: list[list[dict]] = []
     for i in order:
         k = known[i]
-        try:
-            ra, dec = float(k["ra"]), float(k["dec"])
-        except (KeyError, TypeError, ValueError):
-            groups.append([k])
-            continue
+        if sep is None:
+            try:
+                ra, dec = float(k["ra"]), float(k["dec"])
+            except (KeyError, TypeError, ValueError):
+                groups.append([k])
+                continue
         for g in groups:
             try:
-                if sky_separation_arcsec(ra, dec, float(g[0]["ra"]), float(g[0]["dec"])) <= tol_arcsec:
+                d = (sky_separation_arcsec(ra, dec, float(g[0]["ra"]), float(g[0]["dec"])) if sep is None
+                     else float(sep(k, g[0])))
+                if d <= tol_arcsec:
                     g.append(k)
                     break
             except (KeyError, TypeError, ValueError):
@@ -11233,22 +11244,51 @@ def known_mag_check(scan_mag, entry: dict, scan_band: str = "V"):
     return True, "", ""
 
 
-def known_entry_check(scan_mag, entry: dict, scan_band: str = "V"):
-    """Fable R1 M4: a merged entry (two VSX names, or VSX + SIMBAD, for one position) fits a star when ANY member
-    with a magnitude fits it (two different variables can sit inside the radius); with no member to judge by, it
-    fits. Returns (ok, side, text) of the first member that does not fit, when none does."""
-    members = entry.get("members") or [entry]
-    judged = []
-    for pm in members:
-        if known_mag_range(pm) is None:
+def known_entry_key(entry: dict) -> tuple:
+    """2.4.0 #147 (Fable R2 M3): a catalog entry's identity (source, name), the same for the field check's own entry
+    and every copy of it (a scan's, a merged entry's members), so entries are compared by name, never by object."""
+    return str(entry.get("source") or ""), str(entry.get("name") or "")
+
+
+def known_entry_keys(entry: dict) -> set:
+    """known_entry_key of every member of a merged entry (or of the entry itself)."""
+    return {known_entry_key(m) for m in (entry.get("members") or [entry])}
+
+
+def _member_judges(members: list) -> list:
+    """Fable R2 M2: the member whose brightness judges each member: its own, when VSX gives it one; for a member
+    without (a SIMBAD twin), the nearest member that has one (its twin); None when no member has one (position
+    only)."""
+    rated = [m for m in members if known_mag_range(m) is not None]
+    out = []
+    for m in members:
+        if known_mag_range(m) is not None or not rated:
+            out.append(m if rated else None)
             continue
-        res = known_mag_check(scan_mag, pm, scan_band)
-        if res[0]:
-            return True, "", ""
-        judged.append(res)
-    if not judged:
-        return known_mag_check(scan_mag, entry, scan_band) if entry.get("members") else (True, "", "")
-    return judged[0]
+        try:
+            out.append(min(rated, key=lambda r: sky_separation_arcsec(float(m["ra"]), float(m["dec"]),
+                                                                      float(r["ra"]), float(r["dec"]))))
+        except (KeyError, TypeError, ValueError):
+            out.append(rated[0])
+    return out
+
+
+def _sky_distances(radec):
+    """dist(entry) -> the separation (arcsec) of the entry's position from every scan star, one numpy pass (the same
+    formula as flag_variables); NaN for a star without a position."""
+    arr = np.full((len(radec), 2), np.nan)
+    for i, p in enumerate(radec):
+        try:
+            arr[i] = (float(p[0]), float(p[1]))
+        except (TypeError, ValueError, IndexError):
+            pass
+    ra, dec = arr[:, 0], arr[:, 1]
+
+    def dist(entry):
+        vra, vdec = float(entry["ra"]), float(entry["dec"])
+        d_ra = np.radians(((ra - vra + 180.0) % 360.0) - 180.0) * np.cos(np.radians((dec + vdec) / 2.0))
+        return np.degrees(np.hypot(d_ra, np.radians(dec - vdec))) * 3600.0
+    return dist
 
 
 def known_match_radius(scale_arcsec: float, fwhm_px=None) -> float:
@@ -11266,50 +11306,93 @@ def known_match_radius(scale_arcsec: float, fwhm_px=None) -> float:
     return float(max(r, 3.0 * scale))
 
 
-def match_known_variables(radec, mags, known, tol_arcsec: float, scan_band: str = "V", skip=()) -> dict:
-    """2.4.0 #147: tie each scan star to a known variable (merged entries: every member's position counts) by position
-    within tol_arcsec AND by brightness (known_entry_check; mags None: position only; star indices in skip, e.g.
-    saturated ones, whose magnitude is not real: position only). A star takes the nearest entry that fits; an entry
-    goes to its nearest fitting star only (Fable R1 m9: a second star of like brightness nearby is not marked known
-    too); a star too bright or too faint for every entry near it keeps its own status.
+def match_known_variables(radec, mags, known, tol_arcsec: float, scan_band: str = "V", skip=(), dist=None) -> dict:
+    """2.4.0 #147: tie each scan star to a known variable by position within tol_arcsec AND by brightness
+    (known_mag_check; mags None: position only; star indices in skip, e.g. saturated ones, whose magnitude is not
+    real: position only).
+    Fable R2 M2: every member of a merged entry is judged by its OWN position and its own brightness (a member without
+    one, a SIMBAD twin, by its nearest member's), never one member's position with another's brightness.
+    Fable R2 M1: a merged entry can hold two different variables (two VSX names inside the radius); each can take a
+    star of its own. A second star goes to a member only when it has a magnitude of its own and its own position is
+    nearer that star than every star the entry already has (so a duplicate VSX name, or a SIMBAD twin, never marks a
+    second star); the entry is then split, one entry per star ("split").
+    A star takes the nearest member that fits; a member goes to its nearest fitting star only (Fable R1 m9); a star too
+    bright or too faint for every entry near it keeps its own status.
+    dist(entry) -> distance of the entry's position to every scan star (an array; NaN: not comparable); by default
+    the sky separation from radec, in arcsec (the late field check passes its own, in pixels, with tol in pixels).
     Returns {"matches": [entry or None per scan star], "refused": {id(entry): {"entry", "star", "sep", "side",
-    "text"}}}: an entry that had a scan star within reach but was refused on brightness and matched no star."""
-    mags = list(mags) if mags is not None else [None] * len(radec)
+    "text"}} (an entry that had a scan star within reach but was refused on brightness and matched no star), "split":
+    {id(entry): [the entries it was split into]}}."""
+    n = len(radec)
+    mags = list(mags) if mags is not None else [None] * n
     skip = set(skip or ())
-    cands, refused = [], {}
-    for i, (ra, dec) in enumerate(radec):
-        near = []
-        for k in known:
-            best_d = None
-            for pm in (k.get("members") or [k]):
-                d = sky_separation_arcsec(ra, dec, pm["ra"], pm["dec"])
-                if d < tol_arcsec and (best_d is None or d < best_d):
-                    best_d = d
-            if best_d is not None:
-                near.append((best_d, k))
-        near.sort(key=lambda c: c[0])
-        ok_list = []
-        mag = None if (i in skip or i >= len(mags)) else mags[i]
-        for d, k in near:
-            ok, side, text = known_entry_check(mag, k, scan_band)
-            if ok:
-                ok_list.append((d, k))
+    star_mag = [None if (i in skip or i >= len(mags)) else mags[i] for i in range(n)]
+    dist = dist or _sky_distances(radec)
+    pairs, refused, member_d = [], {}, {}
+    for ki, k in enumerate(known):
+        members = k.get("members") or [k]
+        judges = _member_judges(members)
+        for mi, m in enumerate(members):
+            try:
+                d = np.asarray(dist(m), dtype=float)
+            except (KeyError, TypeError, ValueError):
                 continue
-            old = refused.get(id(k))
-            if old is None or d < old["sep"]:
-                refused[id(k)] = {"entry": k, "star": i, "sep": float(d), "side": side, "text": text}
-        cands.append(ok_list)
-    matches = [None] * len(radec)
-    taken = {}
-    # nearest pairs first, so each entry goes to its nearest fitting star and each star to its nearest free entry
-    pairs = [(d, i, k) for i, lst in enumerate(cands) for d, k in lst]
-    for _d, i, k in sorted(pairs, key=lambda p: (p[0], p[1])):
-        if matches[i] is not None or id(k) in taken:
+            member_d[(ki, mi)] = d
+            for i in np.nonzero(d < tol_arcsec)[0]:   # NaN is never within reach
+                i, di = int(i), float(d[i])
+                ok, side, text = ((True, "", "") if judges[mi] is None
+                                  else known_mag_check(star_mag[i], judges[mi], scan_band))
+                if ok:
+                    pairs.append((di, i, ki, mi))
+                    continue
+                old = refused.get(ki)
+                if old is None or di < old["sep"]:
+                    refused[ki] = {"entry": k, "star": i, "sep": di, "side": side, "text": text}
+    stars_of: dict = {}   # ki -> {mi: star}
+    taken = [False] * n
+    # nearest pairs first, so each member goes to its nearest fitting star and each star to its nearest free member
+    for _d, i, ki, mi in sorted(pairs, key=lambda p: (p[0], p[1], p[2], p[3])):
+        got = stars_of.get(ki)
+        if taken[i] or (got and mi in got):
             continue
-        matches[i] = k
-        taken[id(k)] = i
-    refused = {key: v for key, v in refused.items() if key not in taken}
-    return {"matches": matches, "refused": refused}
+        if got:
+            members = known[ki].get("members") or [known[ki]]
+            dm = member_d[(ki, mi)]
+            if known_mag_range(members[mi]) is None or not all(dm[i] < dm[s] for s in got.values()):
+                continue   # the same catalog star again (a twin, a duplicate name): not a second star
+        taken[i] = True
+        stars_of.setdefault(ki, {})[mi] = i
+    matches, split = [None] * n, {}
+    for ki, got in stars_of.items():
+        k = known[ki]
+        stars = sorted(set(got.values()))
+        if len(stars) == 1:
+            matches[stars[0]] = k
+            continue
+        members = k["members"]
+        groups = {s: [] for s in stars}
+        for mi, m in enumerate(members):
+            if mi in got:
+                groups[got[mi]].append(m)
+                continue
+            d = member_d.get((ki, mi))   # a member that took no star stays with the star nearest its position
+            groups[min(stars, key=lambda s: d[s] if d is not None and math.isfinite(d[s]) else math.inf)].append(m)
+        subs = []
+        for s in stars:
+            sub = merge_known_variables([dict(m) for m in groups[s]], math.inf)[0]
+            matches[s] = sub
+            subs.append(sub)
+        split[id(k)] = subs
+    refused = {id(v["entry"]): v for ki, v in refused.items() if ki not in stars_of}
+    return {"matches": matches, "refused": refused, "split": split}
+
+
+def apply_known_split(entries: list, split: dict) -> list:
+    """The entries with each split one (match_known_variables' "split") replaced by its parts, in place in the order."""
+    out = []
+    for k in entries or ():
+        out.extend(split.get(id(k), [k]))
+    return out
 
 
 def known_refused_why(ref: dict, label: str, scan_mag, base_why: str = "", scan_band: str = "V") -> str:
@@ -14106,10 +14189,33 @@ def gaia_scan_words(star: dict | None) -> str:
     return "Gaia DR4: " + ", ".join(words)
 
 
-def scan_period_value(per: dict):
+def period_untestable(per: dict, span_days) -> bool:
+    """#147/#148 build (c), John 17 Dec: a field-scan star's best period lies in the periodogram's gray zone ("longer
+    than the data can test": over half the span of its data), so it is no period. span_days None: not judged."""
+    try:
+        p, span = float(per["period"]), float(span_days)
+    except (KeyError, TypeError, ValueError):
+        return False
+    return math.isfinite(p) and math.isfinite(span) and span > 0 and p > span / 2.0
+
+
+def scan_star_span(result: dict, i: int):
+    """The span (days) of field-scan star i's measured points, as the periodogram's gray zone uses it; None when it
+    cannot be read."""
+    try:
+        jd = np.asarray(result["jd"], dtype=float)
+        lc = np.asarray(result["light_curves"], dtype=float)[:, i]
+        ok = np.isfinite(lc) & np.isfinite(jd)
+        return float(np.ptp(jd[ok])) if ok.sum() >= 2 else None
+    except Exception:
+        return None
+
+
+def scan_period_value(per: dict, span_days=None):
     """2.2.19 (nit): a field-scan star's best period, or None when the best peak sits at the edge of the search (no
-    period: a drift reads as the longest period searched, "20 d")."""
-    if not per or (per.get("ls") or {}).get("edge"):
+    period: a drift reads as the longest period searched, "20 d"), or (#147/#148 build c) longer than its data can
+    test (period_untestable; span_days None: not judged)."""
+    if not per or (per.get("ls") or {}).get("edge") or period_untestable(per, span_days):
         return None
     return per.get("period")
 
@@ -14140,7 +14246,7 @@ def write_scan_candidates(path: str, result: dict) -> None:
                 num(result["excess"][i], "{:.2f}"),
                 num(float(ex2[i]), "{:.2f}") if ex2 is not None and i < len(ex2) else "",
                 by.get(i, ""), (gaia[i] if i < len(gaia) else "") or "", str(len(nights.get(i) or []) + 1) if i in by else "",
-                num(scan_period_value(per)), num(per.get("power"), "{:.3f}"),
+                num(scan_period_value(per, scan_star_span(result, i))), num(per.get("power"), "{:.3f}"),
                 num(result["bv"][i], "{:.3f}") if result.get("bv") is not None else "",
                 num(result["vr"][i], "{:.3f}") if result.get("vr") is not None else "",
                 (result.get("color_method") or {}).get("bv", ""),
@@ -14177,7 +14283,8 @@ def write_scan_stars(path: str, result: dict) -> None:
                 num(result["excess"][i], "{:.2f}"),
                 num(float(ex2[i]), "{:.2f}") if ex2 is not None and i < len(ex2) else "",
                 str(cand_rank.get(i, "")), kind,
-                "yes" if i in sat else "", "yes" if result["usable"][i] else "no", num(scan_period_value(per)),
+                "yes" if i in sat else "", "yes" if result["usable"][i] else "no",
+                num(scan_period_value(per, scan_star_span(result, i))),
                 (vsx or {}).get("name", "").replace(",", " "), (vsx or {}).get("type", "").replace(",", " "),
                 str(int(result["n_good"][i])), "; ".join(scan_cautions(result, i)).replace(",", ";"),
             ]) + "\n")
@@ -14219,7 +14326,8 @@ def suspect_entries(result: dict) -> list[dict]:
             "mag": num(result["mag"][i], 3), "scatter": num(result["scatter"][i], 4),
             "excess": num(result["excess"][i], 2),
             "excess_chi2": num(ex2[i], 2) if ex2 is not None and i < len(ex2) else None,
-            "suspect_by": by.get(i, "scatter"), "period_days": num(scan_period_value(per), 6),
+            "suspect_by": by.get(i, "scatter"),
+            "period_days": num(scan_period_value(per, scan_star_span(result, i)), 6),   # (c)
         })
         chk = (result.get("neighbor_checks") or {}).get(i)   # Check neighbors (Field scan page), saved
         if chk:
@@ -15152,9 +15260,14 @@ def measure_extremum(t, m, kind: str = "max", period: float | None = None, t_gue
         edge_after = n_after < EXTREMUM_MIN_SIDE and int(np.sum(t > win["t0"])) < EXTREMUM_MIN_SIDE
         if edge_before or edge_after:
             gap = (win["t0"] - float(t[0])) if edge_before else (float(t[-1]) - win["t0"])
-            raise ValueError(f"the {word} is not covered on both sides ({counts}; {EXTREMUM_MIN_SIDE} needed on each "
+            # Fable R2 m2: the count given is the WHOLE night's on the short side (a half-window's counts read here
+            # as if they were the night's)
+            n_side = int(np.sum(t < win["t0"])) if edge_before else int(np.sum(t > win["t0"]))
+            side = "before" if edge_before else "after"
+            raise ValueError(f"the {word} is not covered on both sides (the whole night has {n_side} "
+                             f"point{'' if n_side == 1 else 's'} {side} it; {EXTREMUM_MIN_SIDE} needed on each "
                              f"side): the night {'starts' if edge_before else 'ends'} only {gap * 1440:.0f} min "
-                             f"{'before' if edge_before else 'after'} it")
+                             f"{side} it")
         if typed:
             raise ValueError(f"the {word} is not covered on both sides ({counts} within the typed Half-window of "
                              f"{hw * 1440:.0f} min; {EXTREMUM_MIN_SIDE} needed on each side): type a wider "

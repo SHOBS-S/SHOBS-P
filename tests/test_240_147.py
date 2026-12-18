@@ -205,7 +205,11 @@ class Matching(unittest.TestCase):
         merged = core.merge_known_variables([dict(EW), other], 7.4)
         self.assertEqual(len(merged), 1)
         got = core.match_known_variables([S286, EW_STAR], [15.8, 18.72], merged, 7.4)
-        self.assertIs(got["matches"][0], merged[0])
+        # Fable R2 M1: both measured stars are known, each under its own name (the merged entry is split)
+        self.assertEqual(got["matches"][0]["name"], "V3")
+        self.assertEqual(got["matches"][1]["name"], EW["name"])
+        self.assertEqual(got["split"][id(merged[0])], [got["matches"][0], got["matches"][1]])
+        self.assertEqual(got["refused"], {})
 
     def test_one_entry_marks_one_star(self):
         """Fable R1 m9: a second star of like brightness nearby is not marked known too."""
@@ -315,7 +319,8 @@ class InTheApp(unittest.TestCase):
         r = self._result(calibrated=False)
         v = dict(EW)
         self._refresh(r, [(220.0, 200.0, v)])
-        self.assertIs(r["vsx"][1], v)
+        self.assertEqual(r["vsx"][1]["name"], v["name"])     # a copy (Fable R1 m5): never the field check's own
+        self.assertIsNot(r["vsx"][1], v)
 
     def test_a_stale_refusal_note_does_not_block_a_new_one(self):
         v = dict(EW, refused_star=2, why_not="old words")

@@ -262,7 +262,7 @@ Under the table the buttons sit in labelled groups, as on the other Output pages
 | **χ²ν × normal** | The star's χ²ν against its own error bars, divided by the typical χ²ν at that magnitude that night. |
 | **Suspect by** | Which test made it a suspect: **scatter**, **own errors**, **both**, or **by hand** (Add as suspect). |
 | **Nights** | **Suspect again (N nights)** when the same star was a suspect on other nights of this field (N counts tonight). Empty the first time. |
-| **Best period (d)** | The best Lomb-Scargle period. **no period (drift)** means the best peak sat at the long end of the search: a slow drift, not a period. **at the short end: search shorter** means it sat at the short end. |
+| **Best period (d)** | The best Lomb-Scargle period. **no period (drift)** means the best peak sat at the long end of the search: a slow drift, not a period. **no period (longer than the data can test)** (from 2.4.0) means the best peak lies in the periodogram's gray zone, longer than half the star's run of data: the number would mean little (a 0.32 d "period" on a 2-hour run), so none is given; the suspects CSV leaves the period blank for it too. **at the short end: search shorter** means it sat at the short end. |
 | **B−V** | Color, when measured. |
 | **Check first** | Reasons to doubt the suspect (below). |
 | **VSX** | **KNOWN (VSX): name type**, or **not in VSX or SIMBAD — possible new variable**. When VSX could not be reached it reads **VSX not reached — possible new variable** (only SIMBAD was checked; solve and scan again later). |
@@ -350,21 +350,22 @@ Tick **Suspects only** in the **View** box to hide everything else on the image.
 - **How a scan star is tied to a known variable** (from 2.4.0): by position **and** brightness. The star must sit
   within 2.5 × the seeing (FWHM) of the catalog position, at least 4″ and at most 8″ (never under 3 pixels), and its
   magnitude on the scan's catalog scale must fit the variable's range in VSX: no more than 1.5 mag brighter than its
-  maximum, and no more than 1.5 mag fainter than its minimum. With no minimum in VSX, the faint side allows 1 mag more,
-  from the maximum; with only a "fainter than" minimum (*<14.0*), the faint side is not tested. The 1.5 becomes 3 mag
-  when either the scan's band or VSX's is blue or red
-  (B, U, I, Sloan u′ i′ z′, photographic) or the star is a red long-period variable (VSX type M, SR, SRA–SRD, SRS, L, LB, LC or LPV), whose
-  G, r or R runs magnitudes brighter than its V. A VSX range in a band far from both (J, H, K, …), or with no band,
-  and SIMBAD entries (which have no magnitude) are judged by position alone, as are saturated stars and a scan whose
-  magnitudes have no catalog zero point (instrumental). When VSX and SIMBAD list the same star, it is judged by its
-  VSX range, and when two VSX variables sit that close the star needs to fit only one of them. Each known variable
-  marks one scan star: its nearest one that fits. Before 2.4.0 any star within 8″ was taken: in a crowded field at
-  0.27″ per pixel that tied an r 18.8 EW (ZTF J051915.07+374302.0) to S286, a V 15.8 star 5.4″ away, and the window
-  called the EW "steady tonight". Now that row reads, for example, *not measured: S286, 5.4″ away, is a brighter star
-  (V 15.80; this variable is r 18.80 at its brightest), so it was not taken for this one; the variable itself:
-  fainter than the brightest 800 stars the scan measured …*, and S286 keeps its own status in the table (it is not
-  marked as known). The other way round matters more: a real new variable a few arcseconds from a much brighter or
-  fainter VSX star is no longer labeled known.
+  maximum, and no more than 1.5 mag fainter than its minimum. With no minimum in VSX, the faint side allows 1 mag
+  more, from the maximum; with only a "fainter than" minimum (*<14.0*), the faint side is not tested. The 1.5 becomes
+  3 mag when either the scan's band or VSX's is blue or red (B, U, I, Sloan u′ i′ z′, photographic) or the star is a
+  red long-period variable (VSX type M, SR, SRA–SRD, SRS, L, LB, LC or LPV), whose G, r or R runs magnitudes brighter
+  than its V. A VSX range in a band far from both (J, H, K, …), or with no band, and SIMBAD entries (which have no
+  magnitude) are judged by position alone, as are saturated stars and a scan whose magnitudes have no catalog zero
+  point (instrumental). Each catalog entry is judged by its own position and its own range: when VSX and SIMBAD list
+  the same star, it is judged by its VSX range. When two different VSX variables sit closer together than that radius,
+  each is judged on its own, and when both are measured each marks its own star (their row splits into two, one per
+  star). Each known variable marks one scan star: its nearest one that fits. Before 2.4.0 any star within 8″ was
+  taken: in a crowded field at 0.27″ per pixel that tied an r 18.8 EW (ZTF J051915.07+374302.0) to S286, a V 15.8 star
+  5.4″ away, and the window called the EW "steady tonight". Now that row reads, for example, *not measured: S286, 5.4″
+  away, is a brighter star (V 15.80; this variable is r 18.80 at its brightest), so it was not taken for this one; the
+  variable itself: fainter than the brightest 800 stars the scan measured …*, and S286 keeps its own status in the
+  table (it is not marked as known). The other way round matters more: a real new variable a few arcseconds from a
+  much brighter or fainter VSX star is no longer labeled known.
 - **Hide known variables** removes known variables from the table, the plot and the marks on the image, so the new
   ones stand out. Their rank numbers are kept, so the table may jump from #1 to #3, matching the marks on the image.
   It also works when the field's variable-star check finishes after the scan.

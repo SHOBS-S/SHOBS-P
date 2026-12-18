@@ -81,6 +81,9 @@ class CoverageUsesTheHalfWindowUsed(unittest.TestCase):
         text = str(cm.exception)
         self.assertIn("the night starts only", text)
         self.assertNotIn("wider", text)
+        # Fable R2 m2: the count is the whole night's on the short side, said as such (not a window's counts)
+        self.assertRegex(text, r"\(the whole night has \d+ points? before it; 5 needed on each side\)")
+        self.assertNotIn(" after;", text)
 
 
 class FlatMaximumTypedWindow(unittest.TestCase):
@@ -157,8 +160,10 @@ class HelpRows(unittest.TestCase):
             "7 min; 5 needed on each side): type a wider Half-window (min) and press Measure again",
             "the maximum is not covered on both sides (2 points before, 2 after within the typed Half-window of 8 min; "
             "5 needed on each side): type a wider Half-window (min) and press Measure again",
-            "the maximum is not covered on both sides (3 points before, 9 after; 5 needed on each side): the night "
-            "ends only 4 min after it",
+            "the maximum is not covered on both sides (the whole night has 3 points after it; 5 needed on each "
+            "side): the night ends only 4 min after it",
+            "not measured: S12, 3.1\u2033 away, is a fainter star (V 17.00; this variable is V 12.50 at its "
+            "brightest), so it was not taken for this one",   # Fable R2 N1: VSX gave no faintest magnitude
             "the minimum is at the end of the night: not covered on both sides",
             "not measured: S286, 5.4\u2033 away, is a brighter star (V 15.80; this variable is r 18.80 at its "
             "brightest), so it was not taken for this one; the variable itself: not detected on the reference frame",
