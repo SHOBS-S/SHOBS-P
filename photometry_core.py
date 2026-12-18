@@ -11337,8 +11337,9 @@ def match_known_variables(radec, mags, known, tol_arcsec: float, scan_band: str 
     """2.4.0 #147: tie each scan star to a known variable by position within tol_arcsec AND by brightness
     (known_mag_check; mags None: position only; star indices in skip, e.g. saturated ones, whose magnitude is not
     real: position only).
-    Fable R2 M2: every member of a merged entry is judged by its OWN position and its own brightness (a member without
-    one, a SIMBAD twin, by its nearest member's), never one member's position with another's brightness.
+    Fable R2 M2: every member of a merged entry is judged by its OWN position and its own brightness, never one
+    member's position with another's brightness. A member without a magnitude is judged by its twin's (a SIMBAD
+    entry, or one within KNOWN_TWIN_ARCSEC of a member that has one), else by position only (_member_judges).
     Fable R2 M1: a merged entry can hold two different variables (two VSX names inside the radius); each can take a
     star of its own. A second star goes to a VSX member only when its own position is nearer that star than every
     star the entry already has (so a duplicate VSX name never marks a second star, and a SIMBAD twin never does);

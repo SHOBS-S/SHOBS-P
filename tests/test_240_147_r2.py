@@ -189,7 +189,8 @@ class OneAskPerField(unittest.TestCase):
                                                     depth={"glimit": 19.0, "max_rows": 6000, "polygon": poly})
                     except Exception:
                         pass
-            sent[fov] = [c if c[0] == "esa" else (c[0], c[1], c[3]) for c in calls]
+            # sorted: Gaia's two halves are asked on two threads, in either order (Fable R4 N1)
+            sent[fov] = sorted((c if c[0] == "esa" else (c[0], c[1], c[3]) for c in calls), key=str)
             self.assertTrue(all(c[0] == "esa" or c[2] for c in calls), calls)   # every VizieR ask has a box
         self.assertEqual(sent[34.0], sent[42.0])
         params = core.vizier_params("I/355/gaiadr3", 42.0, 50.9, 0.4, ["Gmag"], "Gmag", 100, box_deg=(0.4, 0.6))
