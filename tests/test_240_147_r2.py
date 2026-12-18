@@ -83,6 +83,30 @@ class TwoVariablesInOneEntry(unittest.TestCase):
         got = core.match_known_variables([offset(0.15)], [15.0], merged, 7.4)    # by the twin's position: still too bright
         self.assertEqual(got["matches"], [None])
 
+    def test_a_vsx_variable_without_a_magnitude_is_never_judged_by_its_neighbor(self):
+        """Fable R3 2: VSX B (no magnitude) 5" from VSX A (V 12): the star on B is B's, by position."""
+        a = vsx("A", 0.0, "12.0 V", "12.5 V")
+        b = dict(vsx("B", 5.0, "", ""), max="", min="")
+        merged = core.merge_known_variables([a, b], 7.4)
+        got = core.match_known_variables([offset(5.0)], [17.0], merged, 7.4)
+        self.assertIsNotNone(got["matches"][0])
+        self.assertEqual(got["refused"], {})
+        got = core.match_known_variables([offset(0.1), offset(5.0)], [12.2, 17.0], merged, 7.4)   # both measured
+        self.assertEqual([m["name"] for m in got["matches"]], ["A", "B"])
+
+    def test_a_simbad_twin_far_from_its_vsx_star_still_borrows(self):
+        """A SIMBAD position can sit a few arcsec off VSX's (an old catalog): still that star's twin."""
+        merged = core.merge_known_variables([vsx("A", 0.0, "18.8 V", "19.2 V"), simbad("V* A", 4.0)], 7.4)
+        self.assertEqual(core.match_known_variables([offset(4.0)], [15.0], merged, 7.4)["matches"], [None])
+
+    def test_split_keeps_a_member_without_a_position(self):
+        """Fable R3 9: a member whose position cannot be read is not dropped from its part."""
+        m = core.merge_known_variables([dict(self.faint), dict(self.bright)], 7.4)[0]
+        m["members"].append({"name": "odd", "source": "SIMBAD", "ra": None, "dec": None})
+        got = core.match_known_variables([offset(0.2), offset(5.1)], [18.9, 15.9], [m], 7.4)
+        names = [n for part in got["split"][id(m)] for n in part["name"].split(" / ")]
+        self.assertIn("odd", names)
+
     def test_simbad_only_entry_is_position_only(self):
         s = simbad("V* YY Aur", 0.0)
         self.assertIs(core.match_known_variables([offset(0.5)], [12.0], [s], 7.4)["matches"][0], s)
@@ -110,7 +134,7 @@ class HelperBits(unittest.TestCase):
     def test_merge_with_its_own_distance(self):
         a, b, c = {"name": "a", "source": "VSX"}, {"name": "b", "source": "SIMBAD"}, {"name": "c", "source": "VSX"}
         where = {"a": 0.0, "b": 2.0, "c": 50.0}
-        out = core.merge_known_variables([a, b, c], 5.0, sep=lambda x, y: abs(where[x["name"]] - where[y["name"]]))
+        out = core.merge_known_variables([a, b, c], 5.0, pos=lambda x: (where[x["name"]], 0.0))
         self.assertEqual([k["name"] for k in out], ["a / b", "c"])
 
 
@@ -147,6 +171,30 @@ class OneAskPerField(unittest.TestCase):
         self.assertNotIn("fov", keys["Gaia DR4"][0])
         self.assertEqual(keys["APASS DR9"][0], keys["APASS DR9"][1])
         self.assertNotEqual(keys["Tycho-2"][0], keys["Tycho-2"][1])   # Tycho asks the circle: its width counts
+
+    def test_with_a_box_the_asks_do_not_depend_on_the_width(self):
+        """Fable R3 4: what the key change rests on: with the box known, VizieR (Gaia's deep half, APASS) gets the box
+        and no radius, and the archive half the circle through the frame's corners."""
+        poly = [(41.70, 50.60), (42.33, 50.60), (42.33, 51.20), (41.70, 51.20)]
+        sent = {}
+        for fov in (34.0, 42.0):
+            calls = []
+            with mock.patch.object(core, "_vizier_query", side_effect=lambda *a, **k: calls.append(
+                    ("viz", a[0], round(a[3], 6), k.get("box_deg"))) or []), \
+                    mock.patch.object(core, "_gaia_esa", side_effect=lambda *a, **k: calls.append(
+                        ("esa", round(a[2], 6))) or []):
+                for cat in ("Gaia DR4", "APASS DR9"):
+                    try:
+                        core.fetch_comparison_stars(cat, 42.0 / 15.0, 50.9, fov, "V",
+                                                    depth={"glimit": 19.0, "max_rows": 6000, "polygon": poly})
+                    except Exception:
+                        pass
+            sent[fov] = [c if c[0] == "esa" else (c[0], c[1], c[3]) for c in calls]
+            self.assertTrue(all(c[0] == "esa" or c[2] for c in calls), calls)   # every VizieR ask has a box
+        self.assertEqual(sent[34.0], sent[42.0])
+        params = core.vizier_params("I/355/gaiadr3", 42.0, 50.9, 0.4, ["Gmag"], "Gmag", 100, box_deg=(0.4, 0.6))
+        self.assertNotIn("-c.rd", params)                           # a box ask sends no radius at all
+        self.assertIn("-c.bd", params)
 
     def test_key_keeps_the_width_without_a_box(self):
         ra_h, dec, fov_c, depth = core.canonical_field_request(3.0, 50.0, 40.0, {"glimit": 19.0, "max_rows": 3000})
@@ -295,6 +343,81 @@ class InTheApp(unittest.TestCase):
         self.assertEqual(r["vsx"], [None, None, None])
         self.assertEqual(len(r["known"]), 1)
         self.assertEqual(r["known"][0]["why_not"], "the scan's own words")   # N5
+
+    def _window_rows(self, r):
+        import tkinter as tk
+        n = len(r["labels"])
+        r.update({"jd": np.linspace(0, 1, 5), "light_curves": np.zeros((5, n)), "expected": np.full(n, 0.01),
+                  "n_good": np.full(n, 5), "frames": 5, "period_range": (0.02, 2.0), "near": [], "watched": [],
+                  "near_sat": [], "names": [""] * n, "radec": r.get("radec") or [(0, 0)] * n,
+                  "aperture": (6.0, 10.0, 15.0), "periods": {}, "suspect_by": {}})
+        top = tk.Toplevel(self.app)
+        try:
+            view = self.ca.ScanView(top, self.app, r, on_close=top.destroy)
+            w = self.ca.KnownVariablesWindow(view)
+            rows = [w.tree.item(i, "values") for i in w.tree.get_children()]
+            w.win.destroy()
+            return rows
+        finally:
+            top.destroy()
+
+    def test_known_variables_window_shows_both_parts_of_a_split(self):
+        """Fable R3 1: two VSX variables 5" apart, both measured, and no other merged entry: two rows."""
+        faint, bright = vsx("ZTF A", 0.0, "18.80 V", "19.20 V"), vsx("V3 Aur", 5.0, "15.60 V", "16.40 V")
+        r = self._result()
+        r["radec"] = [offset(5.1), offset(30.0), offset(0.2)]
+        r["mag"] = np.array([15.9, 14.0, 18.9])
+        with mock.patch.object(self.ca.core, "sky_to_pixel", return_value=(100.0, 100.0)):
+            self.ca.App._scan_match_known(r, [faint, bright], {"scale": 0.27}, 11.0, "V",
+                                          ([], (400, 400), 18.0, False, 800))
+        rows = self._window_rows(r)
+        self.assertEqual(sorted(row[0] for row in rows), ["V3 Aur", "ZTF A"])
+        self.assertEqual(sorted(row[3] for row in rows), ["S1", "S3"])
+
+    def test_late_check_splits_too(self):
+        """P4-19 path: two rated marks 5" (18.5 px) apart, each on its own star."""
+        r = self._result()
+        r["xy"] = [(100.0, 100.0), (118.5, 100.0), (300.0, 300.0)]
+        r["mag"] = np.array([18.9, 15.9, 14.0])
+        a, b = vsx("ZTF A", 0.0, "18.80 V", "19.20 V"), vsx("V3 Aur", 5.0, "15.60 V", "16.40 V")
+        self._refresh(r, [(100.0, 100.0, a), (118.5, 100.0, b)])
+        self.assertEqual([m["name"] if m else None for m in r["vsx"]], ["ZTF A", "V3 Aur", None])
+        self.assertIs(r["vsx"][0], r["known"][0])
+        self.assertIs(r["vsx"][1], r["known"][1])
+        self.assertTrue(r["known_merged"])
+        self.assertEqual(len(self._window_rows(r)), 2)
+
+    def test_late_check_without_a_scale_writes_no_words(self):
+        r = self._result()
+        app = self.app
+        old = (app.last_scan, app.variable_marks, app.preview_path, app.chart_solution)
+        try:
+            app.last_scan, app.preview_path, app.chart_solution = r, "x.fits", None
+            app.variable_marks = [(102.0, 100.0, vsx("ZTF A", 0.0, "18.80 V", "19.20 V"))]
+            with mock.patch.object(app, "_arcsec_per_px", return_value=None):
+                app._scan_known_refresh()
+        finally:
+            app.last_scan, app.variable_marks, app.preview_path, app.chart_solution = old
+        self.assertEqual(r["vsx"], [None, None, None])        # S1 (V 15.90) refused, by pixels alone
+        self.assertNotIn("S1", r["known"][0].get("why_not", ""))
+
+    def test_saved_neighbor_check_made_at_a_searched_period_stays(self):
+        """Fable R3 7: a re-search that still lists no period keeps a check made at the night's own search."""
+        r = self._result()
+        r.update({"jd": 2461391.5 + np.linspace(0, 0.087, 5), "light_curves": np.zeros((5, 3)),
+                  "neighbor_checks": {0: {"period": 0.03, "period_source": "search"},
+                                      1: {"period": 0.03, "period_source": "scan"}}})
+        per = {"period": 0.32, "power": 0.4, "ls": {"edge": None}}
+        app = self.app
+        old = (app.last_scan, getattr(app, "_disc_refit_gen", 0))
+        try:
+            app.last_scan, app._disc_refit_gen = r, 7
+            with mock.patch.object(app, "_save_suspects"):
+                app._disc_periods_done(r, 7, (0.02, 2.0), {0: per, 1: per})
+        finally:
+            app.last_scan, app._disc_refit_gen = old
+        self.assertIn(0, r["neighbor_checks"])
+        self.assertNotIn(1, r["neighbor_checks"])
 
     def test_an_entry_new_to_the_scan_is_added_and_matched(self):
         a = vsx("ZTF A", 0.0, "18.80 V", "19.20 V")

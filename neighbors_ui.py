@@ -335,7 +335,8 @@ class NeighborsWindow:
             self.note.set(words)
             return
         # the star's own period from the scan, when it found one; else the best period of its light curve
-        P, _source = scan_star_period(self.scan, self.scan_index)   # None on a drifting star (P4-3): searched again
+        P, source = scan_star_period(self.scan, self.scan_index)   # None on a drifting star (P4-3): searched again
+        self._period_source = source   # Fable R3 7: kept with a saved check
         res = nb.neighbor_check(target, [c for _g, c, _i in rows], period=P, min_period=0.02,
                                        max_period=max(0.05, float(np.ptp(target.jd))), min_points=8)
         for (g, c, info), row in zip(rows, res["rows"]):
@@ -532,6 +533,8 @@ class NeighborsWindow:
     def summary(self) -> dict:
         res = self.result or {}
         return {"utc": nb.utc_now(), "mode": "scan", "period": res.get("period"), "bottom": res.get("bottom"),
+                # Fable R3 7: "scan" (the scan's Best period) or "search" / "drift" (the window searched the night)
+                "period_source": getattr(self, "_period_source", ""),
                 "n_quiet": res.get("n_quiet"), "n_measured": res.get("n_measured"), "window_mag": self._window_mag(),
                 "rows": [{k: r.get(k) for k in ("name", "role", "group", "power_share", "amp", "quiet", "sep",
                                                  "dmag")} for r in res.get("rows") or []]}

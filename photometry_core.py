@@ -8427,6 +8427,11 @@ def fetch_field_catalogs(ra_hours: float, dec_deg: float, fov_arcmin: float, ban
         info["max_rows"] = int(depth["max_rows"])   # 2.2.16 (review): the row cap actually asked
 
     def tell(cat, state, detail=None):
+        if isinstance(detail, dict):   # #147/#148 build (b): server errors ready to go inside a sentence
+            detail = {k: (error_clause(v) if k in ("error", "archive_missing", "esa_error") and isinstance(v, str)
+                          else v) for k, v in detail.items()}
+        elif state == "error" and isinstance(detail, str):
+            detail = error_clause(detail)
         if progress is not None:
             try:
                 progress(cat, state, detail)
@@ -8518,7 +8523,7 @@ def fetch_field_catalogs(ra_hours: float, dec_deg: float, fov_arcmin: float, ban
             # 2.4.0 nit (John 12 Dec, c): Gaia DR4 asked and DR3 answered shows as such on the strip, not a clean tick
             tell(cat, "fallback" if (is_gaia(cat) and status and status.get("fallback")) else "ok", len(stars))
         except Exception as exc:
-            results[cat] = ("error", str(exc).splitlines()[0][:200] if str(exc) else exc.__class__.__name__)
+            results[cat] = ("error", error_clause(str(exc))[:200] or exc.__class__.__name__)   # (b)
             info["times"][cat] = _time.monotonic() - t0
             tell(cat, "error", results[cat][1])
             if cat == "AAVSO sequence" and isinstance(exc, VSPError) and exc.retryable \
@@ -11023,6 +11028,14 @@ class CheckSources(list):
     vsx_error = ""
 
 
+def error_clause(err) -> str:
+    """#147/#148 build (b), John 17 Dec: an error's words ready to go inside a sentence: its first line, without a
+    closing '.' ('VizieR request failed.' -> 'VizieR request failed'), so '(… failed., 138 s)' never shows. An
+    ellipsis is kept."""
+    text = (str(err or "").strip().splitlines() or [""])[0].strip()
+    return text[:-1].rstrip() if text.endswith(".") and not text.endswith("..") else text
+
+
 def check_sources_text(sources) -> str:
     """2.2.21 (#48): 'VSX + SIMBAD', or 'SIMBAD; VSX not reached' when the check ran without VSX."""
     names = [str(s) for s in (sources or [])]
@@ -11079,7 +11092,7 @@ def field_variables(ra_deg: float, dec_deg: float, radius_deg: float) -> tuple[l
         elif getattr(rows, "via", ""):
             answered.notes.append("VSX from AAVSO's VSX API (VizieR did not answer).")
     else:
-        answered.vsx_error = str(rows).splitlines()[0][:200] if str(rows) else rows.__class__.__name__
+        answered.vsx_error = error_clause(str(rows))[:200] or rows.__class__.__name__   # #147/#148 build (b)
         answered.vsx_fault = state == "fault"
     state, rows = got.get("SIMBAD", ("error", None))
     if state == "ok":
@@ -11088,34 +11101,39 @@ def field_variables(ra_deg: float, dec_deg: float, radius_deg: float) -> tuple[l
     return found, answered
 
 
-def merge_known_variables(known: list[dict], tol_arcsec: float, sep=None) -> list[dict]:
+def merge_known_variables(known: list[dict], tol_arcsec: float, pos=None) -> list[dict]:
     """2.4.0 cleanup (F4 card 3, G): one entry per star. Entries (VSX, SIMBAD, or two VSX names) within tol_arcsec of
     each other are the same star: merged into the first (a VSX entry first), with every name ("name": "A / B"),
     every source ("source": "VSX + SIMBAD"), the descriptions joined, and the originals in "members". A list that
-    was merged already is returned as it is (idempotent). sep(a, b): the distance between two entries, in the units
-    of tol_arcsec (2.4.0 #147, Fable R2 N4: the late field check groups its marks once, in pixels on the image);
-    by default their sky separation."""
+    was merged already is returned as it is (idempotent). pos(entry) -> (x, y): a flat position in the units of
+    tol_arcsec instead of the sky's (2.4.0 #147, Fable R2 N4: the late field check groups its marks in pixels on the
+    image); an entry without a readable position is a star of its own. Each entry is compared with every group at
+    once (numpy; Fable R3 3: a Milky Way field's thousands of entries, on the window's thread)."""
     order = sorted(range(len(known)), key=lambda i: (not str(known[i].get("source") or "").startswith("VSX"), i))
     groups: list[list[dict]] = []
+    gx, gy = np.full(len(known), np.nan), np.full(len(known), np.nan)   # each group's first entry
     for i in order:
         k = known[i]
-        if sep is None:
-            try:
-                ra, dec = float(k["ra"]), float(k["dec"])
-            except (KeyError, TypeError, ValueError):
-                groups.append([k])
-                continue
-        for g in groups:
-            try:
-                d = (sky_separation_arcsec(ra, dec, float(g[0]["ra"]), float(g[0]["dec"])) if sep is None
-                     else float(sep(k, g[0])))
-                if d <= tol_arcsec:
-                    g.append(k)
-                    break
-            except (KeyError, TypeError, ValueError):
-                continue
-        else:
+        try:
+            a, b = (float(k["ra"]), float(k["dec"])) if pos is None else (float(v) for v in pos(k))
+        except (KeyError, TypeError, ValueError):
+            a = b = math.nan
+        hit = None
+        ng = len(groups)
+        if ng and math.isfinite(a) and math.isfinite(b):
+            if pos is None:   # the same separation as sky_separation_arcsec
+                d_ra = np.radians(((gx[:ng] - a + 180.0) % 360.0) - 180.0) * np.cos(np.radians((gy[:ng] + b) / 2.0))
+                d = np.degrees(np.hypot(d_ra, np.radians(gy[:ng] - b))) * 3600.0
+            else:
+                d = np.hypot(gx[:ng] - a, gy[:ng] - b)
+            within = np.nonzero(d <= tol_arcsec)[0]   # NaN never is
+            if within.size:
+                hit = int(within[0])
+        if hit is None:
+            gx[ng], gy[ng] = a, b
             groups.append([k])
+        else:
+            groups[hit].append(k)
     out = []
     for g in groups:
         if len(g) == 1:
@@ -11255,21 +11273,30 @@ def known_entry_keys(entry: dict) -> set:
     return {known_entry_key(m) for m in (entry.get("members") or [entry])}
 
 
+KNOWN_TWIN_ARCSEC = 2.0   # Fable R3 2: a member this near a member with a magnitude is that star again (a twin)
+
+
 def _member_judges(members: list) -> list:
-    """Fable R2 M2: the member whose brightness judges each member: its own, when VSX gives it one; for a member
-    without (a SIMBAD twin), the nearest member that has one (its twin); None when no member has one (position
-    only)."""
+    """Fable R2 M2: the member whose brightness judges each member: its own, when VSX gives it one. A member without
+    one is judged by the nearest member that has one only when it is that star's twin (a SIMBAD entry, or within
+    KNOWN_TWIN_ARCSEC of it); any other (Fable R3 2: a VSX variable of its own with no usable magnitude) is judged
+    by position only (None), never by a different variable's brightness."""
     rated = [m for m in members if known_mag_range(m) is not None]
     out = []
     for m in members:
-        if known_mag_range(m) is not None or not rated:
-            out.append(m if rated else None)
+        if known_mag_range(m) is not None:
+            out.append(m)
             continue
-        try:
-            out.append(min(rated, key=lambda r: sky_separation_arcsec(float(m["ra"]), float(m["dec"]),
-                                                                      float(r["ra"]), float(r["dec"]))))
-        except (KeyError, TypeError, ValueError):
-            out.append(rated[0])
+        near, d_near = None, math.inf
+        for r in rated:
+            try:
+                d = sky_separation_arcsec(float(m["ra"]), float(m["dec"]), float(r["ra"]), float(r["dec"]))
+            except (KeyError, TypeError, ValueError):
+                continue
+            if d < d_near:
+                near, d_near = r, d
+        twin = near is not None and (str(m.get("source") or "") == "SIMBAD" or d_near <= KNOWN_TWIN_ARCSEC)
+        out.append(near if twin else None)
     return out
 
 
@@ -11313,9 +11340,9 @@ def match_known_variables(radec, mags, known, tol_arcsec: float, scan_band: str 
     Fable R2 M2: every member of a merged entry is judged by its OWN position and its own brightness (a member without
     one, a SIMBAD twin, by its nearest member's), never one member's position with another's brightness.
     Fable R2 M1: a merged entry can hold two different variables (two VSX names inside the radius); each can take a
-    star of its own. A second star goes to a member only when it has a magnitude of its own and its own position is
-    nearer that star than every star the entry already has (so a duplicate VSX name, or a SIMBAD twin, never marks a
-    second star); the entry is then split, one entry per star ("split").
+    star of its own. A second star goes to a VSX member only when its own position is nearer that star than every
+    star the entry already has (so a duplicate VSX name never marks a second star, and a SIMBAD twin never does);
+    the entry is then split, one entry per star ("split").
     A star takes the nearest member that fits; a member goes to its nearest fitting star only (Fable R1 m9); a star too
     bright or too faint for every entry near it keeps its own status.
     dist(entry) -> distance of the entry's position to every scan star (an array; NaN: not comparable); by default
@@ -11358,7 +11385,7 @@ def match_known_variables(radec, mags, known, tol_arcsec: float, scan_band: str 
         if got:
             members = known[ki].get("members") or [known[ki]]
             dm = member_d[(ki, mi)]
-            if known_mag_range(members[mi]) is None or not all(dm[i] < dm[s] for s in got.values()):
+            if str(members[mi].get("source") or "") == "SIMBAD" or not all(dm[i] < dm[s] for s in got.values()):
                 continue   # the same catalog star again (a twin, a duplicate name): not a second star
         taken[i] = True
         stars_of.setdefault(ki, {})[mi] = i
@@ -11379,7 +11406,7 @@ def match_known_variables(radec, mags, known, tol_arcsec: float, scan_band: str 
             groups[min(stars, key=lambda s: d[s] if d is not None and math.isfinite(d[s]) else math.inf)].append(m)
         subs = []
         for s in stars:
-            sub = merge_known_variables([dict(m) for m in groups[s]], math.inf)[0]
+            sub = merge_known_variables([dict(m) for m in groups[s]], 1.0, pos=lambda _m: (0.0, 0.0))[0]   # R3 9
             matches[s] = sub
             subs.append(sub)
         split[id(k)] = subs

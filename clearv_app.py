@@ -1906,7 +1906,7 @@ def catalog_outage_text(errors: dict | None, counts: dict | None, n_matched: int
     if n_matched is not None and n_matched >= 20 and len(set(failed) | set(empty)) < len(asked_main or
                                                                                          CATALOG_OUTAGE_MAIN):
         return ""
-    parts = [f"{c} ({str(errors[c]).strip() or 'no answer'})" for c in failed]
+    parts = [f"{c} ({_clause(errors[c]) or 'no answer'})" for c in failed]
     parts += [f"{c} (no stars came back)" for c in empty if core.is_gaia(c) or failed]
     if not parts:
         return ""
@@ -2220,10 +2220,9 @@ SKIP_FINDING_SHARE = 0.10
 
 
 def _clause(err) -> str:
-    """An error's words to go inside a sentence: its first line, without a closing full stop ('VizieR request
-    failed.' -> 'VizieR request failed'), so '(…failed., 138 s)' never shows (#147/#148 build, b)."""
-    text = (str(err or "").strip().splitlines() or [""])[0].strip()
-    return text[:-1].rstrip() if text.endswith(".") and not text.endswith("...") else text
+    """An error's words to go inside a sentence (core.error_clause; #147/#148 build, b)."""
+    return core.error_clause(err)
+
 
 class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixin = the Stack step (stack_ui.py); 2.4.0 step 7d: NeighborsMixin = the Field scan checks
     STACK_STEP_OUTPUT = STEP_OUTPUT   # 2.3.0 (#54)
@@ -19521,7 +19520,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         raise ValueError(
                             catalog_outage_text(failed, self._chart_diag["catalogs"])
                             or ("No star catalog answered for this field ("
-                                + "; ".join(f"{c}: {e}" for c, e in failed.items()) + "): a catalog service "
+                                + "; ".join(f"{c}: {_clause(e)}" for c, e in failed.items()) + "): a catalog service "
                                 "outage. That is not your RA/Dec or Optics values. Solve again in a few minutes."))
                     raise ValueError("No catalog returned stars for this field. Check RA/Dec on the Input "
                                      "page (is it this field?), then Solve again.")   # review S5 (r2: no empty "()")
@@ -19790,7 +19789,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             text = (f"Gaia: the deep part (VizieR's Gaia DR3, to G {core.GAIA_DEEP_G:g}) arrived after the solve, {secs}: "
                     f"{d.get('n', 0):,} Gaia stars")
             if d.get("archive_missing"):
-                text += f" (the ESA archive part did not answer: {d['archive_missing']}; no Gaia colors from it)"
+                text += f" (the ESA archive part did not answer: {_clause(d['archive_missing'])}; no Gaia colors from it)"
             cached = d.get("cached")
             if d.get("incomplete"):
                 text += f". VizieR says the answer was cut short ({d['incomplete']}), so it is not kept"
@@ -19807,7 +19806,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 text += ("; they are used when that field is solved again." if cached is True else
                          " (that solve was for other lights).")
         else:
-            # #147/#148 build (b), John 17 Dec: 'VizieR request failed., 138 s': the error's own full stop is dropped
+            # #147/#148 build (b), John 17 Dec: 'VizieR request failed., 138 s': the error's own closing '.' is dropped
             text = (f"Gaia: the deep part (VizieR's Gaia DR3) did not finish "
                     f"({_clause(d.get('error')) or 'no answer'}, {secs}); "
                     "stars fainter than the archive's G 17 have no Gaia magnitude for now."
@@ -23330,6 +23329,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         result["vsx"] = got["matches"]
         # Fable R2 M1: two variables in one merged entry, each measured: one entry per star
         result["known"] = core.apply_known_split(result["known"], got["split"])
+        result["known_merged"] = True   # Fable R3 1: one entry per star already (the window must not merge again)
         for refusal in got["refused"].values():   # Fable R1 S1: never named 'ref' (the scan's image, in the worker)
             k, i = refusal["entry"], refusal["star"]
             k["why_not"] = core.known_refused_why(refusal, result["labels"][i], result["mag"][i], k.get("why_not", ""),
@@ -23525,10 +23525,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 c.pop("refused_star", None)   # a note from an earlier scan is not this one's
                 c.pop("why_not", None)
                 copies.append(c)
-            def px(a, b):   # N4: grouped once, by where the marks sit on this image
-                pa, pb = where.get(core.known_entry_key(a)), where.get(core.known_entry_key(b))
-                return math.inf if pa is None or pb is None else math.hypot(pa[0] - pb[0], pa[1] - pb[1])
-            out = [k for k in core.merge_known_variables(copies, reach, sep=px)
+            # N4: grouped once, by where the marks sit on this image (pixels)
+            out = [k for k in core.merge_known_variables(
+                       copies, reach, pos=lambda k: where.get(core.known_entry_key(k), (math.nan, math.nan)))
                    if not core.known_entry_keys(k) & skip_keys]
             for k in out:
                 xy = where.get(core.known_entry_key((k.get("members") or [k])[0]))
@@ -23547,11 +23546,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             # variables window lists what the image's marks hold (one entry per star), with why each unmatched one
             # was not measured, instead of "could not be reached"
             r["known"] = entries_from_marks(set())
+            r["known_merged"] = True   # Fable R3 1: one entry per star already (the window must not merge again)
             new = {id(k) for k in r["known"]}
             changed = True
         else:
             # the scan's own check ran: entries the field check found that the scan's list lacks (its query answered
-            # only in part) are added; the scan's own entries keep the scan's own notes
+            # only in part) are added; the scan's own entries keep the scan's own notes. Fable R3 8, on purpose: a
+            # star the scan listed under one catalog only (SIMBAD, when VSX was not reached) is not upgraded by the
+            # field check's VSX entry for it (it stays the scan's, judged by position); the Log asked to scan again
             have = set().union(*(core.known_entry_keys(k) for k in r["known"])) if r["known"] else set()
             extra = entries_from_marks(have)
             new = {id(k) for k in extra}
@@ -32642,6 +32644,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         for i in list(checks):   # a saved Check neighbors was made at the star's old period
             new_p = core.scan_period_value(periods.get(i), core.scan_star_span(r, i))
             old_p = (checks[i] or {}).get("period")
+            if (checks[i] or {}).get("period_source") in ("search", "drift"):
+                # Fable R3 7: made at the night's own search (the scan listed no period): it stands while the scan
+                # still lists none; a period the scan now lists is what the window would use instead
+                if new_p:
+                    checks.pop(i)
+                continue
             if not new_p or not old_p or abs(new_p - old_p) > 1e-6 * old_p:
                 checks.pop(i)
         if self.mode_key == "discovery" and r.get("suspects_saved"):   # Fable N4: the file keeps the new periods
@@ -36021,9 +36029,11 @@ class KnownVariablesWindow:
         ttk.Label(top, text="Known variables in the field", font=(core.UI_FONT, 15, "bold"), style="Card.TLabel").pack(anchor=W)
         known = r.get("known")
         pairs = [(k, k) for k in known] if known is not None else None   # (shown, the entry the scan matched)
-        if known is not None and not any(k.get("members") for k in known):
+        if known is not None and not r.get("known_merged") and not any(k.get("members") for k in known):
             # 2.4.0 cleanup (G): a scan saved before the merge: one row per star here too, shown under every name,
-            # found by the entry the scan matched (the saved result is not changed)
+            # found by the entry the scan matched (the saved result is not changed). Fable R3 1: a list the scan's
+            # own check or the late field check made is one entry per star already ("known_merged"): merged again
+            # here, a split pair (two variables, each measured, #147 R2 M1) would show as one row
             matched = {id(m) for m in (r.get("vsx") or []) if m is not None}
             pairs = []
             for g in core.merge_known_variables(known, 8.0):

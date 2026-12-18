@@ -467,9 +467,14 @@ if __name__ == "__main__":
 
 class TestReviewFixes(unittest.TestCase):
     def test_m2_a_scan_star_matches_any_catalog_position_of_a_merged_star(self):
-        # 2.4.0 #147: the matching moved into photometry_core.match_known_variables (called by App._scan_match_known)
-        import inspect
-        self.assertIn('members = k.get("members") or [k]', inspect.getsource(core.match_known_variables))
+        # 2.4.0 #147: the matching moved into photometry_core.match_known_variables (called by App._scan_match_known);
+        # Fable R3 4: tested by behavior: a star on the SIMBAD position of a VSX + SIMBAD star, 6" from VSX's, is it
+        v = {"name": "V1", "source": "VSX", "ra": 10.0, "dec": 20.0}
+        sb = {"name": "V* V1", "source": "SIMBAD", "ra": 10.0 + 6.0 / 3600.0 / np.cos(np.radians(20.0)), "dec": 20.0}
+        merged = core.merge_known_variables([v, sb], 7.0)
+        self.assertEqual(len(merged), 1)
+        star = (sb["ra"], sb["dec"])
+        self.assertIs(core.match_known_variables([star], None, merged, 4.0)["matches"][0], merged[0])
         self.assertIn("core.match_known_variables(", _src())
 
     def _app(self):

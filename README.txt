@@ -147,13 +147,13 @@ brackets; [Fable review] = from the independent review of all four SHOBS apps, D
      (fov 49 and 41; in October 40/49 and 48/49). The width is no longer in the key when the box is known, and a
      second solve waits for the first ask. Fields kept before are asked once more.
 - S  Status words [147/148 build]: 'did not finish (VizieR request failed., 138 s after it was asked)' lost its
-     stray full stop (any server error inside a sentence).
+     stray '.' (any server error inside a sentence, in the Log and on the status line).
 - D  Best period longer than the data can test [147/148 build]: when a star's best Lomb-Scargle peak lies in the
      periodogram's gray zone (longer than half its run of data), the Best period column and the periodogram title
      say 'no period (longer than the data can test)' instead of a number (the Auriga scan of 16-17 Dec gave 0.3199,
      0.1439 and 0.4124 d on a 0.087 d run). The suspects CSV leaves it blank, and Outside data and Check neighbors
-     treat it as the night's trend, as they treat 'no period (drift)'. RESULTS CHANGE for those stars' period
-     column.
+     do not use it: they search the night again, as for 'no period (drift)', and call a slow change the night's
+     trend. RESULTS CHANGE for those stars' period column.
 - S  Gain from the night's sky [104]: with no EGAIN in the headers (MicroObservatory and others) the camera gain is
      now MEASURED from the night's own frames instead of estimated as a lower limit: a smooth background model
      and a source mask on up to 24 pairs of neighboring frames, the frames' difference (fixed pattern cancels),
