@@ -19789,7 +19789,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             text = (f"Gaia: the deep part (VizieR's Gaia DR3, to G {core.GAIA_DEEP_G:g}) arrived after the solve, {secs}: "
                     f"{d.get('n', 0):,} Gaia stars")
             if d.get("archive_missing"):
-                text += f" (the ESA archive part did not answer: {_clause(d['archive_missing'])}; no Gaia colors from it)"
+                text += (f" (the ESA archive part did not answer: {_clause(d['archive_missing'])}; "
+                         "no Gaia colors from it)")
             cached = d.get("cached")
             if d.get("incomplete"):
                 text += f". VizieR says the answer was cut short ({d['incomplete']}), so it is not kept"
