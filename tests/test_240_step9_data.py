@@ -392,6 +392,96 @@ class TestInputPage(unittest.TestCase):
             self.app._browse(self.app.light_dir, "Lights")
         self.assertNotIn("initialdir", seen)                       # no SHOBS-DATA: the picker's own default
 
+    def _opens_at(self, box, key, picker="askdirectory", call="_browse"):
+        seen = {}
+        with mock.patch.object(clearv_app.filedialog, picker, lambda **k: seen.update(k) or ""):
+            getattr(self.app, call)(box, key)
+        return seen.get("initialdir")
+
+    def test_an_empty_box_opens_in_the_night_already_chosen(self):
+        """John, 22 Dec 2026: after picking the flats, Browse for Lights opened at the top of the library."""
+        app, lib = self.app, os.path.join(self.tmp.name, "W")
+        nights = [os.path.join(lib, "Variables", "S033", "MC", d) for d in ("10Nov26", "12Nov26")]
+        for nt in nights:
+            for d in ("Lights", "Flats", "Dark flats", os.path.join("Flats", clearv_app.core.MASTER_DIR)):
+                os.makedirs(os.path.join(nt, d))
+        darks = os.path.join(lib, "Darks", "60 Sec")
+        os.makedirs(darks)
+        with open(os.path.join(self.home.name, "data_settings.json"), "w", encoding="utf-8") as fh:
+            json.dump({"library": lib}, fh)
+        link.forget_library()
+        boxes = (app.light_dir, app.flat_dir, app.darkflat_dir, app.dark_dir, app.bias_dir)
+        before = [b.get() for b in boxes]
+        try:
+            for b in boxes:
+                b.set("")
+            top = os.path.normpath(lib)
+            app.dark_dir.set(darks)
+            self.assertEqual(self._opens_at(app.light_dir, "Lights"), top)        # the darks are no night's folder
+            app.flat_dir.set(os.path.join(nights[0], "Flats"))
+            self.assertEqual(self._opens_at(app.light_dir, "Lights"), nights[0])
+            self.assertEqual(self._opens_at(app.darkflat_dir, "Dark flats"), nights[0])
+            self.assertEqual(self._opens_at(app.darkflat_dir, "Dark flats", "askopenfilename", "_browse_master"),
+                             nights[0])
+            self.assertEqual(self._opens_at(app.bias_dir, "Bias"), top)           # Bias and Dark: as before
+            app.light_dir.set(os.path.join(nights[1], "Lights"))
+            self.assertEqual(self._opens_at(app.light_dir, "Lights"), app.light_dir.get())   # a filled box: itself
+            app.flat_dir.set("  ")
+            self.assertEqual(self._opens_at(app.flat_dir, "Flat"), nights[1])     # the lights' night
+            app.light_dir.set("")
+            master = os.path.join(nights[0], "Flats", clearv_app.core.MASTER_DIR, "master_flat.fits")
+            with open(master, "wb") as fh:
+                fh.write(b"x")
+            app.flat_dir.set(master)
+            self.assertEqual(self._opens_at(app.light_dir, "Lights"), nights[0])  # a master: the night of its flats
+            app.flat_dir.set(os.path.join(lib, "gone", "Flats"))
+            self.assertEqual(self._opens_at(app.light_dir, "Lights"), top)        # a folder that is gone: the library
+        finally:
+            for b, v in zip(boxes, before):
+                b.set(v)
+            os.remove(os.path.join(self.home.name, "data_settings.json"))
+            link.forget_library()
+
+    def test_night_folder_of(self):
+        f = clearv_app.night_folder_of
+        nt = os.path.join(self.tmp.name, "S033", "10Nov26")
+        flats = os.path.join(nt, "Flats")
+        os.makedirs(flats)
+        self.assertEqual(f(flats), nt)
+        self.assertEqual(f(flats + os.sep), nt)
+        self.assertEqual(f(" " + flats.replace(os.sep, "/") + " "), nt)
+        self.assertEqual(f(nt), nt)                                # frames loose in the night folder
+        for none in ("", "  ", None, os.path.join(nt, "gone"), os.path.abspath(os.sep), "a\0b"):
+            self.assertEqual(f(none), "", none)
+        with mock.patch.object(clearv_app.os.path, "isdir", lambda p: True):
+            self.assertEqual(f(os.path.join(os.path.abspath(os.sep), "Masters")), "")   # only the root above it
+
+    def test_the_night_followed_first(self):
+        app, dirs = self.app, {}
+        boxes = {"Lights": app.light_dir, "Flat": app.flat_dir, "Dark flats": app.darkflat_dir}
+        before = {k: b.get() for k, b in boxes.items()}
+        for i, k in enumerate(boxes):
+            dirs[k] = os.path.join(self.tmp.name, f"{i + 1}Nov26", k)
+            os.makedirs(dirs[k])
+        try:
+            for key, first in (("Lights", "Flat"), ("Flat", "Lights"), ("Dark flats", "Flat")):
+                for k, b in boxes.items():
+                    b.set("" if k == key else dirs[k])
+                self.assertEqual(self._opens_at(boxes[key], key), os.path.dirname(dirs[first]))
+        finally:
+            for k, b in boxes.items():
+                b.set(before[k])
+
+    def test_the_night_already_chosen_without_shobs_data(self):
+        flats = os.path.join(self.tmp.name, "10Nov26", "Flats")
+        os.makedirs(flats)
+        before = self.app.flat_dir.get()
+        try:
+            self.app.flat_dir.set(flats)
+            self.assertEqual(self._opens_at(self.app.light_dir, "Lights"), os.path.dirname(flats))
+        finally:
+            self.app.flat_dir.set(before)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -31,7 +31,12 @@ To choose your frames:
 4. Press **Scan folders**.
 
 **Where Browse opens** (from 2.4.0): at the folder already in the box (for **Master file…**, the master's folder).
-When the box is empty and you use SHOBS-DATA, Browse opens in SHOBS-DATA's library folder instead, so your nights are
+When the **Lights**, **Flat** or **Dark flats** box is empty and you have already chosen another of the three, it opens
+in the folder above that one: pick `10Nov26\Flats` and Browse for Lights opens in `10Nov26`, with *Lights* right there.
+(If the folder you chose is itself named for a night, its frames loose in it, it opens in that folder. For a SHOBS-P
+master it goes by the flats folder the master was saved in. When only the drive itself is above it, Browse opens as if
+nothing were chosen.) **Bias** and **Dark** are left out: they are not one night's.
+Otherwise, when the box is empty and you use SHOBS-DATA, Browse opens in SHOBS-DATA's library folder, so your nights are
 one click away. **Load series…** and **Add series…** open in your series folder, else the library; the AAVSO report
 picker in the Output folder, else the library; Multi-night's **Add files** in the folder of the last night added,
 else the Output folder, else the library. Without SHOBS-DATA they open where they did before when there is no folder

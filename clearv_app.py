@@ -139,6 +139,33 @@ REPO = "SHOBS-S/SHOBS-P"
 # 2.3.0 (item 11): the Input page's calibration boxes (a folder of raw frames or one SHOBS-P master each)
 CAL_KEYS = ("Bias", "Dark", "Dark flats", "Flat")
 CAL_KIND = {"Bias": "bias", "Dark": "dark", "Dark flats": "darkflat", "Flat": "flat"}
+# The Input boxes that belong to one night, and whose folder to follow first when a box is empty (App._browse_start)
+NIGHT_NEIGHBORS = {"Lights": ("Flat", "Dark flats"), "Flat": ("Lights", "Dark flats"), "Dark flats": ("Flat", "Lights")}
+
+
+def night_folder_of(chosen: str) -> str:
+    """The night's folder of a chosen lights or flats folder: the folder above it (above the flats folder, for a
+    SHOBS-P master), or the folder itself when it is named for a night (10Nov26, its lights loose in it). "" when
+    nothing is chosen, it is gone, or only a drive's root is above it."""
+    d = (chosen or "").strip()
+    if not d:
+        return ""
+    try:
+        d = os.path.normpath(d)
+        if os.path.isfile(d):
+            d = os.path.dirname(d)
+        if not os.path.isdir(d):
+            return ""
+        if os.path.basename(d).lower() == core.MASTER_DIR.lower():
+            d = os.path.dirname(d)
+        if data_link.night_from_folder(os.path.basename(d)) is not None:
+            return d
+        up = os.path.dirname(d)
+        return "" if os.path.dirname(up) == up else up
+    except (OSError, ValueError):
+        return ""
+
+
 OSC_NOTE = "OSC reduced; not transformed"
 MONO_NOTE = "Monochrome camera; not transformed"
 APP_SHORT = "SHOBS-P"
@@ -3790,10 +3817,21 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                   **({} if key == "Output" else {"width": 16})).pack(side=LEFT, padx=(8, 0))
         self._counts[key] = count
 
+    def _browse_start(self, variable, key) -> str:
+        """Where Browse and Master file… open: the folder in the box; an empty Lights, Flat or Dark flats box: the
+        night's folder of another of them already chosen (John, 22 Dec 2026: after the flats, the lights are one click
+        away, not back at the top of the library); else SHOBS-DATA's library (2.4.0 step 9, SHOBS-DATA M6)."""
+        if not variable.get().strip():
+            boxes = {"Lights": self.light_dir, "Flat": self.flat_dir, "Dark flats": self.darkflat_dir}
+            for other in NIGHT_NEIGHBORS.get(key, ()):
+                night = night_folder_of(boxes[other].get())
+                if night:
+                    return night
+        return data_link.start_folder(variable.get())
+
     def _browse(self, variable, key):
-        # 2.4.0 step 9 (SHOBS-DATA M6): opens at the folder in the box, else SHOBS-DATA's library (when there is one)
         kwargs = {"title": f"Select {key} folder"}
-        start = data_link.start_folder(variable.get())
+        start = self._browse_start(variable, key)
         if start:
             kwargs["initialdir"] = start
         path = filedialog.askdirectory(**kwargs)
@@ -3949,7 +3987,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         kind = CAL_KIND.get(key, key.lower())   # 2.3.0 (item 11): "Dark flats" -> a master dark flat
         kwargs = {"title": f"Select a SHOBS-P {core.MASTER_WORDS.get(kind, 'master ' + kind)}",
                   "filetypes": [("FITS", "*.fits *.fit *.fts"), ("All files", "*.*")]}
-        start = data_link.start_folder(variable.get())   # 2.4.0 step 9 (SHOBS-DATA M6)
+        start = self._browse_start(variable, key)
         if start:
             kwargs["initialdir"] = start
         path = filedialog.askopenfilename(**kwargs)
