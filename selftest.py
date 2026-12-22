@@ -548,6 +548,12 @@ def main() -> None:
         try:
             t = core.lookup_target("TrES-3 b")
             check("Star ID 'TrES-3 b' finds the star", 17.8 < t["ra_hours"] < 17.9, t.get("note", t.get("source", "")))
+        except core.TargetLookupFailed as exc:
+            # 2.4.0 (22 Dec 2026): SIMBAD down (CDS and both mirrors) is not a fault of this copy of SHOBS-P
+            if exc.answers.get("SIMBAD") == "no answer":
+                out(f"  (Star ID 'TrES-3 b': {exc.said}: skipped)")
+            else:
+                check("Star ID 'TrES-3 b' finds the star", False, str(exc).splitlines()[0])
         except Exception as exc:
             check("Star ID 'TrES-3 b' finds the star", False, str(exc).splitlines()[0])
 

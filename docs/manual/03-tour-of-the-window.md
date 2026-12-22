@@ -78,7 +78,9 @@ the same, in the same order, on both pages:
 - **Points** and **Corrections** hold the settings that feed the result. Hover over a row's label to read what the
   row is for.
 - Only one button above the plot is colored: **Fit transit** on the Transit fit page, **Refit period** on the
-  Variables page. It is the one that makes the result.
+  Variables page. It is the one that makes the result, and the only thing that makes a new one (from 2.4.0): the first
+  fit after a photometry run, and the first period search of a series you open, run by themselves; after that a changed
+  setting waits for the button, which then reads **Refit (settings changed)** while the earlier numbers are gray.
 - **View** changes only how the plot is drawn. No number changes.
 - Under the plot is the **save area** only: the **Results** row with the save buttons, the upload pages, and
   **Back** / **Transit View** / **Variable View**.
@@ -111,7 +113,8 @@ buttons that start a job or change the series (the mode buttons, **New reduction
 series**, **Build masters and calibrate**, **Solve again**, **Run photometry**, **Scan field**, **Stack**, the
 **Points** switch and others), the **Star ID** and **Planet** boxes and the **Filter** box are grayed; the note says
 *Another step is running. This is available again when it finishes.* A lookup (Star ID, planet) or the background comp
-survey is not a job: **Run photometry** stays live during them (it waits for the comp survey by itself).
+survey is not a job: **Run photometry** stays live during them. With comps and a check star marked it starts at once;
+otherwise it waits for the comp survey, grayed and reading **Waiting for comps…**, and starts by itself.
 
 ## Page titles and hints
 

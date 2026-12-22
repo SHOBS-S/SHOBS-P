@@ -439,8 +439,31 @@ class TestVariablesOutput(Base):
             self.assertEqual(app.gates.reason(b), app.NO_SERIES, text)
         self.open()
         app.gates.refresh()
-        for text in names:
+        for text in names[:-1]:
             self.assertFalse(disabled(find_button(page, text)), text)
+        # 2.4.0: the first search ran by itself, so Refit period is gray until a setting differs
+        refit = find_button(page, "Refit period")
+        self.assertEqual(app.gates.reason(refit), app.PERIOD_UP_TO_DATE)
+        app.max_period.set("5")
+        app._period_range_typed()
+        app.gates.refresh()
+        self.assertFalse(disabled(refit))
+        self.assertEqual(str(refit.cget("text")), app.REFIT_PERIOD_STALE)
+        # the old numbers stay, gray, and say so; put back = black again; a press searches the new range
+        self.assertTrue(app.period_is_stale())
+        self.assertIn(app.PERIOD_STALE_ROW, app._summary_snapshot["period"])
+        app.max_period.set(ca.DEFAULT_MAX_PERIOD)
+        app._period_range_typed()
+        self.assertFalse(app.period_is_stale())
+        self.assertNotIn(app.PERIOD_STALE_ROW, app._summary_snapshot["period"])
+        app.max_period.set("5")
+        app._period_range_typed()
+        app.refit_period()
+        self.assertFalse(app.period_is_stale())
+        app.gates.refresh()
+        self.assertEqual(str(refit.cget("text")), app.REFIT_PERIOD_TEXT)
+        self.assertEqual(app.gates.reason(refit), app.PERIOD_UP_TO_DATE)
+        app.max_period.set(ca.DEFAULT_MAX_PERIOD)
         # under 8 usable points: Refit period greyed with the reason, Apply still live, and no pop-up
         self.open(n=3)
         with mock.patch.object(ca.messagebox, "showinfo") as box:

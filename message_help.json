@@ -1191,6 +1191,13 @@
   {
    "section": "Photometry",
    "patterns": [
+    "Defocused stars (donuts, about … px across; …): each star is centered on its light centroid, not on the bright side of its ring."
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
     "Defocused stars: the aperture (r = … px) clips the ring — use r ≥ … px. …"
    ],
    "todo": "Use r = … and run (the default) sets the suggested sizes (95 % of the light) and runs."
@@ -1454,6 +1461,35 @@
     "No good comp here tonight: every star of the right brightness and color failed the comp survey (above). …"
    ],
    "todo": "Pick the steadiest stars you can by hand; check Comp health after the run."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Suggested comps coming: waiting for … / looking at more frames, are the stars defocused? / reading the night, frame … of …. Wait for them, or pick your own."
+   ],
+   "todo": "Wait for S1–S4, or mark your own comps."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Comp survey: … did not answer within 90 s, so the comps are chosen without it. …"
+   ],
+   "todo": "Nothing. If it answers later with new stars, New catalog stars: check comps again appears beside Use suggested comps."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Run photometry starts without waiting for the comp survey: your comps and check are marked. …",
+    "… for the catalogs still answering, or for the comp survey …"
+   ],
+   "todo": "Nothing. Check comps on the night's frames reads the night later if you want the suggestions."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Your press is taken: the run starts by itself when the comp survey has read the night …"
+   ],
+   "todo": "Wait, or Cancel run."
   },
   {
    "section": "Photometry",
@@ -2161,6 +2197,29 @@
   {
    "section": "Output, Variables mode",
    "patterns": [
+    "Settings changed since this search: press Refit for new numbers",
+    "(earlier settings)"
+   ],
+   "todo": "Press Refit (settings changed), or set it back."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "The period shown already uses these settings. …"
+   ],
+   "todo": "Change a setting first."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "Doubtful … a peak at … d, outside the range you searched, is at least as strong …",
+    "… one night only: add nights to confirm it"
+   ],
+   "todo": "Widen the range; add nights."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
     "Period  ⚠ Doubtful: … d — near a day alias; depends on … alone",
     "No reliable period …"
    ],
@@ -2495,6 +2554,13 @@
     "Click one in the night table first, then … again."
    ],
    "todo": "Choose the night and press Choose this night; the usual question for that night follows."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "First fit, started by itself: Detrend Auto chose …. To try another, change Detrend and press Refit."
+   ],
+   "todo": "Nothing, or try another Detrend."
   },
   {
    "section": "Output, Transits mode",

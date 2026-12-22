@@ -1216,9 +1216,44 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         self._await_fit("The photometry, the comps, or the planet changed since the last fit, so that fit was "
                         "cleared." if cleared else f"{n} usable points.")
 
+    FIRST_FIT_POLLS = 600   # half seconds: a job still running after the run (the comp check, a lookup) ends first
+
+    def first_fit(self, night: str, polls: int = 0):
+        """2.4.0 (John, 22 Dec 2026; changes his 5 Nov rule of 2.3.2): the FIRST fit after a photometry run starts by
+        itself, with Detrend back on Auto (BIC); every fit after it waits for the button. In 2.3.1 the automatic fit
+        started before a detrend could be set; Auto now tries every choice, so there is nothing to set first. Only for
+        the run's own night, on this page, with a planet: anything else leaves the page waiting, as it says. A press of
+        Fit transit, a changed setting or another night meanwhile calls it off."""
+        app = self.app
+        if polls == 0:
+            self._first_fit_for = night
+            if self.detrend_key() != tc.DETREND_AUTO:
+                self.set_detrend(tc.DETREND_AUTO)
+                app.log("Transit fit: Detrend is back on Auto (BIC) for the new photometry.", keep_status=True)
+            self._first_fit_settings = self._settings_key()
+        if (getattr(self, "_first_fit_for", None) != night or self.report is not None or self.result is not None
+                or getattr(self, "_fitting", False) or self.night.get() != night
+                or self._settings_key() != self._first_fit_settings
+                or not getattr(app, "transit_page_on_screen", lambda: True)()):
+            self._first_fit_for = None
+            return
+        if app.busy or getattr(self, "_checking", False) or getattr(app, "_modal_open", lambda: False)():
+            if polls < self.FIRST_FIT_POLLS:
+                app.after(500, lambda: self.first_fit(night, polls + 1))
+            return
+        self._first_fit_for = None
+        sig = self._signature()
+        if self._site_fit_why() or not self.current_planet() or sig is None or sig[1] < 20:
+            return   # the page already says what is missing
+        self._first_fit_running = True
+        self.fit(auto=True)
+        if not getattr(self, "_fitting", False):
+            self._first_fit_running = False
+
     def _await_fit(self, lead: str = ""):
-        """2.3.2 (item 2, John): the transit fit ALWAYS waits for the Fit transit button: after photometry, after
-        Use comps…, after another night is picked, after a report is opened. The page says so instead."""
+        """2.3.2 (item 2, John): the transit fit waits for the Fit transit button: after Use comps…, after another
+        night is picked, after a report is opened. The page says so instead. 2.4.0: only the first fit after a
+        photometry run starts by itself (first_fit)."""
         text = (lead.strip() + " " if lead.strip() else "") + "Set the detrend and press Fit transit."
         # 2.3.5 (m791): a chosen comp missing in part of the night is said here, before the fit, where it can still be
         # acted on (Use comps…), not only as "(missing in N frames)" at the end of the settings line.
@@ -2594,6 +2629,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         self._notes_text([(level, text)] + list(earlier))
 
     def _finish_fit(self, result, meta, error):
+        first, self._first_fit_running = getattr(self, "_first_fit_running", False), False   # 2.4.0 (22 Dec)
         if error is not None:
             if error[0] == "Canceled":
                 self.app._discard_job_findings()   # 2.4.0 (#102, review S2)
@@ -2706,7 +2742,14 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         if note and not any(text == note for _lvl, text in result["flags"]):
             # 2.3.5 (m791): fitted with a part-time comp: said in the notes, so in the saved report too.
             result["flags"] = [("warn", note)] + list(result["flags"])
-        self._notes_text(tc.cautions(result["flags"], result.get("verdict")))
+        if first:
+            # said on the page only (not in the saved report): the fit nobody pressed a button for, and what to do next
+            chose = tc.detrend_text(result.get("detrend")) or "none"
+            self._notes_text([("info", f"First fit, started by itself: Detrend Auto chose {chose}. To try another, "
+                                       "change Detrend and press Refit.")]
+                             + list(tc.cautions(result["flags"], result.get("verdict"))))
+        else:
+            self._notes_text(tc.cautions(result["flags"], result.get("verdict")))
         self.draw()
         self._show_refit_flagged()
         self._update_trim_text()

@@ -410,11 +410,13 @@ class TestInApp(unittest.TestCase):
             self.assertIsNone(tp.result)
             self.assertIn("press Fit transit", self.app.status.get())
 
-    def test_no_auto_fit_calls_left(self):
+    def test_one_auto_fit_call_the_first_fit_after_a_run(self):
+        # 2.4.0 (John, 22 Dec 2026): the first fit after a photometry run starts by itself; nothing else does
         import inspect
         import transit_ui
-        src = inspect.getsource(transit_ui)
-        self.assertNotIn("self.fit(auto=True)", src)
+        call = "self.fit(auto=True)"
+        self.assertEqual(inspect.getsource(transit_ui).count(call), 1)
+        self.assertIn(call, inspect.getsource(transit_ui.TransitPage.first_fit))
 
 
 if __name__ == "__main__":

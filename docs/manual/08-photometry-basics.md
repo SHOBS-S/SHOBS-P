@@ -30,7 +30,8 @@ From top to bottom:
 - **The image** on the left, with its legend in a column at its left, and the **Stars** and **Watch stars** panels on the right.
 - **The run row**: a gray line with the last run's summary (for example "Photometry done in 1:52. 38 points."),
   **Cancel run**, and **Show log** / **Hide log**. The log is hidden at first (from 2.4.0); **Show log** puts it
-  under this row, and your choice is remembered. While a run is going, its progress is on the busy bar at the bottom
+  under this row, and your choice is remembered. The summary goes once it no longer describes the page (from 2.4.0):
+  you marked, moved or cleared a star, changed the aperture, or the comp survey started. While a run is going, its progress is on the busy bar at the bottom
   of the window (chapter 3).
 - **Back** and **Next: Output** at the bottom.
 
@@ -362,7 +363,8 @@ of a bare "check" (a night added to a series whose check was saved as "check" be
 from APASS DR9"*. A star with a problem shows **one** ⚠ with the worst reason in full, then *also:* with its other
 problems in short plain words, then the plain notes and where the magnitude came from, for example *"⚠ raw peak
 41,200 ADU is over the linear limit (36,000): … — pick a fainter comp.   also: only 12 px from the frame edge   B−V
-0.71 (APASS DR9)   V from APASS DR9"*. Worst first: a known variable (the line is red), over the linear limit, the
+0.71 (APASS DR9)   V from APASS DR9"*. When the box holds another number than the catalog's (typed by you, or the
+series' own), the end reads *"V 12.340 as entered; APASS DR9 has 12.367"* (from 2.4.0). Worst first: a known variable (the line is red), over the linear limit, the
 frame edge, no catalog magnitude in this band, a color far from the target's. Before 2.4.0 each problem had its own
 ⚠, in no order. The checks behind the verdict:
 
@@ -583,8 +585,18 @@ better, nothing is said and the boxes stay.
 ### Defocused stars (donuts)
 
 Many transit observers defocus on purpose, so each star becomes a ring (a "donut"). SHOBS-P decides once per run
-whether the field is defocused. If it is, the log says, for example, "Defocused stars (donuts, about 24 px across on
-12 of 15 test stars): each star is centered on its light centroid, not on the bright side of its ring." Then:
+whether the field is defocused. If it is, the log says, for example, "Defocused stars (donuts, about 24 px across; rings
+on 12 of 15 test stars): each star is centered on its light centroid, not on the bright side of its ring."
+
+A night can sit near the limit: soft donuts whose rings show on some frames and not on others. From 2.4.0 SHOBS-P then
+also compares two centers of up to 15 bright stars, the brightest spot and the middle of the light. When they are clearly
+apart the frame counts as defocused, whatever the number of rings. A single trailed frame can look like that too, so up to
+four more frames across the night are then asked, and at least half of all of them must agree (*…; 3 of 5 frames asked
+across the night say so*). Before, such a night was centered on the
+brightest spots, a few pixels off, and a tight aperture cut off a changing part of each star: more scatter, with nothing
+said. The comp survey, the aperture test and the run all use the same answer.
+
+On a defocused field:
 
 - every star is centered on the middle of its light, the same way on every frame;
 - **Suggest…** sizes the aperture to hold 95 % of the star's light (never smaller than the donut), instead of using
@@ -593,7 +605,8 @@ whether the field is defocused. If it is, the log says, for example, "Defocused 
 - after the run, the log reports how much each aperture's center jittered from frame to frame (the rms, in pixels),
   with a caution over 0.5 px.
 
-In-focus fields are measured exactly as before.
+A donut's own second bright spot is not reported as *another star inside the aperture* (from 2.4.0). In-focus fields are
+measured exactly as before.
 
 ### Let SHOBS-P suggest the sizes
 
@@ -656,7 +669,8 @@ health shows an **Over linear limit** column and says so in the verdict (chapter
 ### Color
 
 **Also measure R and B (color index; slower)** measures the comps and target in the other colors too, so SHOBS-P can
-work out color terms. It makes the run slower; leave it off unless you need colors.
+work out color terms. It makes the run slower; leave it off unless you need colors. It is grayed for a mono camera
+(from 2.4.0), which has one channel, so B−V and V−R cannot be measured from one run.
 
 ## Run photometry
 

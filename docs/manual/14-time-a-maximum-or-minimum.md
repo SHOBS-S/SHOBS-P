@@ -26,7 +26,8 @@ made the error 2–3 times too small. From 2.4.0 the two jobs are apart.
 
 1. **The series' own period**: the Output page's period search (or **Refit period**), when the Output page calls it
    a reliable period (its fold is titled *Folded P = …*, not *Best peak (not significant)*). A best peak that is not
-   reliable (one short night, a peak carried by one night, a peak that follows airmass) is not used.
+   reliable (one short night, a peak carried by one night, a peak that follows airmass, or from 2.4.0 one with an equal
+   outside the range you searched) is not used, nor is a period from earlier settings (gray on the Output page).
 2. **The times CSV**: the period of the latest saved time of this star that has one.
 3. **VSX**: the period from the Star ID lookup, even when VSX gives no epoch.
 4. **The Period box**: a period you typed there, when there is nothing better. No epoch is needed for this.

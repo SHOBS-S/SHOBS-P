@@ -208,6 +208,7 @@ def _slots_app(**kw):
         setattr(a, f"{r}_name", _Var(""))
     a.suggested_comps = [("A", -0.2, 10.0, 10.0), ("B", 0.1, 30.0, 12.0), ("C", 0.3, 40.0, 40.0)]
     a._series_no_survey = lambda: False
+    a._survey_held = lambda: False
     a._use_suggested_plan = lambda: App._use_suggested_plan(a)
     for k, v in kw.items():
         setattr(a, k, v)

@@ -17,8 +17,21 @@ On the **Output – Variability** page:
 1. In **Period search (days)**, in the **Fit** row, type the shortest and longest period to try. The defaults are 0.02 to 20 days. (Before
    2.2.19 the shortest was 0.05 d, which missed many short-period pulsators. A series saved with that old default now
    searches from 0.02 d, and the log says so.)
-2. Press **Enter**, or click into another box. The search runs again with the new range. (It does not rerun while you
-   are still typing, or when you leave a box without changing it.) **Refit period**, the colored button at the end of the same row, also runs it again. When the period line changes, the **Period** box is highlighted for a moment and its title reads **Period: updated**.
+2. Press **Refit period**, the colored button at the end of the same row. When the period line changes, the **Period** box is highlighted for a moment and its title reads **Period: updated**.
+
+**The search waits for its button (from 2.4.0).** The first search runs by itself: after a photometry run, and when you
+open a series, add a series file, switch between frames and stacks, or open Variable View in Transits mode. After that a changed setting never searches; the
+button does. When you change the range, **Period from**, a **Points** or **Corrections** setting, a trim, the comps in use,
+or take a night out, or when a period you mark (or one that **Look up** brings) would change the answer:
+
+- the light curve is drawn again at once;
+- the Period box, the folded curve and the periodogram turn gray, the box's first line reads *Settings changed since this
+  search: press Refit for new numbers*, and the two plots' titles end *(earlier settings)*;
+- the button turns green and reads **Refit (settings changed)**.
+
+Set everything back and the numbers are black again. While the period shown fits the settings, the button is gray, and
+hovering over it says so. (Before 2.4.0 the search ran each time you left a box, so changing both ends of the range
+searched twice.) **Time of max/min…** does not use a period from earlier settings.
 
 Choose a range that fits your star and your data:
 
@@ -78,7 +91,7 @@ Further lines appear when they apply: **Range   searched …: widened from … t
 
 The first row of the Period box says in one line whether to trust the best period:
 
-- **Period  Reliable: 0.03912 d (FAP 0.1 %)**: the period passed every test below.
+- **Period  Reliable: 0.03912 d (FAP 0.1 %)**: the period passed every test below, on two or more nights.
 - **Period  ⚠ Doubtful: 0.99730 d — near a day alias; depends on 22–23 Oct alone**: a peak stands out, but one or more
   checks speak against it. The reasons are listed worst first. Do not report the period until they are cleared up.
 - **Period  None: …** with the reason: no period was found (the star looks constant at this precision, one short
@@ -153,6 +166,12 @@ Each appears as a purple dotted line on the periodogram, and the Period box give
 
 - **⚠ Doubtful … at the edge of the search**, with a plain **Edge** row under it: the best period is at the end of your search range and no known period says where to look (a known period widens the range by itself, see above). The true period may lie beyond it, or this is a slow trend. The **Edge** row says which box to change: raise the max period or lower the min period, then press **Refit period**. From 2.4.0 this is a row in the Period box, not a ⚠ line under the night table.
 - **The data span only … d, under 1.5 cycles of the best period; it is not pinned down yet.** Add nights.
+- **⚠ Doubtful … a peak at 0.29925 d, outside the range you searched, is at least as strong (power 0.47 against 0.47)** (from 2.4.0):
+  a narrow range cut off a peak at least as strong as the one it leaves. SHOBS-P always looks at 0.02 to 20 days as well, so a
+  range chosen by hand cannot make a period look surer than the data allow. Not said when the period found is VSX's, your
+  saved times' or one you marked.
+- **⚠ Doubtful … one night only: add nights to confirm it** (from 2.4.0): one night never makes a period **Reliable**, however
+  low its FAP. A slow change of the sky or the comps can look like a cycle or two.
 
 ## The airmass check
 

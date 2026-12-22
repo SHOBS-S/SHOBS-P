@@ -432,6 +432,10 @@ class TestRobustnessOnFiles(unittest.TestCase):
                 tp = app.transit_page
                 tp.refresh()
                 tp.night.set(app.observations[0].night)
+                self.assertTrue(pump(lambda: not app.busy and tp.result is not None
+                                     and not getattr(tp, "_checking", False), 900), "first fit")   # 2.4.0: by itself
+                tp.result = None
+                app.gates.refresh()
                 tp.mcmc.set("Quick (1,500 steps)")
                 self.assertIn("disabled", tp.robust_button.state())
                 tp.fit()

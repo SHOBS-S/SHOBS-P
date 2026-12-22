@@ -82,6 +82,24 @@ A series file records its mode. Loading one switches to its mode; series from di
 
 New in 2.4.0 (S = shared by every mode, T = Transits, V = Variables, D = Discovery; GitHub issue numbers in
 brackets; [Fable review] = from the independent review of all four SHOBS apps, December 2026)
+- S  Defocused nights near the donut limit [151]: the brightest spot and the middle of the light of up to 15 stars are
+     compared, and near the limit up to four more frames of the night are asked, so soft donuts are centered on their
+     light. RESULTS-CHANGING on such nights only (HD 219134 through a mono camera, r 13: scatter 0.039 -> 0.029 mag);
+     in-focus nights are measured as before.
+- V  The period search waits for Refit period (the first one runs by itself): a changed range, bins, Points or
+     Corrections setting, trim or comp set grays the old numbers and the button reads "Refit (settings changed)". One night
+     is never "Reliable", nor a period whose equal lies outside the range you searched.
+- T  The first transit fit after a photometry run starts by itself, with Detrend on Auto (BIC); after that every fit
+     waits for the button, as before.
+- S  The comp survey waits (90 s at most) for the catalogs still answering, reads the night once, and is not read again
+     when the image is solved again; new stars that come later are offered on a button. The Stars panel says when the
+     suggestions are coming. Run photometry starts at once when comps and check are marked, and reads "Waiting for
+     comps..." when it does wait.
+- S  SIMBAD's Harvard mirror is asked too; the self-test skips the Star ID lookup when SIMBAD is down.
+- S  Smaller things: a donut's second bright spot is not "another star inside the aperture"; a slot's aperture note
+     follows the aperture, and a typed magnitude is not called the catalog's; the count of variables in the frame; the
+     old "Photometry done" line goes when it no longer applies; a suggested comp's own note no longer argues with it; no
+     thick ring left on a marked comp; Also measure R and B is grayed for a mono camera.
 - S  Which catalog magnitude a new comp gets [135]: the order now goes by where each magnitude came from. AAVSO
      sequence first, then Gaia's synthetic Johnson-Cousins photometry (GSPC, from its spectra: DR4, then DR3), then
      APASS DR9, then Gaia's V worked out from G and BP-RP (fainter stars, or when only Gaia's mirror answers), then

@@ -169,6 +169,7 @@ example *"AAVSO sequence from cache (fetched 12 Oct 2026); the live service did 
 always wins and replaces the kept one.
 
 - **Star ID lookup**: RA/Dec, VSX period and AUID come from the kept answer; the status line ends with the note.
+  SIMBAD is asked at Strasbourg (CDS) first, then at Cape Town, then at Harvard (from 2.4.0), before the kept answer.
 - **AAVSO sequence**: the kept sequence and its chart ID are used, and the chart ID still goes in the AAVSO report.
   The note is in the log and the status line only; the report itself is not changed (WebObs format).
 - **Variable-star check**: VizieR is asked first (CDS, then CfA; the Cape Town mirror does not carry VSX), then

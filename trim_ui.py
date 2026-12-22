@@ -440,7 +440,7 @@ class TrimMixin:
                  f"({self._trim_clock(min(o.jd for o in new))}–{self._trim_clock(max(o.jd for o in new))} "
                  f"{site_time.tag(new[0].jd)}).")
         self.log(f"Trim: {words} They stay in the series, flagged trim; Clear trim puts them back.")
-        self.refit_period()
+        self.period_setting_changed()
         self.status.set(words + self._trim_save_words())
 
     def clear_trim(self):
@@ -464,7 +464,7 @@ class TrimMixin:
         self._apply_trims()
         words = f"Trim cleared on {label}: {n} point{'s' if n != 1 else ''} put back."
         self.log(words)
-        self.refit_period()
+        self.period_setting_changed()
         self.status.set(words + self._trim_save_words())
 
     # ---- the drag across the light curve ----------------------------------------------------------------------------

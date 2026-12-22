@@ -38,7 +38,8 @@ photometry run, other marks or other aperture radii make the button live again.
 It also saves a settings file (`…_settings.txt`, from 2.3.1): night by night, the aperture and sky radii, binning,
 comps and check measured, frames skipped and left out, calibration, gain, telescope aperture and stacking, with the
 report's own comps, check and scintillation, and (from 2.4.0) the Period box's verdict as a last line, for example
-`Period verdict: Reliable: 0.03912 d (FAP 0.1 %)` (chapter 13). Keep it with the report: with it, a night can be
+`Period verdict: Reliable: 0.03912 d (FAP 0.1 %)` (chapter 13), or that no verdict is given because settings
+changed since the last search. Keep it with the report: with it, a night can be
 reduced again the same way.
 
 When a series file is open, saving the report also notes it in the series (for the **Sent** column), so the series

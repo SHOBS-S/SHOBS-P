@@ -529,6 +529,7 @@ def _app():
                  "_catalog_late_esa", "_log_gaia_halves", "_resolve_after_hold"):
         setattr(ns, name, types.MethodType(getattr(App, name), ns))
     ns._cat_retry_words = App._cat_retry_words
+    ns._catalog_came = lambda *a: None
     for k in ("CATALOG_RETRY_S", "LATE_POLL_MS", "LATE_POLL_MAX"):
         setattr(ns, k, getattr(App, k))
     ns.after = lambda ms, fn: timers.append((ms, fn)) or len(timers)

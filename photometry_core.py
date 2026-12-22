@@ -2715,18 +2715,91 @@ def seed_field_defocus(img: np.ndarray, decision) -> None:
     _defocus_cache_put(img, out)
 
 
+DONUT_NEAR = 0.2     # 2.4.0 (#151): this share of donuts among the test stars (but under half) is near the limit
+DONUT_APART = 1.0    # px: ... and there, centers this far apart (in-focus center against light centroid) decide
+DONUT_APART_SURE = 2.0   # px: this far apart decides whatever the count
+
+
+def _centers_apart(data: np.ndarray, loose) -> tuple[float, list]:
+    """2.4.0 (#151): the median distance (px) between the in-focus center (recenter_info) and the light centroid of
+    field_defocus's test stars. On a sharp field they agree to a few tenths of a pixel; on donuts the first sits on the
+    bright side of the ring. NaN with fewer than 5 stars that can be measured. Also the measured stars' (x, y, radius)."""
+    gaps, stars = [], []
+    for sx, sy, sm, sky, noise, ix, iy, cx, cy in loose:
+        reg = _ring_star(sm, sky, noise, ix, iy, strict=False)
+        if reg is None:
+            continue
+        win = max(6.0, 2.0 * reg["r_half"])
+        lc = light_centroid(data, sx + reg["x"] - cx, sy + reg["y"] - cy, win)
+        a = recenter_info(data, sx, sy, win, donut=False, blend_check=False)
+        if lc["ok"] and a.get("found"):
+            gaps.append(math.hypot(a["x"] - lc["x"], a["y"] - lc["y"]))
+            stars.append((lc["x"], lc["y"], float(reg["r_half"])))
+    return (float(np.median(gaps)) if len(gaps) >= 5 else float("nan")), stars
+
+
+def night_defocus(ref: np.ndarray, paths, load, extra: int = 4, ref_path=None, stop=None) -> dict:
+    """2.4.0 (#151): field_defocus for a whole run. The reference frame decides when at least half of its test stars are
+    donuts, or when it shows no sign of them. In between (some donuts, or only the distance between the centers; see
+    field_defocus) up to `extra` frames spread over the run are asked too, and the field is defocused when at least half
+    of all the frames asked say so. A sharp reference frame asks nothing more, so in-focus runs are measured exactly as
+    before. load(path) -> image (a failure is skipped); ref_path: the reference frame's own file, not asked twice;
+    stop() -> True calls it off. The answer is kept for the reference frame, so the comp survey, the aperture test and
+    the run all use the same one.
+    Returns the field_defocus dict, with "asked" and "said" (frames) when more than one frame was asked."""
+    first = field_defocus(ref)
+    if not first.get("near") or first.get("asked"):
+        return first
+    # spread over the run, never the reference frame itself (it has its vote)
+    paths = [p for p in (paths or []) if ref_path is None or p != ref_path]
+    if not paths:
+        return first
+    k_ = min(int(extra), len(paths))
+    picks = sorted({min(len(paths) - 1, int((j + 0.5) * len(paths) / k_)) for j in range(k_)})
+    answers = [first]
+    for k in picks:
+        if stop is not None and stop():
+            return first   # called off: nothing is kept
+        try:
+            img = load(paths[k])
+            if img is not None and np.shape(img) == np.shape(ref):
+                answers.append(field_defocus(img))
+        except Exception:
+            continue
+    said = [a for a in answers if a.get("donut")]
+    out = dict(first)
+    out["asked"], out["said"] = len(answers), len(said)
+    out["donut"] = bool(said) and 2 * len(said) >= len(answers)
+    if out["donut"] and first.get("donut") and len(said) == 1 and len(answers) > 1:
+        out["donut"] = False   # one trailed frame, and no other that agrees, does not make a night of donuts
+    if out["donut"]:
+        for key in ("radius", "r95"):
+            vals = [a[key] for a in answers if math.isfinite(a.get(key, float("nan")))]
+            out[key] = float(np.median(vals)) if vals else float("nan")
+    seed_field_defocus(ref, out)
+    return out
+
+
 def field_defocus(img: np.ndarray, n: int = 15) -> dict:
     """2.2.19 (#30): is this frame's field defocused (donut stars)? Tests up to n bright stars away from the edge (one
     per 20 px, so the two lobes of a donut count once) with _ring_star (strict); the field is defocused when at least half of them (and at least 3) are donuts.
     A sharp field with a few blends never qualifies, so in-focus centering stays exactly as before. Cached per image
     object (the Photometry page asks for every click). Returns {"donut", "n", "rings", "radius", "r95"} (radius: the
-    median quarter-maximum radius of the donuts; r95: the median radius holding 95 % of their light, px)."""
+    median quarter-maximum radius of the donuts; r95: the median radius holding 95 % of their light, px).
+    2.4.0 (#151): below that count the two centers are compared too, the in-focus one and the light centroid ("apart",
+    their median distance over the test stars). The field is defocused as well when they are DONUT_APART px apart and at
+    least DONUT_NEAR of the stars are donuts, or DONUT_APART_SURE px apart whatever the count. Measured 22 Dec 2026 on
+    one frame of each of 100 nights: sharp nights 0.05-0.8 px, nights the old test called donuts 0.7-3.5 px, the HD 219134
+    mono night 2.4-3.6 px on every frame, whatever its count (0 to 14 of 15). "near": not decided by the count, and
+    one of the two signs is there, the gap that decided included: a trailed or comatic frame shows it too (night_defocus
+    then asks more frames)."""
     from scipy import ndimage
 
     hit = _defocus_cached(img)
     if hit is not None:
         return hit
-    out = {"donut": False, "n": 0, "rings": 0, "radius": float("nan"), "r95": float("nan")}
+    out = {"donut": False, "n": 0, "rings": 0, "radius": float("nan"), "r95": float("nan"), "near": False,
+           "apart": float("nan")}
     try:
         data = np.asarray(img, dtype=float)
         stars = detect_sources(data, max_sources=60, nsigma=8.0, min_sep=4.0)
@@ -2734,7 +2807,7 @@ def field_defocus(img: np.ndarray, n: int = 15) -> dict:
         fin_all = data[np.isfinite(data)]
         clip_level = 0.95 * float(np.max(fin_all)) if fin_all.size else float("inf")
         radii, r95, seen = [], [], []
-        tested = 0
+        tested, loose = 0, []
         for i, (sx, sy) in enumerate(stars):
             if tested >= n:
                 break
@@ -2782,10 +2855,22 @@ def field_defocus(img: np.ndarray, n: int = 15) -> dict:
                 gx = float(sx) + ring["x"] - cx
                 gy = float(sy) + ring["y"] - cy
                 r95.append(enclosed_radius(data, gx, gy, ring["r_half"], 0.95))
+            loose.append((float(sx), float(sy), sm, sky, noise, float(ix), float(iy), cx, cy))
         r95 = [v for v in r95 if math.isfinite(v)]
-        out = {"donut": bool(tested >= 3 and len(radii) >= max(3, 0.5 * tested)), "n": tested, "rings": len(radii),
+        donut = bool(tested >= 3 and len(radii) >= max(3, 0.5 * tested))
+        some = bool(tested >= 5 and len(radii) >= max(2, DONUT_NEAR * tested))
+        apart, measured = _centers_apart(data, loose) if not donut and tested >= 5 else (float("nan"), [])
+        gap = apart if math.isfinite(apart) else 0.0
+        near = bool(not donut and (some or gap >= DONUT_APART))
+        by_gap = bool((some and gap >= DONUT_APART) or gap >= DONUT_APART_SURE)
+        n_rings = len(radii)
+        if by_gap:   # the sizes from every star measured, not from the few with a clear ring
+            radii = [r for _x, _y, r in measured]
+            r95 = [v for v in (enclosed_radius(data, x, y, r, 0.95) for x, y, r in measured) if math.isfinite(v)]
+        out = {"donut": bool(donut or by_gap), "n": tested,
+               "rings": n_rings,
                "radius": float(np.median(radii)) if radii else float("nan"),
-               "r95": float(np.median(r95)) if r95 else float("nan")}
+               "r95": float(np.median(r95)) if r95 else float("nan"), "near": near, "apart": apart}
     except Exception:
         pass
     _defocus_cache_put(img, out)
@@ -3023,6 +3108,20 @@ def recenter_info(img: np.ndarray, x: float, y: float, radius: float, fwhm: floa
     return {"x": x_new, "y": y_new, "shift": float(math.hypot(x_new - x, y_new - y)), "found": True,
             "peak_sigma": peak_lvl / noise if noise > 0 else float("nan"), "peak_level": peak_lvl,
             "click_level": click_lvl}
+
+
+def own_light_radius(img: np.ndarray, x: float, y: float) -> float:
+    """2.4.0 (22 Dec 2026): how far (px) from (x, y) the star's own light reaches on a defocused field: a donut's second
+    lobe is a peak of its own to detect_sources and was called "another star inside the aperture". The radius of the
+    star's quarter-maximum region, plus how far its center is from (x, y); 0 on a sharp field."""
+    try:
+        if not field_defocus(img).get("donut"):
+            return 0.0
+        info = recenter_info(img, float(x), float(y), 6.0, donut=True, blend_check=False)
+        r = float(info.get("donut_radius") or 0.0)
+        return r + math.hypot(info["x"] - x, info["y"] - y) + 0.5 if r > 0 else 0.0
+    except Exception:
+        return 0.0
 
 
 def real_star(info: dict, min_sigma: float = 10.0) -> bool:
@@ -4965,7 +5064,10 @@ def _http_post(url: str, data: bytes, timeout: float = 45) -> bytes:
 
 
 # 2.2.20: SIMBAD and VizieR hosts, CDS first, then the mirrors (IDIA = Cape Town); (host, seconds to wait).
-SIMBAD_HOSTS = (("https://simbad.cds.unistra.fr", 15), ("https://simbad.idia.ac.za", 30))
+# 2.4.0 (22 Dec 2026): SIMBAD's Harvard mirror too (the name astroquery lists), while CDS is down for weeks.
+# Asked last: on that day it did not answer at all, and Cape Town did in 1 s.
+SIMBAD_HOSTS = (("https://simbad.cds.unistra.fr", 15), ("https://simbad.idia.ac.za", 30),
+                ("https://simbad.harvard.edu", 20))
 VIZIER_HOSTS = ("https://vizier.cds.unistra.fr", "https://vizier.cfa.harvard.edu", "https://vizier.idia.ac.za")
 
 

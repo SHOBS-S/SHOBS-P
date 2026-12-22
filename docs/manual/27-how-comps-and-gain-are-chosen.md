@@ -120,17 +120,34 @@ lower left counts the frames it reads: *Choosing comps from the night's framesâ€
 total while it looks for the flip (*frame 45 (at the meridian flip)*), because how many frames that takes is only
 known as it reads them; the last pass, the baseline frames beside the transit, shows its total again (*frame 52 of
 59*). Nothing is suggested while it
-reads (no green rings, no *Suggested comps* line, only the busy bar): the survey's own set comes up when it is done,
-in one *Suggested comps* line. The catalog-and-this-frame picks appear only when the survey cannot run or fails (the
+reads (no green rings); the Stars panel says so, where you pick the comps: *Suggested comps coming: reading the night,
+frame 31 of 37. Wait for them, or pick your own.* The survey's own set comes up when it is done, in one *Suggested comps*
+line. The catalog-and-this-frame picks appear only when the survey cannot run or fails (the
 Log then says *the suggestions are from the catalog and this frame only*). A loaded series' comps stay in the boxes
 as before. When **every** comp the series uses (and its check) is placed on the image, the survey is skipped: there
 is nothing for it to suggest, no S rings are drawn, and **Run photometry** starts at once instead of waiting (the Log says *Comp survey
 skipped: the loaded series' comps are all placed on this image, so Run photometry can start at once (Comp health
 after the run shows how they did)*). If the survey was already reading when the last comp got its marker, pressing
 **Run photometry** calls it off and runs. If you
-press **Run photometry** while it is still reading, the run waits and starts by itself when the survey is done (the
-Log says *Run photometry waits for the comp survey to finish, then starts by itself.*). **Cancel** calls the wait off
-(the survey goes on; it only changes the suggestions). The survey is read once per frame on the page and target: when
+press **Run photometry** while it is still reading and your comps **and** check star are marked, the run starts at once and
+the survey is called off: there is nothing it could add. (**Check comps on the night's frames**, beside **Use suggested
+comps**, reads the night later if you want it.) Without a check star, or without comps, the run waits: the button is
+grayed and reads **Waiting for compsâ€¦**, and the run starts by itself when the survey is done (the
+Log says *Run photometry waits for the comp survey to finish, then starts by itself.*). **Cancel run** calls the wait off
+(the survey goes on; it only changes the suggestions).
+
+**One reading, with every catalog's stars.** The survey waits until each catalog has answered or failed, because a catalog
+that comes late brings new stars. (**Run photometry** pressed meanwhile waits too, as above.) It waits at most 90 seconds from the image's first solve, and the Stars panel says for
+what: *Suggested comps coming: waiting for Gaia (the ESA archive).* After that it goes on with the stars it has, and the Log
+names the catalog left out. A late answer still fills in names and magnitudes by itself, but the night is not read
+again: solving again, by itself or with **Solve again**, keeps the survey (the stars are matched by their place on the
+image). When the late catalog really has new stars of a comp's brightness, the button **New catalog stars: check comps
+again** appears; press it to read the night with them. Your marked comps stay.
+
+A night near the donut limit (chapter 8) is settled first, on up to four more frames (*looking at more frames, are the
+stars defocused?*), so the survey, its trial apertures and the run go by one answer.
+
+The survey is read once per frame on the page and target: when
 you change the aperture afterwards it is not read again, it uses the nearest aperture it measured, and the
 suggestions line says so (*measured at r 5.4, the nearest it tried*).
 

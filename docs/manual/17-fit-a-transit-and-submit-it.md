@@ -20,15 +20,19 @@ This chapter covers:
 1. In Transits mode, enter the planet on the Input page (see [16. Prepare for a transit night](16-plan-a-transit-night.md)).
 2. Work through Input, Blink and Calibrate, then mark the target and comparison stars and press **Run photometry**
    (see [8. Photometry page basics](08-photometry-basics.md)). A check star is optional for a transit.
-3. When photometry ends, SHOBS-P opens the Output step. The fit never starts by itself: the page says *"… usable
-   points. Set the detrend and press Fit transit."* Set the detrend (and anything else) first, then press **Fit
-   transit**. It needs at least 20 usable points and a planet. While the fit runs the page says *"Fitting the
+3. When photometry ends, SHOBS-P opens the Output step and the **first fit starts by itself** (from 2.4.0), with
+   **Detrend** set back to **Auto (BIC)**, which tries every choice. **Cancel** stops it. When it is done the notes start
+   with *"First fit, started by itself: Detrend Auto chose airmass. To try another, change Detrend and press Refit."*
+   Every fit after that waits for the button. The first fit needs at least 20 usable points, a planet and your site; when one
+   is missing the page says what, and **Fit transit** fits once it is there. When no transit is predicted during the data the
+   page says so instead of fitting. (2.3.2 to 2.3.6 waited for the button here too.) While the fit runs the page says *"Fitting the
    transit… the busy bar at the lower left names each step."*, and the fit runs in a helper process of its own, so
    the window stays as quick as ever (2.4.0). If that helper could not start, a second line says *"The fit helper is
    not running, so this fit runs in the window's own process and the window may be slow until it ends (the log file
    says why)."*; the results are the same (the comp check, the robustness check and the multi-night fits say it too).
-   The same holds after **Use comps…**, after you pick
-   another night, and after you open a report. On a night reduced before 2.4.0, when one of your comps was left out of part of the night (it went off
+   After **Use comps…**, after you pick
+   another night, and after you open a report, nothing starts by itself: the page says *"… Set the detrend and press Fit
+   transit."* On a night reduced before 2.4.0, when one of your comps was left out of part of the night (it went off
    the frame edge, say), the line below says so first (2.4.0 leaves such a comp out of the whole night, so a night
    reduced now never shows it): *"⚠ C4 is missing in 24 frames (off the frame edge; frames
    61–84). The comp ensemble changes partway through the night, which can move the depth and Tc. Leave that comp
@@ -96,6 +100,8 @@ strip; the page has no progress bar of its own.
   The choices are **Auto (BIC)** (the default), **none**, **airmass**, **time slope**, **time curve (quadratic)**,
   **airmass + time slope** and **airmass + time curve (quadratic)**. A *time curve* is a slope plus a gentle bend
   (quadratic in time); nothing higher than that is offered, because higher powers start to fit the transit itself (ExoClock's advice).
+  Every photometry run sets it back to **Auto** (from 2.4.0), so a choice made for the last planet never carries over; your
+  own choice then holds until the next run.
   **Auto** fits every choice and keeps the one with the lowest BIC. Choices within 2 of the lowest count as just as
   good, and then the one with fewer terms is kept, so Auto never adds a term for nothing. On a night with a meridian
   flip, the flip-step test runs *inside* each choice, because a time curve and a flip step can stand in for each
@@ -126,7 +132,7 @@ strip; the page has no progress bar of its own.
   are in (from 2.4.0; before, a different order could move the result by a few hundredths of its error). A refit of a
   night measured by an earlier version can differ from that version's numbers by about as much, for the same reason.
 - **Fit transit** (the one colored button above the plot) runs the fit with the current settings. **Cancel** stops
-  it. The fit always waits for this button. If you change a **Points** or **Corrections** setting while a fit is
+  it. Only the first fit after a photometry run starts without it (from 2.4.0). If you change a **Points** or **Corrections** setting while a fit is
   shown, the button reads **Refit (settings changed)** and the shown fit's numbers (the verdict, the quality line,
   the table and the result line) turn gray: they are still the earlier fit's, until you press the button. Setting the
   box back makes them black again.

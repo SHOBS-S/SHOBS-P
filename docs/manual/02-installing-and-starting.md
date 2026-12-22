@@ -176,7 +176,8 @@ The test writes its log to `selftest_log.txt` in the SHOBS-P folder, and a copy 
 Downloads folder (on Linux and the Mac, when you have one). If you ever report a problem, attach this file.
 
 A line such as `(no sample transit reports to run on: skipped)` or `(NASA Exoplanet Archive not reachable: skipped)`
-is normal: that part of the test is simply skipped.
+is normal: that part of the test is simply skipped. So is `(Star ID 'TrES-3 b': SIMBAD did not answer …: skipped)`
+(from 2.4.0): SIMBAD was down at that moment, not your copy of SHOBS-P.
 
 > **Tip:** The transit part of the test runs on sample AAVSO exoplanet reports, and none come with SHOBS-P. To run
 > it, make a folder named `selftest_reports` next to `selftest.py` and put reports named `AAVSO_TrES-3b_*.txt`,

@@ -63,6 +63,7 @@ def _fake(**kw):
                  "_warn_marker_offsets", "_rescale_marks"):
         setattr(ns, name, types.MethodType(getattr(App, name), ns))
     ns._cat_retry_words = App._cat_retry_words
+    ns._catalog_came = lambda *a: None
     for k in ("CATALOG_RETRY_S", "LATE_POLL_MS", "LATE_POLL_MAX", "MARKER_SNAP_FAR", "MARKER_STEP"):
         setattr(ns, k, getattr(App, k))
     for k, v in kw.items():
