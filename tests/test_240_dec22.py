@@ -344,6 +344,21 @@ class TestWords(unittest.TestCase):
                                                   (500, 50, {"variable": [v[3]]}), (30, 30, {})])
         self.assertEqual(App._variables_in_frame(app), (3, 2))
 
+    def test_a_dr3_value_of_a_dr4_star_is_called_dr3(self):
+        """HD 219134's comp: "V = 8.704 (Gaia DR4, ...)" and, at the end of the same note, "V from Gaia DR3"."""
+        def var():
+            box = types.SimpleNamespace(v="")
+            box.set, box.get = lambda t: setattr(box, "v", t), lambda: box.v
+            return box
+        star = {"label": "TYC 4006-1008-1", "mag": 8.704, "band": "V", "catalog": "Gaia DR4", "mags": {"V": 8.704},
+                "mag_from": {"V": "Gaia DR3"}, "mag_notes": {"V": core.GAIA_OUT_OF_RANGE}}
+        app = types.SimpleNamespace(comp_name=var(), comp_mag=var(), star_bands={}, comp_coords={}, seq_auids={}, chart_placed=[1],
+                                    _chart_pick_at=lambda xy: star, _slot_name_for=lambda st: st["label"],
+                                    _update_chart_field=lambda: None)
+        said = App._fill_from_chart(app, "comp", (1.0, 1.0))
+        self.assertIn("(Gaia DR3, outside Gaia's validated range)", said)
+        self.assertNotIn("DR4", said)
+
     def test_a_typed_magnitude_is_not_the_catalogs(self):
         box = types.SimpleNamespace(comp_mag=types.SimpleNamespace(get=lambda: "12.340"))
         self.assertEqual(App._slot_mag_differs(box, "comp", {"mag": 12.367}), 12.34)

@@ -19240,7 +19240,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         seq = star.get("seq")
         note = (star.get("mag_notes") or {}).get(star.get("band", "V"))   # 2.2.17 (item 1): Gaia-transformed Sloan
         return (f"{role_label(mode)}: {name}  {core.band_label(star.get('band', 'V'))} = {mag} "
-                f"({star.get('catalog', 'catalog')}{', ' + note if note else ''})"
+                f"({self.star_bands[mode]['source'] or 'catalog'}{', ' + note if note else ''})"   # as the panel names it
                 + (f", AAVSO sequence {seq.get('label')}" if seq else ""))
 
     def _spare_at(self, click_xy, snapped_xy=None):
