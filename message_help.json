@@ -2475,6 +2475,14 @@
   {
    "section": "Output, Variables mode",
    "patterns": [
+    "… holds a series of HD 219134, but the open series is …",
+    "… is named for HD219134, but the open series is …"
+   ],
+   "todo": "Choose another name, unless you mean it."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
     "Could not save the series to …: …. Save it to another folder, or close the program that has the file open, then press Save series again. The points are still open here.",
     "Could not save: …"
    ],

@@ -426,5 +426,58 @@ class TestTypedMagnitudes(PeriodBase):
             app.star_id.set("")
 
 
+@unittest.skipUnless(HAVE_TK, "needs a display")
+class TestSavedUnderAnotherStarsName(PeriodBase):
+    """John, 22 Dec 2026: 2MASS J0248 saved as HD219134\\MM Series\\HD_219134_No-V_MM.cvseries, with nothing said."""
+
+    def place(self, *parts):
+        path = os.path.join(self.dir, *parts)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        return path
+
+    def test_what_belongs_to_whom(self):
+        f = ca.series_name_of_another_star
+        new = self.place("HD219134", "MM Series", "HD_219134_No-V_MM.cvseries")
+        self.assertEqual(f(new, "2MASS J02481220+5052548"), "HD219134")
+        self.assertEqual(f(new, "HD 219134"), "")
+        self.assertEqual(f(self.place("HD219134", "MM Series", "my night.cvseries"), "SZ Lyn"), "")
+        self.assertEqual(f(self.place("SZ Lyn", "Series", "SZ_Lyn.cvseries"), "SZ Lyn"), "")
+        self.assertEqual(f(new, "HD 219134 b"), "")                                      # its planet
+        self.assertEqual(f(self.place("HD219134", "MM_HD_219134.cvseries"), "SZ Lyn"), "HD219134")
+        for night in ("7Dec26", "1-2Oct26", "20 Oct 26", "2026"):
+            self.assertEqual(f(self.place(night, f"{night}_x.cvseries"), "SZ Lyn"), "", night)
+        core.save_series(new, dict(M._old_meta([M.A], {M.A: 8.7}), star_id="HD 219134"), M._points([M.A], {M.A: 8.7}))
+        self.assertEqual(f(new, "2MASS J02481220+5052548"), "HD 219134")
+        self.assertEqual(f(new, "hd219134"), "")
+        old = ca.series_file_star(new)
+        self.assertEqual(f(new, "Gliese 892", old["ra_hours"], old["dec_deg"]), "" if old["ra_hours"] else "HD 219134")
+
+    def test_save_series_asks_and_keeps_the_other_file(self):
+        app = self.app
+        theirs = self.place("HD219134", "MM Series", "HD_219134.cvseries")
+        core.save_series(theirs, dict(M._old_meta([M.A], {M.A: 8.7}), star_id="HD 219134"), M._points([M.A], {M.A: 8.7}))
+        before = open(theirs, "rb").read()
+        self.load(self.write("SZ_Lyn.cvseries", dict(M._old_meta([M.A], {M.A: 8.7}), star_id="SZ Lyn"),
+                             M._points([M.A], {M.A: 8.7})))
+        app.star_id.set("SZ Lyn")
+        mine = self.place("SZ Lyn", "SZ_Lyn_MM.cvseries")
+        names = iter([theirs, mine])
+        with mock.patch.object(ca.filedialog, "asksaveasfilename", side_effect=lambda **k: next(names)), \
+                mock.patch.object(ca, "ask_choice", return_value="name") as ask:
+            app.save_series()
+        self.assertEqual(ask.call_count, 1)
+        self.assertIn("holds a series of HD 219134, but the open series is SZ Lyn", ask.call_args[0][2])
+        self.assertEqual(open(theirs, "rb").read(), before)
+        self.assertTrue(os.path.isfile(mine))
+        for answer in ("stop", "save"):
+            app._prev_kept.add(os.path.normcase(os.path.abspath(theirs)))
+            with mock.patch.object(ca.filedialog, "asksaveasfilename", return_value=theirs), \
+                    mock.patch.object(ca, "ask_choice", return_value=answer):
+                app.save_series()
+            if answer == "stop":
+                self.assertEqual(open(theirs, "rb").read(), before)
+        self.assertEqual(open(theirs[:-9] + "_backup.cvseries", "rb").read(), before)   # kept for good
+
+
 if __name__ == "__main__":
     unittest.main()

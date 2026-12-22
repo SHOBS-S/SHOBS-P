@@ -327,6 +327,71 @@ def series_on_disk(light_path: str, star: str) -> dict | None:
     return None
 
 
+def series_file_star(path: str) -> dict:
+    """{"star_id", "ra_hours", "dec_deg"} (text; "" when not said) of a series file, from its first lines."""
+    import re
+    out = {"star_id": "", "ra_hours": "", "dec_deg": ""}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            head = fh.read(20_000)
+    except OSError:
+        return out
+    for k in out:
+        m = re.search(rf'"{k}":\s*("(?:[^"\\]|\\.)*")', head)
+        if m:
+            try:
+                out[k] = str(json.loads(m.group(1))).strip()
+            except ValueError:
+                pass
+    return out
+
+
+def series_name_of_another_star(path: str, star: str, ra_hours="", dec_deg="") -> str:
+    """2.4.0 (John, 22 Dec 2026: the 2MASS series went into the HD 219134 series' file name and folder): the other star
+    this file belongs to, or "" when nothing says so. Two signs: the file there now holds another star; or its name
+    holds that of a star folder it is in (HD219134\\MM Series\\HD_219134_No-V.cvseries), and not the open series'
+    star. A planet and its host are one star."""
+    import re
+    star = str(star or "").strip()
+    if not path or not star:
+        return ""
+
+    def key(t):
+        return re.sub(r"[^a-z0-9]", "", str(t or "").lower())
+
+    def same(a, b):   # one star, or a planet and its host (HD 219134 b)
+        a, b = sorted((key(a), key(b)), key=len)
+        return a == b or bool(a) and len(b) == len(a) + 1 and b.startswith(a) and b[-1] in "bcdefghi"
+
+    def names(text, who):   # the star's letters and digits stand in this name, with no digit right after them
+        return bool(key(who)) and bool(re.search(re.escape(key(who)) + r"(?!\d)", key(text)))
+
+    stem = os.path.splitext(os.path.basename(path))[0]
+    if os.path.isfile(path):
+        old = series_file_star(path)
+        if not old["star_id"] or same(old["star_id"], star):
+            return ""
+        try:   # another name of the same star
+            a = (float(core.parse_ra_hours(old["ra_hours"])) * 15.0, float(core.parse_dec_deg(old["dec_deg"])))
+            b = (float(core.parse_ra_hours(ra_hours)) * 15.0, float(core.parse_dec_deg(dec_deg)))
+            if core.sky_separation_arcsec(*a, *b) < 60.0:
+                return ""
+        except Exception:
+            pass
+        return old["star_id"]
+    if names(stem, star):
+        return ""
+    folder = os.path.dirname(os.path.abspath(path))
+    for _ in range(3):
+        name = os.path.basename(folder)
+        # a star's folder has letters and digits, and is no night (21Dec26, 1-2Oct26)
+        if (len(key(name)) >= 4 and re.search(r"\d", name) and re.search(r"[A-Za-z]", name)
+                and not re.fullmatch(r"\d{1,2}(?:-\d{1,2})?\s*[A-Za-z]{3,9}\s*\d{2,4}", name.strip()) and names(stem, name)):
+            return "" if same(name, star) else name
+        folder = os.path.dirname(folder)
+    return ""
+
+
 def earlier_series_mags(light_path: str, star: str, band: str = "V") -> dict | None:
     """2.4.0 (John, 22 Dec 2026): the magnitudes an earlier series of this star uses for its comps and check, so a new
     series (another camera, a new start) can take the same ones: HD 219134's campaign uses 8.728 for a comp tonight's
@@ -28951,9 +29016,41 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                   "filetypes": [("SHOBS-P series", "*.cvseries"), ("JSON", "*.json")]}
         if start_dir and os.path.isdir(start_dir):
             kwargs["initialdir"] = start_dir
-        path = filedialog.asksaveasfilename(**kwargs)
-        if not path:
-            return
+        while True:
+            path = filedialog.asksaveasfilename(**kwargs)
+            if not path:
+                return
+            # 2.4.0 (John, 22 Dec): never one star's series into another star's file without asking
+            other = series_name_of_another_star(path, self.star_id.get(), self.ra_hours.get(), self.dec_deg.get())
+            there = os.path.isfile(path)
+            if (not other or self.series_path and os.path.normcase(os.path.abspath(path))
+                    == os.path.normcase(os.path.abspath(self.series_path))      # the open series' own file
+                    or BETA and there and not core.is_beta_series_file(path)):   # (a beta never writes into that one)
+                break
+            pick = ask_choice(
+                self, APP_TITLE,
+                f"{os.path.basename(path)} " + (f"holds a series of {other}" if there else f"is named for {other}")
+                + f", but the open series is {self.star_id.get().strip()}.\n\n"
+                + ("Saving here replaces that series (the file there now is first kept as a _backup copy)." if there else
+                   "Saved here, it would be easy to take for the other star's."),
+                [("name", "Choose another name"), ("save", "Save here anyway"), ("stop", "Cancel")],
+                safe="name", cancel="stop")
+            if pick == "stop":
+                self.status.set("The series was not saved.")
+                return
+            if pick == "save":
+                if there:
+                    try:   # (never replaced, as the _prev copy is in the next session)
+                        kept_other = os.path.basename(star_record.write_backup(path))
+                    except OSError as exc:
+                        messagebox.showerror(APP_TITLE, f"The series was not saved: a backup of {os.path.basename(path)} "
+                                                        f"could not be written ({exc}).")
+                        return
+                    self.log(f"The series of {other} that was in {os.path.basename(path)} is kept as {kept_other}.")
+                break
+            name = f"{self.star_id.get().strip().replace(' ', '_')}.cvseries"
+            kwargs["initialfile"] = os.path.basename(beta_series_path(name)) if BETA else name
+            kwargs["initialdir"] = os.path.dirname(path)
         self._remember_series_dir(path)
         self._explicit_save = True   # 2.2.19 (#24, review M1): Save series writes a held night and ends the hold
         try:

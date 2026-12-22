@@ -43,6 +43,11 @@ The first night sets the rules for every night after it. Changing the aperture, 
 
 The status line then reminds you: **Next night, load this file before reducing**.
 
+From 2.4.0 SHOBS-P asks before it puts one star's series where another star's belongs: when the file you picked holds a
+series of another star, or when its name holds that of the star folder it is in (`HD219134\MM Series\HD_219134_No-V.cvseries`)
+and the open series is of another star. **Choose another name** opens the file window again, **Save here anyway** saves
+(another star's file there now is first kept as `…_backup.cvseries`), and **Cancel** saves nothing.
+
 ## Add a night
 
 The order matters: load first, reduce second.
