@@ -2,7 +2,9 @@
 night near the donut limit, and the period search that waits for its button."""
 import math
 import os
+import shutil
 import sys
+import tempfile
 import time
 import unittest
 from unittest import mock
@@ -247,6 +249,181 @@ class TestPeriodPage(PeriodBase):
             o.flag = ""
         app.period_setting_changed()
         self.assertFalse(app.period_is_stale())
+
+
+class TestEarlierSeriesFile(unittest.TestCase):
+    """The magnitudes an earlier series of the star uses (HD 219134: 8.728 where tonight's catalogs say 8.704)."""
+
+    def tree(self, files):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        for rel, (mag, n) in files.items():
+            path = os.path.join(root, *rel.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            core.save_series(path, M._old_meta([M.A], {M.A: mag}), M._points([M.A], {M.A: mag}, nights=("JD2460950",), n=n))
+        night = os.path.join(root, "HD219134", "21Dec26", "Lights")
+        os.makedirs(night)
+        return root, os.path.join(night, "f1.fits")
+
+    def test_the_biggest_real_series_wins(self):
+        root, light = self.tree({"HD219134/MC/Series/HD_219134v2.3.0.cvseries": (8.728, 60),
+                                 "HD219134/MC/Series/HD_219134v2.3.0_prev.cvseries": (8.1, 90),
+                                 "HD219134/MC/TEST 240 Series/HD_219134_240.cvseries": (8.2, 90),
+                                 "HD219134/MM Series/HD_219134.cvseries": (8.3, 10),
+                                 "HD219134/MM Series/HD_2191349.cvseries": (8.4, 99)})
+        got = ca.earlier_series_mags(light, "HD 219134")
+        self.assertEqual(os.path.basename(got["path"]), "HD_219134v2.3.0.cvseries")
+        comp = got["stars"][0]
+        self.assertEqual((comp["name"], comp["mag"], comp["check"]), (M.A, 8.728, False))
+        self.assertAlmostEqual(comp["ra"], M.POS[M.A][0])
+        self.assertTrue(got["stars"][-1]["check"])
+        self.assertIsNone(ca.earlier_series_mags(light, "HD 219134", band="SR"))      # another band's magnitudes
+
+    def test_none_or_damaged(self):
+        root, light = self.tree({})
+        self.assertIsNone(ca.earlier_series_mags(light, "HD 219134"))
+        os.makedirs(os.path.join(root, "HD219134", "Series"))
+        with open(os.path.join(root, "HD219134", "Series", "HD_219134.cvseries"), "w") as fh:
+            fh.write('{"format": "x", "meta": {"comp')
+        self.assertIsNone(ca.earlier_series_mags(light, "HD 219134"))
+        self.assertIsNone(ca.earlier_series_mags("", "HD 219134"))
+
+
+@unittest.skipUnless(HAVE_TK, "needs a display")
+class TestTypedMagnitudes(PeriodBase):
+    def open(self, saved, nights=("JD2460950",)):
+        path = self.write("HD_219134.cvseries", M._old_meta([M.A], {M.A: 8.704}),
+                          M._points([M.A], {M.A: 8.704}, nights=nights))
+        self.load(path)
+        if not saved:
+            self.app.series_path = ""
+        self.app.update_star_panel()
+
+    def type_mag(self, text):
+        app = self.app
+        app._mag_before("comp")
+        app.comp_mag.set(text)
+        app._mag_key("comp")
+        app._mag_box_done("comp", enter=True)
+        app.update()
+
+    def test_one_unsaved_night_takes_what_is_typed(self):
+        app = self.app
+        self.open(saved=False)
+        before = [o.mag for o in app.observations]
+        self.type_mag("8.728")
+        self.assertEqual(app.comp_mag.get(), "8.728")
+        self.assertEqual(app._v_disagree, {})
+        for a, o in zip(before, app.observations):
+            self.assertAlmostEqual(o.mag - a, 0.024, places=6)       # the points follow: one scale
+        self.assertTrue(self.said("the points measured so far follow"))
+
+    def test_a_saved_series_keeps_its_own_and_says_you_typed(self):
+        app = self.app
+        for saved, nights in ((True, ("JD2460950",)), (False, ("JD2460950", "JD2460951"))):
+            self.open(saved, nights)
+            before = [o.mag for o in app.observations]
+            self.type_mag("8.728")
+            self.assertEqual(app.comp_mag.get(), "8.704")
+            self.assertIn("you typed 8.728", app._series_v_note("comp"))
+            self.assertEqual([o.mag for o in app.observations], before)
+
+    def test_a_catalog_value_never_moves_even_a_new_series(self):
+        app = self.app
+        self.open(saved=False)
+        app._mag_typed = {}
+        app.comp_mag.set("8.690")
+        app.update_star_panel()
+        self.assertEqual(app.comp_mag.get(), "8.704")
+        self.assertIn("comp", app._v_disagree)
+
+    def test_enter_and_a_decimal_comma(self):
+        app = self.app
+        self.open(saved=False)
+        before = app.observations[0].mag
+        with mock.patch.object(app, "focus_get", lambda: app.star_row_widgets["comp"][2]):   # the box keeps the keyboard
+            self.type_mag("8,728")
+        self.assertAlmostEqual(app.observations[0].mag - before, 0.024, places=6)
+
+    def test_a_catalog_value_between_two_keys_is_not_typed(self):
+        app = self.app
+        self.open(saved=False)
+        app.comp_mag.set("8.690")          # a late catalog answer, with the keyboard in the box ...
+        app._mag_before("comp")            # ... then an arrow key
+        app._mag_key("comp")
+        self.assertEqual(app._mag_was_typed("comp", 8.690), "")
+
+    def test_another_window_in_front_is_not_leaving_the_box(self):
+        app = self.app
+        self.open(saved=False)
+        before = app.observations[0].mag
+        app._mag_before("comp")
+        app.comp_mag.set("1")
+        app._mag_key("comp")
+        with mock.patch.object(app, "focus_get", lambda: None):
+            app._mag_box_done("comp")
+            app.update()
+        self.assertEqual(app.observations[0].mag, before)
+
+    def test_a_save_takes_the_number_still_in_its_box(self):
+        app = self.app
+        self.open(saved=False)
+        app._mag_before("comp")
+        app.comp_mag.set("8.728")
+        app._mag_key("comp")
+        path = os.path.join(self.dir, "HD_219134_new.cvseries")
+        with mock.patch.object(app, "focus_get", lambda: app.star_row_widgets["comp"][2]):
+            app._write_series(path)
+        meta, _pts = core.load_series(path)
+        self.assertEqual((meta["comp_mag"], meta["comp_catalog_mags"][M.A]), ("8.728", 8.728))
+
+    def test_the_check_star_and_closing(self):
+        app = self.app
+        self.open(saved=False)
+        before = [o.mag for o in app.observations]
+        app._mag_before("check")
+        app.check_mag.set("9.830")
+        app._mag_key("check")
+        app._mag_box_done("check", enter=True)
+        app.update()
+        self.assertEqual(app.check_mag.get(), "9.830")
+        self.assertEqual([o.mag for o in app.observations], before)     # its own magnitude: no point moves
+        app._mag_key("check")                                            # Tab, an arrow: no change, nothing typed
+        app.observations = []
+        app._clear_series_state()
+        self.assertEqual(app._mag_typed, {})
+        app._mag_key("check")
+        self.assertEqual(app._mag_typed, {})
+
+    def test_one_press_takes_the_earlier_series_magnitudes(self):
+        app = self.app
+        app.preview = np.zeros((50, 50), np.float32)
+        app.preview_path = "/x/21Dec26/Lights/f.fits"
+        app.star_id.set("HD 219134")
+        app.comp_name.set(M.A)
+        app.comp_mag.set("8.704")
+        app.comp_xy, app.check_xy = (10.0, 10.0), None
+        found = {"path": "/x/MC/Series/HD_219134v2.3.0.cvseries",
+                 "stars": [{"name": M.A, "names": [M.A], "ra": None, "dec": None, "mag": 8.728, "check": False}]}
+        try:
+            with mock.patch.object(ca, "earlier_series_mags", return_value=found):
+                app._earlier_cache = None
+                app.update_star_panel()
+                for _ in range(200):
+                    app.update()
+                    if app._earlier_mags():
+                        break
+                    time.sleep(0.01)
+                app.update_star_panel()
+                self.assertTrue(app.earlier_mags_button.winfo_manager())
+                self.assertIn("uses 8.728 for Comp 1 (the box has 8.704)", app._earlier_mags_tip())
+                app.use_earlier_mags()
+                self.assertEqual(app.comp_mag.get(), "8.728")
+                self.assertEqual(app._mag_was_typed("comp", 8.728), "your series HD_219134v2.3.0")
+                self.assertFalse(app.earlier_mags_button.winfo_manager())
+        finally:
+            app.preview, app.preview_path, app.comp_xy, app._earlier_cache = None, None, None, None
+            app.star_id.set("")
 
 
 if __name__ == "__main__":

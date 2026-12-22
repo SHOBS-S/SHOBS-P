@@ -327,6 +327,92 @@ def series_on_disk(light_path: str, star: str) -> dict | None:
     return None
 
 
+def earlier_series_mags(light_path: str, star: str, band: str = "V") -> dict | None:
+    """2.4.0 (John, 22 Dec 2026): the magnitudes an earlier series of this star uses for its comps and check, so a new
+    series (another camera, a new start) can take the same ones: HD 219134's campaign uses 8.728 for a comp tonight's
+    catalogs give as 8.704. Looked for in every "...Series" folder beside the night folders or one folder deeper
+    (<target>\\Series, <target>\\MM Series, <target>\\MC\\Series), one and two folders above the lights' folder. Files
+    named for the star only (_series_name_matches); _prev, _backup and _BETA copies and anything called TEST never; of
+    several, the biggest (the most points). Only the file's head is read. Returns {"path", "stars": [{"name", "names",
+    "ra", "dec", "mag", "check"}]} or None. Call it off the window's thread."""
+    import re
+    if not light_path or not str(star or "").strip():
+        return None
+    found, folder = [], os.path.dirname(os.path.abspath(str(light_path)))
+
+    def subfolders(d):
+        try:
+            with os.scandir(d) as it:
+                return [e.path for e in it if e.is_dir()]
+        except OSError:
+            return []
+
+    def is_test(name):   # the word TEST ("TEST 240 Series", HD_219134 TEST 2), not "Latest Series"
+        return bool(re.search(r"(?<![a-z])test(?![a-z])", name))
+
+    for _ in range(2):
+        folder = os.path.dirname(folder)
+        near = subfolders(folder)
+        inside = [q for d in near for q in subfolders(d)]
+        for sd in near + inside:
+            word = os.path.basename(sd).lower()
+            if not word.endswith("series") or is_test(word):
+                continue
+            try:
+                names = os.listdir(sd)
+            except OSError:
+                continue
+            for f in names:
+                low = f.lower()
+                if (low.endswith(".cvseries") and not is_test(low)
+                        and not re.search(r"_(prev|beta\d*|backup\d*)\.cvseries$", low)
+                        and _series_name_matches(os.path.splitext(f)[0], star)):
+                    q = os.path.join(sd, f)
+                    try:
+                        found.append((os.path.getsize(q), q))
+                    except OSError:
+                        pass
+    for _size, path in sorted(set(found), reverse=True):
+        try:
+            head = ""
+            with open(path, encoding="utf-8") as fh:
+                while '"observations"' not in head and len(head) < 8_000_000:
+                    more = fh.read(262_144)
+                    if not more:
+                        break
+                    head += more
+                head += fh.read(20_000)
+            meta, _end = json.JSONDecoder().raw_decode(head, head.index("{", head.index('"meta"')))
+            filt = re.search(r'"filt": "([^"]*)"', head[_end:])
+            if filt and core.filter_band(filt.group(1)) != band:
+                continue
+            coords = meta.get("comp_coords") or {}
+            recs = star_record.from_meta(meta)[0]
+            out = []
+
+            def add(name, mag, check):
+                try:
+                    mag = float(mag)
+                except (TypeError, ValueError):
+                    return
+                if not str(name or "").strip() or not math.isfinite(mag) or core.is_sentinel_mag(mag):
+                    return
+                rec = star_record.find(recs, name=name)
+                pos = coords.get(name) or (star_record.position(rec) if rec else None) or (None, None)
+                out.append({"name": str(name), "names": star_record.record_names(rec) if rec else [str(name)],
+                            "ra": pos[0], "dec": pos[1], "mag": mag, "check": check})
+            cat = meta.get("comp_catalog_mags") or {}
+            first = list(meta.get("active_comps") or meta.get("comps_used") or [])
+            for name in first + [n_ for n_ in cat if n_ not in first]:
+                add(name, cat.get(name), False)
+            add(meta.get("check_used") or meta.get("check_name"), meta.get("check_mag"), True)
+            if out:
+                return {"path": path, "stars": out}
+        except Exception:
+            continue   # a damaged or half-written file: the next one
+    return None
+
+
 def beta_series_path(path: str) -> str:
     """Beta review M1: where a beta saves its copy of a release series: X.cvseries -> X_BETA.cvseries."""
     stem, ext = os.path.splitext(path)
@@ -7577,6 +7663,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.comp_catalog_mags = {}
         self.comp_coords = {}
         self.star_records, self._v_disagree, self._user_cleared = [], {}, set()   # 2.4.0 step 4
+        self._mag_typed = {}
         self._tonight_aliases = {}   # review S5: another target's catalog names never become aliases here
         self.spare_catalog = {}
         self.seq_auids = {}
@@ -18365,6 +18452,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if mag_var is not None:
                 w = ttk.Entry(stars, textvariable=mag_var, width=8)
                 w.grid(row=r, column=2, sticky=W, padx=(6, 0), pady=(4, 0))
+                # 2.4.0 (John, 22 Dec): a value typed here is known as typed, and the row's note follows it at once
+                # the text before and after each key (or paste): only what the hand changed counts as typed
+                w.bind("<KeyPress>", lambda e, k=role: self._mag_before(k), add="+")
+                for seq_ in ("<<Paste>>", "<<PasteSelection>>", "<<Cut>>", "<<Clear>>"):
+                    w.bind(seq_, lambda e, k=role: (self._mag_before(k), self.after_idle(self._mag_key, k))[0], add="+")
+                w.bind("<KeyRelease>", lambda e, k=role: self._mag_key(k), add="+")
+                w.bind("<FocusOut>", lambda e, k=role: self._mag_box_done(k), add="+")
+                for seq_ in ("<Return>", "<KP_Enter>"):
+                    w.bind(seq_, lambda e, k=role: self._mag_box_done(k, enter=True), add="+")
                 widgets.append(w)
             w = ttk.Button(stars, text="✕", width=3, command=lambda k=role: self._user_clear_mark(k))
             w.grid(row=r, column=3, sticky=W, padx=(4, 0), pady=(4, 0))
@@ -18407,6 +18503,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # 2.4.0 (John, 22 Dec): shown only when catalog stars came after the night was read, or a run did not wait
         self.recheck_button = ttk.Button(use_row, text="Check comps again", command=self.check_comps_again)
         self.gate(self.recheck_button, tip=lambda: self._recheck_words()[1])
+        # 2.4.0 (John, 22 Dec): shown only when an earlier series of this star uses other magnitudes than the boxes
+        self.earlier_mags_button = ttk.Button(use_row, text="Use my series' magnitudes",
+                                              command=self.use_earlier_mags)
+        self.gate(self.earlier_mags_button, tip=self._earlier_mags_tip)
 
         # 2.4.0 step 4 (#56): shown only while a slot's new magnitude disagrees with the series'
         self.series_v_row = ttk.Frame(stars, style="Card.TFrame")
@@ -18713,7 +18813,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 else:
                     parts.append("variable check: mark it on the image to check it by position")
             first = []
-            if slot_note and "  Marker at (" not in slot_note[1]:
+            earlier = self._earlier_mag_for(role) if role != "target" else None
+            if earlier is not None:
+                parts.append(f"your series {earlier['stem']} uses {earlier['mag']:.3f}")
+            # 2.4.0 (22 Dec): "V = 8.704 (...)" said at the click is old once the box holds another magnitude
+            old_mag = bool(slot_note and star is not None and role != "target" and " = " in slot_note[1]
+                           and self._slot_mag_differs(role, star) is not None)
+            if slot_note and "  Marker at (" not in slot_note[1] and not old_mag:
                 # 2.2.14 (item 14): e.g. "renamed only" (2.2.16 item 8: now with its ✓; a placed star's line is not
                 # repeated, the panel shows the star itself)
                 first.append(slot_note[1])
@@ -18729,6 +18835,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if hasattr(self, "suggest_text"):
             self.suggest_text.set("\n".join(self._suggested_lines()))   # 2.2.19 (#15)
         self._update_recheck_button()
+        self._update_earlier_mags_button()
         self._refresh_watch_box()
 
     # ---- watch stars ------------------------------------------------------------------
@@ -24283,6 +24390,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         series and check-star questions were answered by the night's own run.
         2.3.0 (#54): stack_run (from the Stack step) = the same run on the stacks instead of the lights; the
         checks and questions already answered for the per-frame run are not asked again, and it ends in _stack_done."""
+        self._finish_typed_mags()
         survey = getattr(self, "_survey_cache", None)
         if stack_run is None and only is None and self._drop_survey_for_series():
             survey = None   # step 6b: the series' comps are all placed, so the run does not wait for the survey
@@ -28254,6 +28362,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # Re-review 3 (M1): not asked (ask=False) on bookkeeping writes — a report note or sent mark (the report on
         # disk was written from the numbers as they are), a night note, planet-transit flags — so the numbers never
         # change under a report already saved; the user's clear stays pending and the next real save asks.
+        if ask:
+            self._finish_typed_mags()   # 2.4.0 (22 Dec): a number still in its box is taken before it is saved
         if BETA and os.path.isfile(path) and not core.is_beta_series_file(path):
             # Beta review M1: never into a release series, whatever the caller (Save series' dialog included);
             # re-review S2: to a name no file has yet (a release file named …_BETA is not overwritten either)
@@ -28642,7 +28752,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # 2.4.0 step 4 (merge): so do its star records; a closed series' V must never win over tonight's in the next
         # series (a new series from tonight's run builds its records at its first save)
         self.star_records = []
-        self._v_disagree = {}
+        self._v_disagree, self._mag_typed = {}, {}
         self._camera_series_set = set()   # re-review 3 (S2): a closed series' aperture/sat no longer shield the boxes
         if hasattr(self, "_camera_sat_drop"):
             self._camera_sat_drop()   # re-review 4: so does its raw sat ADU warning
@@ -28658,6 +28768,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                             if keep_night and isinstance(k, tuple) and k and k[0] == keep_night}
         self._series_check = ("", "")
         self.star_records, self._v_disagree, self._user_cleared = [], {}, set()   # 2.4.0 step 4 (#72)
+        self._mag_typed = {}
         self._series_names = set()   # 2.2.16 (item 11, review)
         self._series_site = {}   # 2.2.21 (nit j)
         self._zp_caution_cache = None
@@ -31519,7 +31630,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     except (TypeError, ValueError):
                         pass
                 # review nit: "typed" only for a magnitude in a slot's box that no catalog gave; else not known ("")
-                star_record.set_used(rec, value, source or (star_record.TYPED if in_slot else ""))
+                star_record.set_used(rec, value, source or (
+                    (self._mag_was_typed(in_slot, float(value)) or star_record.TYPED) if in_slot else ""))
                 rec["band"] = band
         return records
 
@@ -31529,7 +31641,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         True when the file was in the old format."""
         records, converted = star_record.from_meta(meta)
         self.star_records = records
-        self._v_disagree = {}
+        self._v_disagree, self._mag_typed = {}, {}
         in_data = {name_key(n) for n in list(self.comps_used or []) + list(self.active_comps or [])}
         for info in (meta.get("night_binning") or {}).values():
             if isinstance(info, dict):
@@ -31908,6 +32020,161 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             source = rec.get("v_source") or ""
         return float(value), source, key
 
+    # ---- 2.4.0 (John, 22 Dec 2026): typed magnitudes, and the ones an earlier series uses ----
+    def _series_is_new(self) -> bool:
+        """The open series is only this session's one night, not saved yet: nothing to protect from a new magnitude."""
+        return bool(self.observations) and not self.series_path and len({o.night for o in self.observations}) == 1
+
+    def _mag_key(self, role: str):
+        """A key in a magnitude box: when it changed the number, the number is a typed one (Tab, the arrows are not)."""
+        name, text = getattr(self, f"{role}_name").get().strip(), getattr(self, f"{role}_mag").get().strip()
+        was = (getattr(self, "_mag_seen", None) or {}).pop(role, None)
+        if was is not None and was != (name, text) and was[0] == name:
+            self.__dict__.setdefault("_mag_typed", {})[role] = (name, text, star_record.TYPED)
+
+    def _mag_before(self, role: str):
+        self.__dict__.setdefault("_mag_seen", {})[role] = (getattr(self, f"{role}_name").get().strip(),
+                                                          getattr(self, f"{role}_mag").get().strip())
+
+    def _mag_was_typed(self, role: str, value: float) -> str:
+        """Where the number in the box came from when it was put there by hand, for this star: star_record.TYPED, or
+        "your series <name>" (Use my series' magnitudes); "" when a catalog or a click filled it."""
+        name, text, source = (getattr(self, "_mag_typed", None) or {}).get(role, ("", "", ""))
+        try:
+            return source if name and name == getattr(self, f"{role}_name").get().strip() \
+                and abs(mag_float(text) - value) <= 0.0005 else ""
+        except ValueError:
+            return ""
+
+    def _mag_box_done(self, role: str, enter: bool = False):
+        """The magnitude box was left for another part of the window, or Enter was pressed: the row's note and the
+        series' own check follow. (Another program's window in front is not leaving: the number may be half typed.)"""
+        if role not in (getattr(self, "_mag_typed", None) or {}):
+            return
+
+        def follow():
+            try:
+                if not enter and self.focus_get() is None:
+                    return
+            except Exception:
+                pass
+            self._take_typed_mags(role if enter else None)
+        self.after_idle(follow)
+
+    def _take_typed_mags(self, role: str | None = None):
+        """The panel and the series' own check, with this box (Enter) counted as finished."""
+        self._mag_done_role = role
+        try:
+            self.update_star_panel()
+        finally:
+            self._mag_done_role = None
+
+    def _finish_typed_mags(self):
+        """Before a run or a save: a number still being typed is finished (its box may hold the keyboard)."""
+        if not getattr(self, "_mag_typed", None):
+            return
+        for role in list(COMP_ROLES) + ["check"]:
+            if role in self._mag_typed and self._mag_box_focused(role):
+                self._take_typed_mags(role)
+
+    def _earlier_series(self) -> dict | None:
+        """earlier_series_mags for the lights and star on the page, read once in the background (None until then, and
+        while a saved or many-night series is open: that one's own magnitudes hold)."""
+        if self.mode_key == "discovery" or self.preview is None or (self.observations and not self._series_is_new()):
+            return None
+        star, path = str(self.star_id.get() or "").strip(), str(getattr(self, "preview_path", "") or "")
+        if not star or not path:
+            return None
+        try:
+            band = self._band()   # the band the boxes are in
+        except Exception:
+            return None
+        key = (os.path.dirname(path), star, band)
+        got = getattr(self, "_earlier_cache", None)
+        if got is not None and got["key"] == key:
+            return got["found"]
+        cache = self._earlier_cache = {"key": key, "found": None}
+
+        def work():
+            found = None
+            try:
+                found = earlier_series_mags(path, star, band)
+            except Exception:
+                log_to_file("Earlier series: " + traceback.format_exc())
+            if found:
+                self.call_ui(came, found)
+
+        def came(found):
+            if getattr(self, "_earlier_cache", None) is cache:
+                cache["found"] = found
+                self.update_star_panel()
+        threading.Thread(target=work, daemon=True).start()
+        return None
+
+    def _earlier_mag_for(self, role: str) -> dict | None:
+        """{"mag", "stem", "name"} when an earlier series of this star uses another magnitude for this slot's star."""
+        try:
+            name = getattr(self, f"{role}_name").get().strip()
+            if not name or getattr(self, f"{role}_xy") is None:
+                return None
+            found = self._earlier_series()
+            if not found:
+                return None
+            star = next((q for q in found["stars"] if name_key(name) in {name_key(n) for n in q["names"]}), None)
+            if star is None:
+                pos = self._slot_sky(role)
+                star = next((q for q in found["stars"] if pos is not None and q["ra"] is not None
+                             and core.sky_separation_arcsec(float(pos[0]), float(pos[1]), float(q["ra"]),
+                                                            float(q["dec"])) <= star_record.SAME_STAR_ARCSEC), None)
+            if star is None:
+                return None
+            try:
+                same = abs(mag_float(getattr(self, f"{role}_mag").get()) - star["mag"]) <= 0.0005
+            except ValueError:
+                same = False
+            stem = os.path.splitext(os.path.basename(found["path"]))[0]
+            return None if same else {"mag": star["mag"], "stem": stem, "name": name}
+        except Exception:
+            log_to_file("Earlier series: " + traceback.format_exc())
+            return None
+
+    def _earlier_mags(self) -> dict:
+        return {r: d for r in list(COMP_ROLES) + ["check"] for d in [self._earlier_mag_for(r)] if d is not None}
+
+    def _earlier_mags_tip(self) -> str:
+        got = self._earlier_mags()
+        if not got:
+            return ""
+        path = self._earlier_series()["path"]
+        return (f"Your earlier series {os.path.basename(path)} ({os.path.dirname(path)}) uses "
+                + ", ".join(f"{d['mag']:.3f} for {role_label(r)} (the box has "
+                            f"{getattr(self, f'{r}_mag').get().strip() or 'nothing'})" for r, d in got.items())
+                + ". This puts them in the boxes, so the new series is on the same scale. That file is not changed.")
+
+    def _update_earlier_mags_button(self):
+        button = getattr(self, "earlier_mags_button", None)
+        if button is None:
+            return
+        if self._earlier_mags():
+            if not button.winfo_manager():
+                button.pack(side=LEFT, padx=(8, 0))
+        elif button.winfo_manager():
+            button.pack_forget()
+
+    def use_earlier_mags(self):
+        """The magnitudes of the earlier series go into the boxes of the same stars (nothing else is touched)."""
+        got = self._earlier_mags()
+        if self.busy or not got:
+            return
+        typed = self.__dict__.setdefault("_mag_typed", {})
+        for role, d in got.items():
+            text = f"{d['mag']:.3f}"
+            typed[role] = (d["name"], text, "your series " + d["stem"])
+            getattr(self, f"{role}_mag").set(text)
+        self.log("Magnitudes taken from your series " + next(iter(got.values()))["stem"] + ": "
+                 + ", ".join(f"{role_label(r)} {d['name']} {d['mag']:.3f}" for r, d in got.items()) + ".")
+        self.update_star_panel()
+
     def _series_band_now(self) -> bool:
         """True when this night's comps are taken in the series' band (the series' magnitudes apply to it)."""
         try:
@@ -31930,7 +32197,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self._series_v_button()
             return []
         self._v_reconciling = True
-        fresh = []
+        fresh, take = [], []
         try:
             for role in list(COMP_ROLES) + ["check"]:
                 info = self._series_v_for_slot(role)
@@ -31942,13 +32209,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     notes.pop(role)
                 var = getattr(self, f"{role}_mag")
                 try:
-                    box = float(var.get())
+                    box = mag_float(var.get())   # 2.4.0 (22 Dec): a decimal comma too
                 except (TypeError, ValueError):
                     continue
                 if not math.isfinite(box) or abs(box - value) <= 0.0005:
                     continue
                 typing = self._mag_box_focused(role)
-                new_source = star_record.TYPED if typing else ""
+                by_hand = self._mag_was_typed(role, box)
+                new_source = by_hand or (star_record.TYPED if typing else "")
                 entry = self.star_bands.get(role)
                 try:
                     if not typing and isinstance(entry, dict) and entry.get("source") and abs(
@@ -31966,10 +32234,17 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         self.log(f"{role_label(role)} {key}: a magnitude of {box:g} was not taken (not a possible "
                                  f"value); the series' {value:.3f} stays.", keep_status=True)
                     continue
+                entry_ = {"key": key, "series": value, "series_source": source, "new": box, "new_source": new_source}
+                if by_hand and self._series_is_new() and not getattr(self, "busy", False):
+                    # 2.4.0 (John, 22 Dec): one night, not saved: there is no series to protect yet, so the typed
+                    # value is simply taken (once the box is left)
+                    if not typing:
+                        notes[role] = entry_
+                        take.append(role)
+                    continue
                 if not (old and abs(old["new"] - box) <= 0.0005):
                     fresh.append(role)
-                notes[role] = {"key": key, "series": value, "series_source": source, "new": box,
-                               "new_source": new_source}
+                notes[role] = entry_
                 if not typing:
                     var.set(self._series_v_text(role, value))
             for role in fresh:
@@ -31980,6 +32255,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                            "every night.", keep_status=True)
         finally:
             self._v_reconciling = False
+        for role in take:
+            self.use_new_series_v(role)
         self._series_v_button()
         return fresh
 
@@ -32004,7 +32281,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def _mag_box_focused(self, role: str) -> bool:
         try:
-            return self.focus_get() is self.star_row_widgets[role][2]
+            return self.focus_get() is self.star_row_widgets[role][2] and getattr(self, "_mag_done_role", None) != role
         except Exception:
             return False
 
@@ -32092,7 +32369,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         src = star_record.source_words(d["new_source"])
         was = star_record.source_words(d["series_source"])
         self.log(f"Series re-calibrated: {key} now uses {self._band_word()} {new:.3f}" + (f" ({src})" if src else "")
-                 + f" instead of {old:.3f}" + (f" ({was})" if was else "") + " on every night"
+                 + f" instead of {old:.3f}" + (f" ({was})" if was else "")
+                 + ("" if role == "check" and self._series_is_new() else
+                    " (the points measured so far follow)" if self._series_is_new() else " on every night")
                  + ("" if role != "check" else " (the check star's own magnitude: no target point moves)")
                  + (f". The series as it was is kept as {os.path.basename(kept)}." if kept else "."))
         if self.series_path:

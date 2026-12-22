@@ -96,6 +96,9 @@ brackets; [Fable review] = from the independent review of all four SHOBS apps, D
      suggestions are coming. Run photometry starts at once when comps and check are marked, and reads "Waiting for
      comps..." when it does wait.
 - S  SIMBAD's Harvard mirror is asked too; the self-test skips the Star ID lookup when SIMBAD is down.
+- S  Typed magnitudes: on a night just measured and not saved yet, a magnitude you type is taken (the points follow);
+     only a saved or many-night series puts its own back. "Use my series' magnitudes" fills the boxes with the ones an
+     earlier series of the same star uses, so a new series starts on its scale.
 - S  Smaller things: a donut's second bright spot is not "another star inside the aperture"; a slot's aperture note
      follows the aperture, and a typed magnitude is not called the catalog's; the count of variables in the frame; the
      old "Photometry done" line goes when it no longer applies; a suggested comp's own note no longer argues with it; no

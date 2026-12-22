@@ -340,6 +340,16 @@ and the **Series magnitudes…** button (chapter 10): that is expected after 2.4
 series on one zero point. The comp's B−V on such a night is tonight's (it may now be Gaia's), which can differ from
 earlier nights' by a few hundredths; in a color-transformed magnitude that is well under 0.01 mag.
 
+**The magnitudes your earlier series uses (from 2.4.0).** When you start a new series of a star you already have one for
+(with another camera, say), tonight's catalogs can give a comp a slightly different magnitude than that series uses, and
+the two light curves would sit a few hundredths apart. SHOBS-P looks for a series named for the star in every folder whose name ends in *Series*
+beside the night folders, or one folder deeper (`HD219134\Series`, `HD219134\MM Series`, `HD219134\MC\Series`), one
+and two folders above your lights' folder. Of several it takes the biggest; copies (*_prev*, *_backup*, *_BETA*) and
+anything called *TEST* are left out, and so is a series in another band. When it uses another magnitude for a comp or
+check you marked, that star's row says *your series HD_219134v2.3.0 uses 8.728*, and the button **Use my series'
+magnitudes** appears beside **Use suggested comps**; hold the pointer over it for the list. One press puts them in the
+boxes. Nothing is taken by itself, and the earlier file is not changed.
+
 **Which name a star gets (from 2.4.0).** A star usually has several names, one per catalog. SHOBS-P shows one, always
 in the same order of preference: its AAVSO identifier (AUID) or chart label when it is an AAVSO sequence star, then its
 Tycho name (TYC), then its Gaia name (DR4 or DR3), then its APASS name. So the name no longer depends on which catalog answered

@@ -909,6 +909,27 @@
   {
    "section": "Photometry",
    "patterns": [
+    "your series … uses 8.728"
+   ],
+   "todo": "For one scale in both series press Use my series' magnitudes (chapter 8)."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Magnitudes taken from your series …: Comp 1 … 8.728, …"
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "Series re-calibrated: … now uses V 8.728 (typed) instead of 8.704 (the points measured so far follow)."
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
     "The series was re-calibrated here, but … could not be written (…). …",
     "The series was re-calibrated but could not be saved (…). It is not saved yet: use Save series (Output page)."
    ],
