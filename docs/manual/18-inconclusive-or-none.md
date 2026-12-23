@@ -126,7 +126,7 @@ periods after its Tc. A second night with the dip at the right time settles it.
 ### "a smooth trend without a transit fits about as well (better) (ΔBIC …)" (2.4.0)
 
 Also for a dip that had to be searched for: a slope or a gentle bend in the light, with no transit at all, explains the
-night as well (Inconclusive) or better (No transit measured). More baseline on both sides is what tells them apart.
+night as well (Inconclusive) or better (No transit measured). Neither Tc nor the depth is measured then. More baseline on both sides is what tells them apart.
 
 ### "only part of the dip is on this run, and the ephemeris is too weak to say where its middle is" (2.4.0)
 
@@ -228,7 +228,9 @@ You can still save the files.
 - For **No transit measured**, SHOBS-P asks *"This fit did not measure a transit: … Save it anyway (for your records,
   not for submission)?"*.
 - For **Inconclusive**, it asks *"This fit is inconclusive: … The report will say so in its notes. Tc may be worth
-  reporting with that caveat; the depth is not. Save it?"*.
+  reporting with that caveat; the depth is not. Save it?"*. When the night measured neither (a flip step that trades off
+  against both, only part of a dip, or a dip that a smooth trend explains as well), it says *"Neither Tc nor the depth is
+  measured"* instead.
 
 The verdict and its reason go into the report's NOTES, so anyone reading it later sees them.
 

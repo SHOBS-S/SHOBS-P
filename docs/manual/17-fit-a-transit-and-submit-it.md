@@ -176,7 +176,8 @@ The bold line above the plot is the verdict. There are three:
 - **✓ Transit detected** (green), for example *"Transit detected: ΔBIC 48 against a flat line, Tc ± 1.9 min."* The
   transit model beats a flat line clearly, the mid-transit time is pinned down, and the depth is believable.
 - **⚠ Inconclusive** (orange): the dip beats a flat line, but something else explains it as well. *"Tc may be
-  usable; the depth is not."*
+  usable; the depth is not."* For part of a dip, or one a smooth trend explains as well: *"Neither Tc nor the depth is
+  measured."* (2.4.0)
 - **✗ No transit measured** (red): *"The numbers below are for reference only."*
 
 A detected transit can still carry *"Timing usable; depth unreliable: …"* (orange) when the depth is far from the
