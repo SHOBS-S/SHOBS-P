@@ -126,8 +126,9 @@ Read them the first time; they answer most questions.
 
 The bottom of the window has two lines:
 
-- **The status line** shows the latest message: what just happened, or what to do next. Long messages are cut off
-  here; the full text is always in the log (see below). After you save a report, a button may appear beside the
+- **The status line** shows the latest message: what just happened, or what to do next. A long message is
+  cut to its outcome here and ends with *(more in the Log)* (2.4.0); the full text is always in the log (see below).
+  Warnings (⚠, ✖) and lines that give a file's whole path are never cut. After you save a report, a button may appear beside the
   message that opens the matching upload page (for example the AAVSO's). It goes away with the next message. After
   **Use comps…** **Apply**, when frames skipped because of a comp no longer in use can be measured now, the button is
   **Measure skipped frames** (2.4.0): nothing is measured until you press it, and it stays until you do (or until there

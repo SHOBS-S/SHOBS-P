@@ -986,6 +986,37 @@ def orient_image(img, orient):
     return out, move
 
 
+STRIP_CHARS = 200   # 2.4.0 (#155): the status line's length; longer Log lines are cut to their outcome there
+
+
+def strip_words(text: str, limit: int = STRIP_CHARS) -> str:
+    """2.4.0 (#155, John 23 Dec: "a lot of notes down there next to the busy bar"): one Log line for the status strip.
+    A short one as it is. A long one is cut where a thought ends (a sentence, else a clause), and says that the Log has
+    the rest. Never cut inside a word or a number; a line that names a file or folder stays whole (the path is what it
+    is for)."""
+    text = str(text or "").strip()
+    if len(text) <= limit or _re.search(r"[A-Za-z]:[\\/]|\\\\\w|(?:^|\s)/\w+/", text):
+        return text
+    tail = " (more in the Log)"
+    room = limit - len(tail) - 1
+    head = text[:room + 1]
+    for marks, least in (((". ", "! ", "? "), 25), (("; ", ": ", " ("), 35), ((", ",), 45), ((" ",), 1)):
+        at = max(head.rfind(m) for m in marks)
+        while at >= least and (head[:at + 1].endswith(("e.g.", "i.e.", "vs.", "approx."))
+                               or text[at:].lstrip(" ,;").startswith(("but ", "so ", "except "))):
+            at = max(head.rfind(m, 0, at) for m in marks)   # not after an abbreviation, nor before what turns it around
+        if at >= least:
+            cut = head[:at + (1 if marks[0] == ". " else 0)].rstrip(" ,;:(")
+            opened = cut.rfind("(")
+            if opened > cut.rfind(")"):   # never left with a bracket open
+                if opened < least:
+                    continue
+                cut = cut[:opened].rstrip(" ,;:")
+                marks = ("",)
+            return cut + ("" if marks[0] == ". " or cut.endswith("…") else "…") + tail
+    return head[:room] + "…" + tail
+
+
 def nice_scale_bar(arcsec_per_px: float, width_px: int) -> tuple[float, str] | None:
     """2.2.19 (#28): a round scale-bar length near a fifth of the image width: (length in px, "2′")."""
     if not arcsec_per_px or not math.isfinite(arcsec_per_px) or arcsec_per_px <= 0 or width_px <= 0:
@@ -3873,14 +3904,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     TARGET_CHECK = "Target check"   # 2.4.0 cleanup (K+): the step of the "target isn't in these frames" findings
 
     def log(self, text: str, keep_status: bool = False, level: str | None = None, finding: bool = True,
-            step: str | None = None):
+            step: str | None = None, short: str | None = None):
         """Main thread only. Worker threads use self.call_ui(self.log, text). keep_status: the Log only, the status
         line keeps what it says (2.2.21 nit b: a report's "Saved … upload to …" line and its upload button).
         2.3.6 (#79 item 1): level note / warn / error (from the line's ⚠ / ✖ when not given). While a job runs the
         status line keeps the job's worst line, so a later plain note never hides a ⚠; _end_job sums them up.
         2.4.0 (#102): a ⚠ / ✖ also goes to the Findings panel (finding=False for a line that only sums others up),
         and the log file tags it [WARN] / [ERROR] so a run can be grepped afterwards. 2.4.0 cleanup (K+): step names
-        the finding's step outside a job (TARGET_CHECK), so a new target can take its findings away."""
+        the finding's step outside a job (TARGET_CHECK), so a new target can take its findings away.
+        2.4.0 (#155): the status line gets one short line: short, when given, else the text cut to its outcome
+        (strip_words). The Log and the Findings always hold the whole text."""
         level = level or self._msg_level(text)
         # 2.2.18 (item 24): every Log line, with the time, so a run can be traced afterwards
         log_to_file(text if level == "note" or not finding else f"[{level.upper()}] {text}")
@@ -3912,7 +3945,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return
         if job is not None and level == "note" and any(lv in ("warn", "error") for lv, _t in job):
             return   # the job's ⚠ stays on the status line until the job ends
-        self.status.set(first)
+        # a ⚠ or ✖ is never cut: what to do about it comes last
+        self.status.set(short or (first if level in ("warn", "error") else strip_words(first)))
 
     @staticmethod
     def _num_box(var, label: str) -> float:
@@ -7661,7 +7695,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if note and note not in (OSC_NOTE, MONO_NOTE):
                 cleared.append("the Output page notes")
         reason = why or "New reduction pressed"
-        if getattr(self, "_own_setup", None) is not None:
+        if self._frames_setup_stays():
+            # 2.4.0 (#153): the same lights are still in the Lights box, so their site and optics stay too (as the
+            # button says); yours come back when other lights are scanned, or the box is empty
+            self.log("The lights stay, so their site and optics stay in use for them; your own come back with other "
+                     "lights.", keep_status=True)
+        elif getattr(self, "_own_setup", None) is not None:
             # 2.4.0 step 5 (nit, step 4 regression #6): a site and optics typed "for these frames only" (or a
             # MicroObservatory setup) belonged to the last frames: your own come back, so they never carry into the
             # next night's boxes (254 mm stayed until the MicroObservatory setup question)
@@ -7692,6 +7731,22 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         except Exception:
             traceback.print_exc()
         return True
+
+    def _frames_setup_stays(self) -> bool:
+        """2.4.0 (#153, John 23 Dec, Jeff's 1 m frames): is the setup in use the one of the lights still in the Lights
+        box? Then a new reduction (another star on the same frames) keeps it. Before, choosing the star put your own
+        site and optics back under another telescope's lights, without the strip. A site typed "for these frames
+        only" before any scan named no folder: it is tied to these lights now, so it never carries to others."""
+        st = getattr(self, "_frames_setup", None) or {}
+        folder = self.light_dir.get().strip()
+        if getattr(self, "_own_setup", None) is None or not folder:
+            return False
+        kind = st.get("kind")
+        if kind == "typed" and not st.get("folder") and getattr(self, "_typed_borrow", None) == "":
+            self._typed_borrow = folder
+            self._frames_setup = dict(st, folder=folder)
+            return True
+        return kind in ("frames", "mobs", "typed") and st.get("folder") == folder
 
     def _clear_per_star_state(self, keep_planet: bool = False, all_rejected: bool = True) -> list:
         """2.2.19 (#20): the per-star state that clear_target and the series close leave alone (audit of App, 25 Oct):
@@ -21501,7 +21556,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if getattr(self, "_suggest_quiet", False):
             if self.suggested_comps:
                 self.log("Suggested comps, checked against the linear limit now that the raw frame is read: "
-                         + ", ".join(n for n, _dm, _x, _y in self.suggested_comps) + ".")
+                         + ", ".join(n for n, _dm, _x, _y in self.suggested_comps) + ".", short=self._comps_short())
         elif self.suggested_comps:
             self.log(("Suggested comps (the target is faint, so 0.5–2 mag brighter than it"
                       if faint else "Suggested comps (near the target in brightness")
@@ -21512,7 +21567,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                      + ". Comps like the target cancel airmass, focus, and calibration errors best."
                      + self._drift_words(drift, safe_edge) + self._survey_words(survey, set_step, shortened, picks,
                                                                      getattr(self, "_survey_set_err", None))
-                     + self._gaia_out_words(gaia_out, faint) + self._blend_out_words(blend_out, faint))
+                     + self._gaia_out_words(gaia_out, faint) + self._blend_out_words(blend_out, faint),
+                     short=self._comps_short())
         nogood = False
         if not getattr(self, "_suggest_quiet", False):
             nogood = self._survey_report(survey, lin, picks)
@@ -21553,6 +21609,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                      + " or ".join(w_ for w_, on in (("varies in Gaia DR4", g_out), ("has a close neighbor", b_out))
                                    if on)
                      + "." + g_out + b_out + " Pick the steadiest you can by hand.")
+
+    def _comps_short(self) -> str:
+        """2.4.0 (#155): the suggested comps for the status strip; the names, reasons and left-out stars are in the
+        Log, and the names on the image and in the Stars panel."""
+        n = len(self.suggested_comps)
+        ck = " and a check star (CK)" if getattr(self, "suggested_check", None) else ""
+        return f"{n} comp{'s' if n != 1 else ''} suggested: green ring{'s' if n != 1 else ''} S1" \
+               + (f"–S{n}" if n > 1 else "") + f"{ck} on the image. Why these: in the Log."
 
     @staticmethod
     def _blend_out_words(blend_out: dict, faint: bool = False) -> str:
@@ -25030,7 +25094,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             # 2.4.0 (#104): the photon noise setup, with the gain measured from the night's sky (see above)
             noise_setup = self._photon_noise_setup(lights, binning, pattern, mode, masters, precalibrated,
                                                    noise_stars, radius, sky_in, sky_out,
-                                                   log=lambda text: self.call_ui(self.log, text),
+                                                   log=lambda text, short=None: self.call_ui(
+                                                       lambda: self.log(text, short=short)),
                                                    all_lights=night_lights, stacks=stack_run is not None,
                                                    gain_inputs=gain_inputs, stack_frames=stack_frames)
             electrons = noise_setup.get("electrons")
@@ -26849,7 +26914,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self._noise_model.update({"camera_bin": setup.get("camera_bin"),
                                       "camera_bin_mode": setup.get("camera_bin_mode"),
                                       "e_per_stored_adu": setup.get("e_per_stored_adu")})
-        log(setup.get("note", ""))
+        short = core.photon_noise_short(setup, binning, pattern)   # 2.4.0 (#155): the strip's line; the Log has it all
+        try:
+            log(setup.get("note", ""), short=short)
+        except TypeError:   # a plain text-only log
+            log(setup.get("note", ""))
         if setup.get("warning"):
             log("⚠ " + setup["warning"])
         try:   # 2.4.0 (#104): the SHOBS-FLUX camera profile's bench values, when there is one
@@ -37267,11 +37336,11 @@ class ScanView:
     def __init__(self, parent, app, result, on_close=None):
         self.app = app
         self.r = result
-        sat = set(result.get("saturated") or [])
-        # Show a candidate first, else the nearest miss, else any measured star that is not saturated (2.2.1).
-        first = list(result["candidates"]) + list(result.get("near") or [])
-        first += [i for i in range(len(result["labels"])) if i not in sat and result["usable"][i]]
-        self.selected = first[0] if first else 0
+        # 2.4.0 (#157, John 23 Dec): the page opens with the known variables hidden, so the first star shown is not one
+        self.hide_known = BooleanVar(value=True)
+        self.n_known = self._count_known()
+        hidden = self._hidden()
+        self.selected = self._first_shown(hidden)
         self.win = parent.winfo_toplevel()
         top = ttk.Frame(parent, style="Card.TFrame", padding=10)
         top.pack(fill=BOTH, expand=True)
@@ -37362,14 +37431,13 @@ class ScanView:
         self.mark_picked_button = marks.add(ttk.Button(g, text="Mark on image", command=self.mark_picked), pad=12)
         # 2.2.5: leave the candidates already in VSX/SIMBAD out of the plot and the table (their numbers are kept, so
         # they still match the marks on the image).
-        self.hide_known = BooleanVar(value=False)
-        self.n_known = sum(1 for i in result["candidates"] if result.get("vsx") and result["vsx"][i])
         hide_box = marks.add(ttk.Checkbutton(g, text="Hide known variables", variable=self.hide_known,
                                              command=self._hide_changed))
         self.hide_box = hide_box
         self.picked = []   # 2.2.19 (#12): stars picked on the scatter plot
         self._drag = None
         self.hidden_text = StringVar(value="")
+        self._show_hidden_count()
         marks.add(ttk.Label(g, textvariable=self.hidden_text, style="Hint.TLabel"))
         ttk.Separator(nav, orient="horizontal").pack(fill=X)
 
@@ -37506,22 +37574,42 @@ class ScanView:
         """2.2.19 (#14): every measured star matched to a known or suspected variable, when they are hidden."""
         if not self._hiding():
             return set()
-        return {i for i in range(len(self.r["labels"])) if self._is_known(i) and i not in (self.r.get("watched") or [])}
+        by = self.r.get("suspect_by") or {}   # #157: a star you added by hand is never hidden from you
+        return {i for i in range(len(self.r["labels"])) if self._is_known(i)
+                and i not in (self.r.get("watched") or []) and by.get(i) != "by hand"}
+
+    def _first_shown(self, hidden) -> int | None:
+        """A suspect first, else the nearest miss, else any measured star that is not saturated (2.2.1); never a hidden
+        one (2.4.0 #157)."""
+        r, sat = self.r, set(self.r.get("saturated") or [])
+        first = list(r["candidates"]) + list(r.get("near") or [])
+        first += [i for i in range(len(r["labels"])) if i not in sat and r["usable"][i]]
+        return next((i for i in first if i not in hidden), None if first else 0)
+
+    def _count_known(self) -> int:
+        """2.4.0 (#157): the known variables the box takes off the list: the suspects, and the near misses when those
+        are listed (no suspect of the scan's own)."""
+        by, watched = self.r.get("suspect_by") or {}, self.r.get("watched") or []
+        listed = list(self.r["candidates"]) + ([] if self._scan_suspects() else list(self.r.get("near") or []))
+        return sum(1 for i in dict.fromkeys(listed)
+                   if self._is_known(i) and i not in watched and by.get(i) != "by hand")
+
+    def _show_hidden_count(self):
+        n = self.n_known if self._hiding() else 0
+        self.hidden_text.set(f"{n} known variable{'s' if n != 1 else ''} hidden" if n else "")
 
     def _known_changed(self):
         """2.2.19 (#14): the known-variable matches arrived after the page was drawn (App._scan_known_refresh)."""
-        self.n_known = sum(1 for i in self.r["candidates"] if self._is_known(i))
+        self.n_known = self._count_known()
         self._update_check_buttons()   # P4-9: Hide known variables is gated (re-checked here at once)
         self._update_header()          # S-4: the "not checked against VSX" words go once the check has filled it
         self._hide_changed()
 
     def _hide_changed(self):
-        n = self.n_known if self._hiding() else 0
-        self.hidden_text.set(f"{n} known variable(s) hidden" if n else "")
+        self._show_hidden_count()
         hidden = self._hidden()
         if self.selected in hidden:
-            rest = [i for i in self.r["candidates"] if i not in hidden]
-            self.selected = rest[0] if rest else None
+            self.selected = self._first_shown(hidden)
         self.picked = [i for i in self.picked if i not in hidden]
         self._fill_table()
         # 2.2.19 (#14): the image marks follow the box too.
@@ -37695,7 +37783,6 @@ class ScanView:
             ax.axvline(r["auto_mag_limit"], color="#9aa7b0", lw=0.8, ls="--", label="faintest (scatter 0.25 mag)")
         cand = r["candidates"]
         hidden = self._hidden()   # 2.2.19 (#14): known variables leave the plot entirely (not only their rings)
-        hide = bool(hidden)
         if cand:
             known = [i for i in cand if self._is_known(i) and i not in hidden]
             new = [i for i in cand if not self._is_known(i)]
@@ -37704,7 +37791,7 @@ class ScanView:
             if known:
                 ax.plot(mag[known], sc[known], "s", mfc="none", mec="#f08c00", ms=10, mew=1.4, label="known in VSX")
             for rank, i in enumerate(cand, 1):
-                if hide and self._is_known(i):
+                if i in hidden:
                     continue
                 ax.annotate(str(rank), (mag[i], sc[i]), textcoords="offset points", xytext=(6, 4), fontsize=8, color="#d62828")
         for name in MARKED_LABELS:
@@ -38174,7 +38261,8 @@ class ScanView:
                 self.app.log(f"  (suspects file skipped: {type(exc).__name__}: {exc})")
         self.selected = new[-1]
         self.picked = [i for i in self.picked if i not in new]
-        self.n_known = sum(1 for i in r["candidates"] if self._is_known(i))   # Fable S5
+        self.n_known = self._count_known()   # Fable S5
+        self._show_hidden_count()
         self._update_header()
         self._fill_table()
         if getattr(self, "fig", None) is not None:
@@ -38210,7 +38298,8 @@ class ScanView:
                 self.app._save_suspects(r)
             except Exception as exc:
                 self.app.log(f"  (suspects file skipped: {type(exc).__name__}: {exc})")
-        self.n_known = sum(1 for i in r["candidates"] if self._is_known(i))
+        self.n_known = self._count_known()
+        self._show_hidden_count()
         self._update_header()
         self._fill_table()
         if getattr(self, "fig", None) is not None:

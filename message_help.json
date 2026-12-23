@@ -2680,6 +2680,44 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
+    "The predicted mid-transit is uncertain by ±… h, so the whole run was searched for the dip before the fit. A variable star or a trend can make a dip too: a second night at the time this Tc predicts settles it."
+   ],
+   "todo": "Observe again at the time this Tc predicts."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "… The transit may have fallen outside the run, so this night does not rule it out."
+   ],
+   "todo": "Nothing is wrong with the night. A better ephemeris, or a longer run, is needed (chapter 18)."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Inconclusive. … the dip had to be searched for, and against the best smooth trend it reaches ΔBIC … (30 is needed then): slow noise or a bend in the light can look like this",
+    "… only part of the dip is on this run, and the ephemeris is too weak to say where its middle is."
+   ],
+   "todo": "Observe again one or more periods after its Tc (chapter 18)."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "With detrend … there is a dip of … %, which Auto's … takes up as a trend; …"
+   ],
+   "todo": "Choose the named one in Detrend and compare (chapter 18)."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "cleared (measured together with its neighbor in one aperture: its eclipse would show there as …%)",
+    "its light is in …'s aperture",
+    "cannot be told apart from the target here (one aperture holds both)"
+   ],
+   "todo": "Nothing for a cleared one. One that shares the target's aperture needs a sharper image."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
     "Robustness: the depth (or Tc) moves more across reasonable reduction choices than its formal error (± … against ± …); the most is …, which moves it by …."
    ],
    "todo": "Report the larger spread with the result, or find out which choice is right (Comp health for a comp, the plot for a trimmed stretch) before reporting."
@@ -4096,6 +4134,21 @@
    "section": "Notes: Photometry",
    "patterns": [
     "Suggested comps (…): … Left out as not isolated: … (a star 0.5 mag fainter 2.8″ away adds light in its aperture)."
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Notes: Photometry",
+   "patterns": [
+    "4 comps suggested: green rings S1–S4 and a check star (CK) on the image. Why these: in the Log.",
+    "Camera gain measured from the sky: … e-/ADU."
+   ],
+   "todo": "Nothing. The whole line is in the Log."
+  },
+  {
+   "section": "Notes: Photometry",
+   "patterns": [
+    "The lights stay, so their site and optics stay in use for them; your own come back with other lights."
    ],
    "todo": "Nothing."
   },

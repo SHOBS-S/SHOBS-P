@@ -100,6 +100,18 @@ brackets; [Fable review] = from the independent review of all four SHOBS apps, D
      only a saved or many-night series puts its own back. "Use my series' magnitudes" fills the boxes with the ones an
      earlier series of the same star uses, so a new series starts on its scale.
 - S  Save series asks before it saves one star's series into another star's file or file name.
+- M  Transits (RESULTS CHANGE for weak ephemerides): when the predicted time is too uncertain to start from, or there is
+     no T0, the run is searched for the best dip first, with every detrend choice; such a dip needs dBIC 30 over every
+     smooth trend, and both its ends, to count as detected. TOI-3711.01 on 20 Dec went from "a flat
+     line fits about as well" to a 0.7 % dip found and timed (inconclusive on one night). "No transit" also says when the transit may have fallen
+     outside the run, when Auto's trend takes up a dip, and when the flat line does not fit either [#152].
+- S  Another telescope's lights keep their site and optics when you change the star or press New reduction; a candidate
+     and its star (TOI-3711.01, TOI-3711) are one target [#153].
+- S  A derotator that turns back once in the night is recognized: no false question about the flats' angle [#154].
+- S  The status strip shows one short line; long notes (camera gain, suggested comps) go to the Log [#155].
+- M  Transits, NEB check: stars that share an aperture are judged together, and a catalog's blend of two stars is folded
+     into them [#156].
+- M  Discovery: the field scan opens with Hide known variables ticked, with the count [#157].
 - S  Smaller things: a donut's second bright spot is not "another star inside the aperture"; a slot's aperture note
      follows the aperture, and a typed magnitude is not called the catalog's; the count of variables in the frame; the
      old "Photometry done" line goes when it no longer applies; a suggested comp's own note no longer argues with it; no

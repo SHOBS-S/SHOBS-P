@@ -232,7 +232,8 @@ lets the frame alignment follow the field rotation, and uses the alt-az rules fo
   filter, window and sensor whatever their angle, so SHOBS-P writes one caution in the log and never asks.
 
 SHOBS-P also reads the mount from the lights' headers. It trusts them only with clear evidence (for example a
-`PIERSIDE` that changes sides, a mount-type keyword, or a derotator's smooth drift); otherwise the **Mount** box
+`PIERSIDE` that changes sides, a mount-type keyword, or a derotator's smooth drift, also one that slows, stops and
+turns back once during the night, from 2.4.0); otherwise the **Mount** box
 decides. The hint under the box says what the headers show, and the log says which mount was used.
 
 ### Saved masters

@@ -257,10 +257,38 @@ and ephemeris σ in quadrature) vs predicted Tc 2461328.625780 ± 0.007706 BJD_T
 ephemeris from …"*. The same line goes into the report's notes and the fit CSV. The note turns orange when O − C is
 more than 3σ from zero.
 
-The fit looks for Tc anywhere within your data (plus 0.2 day either side), never only in a window around the
-prediction, so a late or early transit is found where it really is. If the
+The fit may put Tc anywhere within your data (plus 0.2 day either side), never only in a window around the
+prediction. If the
 prediction itself is uncertain by more than about 10 minutes, a note says the O − C *"mostly tests the
 ephemeris"*, which is still useful: that is what timing observations are for.
+
+### When the predicted time is weak (2.4.0)
+
+A fit has to start somewhere. With a good ephemeris it starts at the predicted mid-transit. Many TESS candidates have a
+period and T0 from a few weeks of data years ago, and by now the predicted time can be uncertain by many hours. When 3σ
+of that uncertainty is more than half the transit's duration, or when there is no T0 at all, SHOBS-P first searches the
+run for the best dip: at every time along it, for a transit shorter, as long as and longer than published, together
+with every detrend choice, so that a trend cannot hide the dip. The fit then starts there. When the uncertainty is
+smaller than the run, only the times it allows (3σ) are searched.
+
+A search tries many places, and slow noise makes dips too, so a dip that had to be searched for needs more proof than
+one at a well-predicted time:
+
+- It must beat **every** smooth baseline without a transit (all the detrend choices, not only the one used) by a ΔBIC
+  of 30, not 10. Below that the verdict is **⚠ Inconclusive**, or **✗ No transit measured** when a trend fits better.
+- Both ends of the dip must be on the run. With only one of them the verdict is **⚠ Inconclusive** as well: no
+  ephemeris says where the middle is, so length, depth and Tc trade off freely.
+
+A note says so: *"The predicted mid-transit is uncertain by ±16 h, so the whole run was searched for the dip before the
+fit. A variable star or a trend can make a dip too: a second night at the time this Tc predicts settles it."* Take that
+advice: a dip found this way is a real change of the light, but the ephemeris cannot vouch that it is this planet's.
+
+Example: TOI-3711.01 on 20 Dec 2026 (a 1 m telescope, 3.7 hours, predicted time ±16 h). Before the search the fit
+started at the predicted time, after the last frame, and said a flat line fits as well (ΔBIC −10). With it, the same
+points give a dip of 0.71 ± 0.08 %, 3.8 h before the predicted time, ΔBIC 131 against a flat line. The verdict is **⚠
+Inconclusive** all the same: the dip is broad for a run this short, and against a curved trend it reaches only ΔBIC 14.
+One night cannot tell; the next one, at the time this Tc predicts, can. With a better T0 typed on the Input page
+(uncertain by less than about 17 minutes for this planet) no search is needed, and the usual limit of 10 applies.
 
 ## Read the plot
 
@@ -610,6 +638,18 @@ would need to cause the whole signal (**Needed depth**), and a **Verdict**:
 - **cleared**: its measured drop at transit time is well below what it would need.
 - **POSSIBLE SOURCE: dims by about the needed depth**.
 - **not cleared yet (too noisy); measure again**.
+
+Two stars closer together than the photometry aperture's radius are measured as one: each one's aperture holds the light
+of both. From 2.4.0 the verdict takes that into account. An eclipse of one star is thinned by the other's light, so
+it shows as a smaller drop there, and the measured drop is judged against that: *"cleared (measured together with its
+neighbor in one aperture: its eclipse would show there as 5.2%)"*. (**Needed depth** stays the star's own.) One watched star is enough for both;
+the other's row says *"its light is in …'s aperture"*. A neighbor so close that the target itself is in its aperture
+*"cannot be told apart from the target here (one aperture holds both)"*: that needs a sharper image. The aperture is the
+one on the Photometry page.
+
+A catalog with less sharp images, such as APASS, can list a close pair as one star between the two. Such an entry is not
+listed on its own (before 2.4.0 it stayed at *needs checking* for good); the pair's own Gaia stars are, and the line
+above the table names it.
 
 To clear the neighbors:
 

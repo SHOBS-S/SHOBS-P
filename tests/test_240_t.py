@@ -332,7 +332,7 @@ class TestStep6aReviewFixes(unittest.TestCase):
         real = tc.best_fit
         calls = {"n": 0}
 
-        def flaky(problem, starts=None):
+        def flaky(problem, starts=None, *_a):
             calls["n"] += 1
             if getattr(problem, "free", None) and "c_t2" in problem.free and "c_am" not in problem.free:
                 raise ValueError("the least-squares fit did not converge")

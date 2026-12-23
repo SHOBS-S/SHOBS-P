@@ -37,8 +37,9 @@ Work down the scan table (see [20. Scan a field](20-scan-a-field.md)) and, for e
 1. Read **Check first**. A suspect whose change begins at a flip or a gap, that is near saturation or clipped, or
    that has a blended neighbor, is most likely instrumental. Follow it only if its light curve also changes well away from the flip or gap.
 2. Read **VSX**. **KNOWN (VSX): …** is already cataloged. It may still be worth following if the catalog lacks a
-   period or type, but it is not a new variable. Tick **Hide known variables** to take them out of the table, the
-   plot and the image while you work through the new ones.
+   period or type, but it is not a new variable. **Hide known variables** is ticked when the page
+   opens (2.4.0) and keeps them out of the table, the plot and the image while you work through the new ones; untick it
+   to see them.
 3. Look at its light curve (click the row). A real variable usually changes smoothly, or repeats; a single-frame
    spike is usually a cosmic ray, a satellite or a hot pixel. A **Best period** of **no period (drift)** means the
    periodogram's best peak sat at the long end of the search: the star drifts slowly, which may be the star or may be

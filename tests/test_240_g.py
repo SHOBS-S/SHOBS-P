@@ -354,7 +354,7 @@ class TestAppGlue(unittest.TestCase):
     def test_run_measures_in_the_worker_before_the_frames(self):
         src = _src()
         i = src.index("        def work_inner():\n            nonlocal target, comps, check")
-        body = src[i:i + 1500]
+        body = src[i:i + 1700]
         self.assertIn("noise_setup = self._photon_noise_setup(", body)
         self.assertIn("all_lights=night_lights", body)
         self.assertLess(body.index("noise_setup"), body.index("night_points = []"))

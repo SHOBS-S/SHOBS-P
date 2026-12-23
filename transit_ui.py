@@ -3071,7 +3071,8 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             self.verdict.set("✓ " + pre + v["reason"] + (" " + v["size_note"] if v.get("size_note") else ""))
             self.verdict_label.configure(foreground="#2e7d32")
         elif state == "inconclusive":
-            tail = (" Neither Tc nor the depth is measured." if v.get("flip_inconclusive") else
+            tail = (" Neither Tc nor the depth is measured."
+                    if v.get("flip_inconclusive") or v.get("tc_unmeasured") else
                     " Tc may be usable; the depth is not.")
             self.verdict.set("⚠ " + pre + v["reason"] + tail)
             self.verdict_label.configure(foreground="#c26a00")
@@ -3090,7 +3091,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                 default=messagebox.NO)   # 2.3.5 (m809)
         if state == "inconclusive":
             caveat = ("Neither Tc nor the depth is measured (the flip step trades off against both)."
-                      if v.get("flip_inconclusive") else "Tc may be worth reporting with that caveat; the depth is not.")
+                      if v.get("flip_inconclusive") else "Neither Tc nor the depth is measured." if v.get("tc_unmeasured") else "Tc may be worth reporting with that caveat; the depth is not.")
             return messagebox.askyesno(
                 "SHOBS-P", "This fit is inconclusive:\n\n" + v["reason"] + "\n\nThe report will say so in its notes. "
                 + caveat + " Save it?")
@@ -5717,30 +5718,45 @@ class NebWindow:
         night_t = None
         if res is not None and self.page.report is None:
             night_t = (res["best"]["tc"], res["summary"]["t14"][0])
-        rows = []
+        stars = []
+        hold = self._aperture_arcsec()
         for x, y, st in app.chart_placed:
             if st.get("ra") is None or st.get("mag") is None:
                 continue
             d = core.sky_separation_arcsec(self.ra, self.dec, st["ra"], st["dec"])
-            if d < 4 or d > limit:
+            if d < 4 or d > limit + max(hold, tc.NEB_BLEND_ARCSEC):   # just outside: only for whose light is shared
                 continue
             name = str(st.get("auid") or st.get("label") or f"{st['ra']:.5f} {st['dec']:+.5f}")
-            needed = tc.neb_required_depth(self.depth, tmag, st["mag"])
-            drop, err = float("nan"), float("nan")
-            if night_t is not None and any(w["name"] == name for w in app.watch_list):
-                drop, err = self._measure(name, *night_t)
-            if needed > 1.0:
-                verdict, tag = "cannot cause it (would need over 100%)", "cannot"
-            elif math.isfinite(drop) and math.isfinite(err) and err > 0:
-                if (needed - drop) / err > 3:
-                    verdict, tag = "cleared", "cleared"
-                elif drop / err > 3 and abs(drop - needed) / err < 3:
-                    verdict, tag = "POSSIBLE SOURCE: dims by about the needed depth", "possible"
-                else:
-                    verdict, tag = "not cleared yet (too noisy); measure again", "noisy"
-            else:
-                verdict, tag = "needs checking: watch it and measure a transit night", "check"
-            rows.append((d, name, st, needed, drop, err, verdict, tag, (x, y)))
+            stars.append({"d": d, "name": name, "st": st, "xy": (x, y), "ra": float(st["ra"]), "dec": float(st["dec"]),
+                          "mag": float(st["mag"]), "drop": (float("nan"), float("nan")),
+                          "gaia": any(str(n).startswith("Gaia") for n in core.star_names(st) + [name])})
+        # 2.4.0 (#156): a catalog's one star that is really a close pair goes into its two Gaia stars' rows
+        blends = tc.neb_blends(stars)
+        self.folded = [(stars[i]["name"], [stars[j]["name"] for j in js]) for i, js in blends.items()
+                       if stars[i]["d"] <= limit]
+        single = [s for i, s in enumerate(stars) if i not in blends]
+        if night_t is not None:
+            for s in stars:
+                w = self._watch_name(s)
+                if w:
+                    s["drop"] = self._measure(w, *night_t)
+        rows = []
+        for s in single:
+            if s["d"] > limit:
+                continue
+            # the measurement: the star's own, else that of the nearest watched star whose aperture holds this one's
+            # light (a folded blend's too)
+            m = s if math.isfinite(s["drop"][0]) else min(
+                (o for o in stars if o is not s and math.isfinite(o["drop"][0]) and self._apart(s, o) < hold),
+                key=lambda o: self._apart(s, o), default=None)
+            held = [] if m is None else [o["mag"] for o in single if o is not s and self._apart(m, o) < hold]
+            drop, err = m["drop"] if m is not None else (float("nan"), float("nan"))
+            needed = tc.neb_required_depth(self.depth, tmag, s["mag"])
+            verdict, tag = tc.neb_verdict(self.depth, tmag, s["mag"], drop, err, held,
+                                          target_held=m is not None and m["d"] < hold)
+            if m is not None and m is not s and tag != "cannot":
+                verdict += f"; its light is in {m['name']}'s aperture"
+            rows.append((s["d"], s["name"], s["st"], needed, drop, err, verdict, tag, s["xy"]))
         rows.sort(key=lambda r: r[0])
         self.rows = rows
         self.tree.delete(*self.tree.get_children())
@@ -5758,7 +5774,34 @@ class NebWindow:
                          f"transit ({snr:.0f}σ) at Tc {s['tc'][0]:.4f}. ")
         self.summary.set(on_target + f"{len(rows)} labeled neighbors within {limit / 60:g}′ (target mag {tmag:.2f}): "
                          f"{counts['cannot']} too faint to matter, {counts['cleared']} cleared, "
-                         f"{counts['check'] + counts['noisy']} still to check, {counts['possible']} possible source(s).")
+                         f"{counts['check'] + counts['noisy']} still to check, {counts['possible']} possible source(s)."
+                         + ("" if not self.folded else " Not listed, because each is a close pair another catalog shows "
+                            "as one star (the pair's own stars are listed): "
+                            + "; ".join(n for n, _of in self.folded) + "."))
+
+    @staticmethod
+    def _apart(a: dict, b: dict) -> float:
+        return core.sky_separation_arcsec(a["ra"], a["dec"], b["ra"], b["dec"])
+
+    def _aperture_arcsec(self) -> float:
+        """2.4.0 (#156): the photometry aperture's radius on the sky: two stars closer than this are measured
+        together. 0 when the scale is not known (every star then counts on its own)."""
+        try:
+            scale = self.app._arcsec_per_px()
+            return float(self.app.radius.get()) * scale if scale else 0.0
+        except Exception:
+            return 0.0
+
+    def _watch_name(self, s: dict) -> str:
+        """2.4.0 (#156): the name this star is watched under (its own, another catalog's, or by its position)."""
+        names = {s["name"], *core.star_names(s["st"])}
+        for w in self.app.watch_list:
+            if w.get("name") in names:
+                return w["name"]
+        near = [(core.sky_separation_arcsec(s["ra"], s["dec"], float(w["ra"]), float(w["dec"])), w["name"])
+                for w in self.app.watch_list if w.get("ra") is not None and w.get("dec") is not None]
+        near = [x for x in near if x[0] < 1.0]
+        return min(near)[1] if near else ""
 
     def _measure(self, name, tcen, t14):
         app = self.app
@@ -5781,8 +5824,9 @@ class NebWindow:
         added = 0
         for _d, name, _st, _needed, drop, _err, _verdict, tag, xy in self.rows:
             if tag in ("check", "noisy") and not any(w["name"] == name for w in self.app.watch_list):
+                n = len(self.app.watch_list)
                 self.app.add_watch_at(xy)
-                added += 1
+                added += len(self.app.watch_list) > n   # 2.4.0 (#156): only the ones really added are counted
         self.app.status.set(f"Watching {added} neighbor(s). They are measured from the next photometry run; fit the "
                             "transit on that night, then open the NEB check again.")
         self.update()

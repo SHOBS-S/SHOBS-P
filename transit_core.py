@@ -508,7 +508,7 @@ def bound_words(hits: list, ascii_only: bool = False) -> str:
     return txt.replace("–", "-") if ascii_only else txt
 
 
-def best_fit(problem: TransitProblem, starts: list[dict] | None = None):
+def best_fit(problem: TransitProblem, starts: list[dict] | None = None, max_nfev: int = 4000):
     """Least-squares fit (with the Gaussian priors as extra residuals), from a few starting points.
     Returns (x, chi2 of the light curve alone)."""
     from scipy.optimize import least_squares
@@ -526,7 +526,7 @@ def best_fit(problem: TransitProblem, starts: list[dict] | None = None):
     for trial in trials:
         x0 = np.clip(np.asarray(trial, dtype=float), np.asarray(lo) + 1e-9, np.asarray(hi) - 1e-9)
         try:
-            sol = least_squares(problem.residual_vector, x0, bounds=(lo, hi), x_scale=problem.scales(), max_nfev=4000)
+            sol = least_squares(problem.residual_vector, x0, bounds=(lo, hi), x_scale=problem.scales(), max_nfev=max_nfev)
         except Exception:
             continue
         p = problem.full(sol.x)
@@ -985,7 +985,7 @@ def transiting_planet_ephemerides(star: str) -> list[dict] | None:
 
 
 def _setup_fit(t, flux, err, airmass, planet: dict, detrend_airmass=True, after_flip=None, flip_step=None,
-               flagged_mask=None) -> dict:
+               flagged_mask=None, tc_from=None) -> dict:
     """2.2.13: the data, start values, priors and flip time shared by fit_transit and lsq_fit."""
     t = np.asarray(t, dtype=float)
     flux = np.asarray(flux, dtype=float)
@@ -1046,6 +1046,33 @@ def _setup_fit(t, flux, err, airmass, planet: dict, detrend_airmass=True, after_
     cadence = float(np.median(np.diff(t))) if len(t) > 1 else 1e-3
     dur = total_duration(period, a0, min(b0, 0.99), k0)
     starts = [{"tc": tc_rel + d} for d in (-0.25 * dur, 0.25 * dur)] + [{"k": k0 * 1.2}, {"k": k0 * 0.8}]
+    # 2.4.0 (#152): a predicted time too uncertain to start from (or none at all): the whole run is searched first
+    search = None
+    why = "none" if not tc0 else ("weak" if 3.0 * tc_pred_err > TC_SEARCH_MIN_DUR * dur else "")
+    if why and tc_from is not None and math.isfinite(tc_from):
+        # a refit of a night already fitted (comp check, robustness check) starts where the main fit found the dip
+        start.update(tc=float(tc_from) - t_ref)
+        starts = [{"tc": start["tc"] + d} for d in (-0.25 * dur, 0.25 * dur)] + starts[2:]
+    elif why:
+        search = search_tc(t, flux, err, am, period, start, dur, cadence,
+                           None if why == "none" else (tc_rel, 3.0 * tc_pred_err), aflip if aflip.any() else None)
+    # looked for and not found (the prediction off the run, or no dip anywhere): said with the verdict
+    not_found = None
+    if why and search is None and tc_from is None:
+        not_found = {"why": why, "sigma": tc_pred_err, "found": False, "whole": False,
+                     "past_run": bool(why == "none" or tc_rel - 3.0 * tc_pred_err < float(t.min())
+                                      or tc_rel + 3.0 * tc_pred_err > float(t.max())),
+                     "off_run": bool(why == "weak" and (tc_rel - 3.0 * tc_pred_err > float(t.max())
+                                                        or tc_rel + 3.0 * tc_pred_err < float(t.min())))}
+    if search:
+        search.update(why=why, found=True, sigma=tc_pred_err, lo=search["lo"] + t_ref, hi=search["hi"] + t_ref)
+        top = search["best"]
+        if not (t.min() - 0.5 * dur <= tc_rel <= t.max() + 0.5 * dur):
+            starts = []   # a prediction off the run is no place to start from: the fit would end up beyond the data
+        else:
+            starts = [{"tc": tc_rel}] + starts
+        start.update(tc=top["tc"])
+        starts = [dict(c) for c in search["starts"]] + starts
     # 2.2.13: the flip time, from the data: halfway between the last frame before the flip and the first after it.
     # 2.3.0 (#8): flip_step None = the BIC gate decides (flip_step_test), True = always fit it, False = never.
     use_step = FLIP_STEP_ENABLED if flip_step is None else bool(flip_step)
@@ -1063,7 +1090,133 @@ def _setup_fit(t, flux, err, airmass, planet: dict, detrend_airmass=True, after_
             "ld": (u1g, u2g, ld_sigma),
             "cadence": cadence, "starts": starts, "t_flip": t_flip, "flip_gap_min": flip_gap, "n": n,
             "tc_pred": tc_pred, "tc_pred_err": tc_pred_err, "tc_start": tc_start, "eph_err_known": eph_err_known,
-            "has_eph": bool(tc0), "flip_gated": flip_step is None}
+            "has_eph": bool(tc0), "flip_gated": flip_step is None, "tc_search": search,
+            "tc_not_found": not_found, "max_nfev": TC_SEARCH_NFEV if why else 4000}
+
+
+# 2.4.0 (#152, John 23 Dec 2026, TOI-3711.01): the listed time was uncertain by +/- 0.68 d on a 3.7-hour run. The fit
+# started only at the predicted time, settled on a mid-transit after the last frame and reported a flat line over a real
+# 0.7 % dip (dBIC -10; +121 once Tc started at the dip). With 3 sigma of the prediction beyond this share of T14 (or no
+# ephemeris), search_tc looks along the run before any fit starts.
+TC_SEARCH_MIN_DUR = 0.5
+TC_SEARCH_DURATIONS = (0.6, 1.0, 1.6)   # the expected duration times these: a catalog T14 can be off
+TC_SEARCH_PER_CHOICE = 2                # starting points kept for each detrend choice
+TC_SEARCH_NFEV = 400                    # a searched fit has several starts: one that crawls along a flat night is cut
+TC_SEARCH_MIN_GAIN = 9.0                # a dip that lowers chi-square by less than this is no place to start from
+# A dip that had to be looked for needs more than one at the time the ephemeris gave: the search tries many places,
+# lengths and trends, and slow noise makes dips too. Detected only when the transit beats EVERY smooth baseline without
+# one by this much; below it the verdict is inconclusive, or none when a trend fits better. Simulated 3.7-hour nights, 23 Dec 2026: 46 without a
+# transit (white and red noise, trends) reached 18 at most; 9 with a whole 0.9 % transit reached 104 to 173. TOI-3711.01's
+# broad dip reaches 13-14: found and timed, but one night alone cannot tell it from a bend in the light.
+TC_SEARCH_DBIC = 30.0
+TC_SEARCH_MAX = 4                       # ... and for a fit that does not say which choice it is
+
+
+def search_tc(t, flux, err, am, period, start: dict, dur: float, cadence: float, window=None, after=None):
+    """2.4.0 (#152): where along the run is the best dip? A box-search with the transit's own shape: at each mid-transit
+    on a grid, for three durations and every detrend choice, the depth and the baseline are solved together (linear
+    least squares, so a trend cannot hide the dip and the dip cannot bend the trend). window (tc, half): only times
+    within half of tc (3 sigma of the prediction), when that is less than the run. after: points after a meridian flip
+    (the search then carries a step there as well as not). Only dips count, with at least a third of the transit and 3
+    points inside it on the run. All times are the fit's own (days from t_ref).
+    Returns {"lo", "hi" (the span searched), "whole" (the whole run), "best", "starts", "by": {choice key: [start]}}
+    with each start {"tc", "k", "a_rs"}, or None when no dip is found anywhere."""
+    span = float(t.max() - t.min())
+    if span <= 0 or dur <= 0:
+        return None
+    lo, hi = float(t.min()) - dur / 6.0, float(t.max()) + dur / 6.0
+    whole = past = True
+    if window is not None:
+        w0, w1 = window[0] - window[1], window[0] + window[1]
+        if w0 > hi or w1 < lo:
+            return None   # the predicted transit is off the run even at 3 sigma
+        whole = w0 <= t.min() and w1 >= t.max()
+        past = w0 < t.min() or w1 > t.max()   # some of the allowed times are before or after the run
+        lo, hi = max(lo, w0), min(hi, w1)
+    grid = np.arange(lo, hi + 1e-9, max(dur / 16.0, cadence, span / 400.0))
+    u1, u2 = kipping_to_u(start["q1"], start["q2"])
+    k0, b0 = float(start["k"]), min(float(start["b"]), 0.9)
+    am_ok = airmass_usable(am)
+    x = t - float(np.mean(t))
+    one = np.ones_like(t)
+    amc = am - float(np.mean(am)) if am_ok else None
+    bases = {}
+    for key, _label, (fa, ft_, fq) in DETREND_CHOICES:
+        if fa and not am_ok:
+            continue
+        cols = [one] + ([amc] if fa else []) + ([x] if ft_ else []) + ([x * x] if ft_ and fq else [])
+        bases[key] = [cols]
+        if after is not None:
+            bases[key].append(cols + [np.asarray(after, dtype=float)])
+    # each baseline's own part is projected out once (weighted QR), so a grid point costs two dot products
+    w = 1.0 / err
+    proj = {}
+    for key, sets in bases.items():
+        proj[key] = []
+        for cols in sets:
+            q, _r = np.linalg.qr(np.column_stack(cols) * w[:, None])
+            y = flux * w
+            y = y - q @ (q.T @ y)
+            proj[key].append((q, y, float(y @ y), len(cols)))
+    dips = {key: [] for key in proj}
+    n_ln = math.log(len(t))
+    for fac in TC_SEARCH_DURATIONS:
+        a = _a_rs_from_duration(period, dur * fac, k0, b0)
+        a = max(a, b0 + 0.5, 1.5)
+        half = 0.5 * dur * fac
+        for tc_ in grid:
+            inside = np.abs(t - tc_) < half
+            if inside.sum() < 3:
+                continue
+            seen = min(tc_ + half, float(t.max())) - max(tc_ - half, float(t.min()))
+            if seen < 2.0 * half / 3.0:
+                continue
+            shape = (occultation(separation(t, tc_, period, a, b0), k0, u1, u2) - 1.0) / k0 ** 2   # < 0 in transit
+            g = shape * w
+            for key, sets in proj.items():
+                for q, y, c0_, n_col in sets:
+                    gp = g - q @ (q.T @ g)
+                    gg = float(gp @ gp)
+                    if gg <= 1e-12 * float(g @ g):
+                        continue
+                    gy = float(gp @ y)
+                    depth = gy / gg
+                    if not 0.0 < depth < 0.3 or gy * gy / gg < TC_SEARCH_MIN_GAIN:
+                        continue
+                    dips[key].append((c0_ - gy * gy / gg + n_col * n_ln, float(tc_), math.sqrt(depth), a, fac))
+    by = {}
+    for key, found in dips.items():
+        found.sort(key=lambda d: d[0])
+        kept = []
+        for d in found:
+            if all(abs(d[1] - o[1]) > 0.5 * dur for o in kept):
+                kept.append(d)
+                if len(kept) >= TC_SEARCH_PER_CHOICE:
+                    break
+        if kept:
+            by[key] = kept
+    if not by:
+        return None
+
+    def as_start(d):
+        return {"tc": d[1], "k": min(max(d[2], 0.01), 0.5), "a_rs": d[3]}
+
+    every = sorted((d for kept in by.values() for d in kept), key=lambda d: d[0])
+    top = []
+    for d in every:
+        if all(abs(d[1] - o[1]) > 0.25 * dur for o in top):
+            top.append(d)
+            if len(top) >= TC_SEARCH_MAX:
+                break
+    return {"lo": max(lo, float(t.min())), "hi": min(hi, float(t.max())), "whole": bool(whole),
+            "past_run": bool(past), "best": as_start(top[0]), "starts": [as_start(d) for d in top],
+            "by": {key: [as_start(d) for d in kept] for key, kept in by.items()}}
+
+
+def _own_starts(S: dict, flags) -> list:
+    """2.4.0 (#152): the search's starting points for one detrend choice ([] without a search)."""
+    sr = S.get("tc_search")
+    return [dict(c) for c in sr["by"].get(detrend_key(flags), [])] if sr else []
 
 
 def flip_step_test(S: dict, detrend_airmass=True, detrend_time=False, detrend_curve=False) -> dict | None:
@@ -1202,7 +1355,7 @@ def choose_detrend(S: dict, allow_airmass: bool, say=None, cancel=None, progress
         try:
             prob = TransitProblem(t, flux, err, am, S["period"], S["priors"], S["free"], S["start"], fa, ft_, S["ld"],
                                   t_flip, detrend_curve=fq)
-            x, chi2 = best_fit(prob, S["starts"])
+            x, chi2 = best_fit(prob, S["starts"], S.get("max_nfev", 4000))
             break
         except ValueError:
             prob = x = None
@@ -1251,7 +1404,8 @@ def _choice_row(S, key, label, flags, p_full, e, t_flip, forced, no_step, n, ste
             step_words("without the flip step")
         prob_ns = TransitProblem(t, flux, e, am, S["period"], S["priors"], S["free"], st, da, dt, S["ld"], None,
                                  detrend_curve=dq)
-        x_ns, chi2_ns = best_fit(prob_ns, no_step[:2])
+        own = _own_starts(S, flags)   # 2.4.0 (#152)
+        x_ns, chi2_ns = best_fit(prob_ns, (own + no_step[:1]) if own else no_step[:2], S.get("max_nfev", 4000))
         bic_ns = chi2_ns + len(prob_ns.free) * math.log(n)
     row = {"key": key, "label": label, "flags": (da, dt, dq)}
     if t_flip is not None:
@@ -1260,7 +1414,8 @@ def _choice_row(S, key, label, flags, p_full, e, t_flip, forced, no_step, n, ste
         st_ws = dict(prob_ns.full(x_ns), step=0.0) if prob_ns is not None else dict(st, step=p_full.get("step", 0.0))
         prob_ws = TransitProblem(t, flux, e, am, S["period"], S["priors"], S["free"], st_ws, da, dt, S["ld"], t_flip,
                                  detrend_curve=dq)
-        x_ws, chi2_ws = best_fit(prob_ws, [{"step": 0.02}, {"step": -0.02}])
+        x_ws, chi2_ws = best_fit(prob_ws, [{"step": 0.02}, {"step": -0.02}] + _own_starts(S, flags),
+                                 S.get("max_nfev", 4000))   # #152
         bic_ws = chi2_ws + len(prob_ws.free) * math.log(n)
         try:
             e_ws = lsq_errors(prob_ws)
@@ -1280,11 +1435,29 @@ def _choice_row(S, key, label, flags, p_full, e, t_flip, forced, no_step, n, ste
     else:
         row.update(bic=bic_ns, k=len(prob_ns.free))
     # Fable S1: the least-squares depth of the variant this row stands for (with the step when it is kept)
-    if t_flip is not None and (forced or row.get("kept")):
-        row["depth"] = float(prob_ws.full(x_ws)["k"] ** 2)
-    else:
-        row["depth"] = float(prob_ns.full(x_ns)["k"] ** 2)
+    mine = (prob_ws, x_ws) if t_flip is not None and (forced or row.get("kept")) else (prob_ns, x_ns)
+    p_mine = mine[0].full(mine[1])
+    row["depth"] = float(p_mine["k"] ** 2)
+    # 2.4.0 (#152): this choice's own answer to "is there a dip": its flat line's BIC minus its transit's (Tc and
+    # Rp/R* paid for, as in transit_verdict), and where the dip sits
+    row["tc"] = float(p_mine["tc"] + S["t_ref"])
+    row["dbic_flat"] = _flat_dbic(mine[0], mine[1])
     return row
+
+
+def _flat_dbic(prob, x) -> float:
+    """2.4.0 (#152): BIC of the flat line (the same baseline terms, and the step when it has one) minus BIC of the
+    transit fit x, on prob's own error bars; the transit pays for Tc and Rp/R*. As transit_verdict's ΔBIC."""
+    r = (prob.flux - prob.model(prob.full(x))) / prob.err
+    cols = [np.ones_like(prob.t)] + [c for nm, c in (("c_am", prob.am), ("c_t", prob.t - prob.t_mid),
+                                                     ("c_t2", (prob.t - prob.t_mid) ** 2)) if nm in prob.free]
+    if "step" in prob.free and prob.after is not None:
+        cols.append(prob.after)   # linear here (c0 is close to 1): the same line but for terms of order step x slope
+    w = 1.0 / prob.err
+    q, _r = np.linalg.qr(np.column_stack(cols) * w[:, None])
+    y = prob.flux * w
+    y = y - q @ (q.T @ y)
+    return float(y @ y) - float(np.dot(r, r)) - 2.0 * math.log(len(prob.t))
 
 
 def _pick_choice(rows, failed, S, t_flip, gated, scale, allow_airmass, say) -> dict:
@@ -1476,7 +1649,7 @@ def _flip_info(prob_s, flat, summary, best_rel: dict, chi2_s: float, setup: dict
 
 
 def _setup_and_detrend(t, flux, err, airmass, planet, detrend_airmass, detrend_time, detrend_curve, detrend_auto,
-                       after_flip, flip_step, flagged_mask, say=None, cancel=None, progress=None):
+                       after_flip, flip_step, flagged_mask, say=None, cancel=None, progress=None, tc_from=None):
     """2.4.0 (#103): _setup_fit, then the detrend: Auto (choose_detrend, the flip step tested inside each choice) or
     the given one (with the usual flip gate). Returns (S, (airmass, time, curve), flip_test, choice or None)."""
     if detrend_auto:
@@ -1492,7 +1665,7 @@ def _setup_and_detrend(t, flux, err, airmass, planet, detrend_airmass, detrend_t
             if (am_.size and 0 < int((~fin).sum()) <= few and fin.sum() >= 20
                     and np.ptp(am_[fin]) > 1e-4):
                 allow, dropped = True, int((~fin).sum())
-        S = _setup_fit(t, flux, err, airmass, planet, allow, after_flip, flip_step, flagged_mask)
+        S = _setup_fit(t, flux, err, airmass, planet, allow, after_flip, flip_step, flagged_mask, tc_from)
         S["dropped_no_airmass"] = dropped
         if dropped and say:
             say(f"  {_frames(dropped)} without airmass left out, so every detrend choice is fitted on the same frames")
@@ -1510,25 +1683,29 @@ def _setup_and_detrend(t, flux, err, airmass, planet, detrend_airmass, detrend_t
                 S["starts"] = [st for st in S["starts"] if "step" not in st]
         return S, flags, flip_test, choice
     flags = (bool(detrend_airmass), bool(detrend_time), bool(detrend_time and detrend_curve))
-    S = _setup_fit(t, flux, err, airmass, planet, detrend_airmass, after_flip, flip_step, flagged_mask)
+    S = _setup_fit(t, flux, err, airmass, planet, detrend_airmass, after_flip, flip_step, flagged_mask, tc_from)
     flip_test = _apply_flip_gate(S, flags[0], flags[1], say, flags[2])
     return S, flags, flip_test, None
 
 
 def lsq_fit(t, flux, err, airmass, planet: dict, detrend_airmass=True, detrend_time=False, after_flip=None,
-            flip_step=None, flagged_mask=None, detrend_curve=False, detrend_auto=False, progress=None) -> dict:
+            flip_step=None, flagged_mask=None, detrend_curve=False, detrend_auto=False, progress=None,
+            tc_from=None) -> dict:
     """2.2.13: the fit_transit model by least squares only (no MCMC), with Jacobian errors after the same error
     rescaling (reduced chi-square and red-noise beta). For fast injection-recovery tests of the flip step.
     2.2.16 (item 6): flagged_mask (flagged frames put back, error bars doubled) as in fit_transit.
-    progress (2.4.0 fit-in F2): Auto's step words, as choose_detrend gives them (j, n, label, sub)."""
+    progress (2.4.0 fit-in F2): Auto's step words, as choose_detrend gives them (j, n, label, sub).
+    tc_from (2.4.0 #152): the main fit's Tc (BJD_TDB), for a refit of the same night: used as the start when the
+    ephemeris is too weak to give one, instead of searching the run again. A good ephemeris is used as before."""
     # 2.3.0 (#8): the step only when BIC wants it. 2.4.0 (#103): the detrend given, or Auto.
     S, (detrend_airmass, detrend_time, detrend_curve), flip_test, choice = _setup_and_detrend(
         t, flux, err, airmass, planet, detrend_airmass, detrend_time, detrend_curve, detrend_auto, after_flip,
-        flip_step, flagged_mask, progress=progress)
+        flip_step, flagged_mask, progress=progress, tc_from=tc_from)
     t, flux, err, am = S["t"], S["flux"], S["err"], S["am"]
     prob = TransitProblem(t, flux, err, am, S["period"], S["priors"], S["free"], S["start"], detrend_airmass,
                           detrend_time, S["ld"], S["t_flip"], detrend_curve=detrend_curve)
-    x, chi2 = best_fit(prob, S["starts"])
+    x, chi2 = best_fit(prob, _own_starts(S, (detrend_airmass, detrend_time, detrend_curve)) + S["starts"],
+                       S.get("max_nfev", 4000))   # #152
     rchi = chi2 / max(len(t) - len(prob.free), 1)
     beta = red_noise_beta(t, flux - prob.model(prob.full(x)), S["cadence"])
     scale = math.sqrt(max(rchi, 1.0)) * beta
@@ -1596,7 +1773,10 @@ def fit_transit(t, flux, err, airmass, planet: dict, detrend_airmass=True, detre
     if prob.t_flip is not None:
         say(f"  meridian flip at BJD_TDB {t_flip + t_ref:.5f} ({flip_source or 'from the data'}): a baseline step "
             "there is fitted together with the transit")
-    x, chi2 = best_fit(prob, starts)
+    if S.get("tc_search"):   # 2.4.0 (#152)
+        say("  " + tc_search_text(S["tc_search"]))
+    x, chi2 = best_fit(prob, _own_starts(S, (detrend_airmass, detrend_time, detrend_curve)) + starts,
+                       S.get("max_nfev", 4000))
     dof = max(len(t) - len(prob.free), 1)
     rchi = chi2 / dof
     resid = flux - prob.model(prob.full(x))
@@ -1689,6 +1869,8 @@ def fit_transit(t, flux, err, airmass, planet: dict, detrend_airmass=True, detre
         "planet": dict(planet), "eph_err_known": S["eph_err_known"],
         "eph_source": ephemeris_source(planet) if S["has_eph"] else "",
         "tc_start": S["tc_start"],
+        "tc_search": ({k_: S["tc_search"][k_] for k_ in ("why", "sigma", "lo", "hi", "whole", "past_run", "found")}
+                      if S.get("tc_search") else S.get("tc_not_found")),   # 2.4.0 (#152): Tc looked for along the run
         "free_fit": free_fit, "n_points": len(t), "flux_median": S["med"],
         "detrend": detrend_names((detrend_airmass, detrend_time, detrend_curve), prob_s.has_airmass),
         # 2.4.0 (#103): what the fit used (airmass, time slope, time curve), and Auto's table (None: chosen by hand)
@@ -1706,6 +1888,7 @@ def fit_transit(t, flux, err, airmass, planet: dict, detrend_airmass=True, detre
     }
     result["verdict"] = transit_verdict(result, prob_s)
     _both_detrend_check(result, prob_s, say)   # 2.2.19 (nit)
+    _missed_dip_words(result, say)   # 2.4.0 (#152)
     result["flags"] = transit_flags(result)
     v = result["verdict"]
     v["depth_unreliable"] = depth_unreliable(result) if v["state"] == "detected" else ""
@@ -1729,7 +1912,7 @@ def fit_transit(t, flux, err, airmass, planet: dict, detrend_airmass=True, detre
     if v["state"] == "none":
         note = ("NO TRANSIT MEASURED: " + v["reason"] + " The numbers are shown for reference only; do not report "
                 "them.")
-    elif v["state"] == "inconclusive" and v.get("flip_inconclusive"):
+    elif v["state"] == "inconclusive" and (v.get("flip_inconclusive") or v.get("tc_unmeasured")):   # #152
         note = ("INCONCLUSIVE. " + v["reason"].replace("Inconclusive. ", "", 1) + " Neither Tc nor the depth is "
                 "measured. A report from this fit carries the verdict in its notes.")
     elif v["state"] == "inconclusive":
@@ -1792,6 +1975,62 @@ def _both_detrend_check(result: dict, prob_s, say) -> None:
         v["both_absorbs"] = text
         v["reason"] = text + " " + v["reason"]
         say("  " + text)
+
+
+def tc_search_text(sr: dict, ascii_only: bool = False) -> str:
+    """2.4.0 (#152): why and where Tc was looked for, in one sentence. '' without a search."""
+    if not sr:
+        return ""
+    where = "the whole run" if sr.get("whole") else "the part of the run it allows"
+    if not sr.get("found", True):
+        text = ("No mid-transit time is known, and no dip was found anywhere along the run." if sr.get("why") == "none"
+                else f"The predicted mid-transit, uncertain by ±{float(sr['sigma']) * 24:.1f} h, is not on this run."
+                if sr.get("off_run") else
+                f"The predicted mid-transit is uncertain by ±{float(sr['sigma']) * 24:.{0 if float(sr['sigma']) * 24 >= 10 else 1}f} h, "
+                "and no dip was found where it allows one on this run.")
+    elif sr.get("why") == "none":
+        text = "No mid-transit time is known, so the whole run was searched for the dip before the fit."
+    else:
+        h = float(sr["sigma"]) * 24
+        text = (f"The predicted mid-transit is uncertain by ±{h:.{0 if h >= 10 else 1}f} h, so {where} was searched for "
+                "the dip before the fit.")
+    return text.replace("±", "+/- ") if ascii_only else text
+
+
+def _missed_dip_words(result: dict, say) -> None:
+    """2.4.0 (#152): "no transit" said honestly. (1) Auto's detrend took up a dip that another choice, about as good
+    by BIC, sees as a transit: named. (2) The flat line does not fit either (raw reduced chi-square of RCHI2_HIGH or
+    more): never "a flat line fits" on its own. (3) Tc was searched for: what was searched, and that the transit may
+    have fallen outside the run."""
+    v = result["verdict"]
+    if v.get("state") != "none":
+        return
+    extra = []
+    ch = result.get("detrend_choice") or {}
+    t0, t1 = float(np.min(result["t"])), float(np.max(result["t"]))
+    near = [r for r in ch.get("rows") or [] if r["key"] != ch.get("key") and r.get("dbic_flat") is not None
+            and r["dbic_flat"] >= 10 and r["dbic"] <= ROBUST_DBIC_MAX and t0 <= r.get("tc", t0 - 1) <= t1]
+    if v.get("dbic", 0) < 10 and near:
+        b = max(near, key=lambda r: r["dbic_flat"])
+        v["auto_absorbs"] = (f"With detrend {b['label']} there is a dip of {b['depth'] * 100:.2f} %, which Auto's "
+                             f"{ch['label']} takes up as a trend; by BIC the two detrends are close (ΔBIC "
+                             f"{b['dbic']:+.1f}). Choose {b['label']} in Detrend to see it.")
+    if v.get("dbic", 0) < 10 and result.get("rchi2", 0) >= RCHI2_HIGH and not v.get("both_absorbs"):
+        extra.append(f"But neither the flat line nor the transit fits well (reduced χ² {result['rchi2']:.1f}): something in this light curve is "
+                     "not explained.")
+    if v.get("auto_absorbs"):
+        extra.append(v["auto_absorbs"])
+    sr = result.get("tc_search")
+    if sr and sr["why"] == "weak" and sr.get("past_run"):
+        extra.append(tc_search_text(sr) + ("" if sr.get("off_run") else " The transit may have fallen outside the run, "
+                     "so this night does not rule it out."))
+    elif sr and sr["why"] == "weak":
+        extra.append(tc_search_text(sr) + " All of the times it allows are on this run.")
+    elif sr:
+        extra.append(tc_search_text(sr))
+    if extra:
+        v["reason"] = v["reason"] + " " + " ".join(extra)
+        say("  " + " ".join(extra))
 
 
 RCHI2_LOW = 0.5    # 2.2.17 (item 8): reduced chi-square below this: error bars too large (error model)
@@ -1885,6 +2124,15 @@ def set_ensemble(cm) -> np.ndarray:
 tied_ensemble = set_ensemble   # the 2.3.5 name (nothing is tied in any more); kept for old callers
 
 
+def _main_tc(main_summary) -> float | None:
+    """2.4.0 (#152): the main fit's Tc for lsq_fit's tc_from, or None."""
+    try:
+        v = float(main_summary["tc"][0])
+        return v if math.isfinite(v) else None
+    except (KeyError, TypeError, ValueError, IndexError):
+        return None
+
+
 def leave_one_comp_out(t, flux, err, airmass, comp_mags, names, planet: dict, main_summary: dict,
                        detrend_airmass=True, detrend_time=False, after_flip=None, flagged_mask=None, progress=None,
                        cancel=None, log=None, flip_step=None, detrend_curve=False,
@@ -1914,7 +2162,8 @@ def leave_one_comp_out(t, flux, err, airmass, comp_mags, names, planet: dict, ma
     # OWN step by the same gate: on WASP-49 b 19 Nov two comps step ~+-65 ppt at the flip and cancel in the set, so
     # the night without either one needs a step that the full set does not.
     kw = dict(detrend_airmass=detrend_airmass, detrend_time=detrend_time, after_flip=after_flip,
-              flagged_mask=flagged_mask, flip_step=None if flip_gated else flip_step, detrend_curve=detrend_curve)
+              flagged_mask=flagged_mask, flip_step=None if flip_gated else flip_step, detrend_curve=detrend_curve,
+              tc_from=_main_tc(main_summary))
     ref_kw = dict(kw, flip_step=flip_step)
     # 2.4.0 fit-in F4 (#79 item 4): the comps measured in every frame (set_ensemble), as the photometry's night
     # set; the page hands in the night's set already, so this is the plain mean.
@@ -2186,7 +2435,8 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
     am = None if airmass is None else np.asarray(airmass, dtype=float)
     da, dt, dq = (bool(x) for x in detrend_flags)
     base_kw = dict(detrend_airmass=da, detrend_time=dt, detrend_curve=dq,
-                   flip_step=None if flip_gated else flip_step)   # 6c-2: each refit's own gate
+                   flip_step=None if flip_gated else flip_step,   # 6c-2: each refit's own gate
+                   tc_from=_main_tc(main_summary))
 
     def fit(tt, ff, ee, aa, af, fm, **kw):
         k = dict(base_kw, **kw)
@@ -2207,7 +2457,7 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
         # which choices are reasonable (none of its results is used otherwise)
         try:
             rows_in = (lsq_fit(t, flux, err, am, planet, after_flip=after_flip, flagged_mask=flagged_mask,
-                               flip_step=flip_step, detrend_auto=True,
+                               flip_step=flip_step, detrend_auto=True, tc_from=_main_tc(main_summary),
                                progress=detrend_progress).get("detrend_choice") or {}).get("rows") or []
         except Exception as exc:
             say(f"  robustness check: no BIC table for the detrend choices ({exc}); every choice is tried")
@@ -2662,7 +2912,10 @@ def transit_verdict(r: dict, prob) -> dict:
     chi2_tr = float(np.dot(resid, resid))
     n = len(t)
     extra = 2   # Tc and Rp/R* (the shape is held near the published values by the priors)
-    dbic = (chi2_flat + len(names) * math.log(n)) - (chi2_tr + (len(names) + extra) * math.log(n))
+    # the transit model holds the flat line (Rp/R* -> 0), so it is never worse than the two terms it pays for; a lower
+    # figure only says that the chain's medians are not one solution (2.4.0 #152, a flat night)
+    dbic = max((chi2_flat + len(names) * math.log(n)) - (chi2_tr + (len(names) + extra) * math.log(n)),
+               -extra * math.log(n))
     tc_err = r["summary"]["tc"][1]
     t14 = r["summary"].get("t14", (r["planet"].get("t14") or 0.1, 0))[0]
     reasons = []
@@ -2700,6 +2953,15 @@ def transit_verdict(r: dict, prob) -> dict:
         reasons.append(step_reason)
     else:
         state = "detected"
+    searched = (r.get("tc_search") or {}).get("found")
+    dbic_any = None
+    if searched and state != "none":   # 2.4.0 (#152)
+        dbic_any = _smooth_bic(prob) - (chi2_tr + (len(names) + extra) * math.log(n))
+        more = _searched_doubts(r, t, t14, dbic_any)
+        if more and dbic_any < 0:   # a trend without a transit is the better answer
+            state, reasons = "none", more
+        elif more:
+            state, reasons = "inconclusive", reasons + more
 
     def sentence(parts):
         text = "; ".join(parts)
@@ -2711,7 +2973,47 @@ def transit_verdict(r: dict, prob) -> dict:
                               + "; ".join(reasons) + ".",
               "none": sentence(reasons) if reasons else ""}[state]
     return {"detected": state == "detected", "state": state, "dbic": dbic, "chi2_flat": chi2_flat,
-            "chi2_transit": chi2_tr, "step": step, "reason": reason}
+            "chi2_transit": chi2_tr, "step": step, "reason": reason, "dbic_any": dbic_any,
+            "partial": bool(searched and state == "inconclusive" and any("only part of the dip" in x for x in reasons)),
+            # neither Tc nor depth: part of a dip, or one that a trend without a transit explains about as well
+            "tc_unmeasured": bool(searched and state == "inconclusive" and dbic_any is not None
+                                  and (dbic_any < 10 or any("only part of the dip" in x for x in reasons)))}
+
+
+def _smooth_bic(prob) -> float:
+    """2.4.0 (#152): the lowest BIC any baseline without a transit reaches on these points and error bars (every
+    detrend choice; with the flip step when the fit has one)."""
+    t, w = prob.t, 1.0 / prob.err
+    x, one = t - prob.t_mid, np.ones_like(t)
+    best = float("inf")
+    for _key, _label, (fa, ft_, fq) in DETREND_CHOICES:
+        if fa and not prob.has_airmass:
+            continue
+        cols = [one] + ([prob.am] if fa else []) + ([x] if ft_ else []) + ([x * x] if ft_ and fq else [])
+        if "step" in prob.free and prob.after is not None:
+            cols.append(prob.after)
+        q, _r = np.linalg.qr(np.column_stack(cols) * w[:, None])
+        y = prob.flux * w
+        y = y - q @ (q.T @ y)
+        best = min(best, float(y @ y) + len(cols) * math.log(len(t)))
+    return best
+
+
+def _searched_doubts(r: dict, t, t14: float, dbic_any: float) -> list:
+    """2.4.0 (#152): why a dip found by searching the run is not called a detection ([]: it is one). (1) Both ends of
+    the dip must be on the run: with only one of them, length, depth and Tc trade off freely, and no ephemeris says
+    where the middle is. (2) It must beat every smooth baseline by TC_SEARCH_DBIC."""
+    tc_ = float(r["best"]["tc"]) - float(r.get("t_ref") or 0.0)
+    out = []
+    if tc_ - t14 / 2 < float(np.min(t)) or tc_ + t14 / 2 > float(np.max(t)):
+        out.append("only part of the dip is on this run, and the ephemeris is too weak to say where its middle is")
+    if dbic_any < 10:
+        out.append(f"a smooth trend without a transit fits {'better' if dbic_any < 0 else 'about as well'} "
+                   f"(ΔBIC {dbic_any:.1f})")
+    elif dbic_any < TC_SEARCH_DBIC:
+        out.append(f"the dip had to be searched for, and against the best smooth trend it reaches ΔBIC {dbic_any:.0f} "
+                   f"({TC_SEARCH_DBIC:g} is needed then): slow noise or a bend in the light can look like this")
+    return out
 
 
 def published_depth(planet: dict | None) -> tuple:
@@ -3066,8 +3368,13 @@ def transit_flags(r: dict) -> list[tuple[str, str]]:
             flags.append(("info", f"The predicted mid-transit is uncertain by ±{eph_min:.0f} min (ephemeris "
                                   f"propagated to epoch {r['epoch']}), so this O − C mostly tests the ephemeris."))
     elif r.get("tc_pred") is None:
-        flags.append(("info", "No ephemeris (mid-transit time) was available: Tc was started at the lowest "
-                              "point and no O − C is given."))
+        flags.append(("info", "No ephemeris (mid-transit time) was available: "
+                              + ("the whole run was searched for the dip" if (r.get("tc_search") or {}).get("found") else
+                                 "Tc was started at the lowest point") + ", and no O − C is given."))
+    sr = r.get("tc_search")
+    if sr and sr["why"] == "weak" and sr.get("found", True) and (r.get("verdict") or {}).get("state") != "none":   # 2.4.0 (#152)
+        flags.append(("info", tc_search_text(sr) + " A variable star or a trend can make a dip too: a second night at "
+                              "the time this Tc predicts settles it."))
     if r["beta"] > 1.5:
         flags.append(("info", f"Red noise: beta {r['beta']:.2f}. Correlated noise (seeing, airmass, guiding) is "
                               "included in the uncertainties."))
@@ -4020,6 +4327,55 @@ def neb_required_depth(depth: float, target_mag: float, neighbor_mag: float) -> 
     in an aperture holding both stars (as TESS's does): depth × (F_target + F_neighbor) / F_neighbor."""
     ratio = 10 ** (-0.4 * (neighbor_mag - target_mag))
     return depth * (1.0 + ratio) / ratio
+
+
+NEB_BLEND_ARCSEC = 6.0    # 2.4.0 (#156): a catalog's one star this close to two or more Gaia stars may be their blend
+NEB_BLEND_MAG = 0.75      # ... when its magnitude is their light together to this (V or g' against G)
+
+
+def neb_blends(stars: list) -> dict:
+    """2.4.0 (#156, John's TOI-3711.01 check): catalog entries that are two (or more) stars seen as one. APASS cannot
+    split a pair a few arcsec apart: it lists one star between them with the light of both. stars: dicts with ra, dec,
+    mag, gaia (True for a Gaia star). Returns {index of the entry: [indices of its Gaia stars]}."""
+    import photometry_core as core
+    out = {}
+    for i, s in enumerate(stars):
+        if s.get("gaia"):
+            continue
+        near = [j for j, o in enumerate(stars) if o.get("gaia")
+                and core.sky_separation_arcsec(s["ra"], s["dec"], o["ra"], o["dec"]) <= NEB_BLEND_ARCSEC]
+        if len(near) >= 2 and abs(mags_together([stars[j]["mag"] for j in near]) - s["mag"]) <= NEB_BLEND_MAG:
+            out[i] = near
+    return out
+
+
+def mags_together(mags) -> float:
+    """The magnitude of several stars' light added up."""
+    return -2.5 * math.log10(sum(10 ** (-0.4 * float(m)) for m in mags))
+
+
+def neb_verdict(depth: float, target_mag: float, own_mag: float, drop: float, err: float, held_mags=(),
+                target_held: bool = False) -> tuple[str, str]:
+    """2.4.0 (#156): one neighbor's verdict: (words, tag). held_mags: the other stars whose light the measured aperture
+    holds as well. The drop measured is then the group's, so it is judged against what the group would have to drop: an
+    eclipse of one star is thinned by the light of the others. target_held: the target's own light is in there too."""
+    if neb_required_depth(depth, target_mag, own_mag) > 1.0:
+        return "cannot cause it (would need over 100%)", "cannot"
+    if not (math.isfinite(drop) and math.isfinite(err) and err > 0):
+        return "needs checking: watch it and measure a transit night", "check"
+    if target_held:
+        return "cannot be told apart from the target here (one aperture holds both)", "noisy"
+    # its own eclipse, as the group's light curve shows it: thinned by its share of the light in the aperture
+    share = 10 ** (-0.4 * (own_mag - mags_together([own_mag, *held_mags])))
+    needed = neb_required_depth(depth, target_mag, own_mag) * share
+    n = len(held_mags)
+    group = "" if not n else (f" (measured together with {'its neighbor' if n == 1 else f'{n} neighbors'} in one "
+                              f"aperture: its eclipse would show there as {needed * 100:.1f}%)")
+    if (needed - drop) / err > 3:
+        return "cleared" + group, "cleared"
+    if drop / err > 3 and abs(drop - needed) / err < 3:
+        return "POSSIBLE SOURCE: dims by about the needed depth" + group, "possible"
+    return "not cleared yet (too noisy); measure again" + group, "noisy"
 
 
 def neb_measure(t, rel_flux, tc, t14, cadence_days=None) -> tuple[float, float]:

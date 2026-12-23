@@ -4692,6 +4692,31 @@ def photon_noise_setup(header: dict | None, binning: int, pattern: str, mode: st
                     "the Transit fit's reduced chi-square shows whether they fit the scatter."}
 
 
+def photon_noise_short(setup: dict, binning: int = 1, pattern: str = "") -> str:
+    """2.4.0 (#155): photon_noise_setup's outcome in one short line, for the status strip (the note goes to the Log)."""
+    s = setup or {}
+    src, k, g = s.get("source"), s.get("k_median"), s.get("e_per_adu")
+
+    def num(v):
+        return isinstance(v, (int, float)) and math.isfinite(v) and v > 0
+    per_adu = int(binning or 1) == 1 and (pattern or "").upper() == MONO
+    unit = "e-/ADU" if per_adu else "electrons per image unit"
+    if src == "EGAIN" and num(g):
+        return f"Camera gain from the header: {g:.3g} e-/ADU."
+    if src == "FLUX" and num(g):
+        return f"Camera gain from the SHOBS-FLUX camera profile: {g:.3g} e-/ADU."
+    if src == "sky" and num(k):
+        rem = (s.get("remembered") or {}).get("e_per_adu")
+        if num(rem):
+            return f"Camera gain as measured from the sky on earlier nights: {rem:.3g} e-/ADU."
+        if s.get("sky_method") == "measured":
+            return f"Camera gain measured from the sky: {k:.3g} {unit}."
+        return f"Camera gain from the sky's noise, a lower limit: {k:.3g} {unit}."
+    if src == "assumed":
+        return "Camera gain not known: 1 e-/ADU assumed."
+    return ""
+
+
 def reduce_frame(
     img: np.ndarray,
     header: dict,
@@ -8724,10 +8749,12 @@ GENERIC_OBJECTS = ("", "fov", "light", "object", "target", "unknown", "none", "t
 
 def same_object_name(a: str, b: str) -> bool:
     """2.2.13: two spellings of one object name ('HAT-P-23 b', 'HAT-P-23b', 'hatp23'; 'HD219134' and 'HD 219134');
-    a planet's name and its star's count as the same field. Real aliases (HIP vs HD) need a lookup."""
+    a planet's name and its star's count as the same field, and so do a candidate's number and its star's (2.4.0 #153:
+    'toi-3711.01' and 'TOI-3711', 'TIC 355008856.01', 'K00217.01'). Real aliases (HIP vs HD) need a lookup."""
     import re
 
     def norm(t):
+        t = re.sub(r"(?i)^(\s*(?:c?toi|tic|koi|k|epic)[\s_\-]*\d+)\.\d{1,2}\s*$", r"\1", str(t or ""))
         t = re.sub(r"[\s_\-.]+", "", str(t or "").lower())
         return re.sub(r"(?<=\d)[b-h]$", "", t)
     return bool(norm(a)) and norm(a) == norm(b)
@@ -16590,6 +16617,8 @@ MOUNT_LABELS = {MOUNT_GEM: "German equatorial", MOUNT_ALTAZ: "Alt-az"}
 ROTATOR_DRIFT_MIN = 0.01      # degrees: a derotator's smooth drift over the night is at least this ...
 ROTATOR_DRIFT_MAX = 0.5       # ... and at most this (PW1000: 0.04-0.34°); John's ASIAIR solved PA creeps 1-2° on a GEM
 _ROTATOR_DEVICE_KEYS = ("ROTNAME", "ROTSTPSZ")   # a rotator device named in the header (NINA)
+ROTATOR_TURN_RMS = 0.05       # 2.4.0 (#154): a drift that turns back lies on a smooth curve to this share of its range
+ROTATOR_TURN_MIN_FRAMES = 12  # ... judged on at least this many readings
 ROTATOR_STEP_MAX = 2.0        # degrees: larger steps between frames are camera moves or flips, not drift
 ALTAZ_FLAT_PA_TOL = 5.0       # degrees: flats and lights at sky position angles further apart = camera turned
 _ALTAZ_NAME = _re.compile(
@@ -16610,7 +16639,10 @@ def rotator_drift(angles: list) -> dict | None:
     """2.2.18 (item 8): does a night's rotator reading drift smoothly (a derotator holding the sky's position angle)?
     angles in time order (None skipped). Smooth: no step over ROTATOR_STEP_MAX, a total change of at least
     ROTATOR_DRIFT_MIN, the reading changing on most steps and mostly in one direction (a static GEM rotator reads the
-    same value all night; jitter goes both ways). Returns {"first", "last", "span"} or None."""
+    same value all night; jitter goes both ways). 2.4.0 (#154): or in one direction and then, past one turning point, in
+    the other: a derotator near the meridian slows, stops and turns back (Moeller, 20 Dec 2026: 109.9939 -> 109.9884 ->
+    110.0143). Returns {"first", "last", "span" (lowest to highest reading), "turn" (the reading it turned at, or None)}, or
+    None."""
     vals = [float(a) for a in angles if a is not None and math.isfinite(float(a))]
     if len(vals) < 4:
         return None
@@ -16618,14 +16650,35 @@ def rotator_drift(angles: list) -> dict | None:
     if any(abs(d) > ROTATOR_STEP_MAX for d in steps):
         return None
     total = sum(steps)
-    if abs(total) < ROTATOR_DRIFT_MIN:
-        return None
     moving = [d for d in steps if abs(d) > 1e-6]
     if len(moving) < 0.6 * len(steps):
         return None
-    if sum(1 for d in moving if d * total > 0) < 0.8 * len(moving):
+
+    def one_way(leg) -> bool:
+        """Most of the leg's moving steps go the way the whole leg does."""
+        mv, net = [d for d in leg if abs(d) > 1e-6], sum(leg)
+        return bool(mv) and sum(1 for d in mv if d * net > 0) >= 0.8 * len(mv)
+
+    if abs(total) >= ROTATOR_DRIFT_MIN and one_way(steps):
+        return {"first": vals[0], "last": vals[-1], "span": abs(total), "turn": None}
+    # 2.4.0 (#154): one turn-around. Around the turning point the steps are as small as the encoder's own noise, so the
+    # share of steps in one direction says nothing there: the readings must lie on a smooth curve (a cubic in frame
+    # number, to ROTATOR_TURN_RMS of the range) that turns once at most. Jitter and random walks do not.
+    path = np.concatenate([[0.0], np.cumsum(steps)])
+    reach = float(np.ptp(path))
+    if len(vals) < ROTATOR_TURN_MIN_FRAMES or reach < ROTATOR_DRIFT_MIN:
         return None
-    return {"first": vals[0], "last": vals[-1], "span": abs(total)}
+    x = np.linspace(-1.0, 1.0, len(path))
+    curve = np.polynomial.polynomial.polyval(x, np.polynomial.polynomial.polyfit(x, path, 3))
+    if float(np.std(path - curve)) > ROTATOR_TURN_RMS * reach:
+        return None
+    way = np.sign(np.diff(curve))
+    way = way[way != 0]
+    if int((np.diff(way) != 0).sum()) > 1:
+        return None
+    k = int(np.argmin(path) if way.size and way[0] < 0 else np.argmax(path))   # the extreme the curve turns at
+    turned = 0 < k < len(path) - 1 and bool((np.diff(way) != 0).any())
+    return {"first": vals[0], "last": vals[-1], "span": reach, "turn": vals[k] if turned else None}
 
 
 def detect_mount(headers: list[dict]) -> dict:
@@ -16677,8 +16730,9 @@ def detect_mount(headers: list[dict]) -> dict:
     device = any(hs[0].get(k) not in (None, "") for k in _ROTATOR_DEVICE_KEYS)
     if drift is not None and m and device and drift["span"] <= ROTATOR_DRIFT_MAX:
         out.update(mount=MOUNT_ALTAZ, sure=True, derotator=True,
-                   why=(f"the rotator drifts smoothly ({drift['first']:.3f}° to {drift['last']:.3f}°, a derotator "
-                        "holding the sky's angle)" + (f" and PIERSIDE stays '{hs[0].get('PIERSIDE')}'"
+                   why=(f"the rotator drifts smoothly ({drift['first']:.3f}° to "
+                        + (f"{drift['turn']:.3f}° and back to " if drift.get("turn") is not None else "")
+                        + f"{drift['last']:.3f}°, a derotator holding the sky's angle)" + (f" and PIERSIDE stays '{hs[0].get('PIERSIDE')}'"
                                                       if sides else "")))
         return out
     if is_unistellar(hs[0]):

@@ -37,6 +37,17 @@ night was noisy, or much of the transit is missing.
 - On a NO TRANSIT MEASURED night the **Robustness check** says *Inconclusive* (from 2.4.0): with no transit
   measured there is no depth or Tc for it to test. On an INCONCLUSIVE night it runs as usual.
 - Check that the transit is actually inside your data (the gray band on the plot is the predicted time).
+- *"The predicted mid-transit is uncertain by ±… h, so the whole run was searched for the dip before the fit. The
+  transit may have fallen outside the run, so this night does not rule it out."* (2.4.0): the listed time is too
+  weak to say when to look. No dip in this run beats a flat line, and that is all this night says (chapter 17, "When the
+  predicted time is weak"). When all the times it allows are on your run, the note says that instead, and the night does
+  count against a transit as deep as published.
+- *"With detrend … there is a dip of … %, which Auto's … takes up as a trend; by BIC the two detrends are close (ΔBIC …).
+  Choose … in Detrend to see it."* (2.4.0): a slow trend and a transit look alike on this night. Look at
+  both; only more baseline or another night can tell.
+- *"But neither the flat line nor the transit fits well (reduced χ² …): something in this light curve is not explained."* (2.4.0): the points
+  scatter much more than their error bars around the flat line and the transit alike. Look at the plot and at **Comp
+  health…** before you believe either.
 - Look at **Comp health…**: a noisy comp raises the scatter for every point.
 - Try fewer, better comps with **Use comps…** (the fit reruns at once).
 
@@ -105,6 +116,23 @@ verdict reads, for example, *"Inconclusive. The dip beats a flat line with the f
 *"Transit detected: ΔBIC … against a flat line with the flip step …"*. The plain-jump test above is then not run
 again at that gap. With too little baseline on one side of the flip, the step and the transit cannot be told apart,
 and the verdict is often inconclusive: put the flip well into the baseline next time.
+
+### "the dip had to be searched for, and against the best smooth trend it reaches ΔBIC … (30 is needed then): slow noise or a bend in the light can look like this" (2.4.0)
+
+The predicted time was too weak to say where to look, so SHOBS-P took the best dip of the run. A dip found that way
+needs more proof (chapter 17, "When the predicted time is weak"). It may well be real: observe again one or more
+periods after its Tc. A second night with the dip at the right time settles it.
+
+### "a smooth trend without a transit fits about as well (better) (ΔBIC …)" (2.4.0)
+
+Also for a dip that had to be searched for: a slope or a gentle bend in the light, with no transit at all, explains the
+night as well (Inconclusive) or better (No transit measured). More baseline on both sides is what tells them apart.
+
+### "only part of the dip is on this run, and the ephemeris is too weak to say where its middle is" (2.4.0)
+
+The run starts or ends inside the dip. With a good ephemeris a partial transit can still be fitted; without one the fit
+can trade depth against length and timing at will. Neither Tc nor the depth is measured. Note the time of the ingress or
+egress you did see, and plan the next night around it.
 
 ### "Timing usable; depth unreliable: depth …% vs published …, and …"
 

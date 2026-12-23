@@ -367,7 +367,9 @@ Tick **Suspects only** in the **View** box to hide everything else on the image.
   table (it is not marked as known). The other way round matters more: a real new variable a few arcseconds from a
   much brighter or fainter VSX star is no longer labeled known.
 - **Hide known variables** removes known variables from the table, the plot and the marks on the image, so the new
-  ones stand out. Their rank numbers are kept, so the table may jump from #1 to #3, matching the marks on the image.
+  ones stand out. From 2.4.0 it is ticked when the page opens, and the count stands beside it: *1 known variable
+  hidden*. So an empty table with *2 known variables hidden* means the scan worked and found only stars already in the
+  catalogs. Untick it to see them. A known star you added by hand stays listed. Their rank numbers are kept, so the table may jump from #1 to #3, matching the marks on the image.
   It also works when the field's variable-star check finishes after the scan.
 
 ## The night's suspects file and Suspect again

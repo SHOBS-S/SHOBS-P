@@ -213,8 +213,13 @@ comparison stars, check star, watch stars, **Use comps** choice, VSX period and 
 not transformed**), so the old star's notes cannot end up in the new star's report; if you had typed your own notes,
 the log lists "the Output page notes" among what was cleared. The last run's line on the Photometry page ("Photometry
 done in …") is cleared too. A report left open on the Transit fit page (chapter 19) is closed, so its planet can
-never stand in for the new night's. The frame folders, site and optics stay. SHOBS-P asks
+never stand in for the new night's. The frame folders, site and optics stay. That goes for another telescope's lights
+too: while they are in the **Lights** box, their site and optics stay in use, with the **Setup for these frames** strip,
+whichever way you change the star (from 2.4.0). Your own come back when you scan other lights. SHOBS-P asks
 first: **Start a new reduction?** Then type the new name and press Enter.
+
+A candidate and its star are one target: **TOI-3711** and **toi-3711.01**, or **TIC 355008856** and
+**TIC 355008856.01**, never start a new reduction (2.4.0).
 
 **Lights from another camera (2.4.0).** Keeping the frame folders, the aperture and the ADU limits is handy for the
 next night on the same camera, and wrong when the camera changes. So when the **Lights** box gets new frames (Browse,
