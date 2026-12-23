@@ -65,6 +65,7 @@ from astropy.coordinates import AltAz, EarthLocation, SkyCoord
 from astropy.nddata import CCDData
 from astropy.stats import SigmaClip
 from astropy.timeseries import LombScargle
+import lco_header   # 2.4.0 (#158): Las Cumbres Observatory headers in the usual keywords
 import period_grid   # 2.4.0 (#134): the capped Lomb-Scargle grid
 from ccdproc import flat_correct, subtract_bias, subtract_dark
 from photutils.aperture import ApertureStats, CircularAnnulus, CircularAperture, aperture_photometry
@@ -432,6 +433,9 @@ def read_fits(path: str) -> tuple[np.ndarray, dict]:
     if fits is None:
         raise need_astropy("reading frames")
     with fits.open(path, memmap=False) as hdul:
+        pieces = lco_header.pieces_problem(hdul)   # 2.4.0 (#158)
+        if pieces:
+            raise ValueError(f"{os.path.basename(path)}: {pieces}")
         hdu = hdul[0]
         if hdu.data is None:
             for extra in hdul[1:]:
@@ -439,7 +443,7 @@ def read_fits(path: str) -> tuple[np.ndarray, dict]:
                     hdu = extra
                     break
         data = np.asarray(hdu.data, dtype=np.float32)
-        header = dict(hdu.header)
+        header = lco_header.translate(dict(hdu.header))   # 2.4.0 (#158)
     if data.ndim == 3 and data.shape[0] == 3:
         data = rgb_plane(data)   # 2.2.18 (item 1): the chosen channel of a color image, not always red
     elif data.ndim == 3 and data.shape[0] in (1, 4):
@@ -1837,7 +1841,13 @@ def calibrate_frame(data: np.ndarray, header: dict, masters: Masters) -> np.ndar
         # vignetted pixels. norm_value=1 stops ccdproc taking the mean of the flat, which
         # would be NaN and blank the whole frame. photutils masks the NaN pixels.
         ccd = flat_correct(ccd, _ccd(masters.flat), norm_value=1.0)
-    return np.asarray(ccd.data, dtype=np.float32)
+    out = np.asarray(ccd.data, dtype=np.float32)
+    area = lco_header.good_area(header, out.shape)   # 2.4.0 (#158): an overscan strip is neither sky nor stars
+    if area:
+        out = np.array(out)
+        out[area[0]:] = np.nan
+        out[:, area[1]:] = np.nan
+    return out
 
 
 def debayer(img: np.ndarray, pattern: str, mode: str = "luminance") -> np.ndarray:
@@ -12378,6 +12388,50 @@ def night_key_jd(jd: float, lon_east_deg: float = 0.0) -> int:
     return int(math.floor(local_day + 0.25 - shift))
 
 
+def same_instrument(a: str, b: str) -> bool:
+    """2.4.0 (#159): two '<TELESCOP> / <INSTRUME>' texts name one setup (case and spacing aside)."""
+    return " ".join(str(a or "").lower().split()) == " ".join(str(b or "").lower().split())
+
+
+def free_night_key(night: str, taken) -> str:
+    """2.4.0 (#159): the night's key with the first free letter (JD2461395 -> JD2461395b)."""
+    base = str(night)[:9]
+    return next((base + c for c in "bcdefghijklmnopqrstuvwxyz" if base + c not in taken), str(night))
+
+
+NIGHT_META = ("night_binning", "color_cal", "night_notes", "reports_saved", "reports_sent")
+
+
+def separate_telescope_nights(obs: list, meta: dict, have_setup: dict, have_nights) -> dict:
+    """2.4.0 (#159): another series file's nights about to be added. A night whose key the open series already uses
+    for ANOTHER telescope or camera (both say which) gets a free key, in the points and in the file's per-night
+    records, so the two are not merged into one night. Returns {old key: new key}."""
+    def inst(info):
+        return str(info.get("instrument") or "").strip() if isinstance(info, dict) else ""
+    theirs = meta.get("night_binning") or {}
+    names = {o.night for o in obs}
+    taken, renamed = set(have_nights) | names, {}
+    for night in sorted(names & set(have_nights)):
+        a, b = inst(theirs.get(night)), inst((have_setup or {}).get(night))
+        if not a or not b or same_instrument(a, b):
+            continue
+        base = str(night)[:9]
+        # the same telescope's evening may already be here under a letter: that one is its night
+        new = next((n for n in sorted(have_nights) if str(n)[:9] == base and same_instrument(inst(have_setup.get(n)), a)),
+                   None) or free_night_key(night, taken)
+        renamed[night] = new
+        taken.add(new)
+    if renamed:
+        for o in obs:
+            o.night = renamed.get(o.night, o.night)
+        for key in NIGHT_META:
+            if isinstance(meta.get(key), dict):
+                meta[key] = {renamed.get(n, n): v for n, v in meta[key].items()}
+        if meta.get("legacy_mixed_nights"):
+            meta["legacy_mixed_nights"] = [renamed.get(n, n) for n in meta["legacy_mixed_nights"]]
+    return renamed
+
+
 def merge_nights(existing: list[Obs], new_points: list[Obs]) -> list[Obs]:
     """Append a night, dropping a point already stored at the same JD."""
     kept = list(existing)
@@ -14894,7 +14948,13 @@ def split_lights(paths: list[str], verdict=None) -> tuple[list[str], list[tuple[
             labelled.append((path, reason))
     note = ""
     candidates = len(keep) + len(labelled)
+    sure = False
     if labelled and len(labelled) > 0.5 * candidates:
+        try:   # 2.4.0 (#158): an observatory's own frame type is right even when most of the folder is calibration
+            sure = lco_header.is_lco(read_header(labelled[0][0]))
+        except Exception:
+            sure = False
+    if labelled and len(labelled) > 0.5 * candidates and not sure:
         keep = sorted(keep + [p for p, _ in labelled])
         note = (f"{len(labelled)} of {candidates} files in the Lights folder are labeled as calibration frames "
                 f"({labelled[0][1]}). That is most of the folder, so they are treated as lights; the capture "
@@ -16330,7 +16390,7 @@ def _read_header_file(path: str) -> dict:
         hdu = hdul[0]
         if hdu.header.get("NAXIS", 0) == 0 and len(hdul) > 1:
             hdu = hdul[1]
-        return dict(hdu.header)
+        return lco_header.translate(dict(hdu.header))   # 2.4.0 (#158)
 
 
 def headers_cached(paths) -> bool:

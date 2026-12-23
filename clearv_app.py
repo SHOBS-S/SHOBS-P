@@ -30024,8 +30024,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             cam_keep = cam_now or str(saved.get("camera", ""))   # Fable r2 N4: no INSTRUME tonight keeps the stored one
             saved.update(good)
             saved.update({
-                "date": (core.jd_to_datetime_utc(float(night[2:].rstrip("bcdefgh"))).strftime("%Y-%m-%d")
-                         if night[2:].rstrip("bcdefgh").isdigit() else ""),
+                "date": (core.jd_to_datetime_utc(float(night[2:].rstrip("bcdefghijklmnopqrstuvwxyz"))).strftime("%Y-%m-%d")
+                         if night[2:].rstrip("bcdefghijklmnopqrstuvwxyz").isdigit() else ""),
                 "night": night, "star": self.star_id.get(), "camera": cam_keep,
                 "pattern": self.pattern.get(), "binning": int(self.binning.get() or 1), "app_version": APP_VERSION,
             })
@@ -31457,6 +31457,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if self.observations and their_rel != core.GAIA_RELEASE:
             warn += (f"\n\nCareful: that file was made with Gaia {their_rel}; this series uses Gaia "
                      f"{core.GAIA_RELEASE}. Its points keep their comps' {their_rel} magnitudes.")
+        # 2.4.0 (#159): the same evening from another telescope is not the same night: it gets its own key
+        renamed = core.separate_telescope_nights(obs, meta, self.night_bin, {o.night for o in self.observations})
+        if renamed:
+            warn += ("\n\nThese nights are in the series from another telescope or camera, so they are stored beside "
+                     "them: " + ", ".join(f"{a} as {b}" for a, b in sorted(renamed.items())) + ".")
         # 2.2.3: per-night reduction settings (binning, aperture, comps) compared with the open series.
         if self.observations:
             seen = set()
@@ -34738,21 +34743,44 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         for o in self.observations or []:
             if o.night and o.jd is not None and math.isfinite(o.jd):
                 firsts[o.night] = min(firsts.get(o.night, o.jd), o.jd)
-        same = [s for s, jd in firsts.items() if self.night_key(jd) == night]
-        if night in same or not firsts:
+        same = sorted(s for s, jd in firsts.items() if self.night_key(jd) == night)
+        # 2.4.0 (#159): another telescope's run of the same evening is another night of the series, stored beside it
+        # (it replaced the first one's points). A stored night that does not say its telescope counts as this one's.
+        mine = self._lights_instrument()
+        other = {s: self._stored_instrument(s) for s in same}
+        ours = [s for s in same if not mine or not other[s] or core.same_instrument(other[s], mine)]
+        if night in ours or not firsts:
             return night
-        if same:
-            return sorted(same)[0]
-        if night in firsts:
+        if ours:
+            return ours[0]
+        if night in firsts or same:
             # independent review R1-12: the key with a letter added (JD2461001b), never a neighboring number: that
             # number is another evening's own key, so every later night would shift one day ahead
-            for letter in "bcdefgh":
-                free = f"{night}{letter}"
-                if free not in firsts:
-                    self.log(f"This night is stored as {free}: the series already holds {night} for another evening "
-                             f"({self.night_label(night)}, keyed by an older SHOBS-P), which is kept as it is.")
-                    return free
+            free = core.free_night_key(night, firsts)
+            if same:
+                self.log(f"This run is stored as {free}, beside {', '.join(same)}: the series already holds this "
+                         f"evening from another telescope or camera ({', '.join(other[s] for s in same)}).")
+            else:
+                self.log(f"This night is stored as {free}: the series already holds {night} for another evening "
+                         f"({self.night_label(night)}, keyed by an older SHOBS-P), which is kept as it is.")
+            return free
         return night
+
+    def _stored_instrument(self, night: str) -> str:
+        """2.4.0 (#159): '<TELESCOP> / <INSTRUME>' a stored night was taken with ('' when it does not say)."""
+        info = self.night_bin.get(night)
+        return str(info.get("instrument") or "").strip() if isinstance(info, dict) else ""
+
+    def _night_scope_word(self, night: str) -> str:
+        """2.4.0 (#159): ' (its telescope / camera)' when the series holds the same evening from another one, so two
+        rows of one date can be told apart; '' otherwise."""
+        base = str(night)[:9]
+        twins = [n for n in (getattr(self, "night_bin", None) or {}) if n != night and str(n)[:9] == base]
+        mine = self._stored_instrument(night) if twins else ""
+        if not mine or all(not self._stored_instrument(n) or core.same_instrument(self._stored_instrument(n), mine)
+                           for n in twins):
+            return ""
+        return f" ({core.instrument_without_mount(mine) or mine})"
 
     def _night_label(self, night: str) -> str:
         return self.night_label(night)
@@ -34766,7 +34794,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if jd is None:
             pts = [o.jd for o in self.observations if o.night == night and o.jd is not None and math.isfinite(o.jd)]
             try:
-                jd = min(pts) if pts else float(str(night)[2:].rstrip("bcdefgh")) + 0.5
+                jd = min(pts) if pts else float(str(night)[2:].rstrip("bcdefghijklmnopqrstuvwxyz")) + 0.5
             except ValueError:
                 return str(night)
         try:
@@ -34788,6 +34816,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             span = f"{evening.day} {evening:%b}–{morning.day} {morning:%b} {morning.year}"
         else:
             span = f"{evening.day} {evening:%b} {evening.year}–{morning.day} {morning:%b} {morning.year}"
+        span += self._night_scope_word(night)   # 2.4.0 (#159)
         if short:
             return span
         target = ""
@@ -34798,7 +34827,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def label_nights(self, text: str) -> str:
         """2.2.7: replace the JD keys in a message with human night labels (the JD in brackets)."""
         import re
-        return re.sub(r"\bJD\d{7}\b", lambda m: f"night of {self.night_label(m.group(0), short=True)} ({m.group(0)})",
+        return re.sub(r"\bJD\d{7}[b-z]?\b", lambda m: f"night of {self.night_label(m.group(0), short=True)} ({m.group(0)})",
                       str(text))
 
     def set_report_note(self, text: str):

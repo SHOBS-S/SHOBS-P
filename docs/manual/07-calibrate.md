@@ -231,7 +231,10 @@ empty, SHOBS-P asks, for example:
 >
 > Use them as darks? (Yes: used for this run; the files stay where they are. No: the run goes on without them.)
 
-The answer is kept for that folder, so you are asked once. Frames you rejected in Blink stay out. Dark-flats are never
+When most of a folder is labeled bias, dark or flat, SHOBS-P takes them all for lights that were saved with the wrong
+frame type. Las Cumbres Observatory frames are the exception (2.4.0): the observatory's own label is trusted.
+
+The answer to the question is kept for that folder, so you are asked once. Frames you rejected in Blink stay out. Dark-flats are never
 taken as flats (or as darks). A master made by another program in the Lights folder is not used, and the log says why.
 
 **The darks don't match the lights' exposure.** If the darks are more than 3 times shorter or longer than the lights,

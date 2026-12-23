@@ -82,6 +82,11 @@ A series file records its mode. Loading one switches to its mode; series from di
 
 New in 2.4.0 (S = shared by every mode, T = Transits, V = Variables, D = Discovery; GitHub issue numbers in
 brackets; [Fable review] = from the independent review of all four SHOBS apps, December 2026)
+- S  Las Cumbres Observatory (LCO) frames [158]: raw .fits.fz frames with LCO's own bias and flats, site, elevation,
+     optics, gain and frame type from LCO's header names, the overscan strip left out. The telescope's name gets its
+     site, since LCO moves cameras between sites.
+- S  Two telescopes on one evening [159]: the second run is stored beside the first in a series instead of replacing it.
+- S  The self-test says so while it waits for SIMBAD [160].
 - S  Defocused nights near the donut limit [151]: the brightest spot and the middle of the light of up to 15 stars are
      compared, and near the limit up to four more frames of the night are asked, so soft donuts are centered on their
      light. RESULTS-CHANGING on such nights only (HD 219134 through a mono camera, r 13: scatter 0.039 -> 0.029 mag);

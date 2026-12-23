@@ -310,6 +310,13 @@ def fill_headers(doc: dict) -> dict:
         path = f.pop("_path", "")
         if f.get("focuspos") is None and f.get("pierside") is None:
             extra = _header_extras(path)
+            if not extra and str(path).lower().endswith(".fz"):   # 2.4.0 (#158): a compressed frame's own header
+                try:
+                    import photometry_core as core
+                    h = core.read_header(path)
+                    extra = {"focuspos": h.get("FOCUSPOS"), "pierside": h.get("PIERSIDE"), "ccd_temp_c": h.get("CCD-TEMP")}
+                except Exception:
+                    extra = {}
             f["focuspos"] = extra.get("focuspos")
             f["pierside"] = extra.get("pierside")
             f["ccd_temp_c"] = _f(extra.get("ccd_temp_c"), 2)

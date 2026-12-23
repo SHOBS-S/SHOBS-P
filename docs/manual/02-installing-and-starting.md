@@ -168,6 +168,8 @@ stay); on Linux, install Python 3.13, 3.12 or 3.11 with Tkinter. Nothing else ne
    type `./run_selftest.sh` in a terminal in that folder.
 2. Wait a minute or two. The transit fits are the slow part. The test changes no settings and no data. A SHOBS-P
    window may open and close by itself; that is part of the test.
+   Near the end it asks SIMBAD for a star. When SIMBAD is down that can take a few minutes, and a line in the window
+   says so; the check is then skipped, not failed.
 3. The test's own last line reads `RESULT: ALL PASSED`, and the window then ends with `✔ Self-test passed.` and
    where the log is. If a check failed, it ends with `✖ Self-test: N checks failed` instead (the `RESULT` line
    above it names them); if setup itself failed, with `✖ The self-test could not run` (the lines above say why).

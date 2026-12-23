@@ -109,6 +109,14 @@ old key of a morning session happens to be the key a new evening would get, the 
 letter added (for example `JD2461001b`), so no later night is shifted, and the Log says so: *This night is stored as JD…: the series already holds JD… for another evening (…, keyed by an
 older SHOBS-P), which is kept as it is.*
 
+**Two telescopes on one evening** (2.4.0). The key names the evening, so another telescope's run of an evening already
+in the series gets the key with a letter added (`JD2461395b`) and is stored **beside** the first one. (Before, it
+replaced it.) The Log says: *This run is stored as JD…, beside JD…: the series already holds this evening from another
+telescope or camera (…).* In lists, both nights then show their telescope and camera after the date. A new run of the
+same telescope's night still replaces its own points. A night saved by a SHOBS-P that did not record the telescope
+counts as the same telescope. **Add series file…** does the same with a file from another telescope. A separate series for
+each telescope is still the better choice: see the equipment warning below.
+
 ## The warnings in the add-night question
 
 The add-night question may carry one or more warnings. Each one is about something that can put a step between nights that is not the star.
@@ -129,7 +137,8 @@ Untransformed nights from different instruments can sit tenths of a magnitude ap
 It lists what changed, for example the binning, the aperture, or the channel of already-debayered color images (for example `channel of the color images: green (TG) on this night, red (TR) on …`). Nights reduced differently can sit on different zero points. Consider reducing again with the series' settings.
 
 **The night of … is already in the series.**
-**Yes** replaces that night's points with this run. The other nights stay.
+**Yes** replaces that night's points with this run. The other nights stay. (Another telescope's run of that evening is
+stored beside it instead, from 2.4.0.)
 
 ## The series' magnitudes win
 

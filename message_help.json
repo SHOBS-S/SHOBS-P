@@ -729,6 +729,27 @@
   {
    "section": "Calibrate",
    "patterns": [
+    "This run is stored as JD…, beside JD…: the series already holds this evening from another telescope or camera (…)."
+   ],
+   "todo": "Nothing. Two telescopes sit on their own zero points, so a separate series for each is usually better (chapter 10)."
+  },
+  {
+   "section": "Calibrate",
+   "patterns": [
+    "These nights are in the series from another telescope or camera, so they are stored beside them: JD… as JD…."
+   ],
+   "todo": "Yes adds them under the new keys; nothing is merged or replaced."
+  },
+  {
+   "section": "Calibrate",
+   "patterns": [
+    "…: this LCO raw frame comes in … pieces (one per amplifier), so it is not one image: download LCO's reduced frame (its name ends in e91) instead"
+   ],
+   "todo": "Download the frame whose name ends in e91 from LCO's archive."
+  },
+  {
+   "section": "Calibrate",
+   "patterns": [
     "The run test left out N frames on which many stars were off together (frame …): a move or a cloud edge says nothing about any one star."
    ],
    "todo": "Nothing. If it names many frames, look at the night for a pointing move or clouds."

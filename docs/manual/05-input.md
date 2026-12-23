@@ -503,6 +503,25 @@ pixel.
 Their site and optics are never saved as yours. Their time zone is set to
 `America/Phoenix` (Arizona, no daylight saving), and yours comes back with your own setup.
 
+**Las Cumbres Observatory (LCO) frames** (2.4.0) can be used as LCO's archive delivers them: compressed `.fits.fz`
+files, raw (names ending in `e00`), with LCO's raw bias (`b00`) and sky flats (`f00`) in the **Bias** and **Flat**
+rows. LCO writes its headers under its own names, and SHOBS-P reads them:
+
+- **Site and elevation**, **frame type** (light, bias, dark, flat), **filter** and **gain** (LCO gives it in e⁻/ADU).
+- **Optics.** The focal length comes from LCO's plate scale and the pixel size (3.76 µm for the QHY600 cameras). The
+  aperture is 350 mm for the 0.4 m telescopes with a QHY600 (they are 0.35 m telescopes now), 1000 mm and 2000 mm for
+  the 1 m and 2 m ones. For an older 0.4 m camera, type it.
+- **The telescope's name gets its site**: *LCO ELP 0m4-15 / sq41 ELP 0m4-15* is telescope 0m4-15 with camera sq41 at
+  ELP (McDonald Observatory, Texas); TFN is Tenerife, OGG is Hawaii. LCO moves cameras between sites, so a camera
+  name alone does not say where a frame was taken.
+- The **overscan strip** along the top and right edge of a raw frame is blanked: it is neither sky nor stars.
+
+Do not pair LCO's own master files (their names have `bias`, `dark` or `skyflat` in them) with raw frames: they have
+another size and another unit. Frames LCO has already reduced (names ending in `e91`) need no calibration frames; they
+count in electrons, so set **raw sat ADU** from the `SATURATE` value in their header. A raw frame of an LCO 1 m camera
+comes in several pieces and cannot be used: SHOBS-P says so and asks for the `e91` file. Keep each telescope in its own
+series (chapter 10).
+
 **Binning.** SHOBS-P never takes **Binning** from the header: it is SHOBS-P's own setting. When your camera itself
 binned the color frames, the log notes it after calibration (chapter 7). Changing **Binning** after calibrating means
 calibrating again; the masters must match. From 2.4.0 a **Binning** change says so at once, with a plain line on the

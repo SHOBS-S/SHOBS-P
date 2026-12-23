@@ -545,6 +545,7 @@ def main() -> None:
             check("Kepler-71 b looks up (period 3.905 d)", abs(p["period"] - 3.905) < 0.01, f"{p['name']} P {p['period']:.5f}")
         except Exception as exc:
             check("Kepler-71 b looks up", False, str(exc).splitlines()[0])
+        out("  Asking SIMBAD for a star. When SIMBAD is down this can take a few minutes; the test is not stuck.")   # #160
         try:
             t = core.lookup_target("TrES-3 b")
             check("Star ID 'TrES-3 b' finds the star", 17.8 < t["ra_hours"] < 17.9, t.get("note", t.get("source", "")))
