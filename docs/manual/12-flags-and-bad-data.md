@@ -260,7 +260,7 @@ A light frame that is damaged or was cut short while it was saved or copied is s
 
 ## Centering of defocused stars
 
-On a defocused (donut) field, the log reports after each run how much each aperture's center jittered from frame to frame, for example "Centering (defocused stars): frame-to-frame jitter of each aperture's center (rms): target 0.12 px, C1 0.15 px, …". Over 0.5 px it becomes a ⚠ caution: the aperture cuts a different part of the donut each time, which adds noise the comps do not cancel. Try a larger aperture (**Suggest…**). When your aperture is already as large as the one Suggest… gives, the line says so instead: type a larger one if the light curve is noisier than it should be, and keep it for every night of the series.
+On a defocused (donut) field, the log reports after each run how much each aperture's center jittered from frame to frame, for example "Centering (defocused stars): frame-to-frame jitter of each aperture's center (rms): target 0.12 px, C1 0.15 px, …". Over 0.5 px the line says so, with a ⚠ when a larger aperture is advised: the aperture cuts a different part of the donut each time, which adds noise the comps do not cancel. Try a larger aperture (**Suggest…**). When your aperture is already as large as the one Suggest… gives, the line says so instead: type a larger one if the light curve is noisier than it should be, and keep it for every night of the series.
 
 ![The Output page light curve with cloud-flagged points shown as gray crosses](img/12-flagged-points.png)
 

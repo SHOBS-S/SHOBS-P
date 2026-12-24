@@ -87,7 +87,7 @@ brackets; [Fable review] = from the independent review of all four SHOBS apps, D
      site, since LCO moves cameras between sites.
 - S  Wide fields and LCO nights, from John's first six LCO runs (24 Dec 2026):
      A spare or color-calibration star far from the center of a wide field is measured on the star, or left out (also
-     when no star shows there); a watch star is centered on its star when the field is solved.
+     when no star shows there); a watch star is moved onto its star only when the light under its marker clearly is not it.
      Its catalog position can be off by most of the aperture there, and the centering then settled on noise beside it
      in some frames (TYC 3993-517-1 jumped 0.45 mag). RESULTS-CHANGING for such stars only.
      A loaded comp's known magnitude picks its star when fainter catalog stars are near.

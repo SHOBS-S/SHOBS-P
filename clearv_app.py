@@ -18006,8 +18006,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         3993-517-1: 27 px off, jumping 0.45 mag).
         A clear star (10 sigma) under the position, or no other clear star near: as before. Else there are two
         candidates, the faint light under the position and the nearest clear star. The faint one stays (it may well be
-        the star, beside a brighter one) unless the clear one fits the expected magnitude better, and then only the
-        wider search moves it (_center_placed, wide_only: the normal centering would find the bump again). The faint
+        the star, beside a brighter one) unless the clear one fits the expected magnitude better (by 0.3 mag), and then
+        only the wider search moves it (_center_placed, wide_only: the normal centering would find the bump again). The faint
         light is judged by its peak against the clear star's: an aperture on the bump holds most of the star's light.
         The expected magnitude is `mag`, else the catalog's; with that one only (a watch star may vary) the faint light
         must be 2 mag off it and the clear star inside the aperture. With no expected magnitude or no zero point nothing
@@ -18046,7 +18046,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     low = info.get("peak_level")
                     if low and top and low > 0 and top > 0:
                         gap = abs(there - 2.5 * math.log10(low / top) - expect)
-                better = there is not None and abs(there - expect) + 0.1 < gap
+                better = there is not None and abs(there - expect) + 0.3 < gap
                 if not better or not (tight or (gap > 2.0 and away <= radius)):
                     # the faint light is kept, unless it cannot be the star either (its peak is wrong for it, with
                     # the clear star's own light in the aperture)
@@ -18195,12 +18195,18 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if self.current_step != STEP_PHOTO or getattr(self, "_series_resolve_due", None) is None:
             return
         if self.busy:
-            self.after(500, self._series_due_check)
+            if not getattr(self, "_series_due_timer", False):   # one timer, however often the page is opened
+                self._series_due_timer = True
+                self.after(500, self._series_due_again)
             return
         due = self._series_due()
         self._series_resolve_due = None
         if due:
             self._resolve_for_loaded_series()
+
+    def _series_due_again(self):
+        self._series_due_timer = False
+        self._series_due_check()
 
     def _resolve_for_loaded_series(self):
         """2.3.4 (run-through, John 13 Nov): Load series on an image that is already solved (e.g. after New reduction)
@@ -25037,7 +25043,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             mag = self.spare_catalog.get(name, {}).get("mag", rec.get("mag_value"))
             if xy is None or mag is None or name in {c.name for c in comps} or (check is not None and name == check.name):
                 continue
-            cx, cy, _ok = self._measured_spot(xy[0], xy[1], radius, radius, self._saved_radec(name), mag, name)
+            cx, cy, ok = self._measured_spot(xy[0], xy[1], radius, radius, self._saved_radec(name), mag, name)
+            if not ok:   # nothing better known: the 2.2.8 centering, as before
+                cx, cy, moved = core.recenter(self.preview, xy[0], xy[1], radius)
+                cx, cy = (cx, cy) if moved <= radius else xy
             spares.append(core.Star(name=name, x=cx, y=cy, catalog_mag=float(mag)))
         if self.chart_placed:
             comp_mags = [c.catalog_mag for c in comps]

@@ -268,11 +268,13 @@ class TestOnTheImage(N.PlaceBase):
         later = []
         with mock.patch.object(app, "busy", True), mock.patch.object(app, "after", lambda ms, fn=None, *a: later.append(fn)):
             app.show_step(ca.STEP_PHOTO)
-        self.assertTrue(app._series_due())
-        self.assertIn(app._series_due_check, later)
-        with mock.patch.object(app, "_auto_solve", lambda: None):
             app._series_due_check()
+        self.assertTrue(app._series_due())
+        self.assertEqual(later.count(app._series_due_again), 1)
+        with mock.patch.object(app, "_auto_solve", lambda: None):
+            app._series_due_again()
         self.assertEqual(app.chart_placed, [])
+        self.assertFalse(app._series_due_timer)
         # new frames calibrated meanwhile: the note is about an image that is gone
         self._setup()
         app.show_step(ca.STEP_INPUT)
