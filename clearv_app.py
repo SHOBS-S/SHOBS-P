@@ -3752,11 +3752,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if index == STEP_PHOTO and self.preview is not None and self.preview_is_debayered:
             # The image is solved when its Photometry page is first shown for this frame (Discovery 2.2.9; every
             # mode 2.2.13, so stars can be picked without pressing anything).
-            due = getattr(self, "_series_resolve_due", None)
-            if due is not None and not self.busy:
-                self._series_resolve_due = None
-                if due == getattr(self, "_preview_token", 0) and self.chart_placed and self.series_path:
-                    self._resolve_for_loaded_series()   # 2.4.0 (24 Dec): a series loaded on another page
+            self._series_due_check()   # 2.4.0 (24 Dec): a series loaded on another page
             if self.chart_placed:
                 if self.mode_key == "discovery" and getattr(self, "_summary_due", False):
                     self._summary_due = False   # after a mode switch only, not on every visit
@@ -18008,31 +18004,67 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         itself: (x, y, ok). In the corner of a wide field the position can be farther off than the centering
         reaches; it then settled on a noise bump beside the star, in some frames and not in others (LCO sq41, TYC
         3993-517-1: 27 px off, jumping 0.45 mag).
-        A clear star (10 sigma) under the position, or a faint one with no clear star near: as before. When the spot
-        misses the nearest clear star by more than 3 px and a quarter of the aperture, only the wider search may place it
-        (_center_placed, wide_only: the normal centering would find the same bump again), and its brightness must fit.
+        A clear star (10 sigma) under the position, or no other clear star near: as before. Else there are two
+        candidates, the faint light under the position and the nearest clear star. The faint one stays (it may well be
+        the star, beside a brighter one) unless the clear one fits the expected magnitude better, and then only the
+        wider search moves it (_center_placed, wide_only: the normal centering would find the bump again). The faint
+        light is judged by its peak against the clear star's: an aperture on the bump holds most of the star's light.
+        The expected magnitude is `mag`, else the catalog's; with that one only (a watch star may vary) the faint light
+        must be 2 mag off it and the clear star inside the aperture. With no expected magnitude or no zero point nothing
+        is moved.
         When the centering moved more than tol px (it may be a neighbor): as a named star is placed. ok is False, at
-        (x, y), when that fails."""
+        (x, y), when no spot is right."""
         info = core.recenter_info(self.preview, x, y, radius)
         found = bool(info.get("found"))
+        spot = (info["x"], info["y"])
         if found and info["shift"] <= min(1.5, tol) and core.real_star(info):
-            return info["x"], info["y"], True
+            return (*spot, True)
         seeing = self._seeing()
         off = core.marker_offset(self.preview, x, y, radius, seeing if math.isfinite(seeing) else None)
         miss = off["found"] and not off["blended"] and off["error"] > max(3.0, 0.25 * radius)
-        if found and not miss and info["shift"] <= tol:
-            return info["x"], info["y"], True
+        near = found and info["shift"] <= tol
+        if near and not miss:
+            return (*spot, True)
+        if miss:
+            clear = (off["x"], off["y"])
+            away = math.hypot(clear[0] - spot[0], clear[1] - spot[1])
+            try:
+                expect = float(str(mag).strip()) if mag is not None else None
+            except (TypeError, ValueError):
+                expect = None
+            tight = expect is not None and math.isfinite(expect)
+            if not tight:
+                expect = next((self._star_cat_mag(st) for _x, _y, st in self.chart_placed if rd is not None
+                               and st.get("ra") is not None and st.get("dec") is not None
+                               and star_record.same_star(rd, (st["ra"], st["dec"]))), None)
+            if away > max(3.0, 0.25 * radius):   # (else the centering found the clear star itself, only too far off)
+                there = self._seen_mag(clear) if expect is not None else None
+                gap = float("inf")
+                if there is not None and found:
+                    top = core.recenter_info(self.preview, *clear, radius, seeing if math.isfinite(seeing) else None,
+                                             blend_check=False, min_sigma=10.0).get("peak_level")
+                    low = info.get("peak_level")
+                    if low and top and low > 0 and top > 0:
+                        gap = abs(there - 2.5 * math.log10(low / top) - expect)
+                better = there is not None and abs(there - expect) + 0.1 < gap
+                if not better or not (tight or (gap > 2.0 and away <= radius)):
+                    # the faint light is kept, unless it cannot be the star either (its peak is wrong for it, with
+                    # the clear star's own light in the aperture)
+                    wrong = tight and there is not None and away <= radius and gap > self.WIDE_FIT_MAG
+                    return (*spot, True) if near and not wrong else (float(x), float(y), False)
         c = self._center_placed((x, y), rd=rd, mag=mag, name=name, wide_only=bool(miss))
         if not c["centered"]:
             return float(x), float(y), False
-        if found and math.hypot(c["xy"][0] - info["x"], c["xy"][1] - info["y"]) <= 0.5:
-            return info["x"], info["y"], True   # the same star: the run's own centering, to the last digit
+        if miss and math.hypot(c["xy"][0] - clear[0], c["xy"][1] - clear[1]) > max(3.0, 0.25 * radius):
+            return float(x), float(y), False   # a third star: not the one judged above
+        if near and math.hypot(c["xy"][0] - spot[0], c["xy"][1] - spot[1]) <= 0.5:
+            return (*spot, True)   # the same star: the run's own centering, to the last digit
         return c["xy"][0], c["xy"][1], True
 
     def _watch_spot(self, x: float, y: float, radius: float, name: str) -> tuple:
         """2.4.0 (24 Dec): (x, y) where a run measures a watch star. One with a sky position on a solved image: as
-        _measured_spot, its catalog magnitude only a guide (it may well vary). Otherwise, and when that finds nothing
-        better: the 2.2.8 centering, as before."""
+        _measured_spot, with the catalog magnitude only as a guide (it may well vary). Otherwise, and when that finds
+        nothing better: the 2.2.8 centering, as before."""
         w = next((w_ for w_ in self.watch_list if w_.get("name") == name), {})
         if self.chart_placed and w.get("ra") is not None and w.get("dec") is not None:
             sx, sy, ok = self._measured_spot(x, y, radius, radius, (w["ra"], w["dec"]), None, name)
@@ -18151,6 +18183,24 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             known += 1
             on += int(hit)
         return known > 0 and on == 0
+
+    def _series_due(self) -> bool:
+        """2.4.0 (24 Dec): True while the image open is still to be solved for a series loaded on another page."""
+        due = getattr(self, "_series_resolve_due", None)
+        return bool(due is not None and due == getattr(self, "_preview_token", 0) and self.chart_placed
+                    and self.series_path)
+
+    def _series_due_check(self):
+        """The Photometry page is on screen: solve its image for the loaded series; during a job, when that ends."""
+        if self.current_step != STEP_PHOTO or getattr(self, "_series_resolve_due", None) is None:
+            return
+        if self.busy:
+            self.after(500, self._series_due_check)
+            return
+        due = self._series_due()
+        self._series_resolve_due = None
+        if due:
+            self._resolve_for_loaded_series()
 
     def _resolve_for_loaded_series(self):
         """2.3.4 (run-through, John 13 Nov): Load series on an image that is already solved (e.g. after New reduction)
@@ -19494,12 +19544,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if not (edge <= x < w - edge and edge <= y < h - edge):
             return None
         try:
-            r = float(self.radius.get())
-            sx, sy, ok = self._measured_spot(x, y, r, max(3.0, r), (ra, dec)) if self.chart_placed else (x, y, False)
-            if ok:
-                return (float(sx), float(sy))
-            cx, cy = core.recenter(self.preview, x, y, r)[:2]
-            if math.hypot(cx - x, cy - y) <= max(3.0, r):
+            cx, cy = core.recenter(self.preview, x, y, float(self.radius.get()))[:2]
+            if math.hypot(cx - x, cy - y) <= max(3.0, float(self.radius.get())):
                 return (float(cx), float(cy))
         except Exception:
             pass
@@ -26921,6 +26967,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if len(found) < len(paths):
             self.log(f"Measure skipped frames: {len(paths) - len(found)} of the {len(paths)} frames are no longer in the "
                      "Lights folder (or are rejected in Blink) and stay skipped.")
+        if self._series_due():
+            # 2.4.0 (24 Dec): the series was loaded on another page and its stars are not on the image yet
+            self.show_step(STEP_PHOTO)
+            self.status.set("Placing the series' stars on the image first. Press Measure skipped frames again when they "
+                            "are marked.")
+            return
         self.run_photometry(only=found, night=night)
 
     def _remeasure_done(self, remeasure: dict, new_points: list, mode: str):

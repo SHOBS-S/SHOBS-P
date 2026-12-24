@@ -192,17 +192,46 @@ class TestOnTheImage(N.PlaceBase):
         self.assertEqual(app._measured_spot(309.0, 340.0, 10.0, 3.0, rd, 13.5, "TYC 1-1-1"), (309.0, 340.0, False))
 
     def test_a_variable_watch_star_and_one_marked_by_hand(self):
+        self._setup()
         rd = self._rd(309.0, 340.0)
         app = self._corner(watch_mag=10.0)            # 1 mag fainter tonight than the catalog says
         with mock.patch.object(app, "watch_list", [{"name": "W", "ra": rd[0], "dec": rd[1], "mag": 10.0}]):
             self.on_star(app._watch_spot(309.0, 340.0, 10.0, "W"))
-            self.on_star(app._project_to_frame(*rd))
         app, _f = self._setup(extra=[(300.0, 340.0, 11.0)])
         app.radius.set(10); app.sky_in.set(14); app.sky_out.set(20)
         app.chart_placed, app.chart_solution = [], None        # no plate solution: the 2.2.8 centering, as before
         with mock.patch.object(app, "watch_list", [{"name": "W"}]):
             self.assertEqual(app._watch_spot(309.0, 340.0, 10.0, "W"), core.recenter(app.preview, 309.0, 340.0, 10.0)[:2])
             self.on_star(app._watch_spot(309.0, 340.0, 10.0, "W"))
+
+    def test_a_faint_star_beside_a_brighter_one_keeps_its_place(self):
+        """The mirror case (Fable round 2): the faint light under the marker IS the star; the clear one is a neighbor"""
+        self._setup()
+        rd = self._rd(300.0, 340.0)
+        for near_v in (13.0, 15.0, 16.4):
+            for d in (9.0, 10.5):
+                for charted in (False, True):
+                    nb = [(300.0 + d, 340.0, self.star("NB", near_v))] if charted else []
+                    app, _f = self._setup(extra=[(300.0, 340.0, 17.0), (300.0 + d, 340.0, near_v)],
+                                          chart_extra=[(300.0, 340.0, self.star("S", 17.0))] + nb)
+                    app.radius.set(8); app.sky_in.set(12); app.sky_out.set(18)
+                    old = core.recenter(app.preview, 300.2, 340.1, 8.0)[:2]
+                    if math.hypot(old[0] - 300.0, old[1] - 340.0) > 1.5:
+                        continue                                 # no light of its own to find here
+                    words = (near_v, d, charted)
+                    self.assertEqual(app._measured_spot(300.2, 340.1, 8.0, 3.8, rd, 17.0, "S"), (*old, True), words)
+                    for cat in (None, 16.0):                     # a watch star: not in the catalogs, or varying
+                        app.chart_placed = [p for p in app.chart_placed if p[2]["auid"] != "S"] + (
+                            [(300.0, 340.0, self.star("S", cat, ra=rd[0], dec=rd[1]))] if cat else [])
+                        with mock.patch.object(app, "watch_list", [{"name": "W", "ra": rd[0], "dec": rd[1]}]):
+                            self.assertEqual(app._watch_spot(300.2, 340.1, 8.0, "W"), old, words)
+
+    def test_series_placement_never_hops_without_its_magnitude(self):
+        app, _f = self._setup(extra=[(300.0, 340.0, 10.5)])
+        app.radius.set(8); app.sky_in.set(12); app.sky_out.set(18)
+        x, y = app._project_to_frame(*self._rd(309.5, 340.0))
+        want = core.recenter(app.preview, 309.5, 340.0, 8.0)
+        self.assertAlmostEqual(x, want[0] if want[2] <= 8 else 309.5, places=6)
 
     def test_a_well_placed_star_as_before(self):
         app, field = self._setup()
@@ -231,6 +260,19 @@ class TestOnTheImage(N.PlaceBase):
                 while not calls and time.time() - t0 < 5:
                     app.update()
                 self.assertTrue(calls)
+        # a job is running when the page opens: solved when it ends
+        self._setup()
+        app.show_step(ca.STEP_INPUT)
+        app.series_path = "/tmp/x.cvseries"
+        app._resolve_for_loaded_series()
+        later = []
+        with mock.patch.object(app, "busy", True), mock.patch.object(app, "after", lambda ms, fn=None, *a: later.append(fn)):
+            app.show_step(ca.STEP_PHOTO)
+        self.assertTrue(app._series_due())
+        self.assertIn(app._series_due_check, later)
+        with mock.patch.object(app, "_auto_solve", lambda: None):
+            app._series_due_check()
+        self.assertEqual(app.chart_placed, [])
         # new frames calibrated meanwhile: the note is about an image that is gone
         self._setup()
         app.show_step(ca.STEP_INPUT)
