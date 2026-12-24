@@ -4764,7 +4764,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if not lco_header.is_lco(header):
             return
         if self.pattern.get() != core.MONO:
-            if self._own_setup is None:   # else it is set aside with your own setup
+            if self._own_setup is None and not self.__dict__.get("_pattern_before_mobs"):   # else set aside already
                 self._pattern_before_mobs = {"folder": self.light_dir.get().strip(), "pattern": self.pattern.get()}
             self.pattern.set(core.MONO)
             self._read_mono_filter(header)
@@ -9386,7 +9386,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     self.status.set(f"{len(lights)} lights: color images, "
                                     f"{core.RGB_CHANNEL_WORDS.get(self._rgb_channel, '')} channel measured.")
                     return
-                if not pat and not core.is_microobservatory(lights[0], header):
+                # 2.4.0 (#158): LCO's cameras are known to be monochrome: no color-mask test (a faint sky can fool it)
+                if not pat and not core.is_microobservatory(lights[0], header) and not lco_header.is_lco(header):
                     was_mono = self.pattern.get() == core.MONO
                     self._detect_sensor()        # 2.2.11: mono or color from a raw flat
                     if not was_mono and self.pattern.get() == core.MONO:
@@ -10164,7 +10165,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
           in the strip with Use the header values.
         Binning is never taken from the header (XBINNING is the camera's; SHOBS-P's Binning is its own)."""
         folder = self.light_dir.get().strip()
-        self._pattern_back_after_mobs(folder)   # review S3: these are not MicroObservatory's monochrome frames
+        if not lco_header.is_lco(header):   # LCO's are monochrome too: yours stays set aside
+            self._pattern_back_after_mobs(folder, header)   # review S3: not MicroObservatory's monochrome frames
         site = core.header_site(header)
         if site is None:
             # review M1: 0 / 0 or an impossible latitude is what a capture program writes when no site was set. It
@@ -10475,7 +10477,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return None   # the header's site, or a box still being typed
         return site[0], site[1]
 
-    def _pattern_back_after_mobs(self, folder: str):
+    def _pattern_back_after_mobs(self, folder: str, header: dict | None = None):
         """Review S3: Use my own setup on MicroObservatory frames set the Bayer pattern to MONO (they are
         monochrome) with nothing remembering yours. Yours comes back when the lights are no longer that folder's
         MicroObservatory frames with your setup (unless the box was changed by hand meanwhile)."""
@@ -10483,6 +10485,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if not kept:
             return
         self._pattern_before_mobs = None
+        if core.header_bayer(header or {}):
+            return   # 2.4.0 (#158): these lights name their own pattern
         try:
             if self.pattern.get() == core.MONO and kept.get("pattern") not in (None, "", core.MONO):
                 self.pattern.set(kept["pattern"])

@@ -136,6 +136,33 @@ def obs(night, jd):
     return types.SimpleNamespace(night=night, jd=jd)
 
 
+class TestScanFolders(unittest.TestCase):
+    """The Input page's Scan folders on LCO lights, in the real window."""
+
+    def test_monochrome_without_a_question(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with unittest.mock.patch.dict(os.environ, {"SHOBS_P_NO_UPDATE_CHECK": "1"}):
+            app = ca.App()
+        self.addCleanup(app.destroy)
+        app.pattern.set("GRBG")
+        for i in range(2):
+            lco.write(os.path.join(tmp.name, f"elp0m400-sq41-20261220-{i:04d}-e00.fits.fz"))
+        back = []
+        app.light_dir.set(tmp.name)
+        header = core.read_header(core.list_fits(tmp.name)[0])
+        app._header_setup(header)
+        app._lco_frames(header)
+        self.assertEqual((app.pattern.get(), app._box_number(app.sat_limit)), (core.MONO, 60000))
+        self.assertAlmostEqual(app._box_number(app.elevation), 2042, delta=1)
+        app._pattern_before_mobs = {"folder": tmp.name, "pattern": "GRBG"}
+        app.log = lambda t, *a, **k: back.append(t)
+        app._header_setup(header)                                   # scanned again: yours stays set aside
+        self.assertEqual(app.pattern.get(), core.MONO)
+        app._pattern_back_after_mobs("other", {"BAYERPAT": "RGGB"})
+        self.assertFalse(any("pattern back" in t for t in back), back)
+
+
 class TestTwoTelescopesOneEvening(unittest.TestCase):
     """#159: the key is the evening, so a second telescope replaced the first."""
 
