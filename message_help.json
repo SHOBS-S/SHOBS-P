@@ -750,6 +750,13 @@
   {
    "section": "Calibrate",
    "patterns": [
+    "Bayer pattern MONO: LCO's cameras are monochrome."
+   ],
+   "todo": "Nothing. Your own pattern comes back with your own lights."
+  },
+  {
+   "section": "Calibrate",
+   "patterns": [
     "These LCO frames keep an overscan strip (the header's TRIMSEC is …): keep the stars and their sky rings away from the frame's edges."
    ],
    "todo": "Pick comps well inside the frame."
@@ -3780,7 +3787,7 @@
   {
    "section": "Notes: Input",
    "patterns": [
-    "Bayer pattern back to … (it was MONO for the MicroObservatory frames)."
+    "Bayer pattern back to … (it was MONO for the last, monochrome lights)."
    ],
    "todo": "Nothing."
   },

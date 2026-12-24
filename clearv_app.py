@@ -4756,12 +4756,19 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._sat_typed_for = self.light_dir.get().strip() if hasattr(self, "light_dir") else ""
         self.sat_source.set("set here")
 
-    def _lco_limits(self, header: dict):
-        """2.4.0 (#158): LCO's headers say where their frames saturate (60,000 ADU raw, 46,800 electrons in the frames
+    def _lco_frames(self, header: dict):
+        """2.4.0 (#158): what every LCO frame needs, whoever's site is used: all LCO cameras are monochrome, so the
+        Bayer pattern is MONO (yours comes back with your own lights). LCO's headers say where their frames saturate (60,000 ADU raw, 46,800 electrons in the frames
         LCO has reduced, which look like the same camera's): the raw sat ADU follows them, unless a value was typed
         for these lights, a loaded series set it, or a SHOBS-FLUX profile gives it."""
         if not lco_header.is_lco(header):
             return
+        if self.pattern.get() != core.MONO:
+            if self._own_setup is None:   # else it is set aside with your own setup
+                self._pattern_before_mobs = {"folder": self.light_dir.get().strip(), "pattern": self.pattern.get()}
+            self.pattern.set(core.MONO)
+            self._read_mono_filter(header)
+            self.log("Bayer pattern MONO: LCO's cameras are monochrome.", keep_status=True)
         words = lco_header.strip_words(header)
         if words:
             self.log(words)
@@ -9365,7 +9372,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self._lights_scope = lights_scope(header)   # review S3: MicroObservatory lights too (no question)
                 if not core.is_microobservatory(lights[0], header):
                     self._header_setup(header)   # 2.2.9: site and optics from the header (fills, asks, borrows)
-                    self._lco_limits(header)   # 2.4.0 (#158)
+                    self._lco_frames(header)   # 2.4.0 (#158)
                     try:
                         self._check_aperture_scope(header)   # 2.3.1 (nit): the aperture belongs to the telescope
                     except Exception:
@@ -10479,7 +10486,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         try:
             if self.pattern.get() == core.MONO and kept.get("pattern") not in (None, "", core.MONO):
                 self.pattern.set(kept["pattern"])
-                self.log(f"Bayer pattern back to {kept['pattern']} (it was MONO for the MicroObservatory frames).",
+                self.log(f"Bayer pattern back to {kept['pattern']} (it was MONO for the last, monochrome lights).",
                          keep_status=True)
         except Exception:
             traceback.print_exc()
@@ -10636,6 +10643,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                   "words": f"These lights were taken at {taken}"}
             self.log(f"Your own site and optics are in use for these frames (taken at {taken}). The airmass and BJD "
                      "times use the Site boxes: check them before photometry.")
+            try:   # 2.4.0 (#158): the camera is still LCO's (monochrome, its own saturation level)
+                self._lco_frames(core.read_header(self._lights()[0]))
+            except Exception:
+                traceback.print_exc()
         self._update_setup_strip()
 
     def _setup_use_frames(self):
@@ -31492,7 +31503,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             warn += (f"\n\nCareful: that file was made with Gaia {their_rel}; this series uses Gaia "
                      f"{core.GAIA_RELEASE}. Its points keep their comps' {their_rel} magnitudes.")
         # 2.4.0 (#159): the same evening from another telescope is not the same night: it gets its own key
-        renamed = core.separate_telescope_nights(obs, meta, self.night_bin, {o.night for o in self.observations})
+        first_jd = {}
+        for o in self.observations:
+            if o.night and o.jd is not None and math.isfinite(o.jd):
+                first_jd[o.night] = min(first_jd.get(o.night, o.jd), o.jd)
+        renamed = core.separate_telescope_nights(obs, meta, self.night_bin, first_jd)
         if renamed:
             warn += ("\n\nThese nights are in the series from another telescope or camera, so they are stored beside "
                      "them: " + ", ".join(f"{a} as {b}" for a, b in sorted(renamed.items())) + ".")
@@ -34861,7 +34876,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def label_nights(self, text: str) -> str:
         """2.2.7: replace the JD keys in a message with human night labels (the JD in brackets)."""
         import re
-        return re.sub(r"\bJD\d{7}[b-z]?\b", lambda m: f"night of {self.night_label(m.group(0), short=True)} ({m.group(0)})",
+        return re.sub(r"\bJD\d{7}[b-z]{0,2}\b", lambda m: f"night of {self.night_label(m.group(0), short=True)} ({m.group(0)})",
                       str(text))
 
     def set_report_note(self, text: str):

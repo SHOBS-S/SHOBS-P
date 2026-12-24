@@ -486,7 +486,7 @@ itself: **Save as my setup** in the **Setup for these frames** box does that.
 monochrome camera, clear filter, binning 1 and a 4000 ADU saturation level. From 2.4.0 it does so without asking; the
 **Setup for these frames** box and the log say what was set, and **Use my own setup** puts your site and optics back
 (the Bayer pattern stays MONO for them, since the frames are monochrome; your own pattern comes back when you scan
-your own lights, and the log says **Bayer pattern back to RGGB (it was MONO for the MicroObservatory frames).**). Newer
+your own lights, and the log says **Bayer pattern back to RGGB (it was MONO for the last, monochrome lights).**). Newer
 MicroObservatory files have neither `MOBS_` in the name nor a MicroObservatory keyword; SHOBS-P recognizes them by
 their site, focal length and frame size. The optics are focal length 560 mm and
 **pixel 6.8 µm**, the camera's own pixel. The camera bins it 2×2 (the header says `XBINNING = 2`), so the frames are
@@ -516,6 +516,7 @@ rows. LCO writes its headers under its own names, and SHOBS-P reads them:
   name alone does not say where a frame was taken.
 - The **overscan strip** along the top and right edge of a raw frame is left out: it is neither sky nor stars. Pixel
   positions stay as LCO wrote them.
+- The **Bayer pattern** is set to MONO: LCO's cameras are monochrome. Yours comes back with your own lights.
 - **Raw sat ADU** follows the frames' header (60,000 ADU for raw frames), unless you typed a value for these lights or a
   SHOBS-FLUX profile gives one.
 - LCO's **B** and **R** are its Johnson-Cousins filters, so they are reported as B and R, not as imaging filters.
@@ -525,7 +526,8 @@ rows. LCO writes its headers under its own names, and SHOBS-P reads them:
 LCO's own master files (their names have `bias`, `dark` or `skyflat` in them) do not fit raw frames, because they count
 in electrons: SHOBS-P refuses them and says so. Frames LCO has already reduced (names ending in `e91`) need no
 calibration frames; they count in electrons too, and raw sat ADU follows their header (46,800 for the 0.4 m
-telescopes). A raw frame of an LCO 1 m camera
+telescopes). As for any lights that are already calibrated, saturated stars are then judged by their flat-topped cores,
+not by raw sat ADU. A raw frame of an LCO 1 m camera
 comes in several pieces and cannot be used: SHOBS-P says so and asks for the `e91` file. Keep each telescope in its own
 series (chapter 10).
 

@@ -12415,14 +12415,24 @@ def free_night_key(night: str, taken) -> str:
 NIGHT_META = ("night_binning", "color_cal", "night_notes", "reports_saved", "reports_sent")
 
 
-def separate_telescope_nights(obs: list, meta: dict, have_setup: dict, have_nights) -> dict:
+def separate_telescope_nights(obs: list, meta: dict, have_setup: dict, have_nights: dict) -> dict:
     """2.4.0 (#159): another series file's nights about to be added. A night whose key the open series already uses
     for ANOTHER telescope or camera (both say which) gets a free key, in the points and in the file's per-night
-    records, so the two are not merged into one night. Returns {old key: new key}."""
+    records, so the two are not merged into one night. have_nights: {the open series' night: its first JD}. Returns
+    {old key: new key}."""
     def inst(info):
         return str(info.get("instrument") or "").strip() if isinstance(info, dict) else ""
     theirs = meta.get("night_binning") or {}
     names = {o.night for o in obs}
+    first = {}
+    for o in obs:
+        if o.jd is not None and math.isfinite(o.jd):
+            first[o.night] = min(first.get(o.night, o.jd), o.jd)
+
+    def one_evening(theirs_night, open_night):
+        # two evenings can share a key's number (an older series, chapter 10): only runs hours apart are one evening
+        a, b = first.get(theirs_night), have_nights.get(open_night)
+        return a is not None and b is not None and abs(a - b) < 0.5
     have = {str(n): inst((have_setup or {}).get(n)) for n in have_nights}
     taken, renamed = set(have) | names, {}
     for night in sorted(names):
@@ -12431,7 +12441,10 @@ def separate_telescope_nights(obs: list, meta: dict, have_setup: dict, have_nigh
             continue
         evening = [n for n in sorted(have) if n[:9] == base]
         # the same telescope's evening may already be here under another letter: that one is its night
-        same = next((n for n in evening if have[n] and same_instrument(have[n], mine)), None)
+        ours = [n for n in evening if have[n] and same_instrument(have[n], mine)]
+        if night in ours:
+            continue
+        same = next((n for n in ours if one_evening(night, n)), None)
         if same is not None:
             new = same
         elif night in have and have[night]:

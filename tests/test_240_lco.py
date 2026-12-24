@@ -19,7 +19,7 @@ import lco_sample as lco  # noqa: E402
 import onsky_log  # noqa: E402
 import photometry_core as core  # noqa: E402
 
-SHA = "1a21fabbfa4ad470b1a8765c8ff2335a6ed16f2aa4569d32fefdf513de0a214c"
+SHA = "8dd6d1845f248d78ca520a747e7320b983a18f3fb4de0f563296169f466ddefc"
 ELP = "LCO ELP 0m4-15 / sq41 ELP 0m4-15"
 TFN = "LCO TFN 0m4-19 / sq32 TFN 0m4-19"
 
@@ -88,8 +88,11 @@ class TestLcoFrames(unittest.TestCase):
 
     def test_lco_masters_are_refused(self):
         p = lco.write(self.path("elp0m415-sq41-20261220-bias-bin1x1.fits.fz"), OBSTYPE="BIAS", RLEVEL=91, ISMASTER=True)
-        with self.assertRaisesRegex(ValueError, "master file made by LCO"):
-            core.prepare_masters([p], [], [], save=False)
+        mask = lco.write(self.path("elp0m415-sq41-20260505-bpm-full_frame.fits.fz"), OBSTYPE="BPM")
+        for q in (p, mask):
+            with self.assertRaisesRegex(ValueError, "master file made by LCO"):
+                core.prepare_masters([q], [], [], save=False)
+            self.assertTrue(core.is_calibration_frame(q))
 
     def test_reduced_frame(self):
         p = lco.write(self.path("elp0m400-sq41-20261220-0112-e91.fits.fz"), RLEVEL=91, GAIN=1.0, SATURATE=46800.0)
@@ -100,15 +103,18 @@ class TestLcoFrames(unittest.TestCase):
 
     def test_saturation_follows_the_header(self):
         import types as t
-        box = {"v": 60000.0}
+        box, pat = {"v": 60000.0}, {"v": "RGGB"}
         a = t.SimpleNamespace(sat_source=t.SimpleNamespace(get=lambda: ""), sat_limit=None, said=[],
-                              light_dir=t.SimpleNamespace(get=lambda: "x"), _box_number=lambda _b: box["v"],
+                              light_dir=t.SimpleNamespace(get=lambda: "x"), _own_setup=None,
+                              pattern=t.SimpleNamespace(get=lambda: pat["v"], set=lambda v: pat.update(v=v)),
+                              _read_mono_filter=lambda h: None, _box_number=lambda _b: box["v"],
                               _set_sat_box=lambda v: box.update(v=v))
         a.log = lambda s, **k: a.said.append(s)
-        ca.App._lco_limits(a, lco_header.translate(lco.header(RLEVEL=91, SATURATE=46800.0)))
-        self.assertEqual((box["v"], len(a.said)), (46800, 1))
+        ca.App._lco_frames(a, lco_header.translate(lco.header(RLEVEL=91, SATURATE=46800.0)))
+        self.assertEqual((box["v"], len(a.said), pat["v"]), (46800, 2, core.MONO))   # LCO's cameras are monochrome
+        self.assertEqual(a._pattern_before_mobs["pattern"], "RGGB")                  # and yours comes back
         a._sat_typed_for = "x"                                       # a typed value stays
-        ca.App._lco_limits(a, lco_header.translate(lco.header()))
+        ca.App._lco_frames(a, lco_header.translate(lco.header()))
         self.assertEqual(box["v"], 46800)
 
     def test_an_ordinary_frame_is_unchanged(self):
@@ -179,7 +185,8 @@ class TestTwoTelescopesOneEvening(unittest.TestCase):
         meta = {"night_binning": {"JD2461395": {"instrument": ELP}, "JD2461396": {"instrument": ELP}},
                 "night_notes": {"JD2461395": "windy"}, "legacy_mixed_nights": ["JD2461395"]}
         got = core.separate_telescope_nights(o, meta, {"JD2461395": {"instrument": TFN},
-                                                       "JD2461396": {"instrument": ELP}}, {"JD2461395", "JD2461396"})
+                                                       "JD2461396": {"instrument": ELP}},
+                                             {"JD2461395": 2461395.31, "JD2461396": 2461396.56})
         self.assertEqual(got, {"JD2461395": "JD2461395b"})
         self.assertEqual([x.night for x in o], ["JD2461395b", "JD2461396"])
         self.assertEqual(meta["night_notes"], {"JD2461395b": "windy"})
@@ -189,8 +196,14 @@ class TestTwoTelescopesOneEvening(unittest.TestCase):
     def test_adding_a_file_that_letters_them_the_other_way(self):
         o = [obs("JD2461395", 2461395.31), obs("JD2461395b", 2461395.56)]
         meta = {"night_binning": {"JD2461395": {"instrument": TFN}, "JD2461395b": {"instrument": ELP}}}
-        got = core.separate_telescope_nights(o, meta, {"JD2461395": {"instrument": ELP}}, {"JD2461395"})
+        got = core.separate_telescope_nights(o, meta, {"JD2461395": {"instrument": ELP}}, {"JD2461395": 2461395.55})
         self.assertEqual([x.night for x in o], ["JD2461395c", "JD2461395"], got)
+
+    def test_two_evenings_of_one_telescope_stay_two(self):
+        o = [obs("JD2461001", 2461001.0), obs("JD2461001b", 2461001.92)]     # an older series' morning session, then 2.4.0
+        meta = {"night_binning": {n: {"instrument": "a / b"} for n in ("JD2461001", "JD2461001b")}}
+        got = core.separate_telescope_nights(o, meta, {"JD2461001": {"instrument": "a / b"}}, {"JD2461001": 2461001.0})
+        self.assertEqual(got, {})
 
     def test_free_key_never_runs_out(self):
         taken = {"JD2461395"} | {f"JD2461395{c}" for c in "bcdefghijklmnopqrstuvwxyz"}
