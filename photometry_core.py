@@ -114,6 +114,51 @@ def list_fits(folder: str) -> list[str]:
     return out
 
 
+def frame_size(path: str) -> tuple[int, int] | None:
+    """(width, height) of a frame from its header alone, as read_fits gives it (LCO's overscan strip left out); None
+    when the header does not say."""
+    try:
+        h = lco_header.trim_header(read_header(path))
+        w, t = int(h.get("NAXIS1") or 0), int(h.get("NAXIS2") or 0)
+    except Exception:
+        return None
+    return (w, t) if w > 0 and t > 0 else None
+
+
+def same_size_frames(sets: dict, light: str) -> tuple[dict, dict]:
+    """2.4.0 (24 Dec): ({kind: paths of the light's size}, {kind: [(path, size), …] left out, "lights": size}). A set
+    with no frame of the light's size is left whole: check_master_size then says it is from another camera or binning.
+    A frame whose header gives no size stays in."""
+    want = frame_size(light)
+    keep, odd = {k: list(v or []) for k, v in sets.items()}, {}
+    if want is None:
+        return keep, odd
+    for kind, paths in keep.items():
+        sizes = [frame_size(p) for p in paths]
+        out = [(p, s) for p, s in zip(paths, sizes) if s is not None and s != want]
+        if out and any(s == want for s in sizes):
+            odd[kind] = out
+            keep[kind] = [p for p, s in zip(paths, sizes) if s is None or s == want]
+    if odd:
+        odd["lights"] = want
+    return keep, odd
+
+
+def odd_size_text(odd: dict, most: int = 4) -> str:
+    """same_size_frames' one line: which frames were left out, by name."""
+    want = odd["lights"]
+    parts = []
+    for kind, out in odd.items():
+        if kind == "lights":
+            continue
+        n = len(out)
+        names = ", ".join(os.path.basename(p) for p, _s in out[:most]) + (f" and {n - most} more" if n > most else "")
+        sizes = " or ".join(f"{w}x{h}" for w, h in dict.fromkeys(s for _p, s in out))
+        parts.append(f"{n} {kind} frame{'s' if n != 1 else ''} ({sizes} px: {names})")
+    return (f"Calibration frames of another size than the lights ({want[0]}x{want[1]} px) are left out: "
+            + "; ".join(parts) + ".")
+
+
 # ---- 2.2.17 (item 6): each frame's own number, from its file name ------------------------------------------------
 def frame_number(path: str):
     """The frame's own number from its file name: the trailing digits before the extension (Light_…_0222.fit -> 222;
@@ -16774,6 +16819,14 @@ def rotator_drift(angles: list) -> dict | None:
     return {"first": vals[0], "last": vals[-1], "span": reach, "turn": vals[k] if turned else None}
 
 
+def _lco_class(header: dict) -> str:
+    """'0m4', '1m0' or '2m0' for a Las Cumbres Observatory frame, else ''."""
+    if not lco_header.is_lco(header):
+        return ""
+    m = _re.search(r"\b(0m4|1m0|2m0)", f"{header.get('TELID') or ''} {header.get('TELESCOP') or ''}".lower())
+    return m.group(1) if m else ""
+
+
 def detect_mount(headers: list[dict]) -> dict:
     """2.2.18 (item 8): the mount type from a night's light headers (any order; sorted by DATE-OBS when present).
     Returns {"mount": MOUNT_GEM / MOUNT_ALTAZ / None, "sure": bool, "derotator": True / False / None,
@@ -16791,9 +16844,18 @@ def detect_mount(headers: list[dict]) -> dict:
         return out
     if all(_header_time_key(h) for h in hs):
         hs = sorted(hs, key=_header_time_key)
+    size = _lco_class(hs[0])
+    if size:
+        # 2.4.0 (24 Dec): LCO's own telescopes, whatever the Mount box was left at for the last frames
+        gem = size in ("0m4", "1m0")
+        words = "0.4 m and 1 m telescopes are equatorial" if gem else "2 m telescopes are alt-az, with a derotator"
+        out.update(mount=MOUNT_GEM if gem else MOUNT_ALTAZ, sure=True, network=True, why=f"LCO's {words}",
+                   derotator=None if gem else True)
     alts = [_header_float(h, "CENTALT", "OBJCTALT") for h in hs]
     alts = [a for a in alts if a is not None and -5.0 <= a <= 90.0]
     out["max_alt"] = max(alts) if alts else None
+    if size:
+        return out
     sides = {("east" if "east" in str(h.get("PIERSIDE")).lower() else "west")
              for h in hs if any(w in str(h.get("PIERSIDE") or "").lower() for w in ("east", "west"))}
     rots = [header_rotator(h) for h in hs]
@@ -16846,8 +16908,9 @@ def resolve_mount(detected: dict | None, choice: str | None) -> tuple[str, str]:
             return choice, ("" if choice == MOUNT_GEM else
                             f"Mount: {mount_label(choice)} (the headers agree: {d.get('why')}).")
         return d["mount"], (f"Mount: {mount_label(d['mount'])} from the headers ({d.get('why')}); the Mount box "
-                            f"says {mount_label(choice)} and is kept for other lights. If this is your own "
-                            f"telescope, set Mount to {mount_label(d['mount'])}.")
+                            f"says {mount_label(choice)} and is kept for other lights."
+                            + ("" if d.get("network") else
+                               f" If this is your own telescope, set Mount to {mount_label(d['mount'])}."))
     if d.get("mount") and d["mount"] != choice:
         return choice, (f"Mount: {mount_label(choice)} as chosen in the Optics box, but {d.get('why')}. If this "
                         f"is an {mount_label(d['mount']).lower()} mount, set Mount to {mount_label(d['mount'])}.")

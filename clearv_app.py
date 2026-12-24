@@ -167,6 +167,33 @@ def night_folder_of(chosen: str) -> str:
         return ""
 
 
+def own_folder_of(chosen: str) -> str:
+    """The frames folder a box stands for: the folder itself; for a file, the folder it is in (for a SHOBS-P master,
+    the frames folder it was saved in). "" when nothing is chosen or it is gone."""
+    d = (chosen or "").strip()
+    if not d:
+        return ""
+    try:
+        d = os.path.normpath(d)
+        if os.path.isfile(d):
+            d = os.path.dirname(d)
+            if os.path.basename(d).lower() == core.MASTER_DIR.lower():
+                d = os.path.dirname(d)
+        return d if os.path.isdir(d) else ""
+    except (OSError, ValueError):
+        return ""
+
+
+def folder_above(chosen: str) -> str:
+    """2.4.0 (24 Dec, John): where Browse opens for a chosen frames folder: one level above it, so its neighbors are in
+    sight; the folder itself when only a drive's top is above it. "" when it is gone."""
+    d = own_folder_of(chosen)
+    if not d:
+        return ""
+    up = os.path.dirname(d)
+    return d if os.path.dirname(up) == up else up
+
+
 OSC_NOTE = "OSC reduced; not transformed"
 MONO_NOTE = "Monochrome camera; not transformed"
 APP_SHORT = "SHOBS-P"
@@ -4031,17 +4058,37 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                   **({} if key == "Output" else {"width": 16})).pack(side=LEFT, padx=(8, 0))
         self._counts[key] = count
 
-    def _browse_start(self, variable, key) -> str:
-        """Where Browse and Master file… open: the folder in the box; an empty Lights, Flat or Dark flats box: the
-        night's folder of another of them already chosen (John, 22 Dec 2026: after the flats, the lights are one click
-        away, not back at the top of the library); else SHOBS-DATA's library (2.4.0 step 9, SHOBS-DATA M6)."""
-        if not variable.get().strip():
+    def _browse_start(self, variable, key, master: bool = False) -> str:
+        """Where Browse and Master file… open. 2.4.0 (24 Dec, John): a filled box: one level above its own folder
+        (Master file… picks a file, so it opens in the box's folder itself). An empty Lights, Flat or Dark flats box:
+        the night's folder of another of them already chosen (John, 22 Dec 2026). Any other empty box, Bias and Dark
+        too: one level above the last frames folder picked, on any drive, kept after a restart. With none yet:
+        SHOBS-DATA's library (2.4.0 step 9, SHOBS-DATA M6). The Output box: its own folder, as before."""
+        if key == "Output":
+            return data_link.start_folder(variable.get())
+        chosen = variable.get()
+        if chosen.strip():
+            if master:
+                typed = os.path.normpath(chosen.strip())
+                here = os.path.dirname(typed) if os.path.isfile(typed) else own_folder_of(chosen)
+            else:
+                here = folder_above(chosen)
+            if here:
+                return here
+        else:
             boxes = {"Lights": self.light_dir, "Flat": self.flat_dir, "Dark flats": self.darkflat_dir}
             for other in NIGHT_NEIGHBORS.get(key, ()):
                 night = night_folder_of(boxes[other].get())
                 if night:
                     return night
-        return data_link.start_folder(variable.get())
+        return folder_above(str(self.settings.get("last_frames_folder", "") or "")) or data_link.start_folder(chosen)
+
+    def _remember_frames_folder(self, path: str):
+        """2.4.0 (24 Dec): the last frames folder picked, for the next empty box (_browse_start)."""
+        d = own_folder_of(path)
+        if d and self.settings.get("last_frames_folder") != d:
+            self.settings["last_frames_folder"] = d
+            self._save_settings()
 
     def _browse(self, variable, key):
         kwargs = {"title": f"Select {key} folder"}
@@ -4055,6 +4102,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.status.set(f"A step started meanwhile: choose the {key} folder again when it finishes.")
             return
         self._folder_job_cancel(key)
+        if key != "Output":
+            self._remember_frames_folder(path)
         variable.set(path)
         self._folder_job_cancel(key)   # the set above started a typed-path timer: Browse counts now instead
         self._folder_chosen(variable, key)
@@ -4201,7 +4250,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         kind = CAL_KIND.get(key, key.lower())   # 2.3.0 (item 11): "Dark flats" -> a master dark flat
         kwargs = {"title": f"Select a SHOBS-P {core.MASTER_WORDS.get(kind, 'master ' + kind)}",
                   "filetypes": [("FITS", "*.fits *.fit *.fts"), ("All files", "*.*")]}
-        start = self._browse_start(variable, key)
+        start = self._browse_start(variable, key, master=True)
         if start:
             kwargs["initialdir"] = start
         path = filedialog.askopenfilename(**kwargs)
@@ -4214,6 +4263,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if problem:
             self._calibration_failed(problem)   # 2.2.18 (item 22): logged, same wording as at Build masters
             return
+        self._remember_frames_folder(path)
         variable.set(path)
         self._folder_job_cancel(key)   # 2.2.21 (nit a): counted here, not again by the typed-path timer
         self.__dict__.setdefault("_folder_counted", {})[key] = path
@@ -5217,7 +5267,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         d = info["detected"]
         if d.get("sure") and (info["mount"] == core.MOUNT_ALTAZ or info["mount"] != self._mount_choice_key()):
             hint = f"These lights: {core.mount_label(info['mount'])} from the headers ({d.get('why')})."
-            if info["mount"] != self._mount_choice_key():
+            if info["mount"] != self._mount_choice_key() and not d.get("network"):
                 hint += f" Set Mount to {core.mount_label(info['mount'])} if this is your own telescope."
         elif d.get("mount") and d["mount"] != info["mount"]:
             hint = f"Headers: {d.get('why')}; set Mount if that is right."
@@ -12389,6 +12439,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return
         # 2.2.19 (#38): bias/dark/flat frames found in the Lights folder, with that box empty: offer to use them.
         bias, dark, flat = self._offer_lights_calibration(bias, dark, flat, files)
+        # 2.4.0 (24 Dec): calibration frames of another size than the lights are left out, named in one line (LCO's
+        # archive mixes full frames with a small central window; the stack stopped with a traceback).
+        sets, odd = core.same_size_frames({"bias": bias, "dark": dark, "flat": flat, "dark flat": dflat}, lights[0])
+        bias, dark, flat, dflat = (sets[k] for k in ("bias", "dark", "flat", "dark flat"))
+        if odd:
+            self.log(core.odd_size_text(odd))
         # Flats already calibrated by other software (PixInsight's _c files, floating-point masters) are used as
         # they are: subtracting the bias again would wreck them.
         flats_calibrated = False
@@ -14497,8 +14553,22 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             out.setdefault(", ".join(names), []).append(s.get("path", ""))
         return out
 
+    @staticmethod
+    def _larger_aperture_words(radius, defocus) -> str:
+        """2.4.0 (24 Dec): what to do about jittering centers: Suggest… only when it would give a larger aperture than
+        the one the run used (it was named even when the aperture was its own)."""
+        try:
+            sug = core.donut_apertures(defocus if isinstance(defocus, dict) else {})
+        except Exception:
+            sug = None
+        if sug is None or float(radius) < float(sug["radius"]) - 0.05:
+            return "Try a larger aperture (Suggest…)."
+        return (f"The aperture (r = {float(radius):g} px) is already as large as Suggest… gives for these stars "
+                f"(r = {sug['radius']:g} px): if the light curve is noisier than it should be, type a larger one, and "
+                "use it for every night of the series.")
+
     def _run_star_notes(self, night_points, target, comps, check, target_off, lights, radius, donut,
-                        linear_limit=None, ref_label="") -> list:
+                        linear_limit=None, ref_label="", defocus=None) -> list:
         """2.2.19: log lines after a run (worker thread: no Tk here, plain values only).
         #9: frames that missed the target (which, how many, the reference). #30: each star's centering against its light
         centroid (rms), with a caution over 0.5 px. #24: comp and check apertures that jump together at the meridian
@@ -14578,7 +14648,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     text = ("⚠ " + text + " " + ", ".join(lab for lab, _v in bad)
                             + (" moves" if len(bad) == 1 else " move") + " more than 0.5 px from frame to frame: the "
                             "aperture cuts a different part of the donut each time, which adds noise the comps do not "
-                            "cancel. Try a larger aperture (Suggest…).")
+                            "cancel. " + self._larger_aperture_words(radius, defocus))
                 lines.append(text)
             # #24: at the flip, comp and check moving together while the target does not.
             flip = [o for o in pts if o.segment == "flip"]
@@ -17099,7 +17169,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                                                        min_sep=3.0))
             # 2.4.0 (22 Dec): on a defocused field the star's own second lobe is a peak too, never another star
             own = max(2.0, core.own_light_radius(self.preview, float(xy[0]), float(xy[1])))
-            inside = sum(1 for sx, sy in cache[1] if own <= math.hypot(sx - xy[0], sy - xy[1]) <= radius + 1.0)
+            near = [(float(sx), float(sy)) for sx, sy in cache[1]
+                    if own <= math.hypot(sx - xy[0], sy - xy[1]) <= radius + 1.0]
+            inside = len(near)
+            try:
+                bright = self._neighbor_words(role, xy, near)
+            except Exception:
+                bright = ""   # the note itself never depends on the catalogs
             # 2.4.0 (Fable P1c-4): dead (NaN) pixels inside the aperture are said at pick time too
             _img, n_dead = core.fill_dead_in_aperture(self.preview, float(xy[0]), float(xy[1]), radius)
             if not inside and not n_dead:
@@ -17108,7 +17184,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             parts = []
             if inside:
                 parts.append(f"⚠ {lab}: {inside} other star{'s' if inside != 1 else ''} inside the aperture (r = "
-                             f"{radius:g} px); {'their' if inside != 1 else 'its'} light will be added to "
+                             f"{radius:g} px{bright}); "
+                             f"{'their' if inside != 1 else 'its'} light will be added to "
                              f"{lab.lower()}'s. Choose another star, or a smaller aperture.")
             if n_dead:
                 parts.append(f"{lab}: {n_dead} dead pixel{'s' if n_dead != 1 else ''} (no value in the frame or the "
@@ -17126,6 +17203,39 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self.status.set(text)
         except Exception:
             traceback.print_exc()
+
+    def _neighbor_words(self, role: str, xy, near) -> str:
+        """2.4.0 (24 Dec, John): how bright the stars inside the aperture are, from the catalogs: "; V 12.31, 3.6 mag
+        fainter, adds 4 %". The marked star's own offset from its catalog place is taken out first (a wide field's
+        corners). "; brightness not in the catalogs" for one no catalog star matches."""
+        name = "" if role == "target" else getattr(self, f"{role}_name").get().strip()
+        mine = self._chart_star_named(name) or self._chart_star_at(xy)
+        at = self._chart_xy_of(mine) if mine is not None else None
+        dx, dy = (xy[0] - at[0], xy[1] - at[1]) if at is not None else (0.0, 0.0)
+        own = self._star_cat_mag(mine)
+        seeing = self._seeing()
+        reach = max(3.0, seeing if math.isfinite(seeing) else 3.0)
+        band = core.band_label(self._band())
+        words, used = [], set()
+        for sx, sy in near:
+            hits = sorted(((math.hypot(x + dx - sx, y + dy - sy), i, st) for i, (x, y, st) in
+                           enumerate(self.chart_placed or []) if st is not mine and i not in used
+                           and self._star_cat_mag(st) is not None), key=lambda h: h[:2])
+            if not hits or hits[0][0] > reach:
+                words.append("brightness not in the catalogs")
+                continue
+            # the brightest catalog star at that spot is the light seen there
+            _d, i, st = min((h for h in hits if h[0] <= reach), key=lambda h: self._star_cat_mag(h[2]))
+            used.add(i)
+            m = self._star_cat_mag(st)
+            text = f"{band} {m:.2f}"
+            if own is not None:
+                dm = m - own
+                share = 100.0 * 10 ** (-0.4 * dm)
+                text += (f", {abs(dm):.1f} mag {'fainter' if dm >= 0 else 'brighter'}, adds "
+                         + (f"{share:.0f} %" if share >= 0.95 else f"{share:.1g} %"))
+            words.append(text)
+        return "; " + "; ".join(words) if words else ""
 
     def _aperture_notes(self):
         """2.4.0 (22 Dec): the aperture box changed: a slot's "other star inside the aperture (r = 30 px)" line is made
@@ -17839,6 +17949,18 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if rd is None and want is None and len(rivals) == 1 and math.hypot(
                     rivals[0][0] - star[0], rivals[0][1] - star[1]) <= 8.0:
                 rivals = []   # the one catalog star that close is the star centered on (no position to tell by)
+            # M3: the star found must have the brightness of the star meant (#77's window)
+            try:
+                expect = float(str(mag).strip()) if mag is not None and str(mag).strip() else None
+            except (TypeError, ValueError):
+                expect = None
+            tight = expect is not None and math.isfinite(expect)   # the slot's own series magnitude
+            if rivals and tight and seen is not None and abs(expect - seen) <= self.WIDE_FIT_MAG:
+                # 2.4.0 (24 Dec): the star found reads as the series says, so a catalog star of another brightness is not
+                # it (LCO, TYC 4006-1008-1, V 8.73: any star to V 11.2 within 52 px kept the marker off it). One of
+                # about the same brightness, or of none known, still counts.
+                rivals = [r for r in rivals if (m := self._star_cat_mag(r[2])) is None
+                          or min(abs(m - seen), abs(m - expect)) <= self.WIDE_FIT_MAG]
             if rivals:
                 out["why"] = "several"
                 out["rival"], out["lone"] = rivals[0][2], want is None and len(rivals) == 1
@@ -17853,12 +17975,6 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     except Exception:
                         traceback.print_exc()
                 return out
-            # M3: the star found must have the brightness of the star meant (#77's window)
-            try:
-                expect = float(str(mag).strip()) if mag is not None and str(mag).strip() else None
-            except (TypeError, ValueError):
-                expect = None
-            tight = expect is not None and math.isfinite(expect)   # the slot's own series magnitude
             if not tight:
                 expect = self._star_cat_mag(want)
             if seen is None:
@@ -17878,6 +17994,26 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         except Exception:
             traceback.print_exc()
         return out
+
+    def _measured_spot(self, x: float, y: float, radius: float, tol: float, rd=None, mag=None, name: str = "") -> tuple:
+        """2.4.0 (24 Dec): where a run would measure a star placed from its catalog position, checked against the star
+        itself: (x, y, ok). In the corner of a wide field the position can be farther off than the centering
+        reaches; it then settled on a noise bump beside the star, in some frames and not in others (LCO sq41, TYC
+        3993-517-1: 27 px off, jumping 0.45 mag). When the spot misses the nearest real star by more than 3 px and a
+        quarter of the aperture, or the centering moved more than tol px (it may be a neighbor), the star is looked for
+        as a named one is (_center_placed: its brightness must fit); ok is False, at (x, y), when that fails too."""
+        seeing = self._seeing()
+        fwhm = seeing if math.isfinite(seeing) else None
+        info = core.recenter_info(self.preview, x, y, radius)
+        found = bool(info.get("found"))
+        off = core.marker_offset(self.preview, x, y, radius, fwhm)
+        miss = off["found"] and not off["blended"] and off["error"] > max(3.0, 0.25 * radius)
+        if found and not miss and info["shift"] <= tol:
+            return info["x"], info["y"], True
+        c = self._center_placed((x, y), rd=rd, mag=mag, name=name)
+        if c["centered"]:
+            return c["xy"][0], c["xy"][1], True
+        return float(x), float(y), False
 
     def _not_centered_words(self, c: dict, xy) -> str:
         """2.4.0 step 4 (#71): why a placed marker was left at the catalog position, and what to do."""
@@ -18040,13 +18176,20 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.suggested_check = None   # 2.4.0 step 9a (#120): the survey's best check star (CK)
         self._comps_under_token = None   # review (S5): moved-out comps get their spare marks again after the solve
         self._auto_solved_for = None
+        # 2.4.0 (24 Dec, John): only with the Photometry page on screen. From Input or Output the next step is usually new
+        # frames, and the solve of the old image kept the page locked meanwhile; opening Photometry solves it (show_step).
+        now = self.current_step == STEP_PHOTO
         self.log("Series loaded on an image already solved: solving it again to place the target and the series' "
-                 "comps and check.")
+                 "comps and check." if now else
+                 "Series loaded. The image on the Photometry page is still the last frames': it is solved again, for "
+                 "this series' stars, if you open that page before you calibrate new frames.")
         try:
             self._update_pick_label()
             self.refresh_preview()
         except Exception:
             traceback.print_exc()
+        if not now:
+            return
         self._solve_label_next = ("Placing the series' stars (the image is solved again)", time.monotonic())   # nit e
         self.after(150, self._auto_solve)   # review (S2): on any page (Load series is on Input and Output)
 
@@ -23075,6 +23218,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         t_bv = getattr(self, "_target_bv", None)
         star = self._chart_star_at(xy)
         c_bv = core.catalog_bv(star) if star else None
+        name_var = getattr(self, f"{role}_name", None)
+        name = name_var.get().strip() if name_var is not None else ""
+        if name:
+            # 2.4.0 (24 Dec): the comp's own color, the one its line shows. By place alone the warning came and went: far
+            # from the center of a wide field a star's catalog position is more than 8 px off (LCO, TYC 4006-561-1).
+            own_bv = core.catalog_color(self._colors_for(role, name), "bv")[0]
+            c_bv = own_bv if own_bv is not None else c_bv
         if t_bv is not None and c_bv is not None and abs(c_bv - t_bv) > 0.3:   # 2.3.4: 0.3, as the suggestions
             relaxed = any(((getattr(self, "suggested_info", None) or {}).get(n) or {}).get("relaxed")
                           for n, _dm, sx, sy in (self.suggested_comps or [])
@@ -24770,8 +24920,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                                     self.pattern.get(), self.binning.get())
         if measure_color and self.chart_placed:
             for x, y, star in core.color_calibration_stars(self.chart_placed, self.target_xy, radius, sky_out, ref_shape):
-                cx, cy, moved = core.recenter(self.preview, x, y, radius)
-                if moved <= radius and peak_ok(cx, cy):
+                cx, cy, ok = self._measured_spot(x, y, radius, radius, (star.get("ra"), star.get("dec")), star.get("mag"))
+                if ok and peak_ok(cx, cy):
                     cal_stars.append((cx, cy, star))
         n_cal_found = len(cal_stars)
         if n_cal_found < 5:
@@ -24854,8 +25004,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     name = self._cat_name(star) or f"spare {len(spares) + 1}"   # step 6b: the #72 name
                     if name in taken:
                         continue
-                    cx, cy, moved = core.recenter(self.preview, x, y, radius)
-                    if moved > spare_tol:
+                    cx, cy, ok = self._measured_spot(x, y, radius, spare_tol, (star.get("ra"), star.get("dec")),
+                                                     star.get("mag"), name)
+                    if not ok:
                         late["not found where the catalog puts it"] = late.get("not found where the catalog puts it", 0) + 1
                         continue
                     if not peak_ok(cx, cy):
@@ -24892,8 +25043,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._watch_check_spots(radius)   # 2.4.0 step 9a: a spot far from its star's sky position is put back
         watch = []
         for name, (wx, wy) in self.watch_xy.items():
-            cx, cy, moved = core.recenter(self.preview, wx, wy, radius)
-            watch.append(core.Star(name=name, x=cx if moved <= radius else wx, y=cy if moved <= radius else wy))
+            w = next((w_ for w_ in self.watch_list if w_.get("name") == name), {})
+            w_rd = (w["ra"], w["dec"]) if w.get("ra") is not None and w.get("dec") is not None else None
+            cx, cy, _ok = self._measured_spot(wx, wy, radius, radius, w_rd, w.get("mag"), name)
+            watch.append(core.Star(name=name, x=cx, y=cy))
         # 2.2.14 (item 19): the mode check when a night would go into the open series. The series file records its
         # mode; a series from before that has none, and is not checked.
         if self.observations and self.series_mode and self.series_mode != self.mode_key and stack_run is None \
@@ -25440,7 +25593,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             try:
                 # 2.3.0 (#54): not again on the stacks (their values are sums, not raw counts; the frames had them)
                 for line in ([] if stack_run else self._run_star_notes(night_points, target, comps, check, target_off,
-                                                                       lights, radius, donut, linear_limit, ref_label)):
+                                                                       lights, radius, donut, linear_limit, ref_label,
+                                                                       defocus)):
                     self.call_ui(self.log, line)
             except Exception as exc:
                 self.call_ui(self.log, f"  (centering and peak notes skipped: {type(exc).__name__}: {exc})")

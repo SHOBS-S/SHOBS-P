@@ -10,6 +10,8 @@ Spares cost nothing on the night, and they give you choices later. If a comp tur
 
 If the field is thin, SHOBS-P widens the brightness window to find spares and says so in the log. Such spares can be much fainter than the target. Treat them with care (see below).
 
+A spare is measured only when the image shows a star of the right brightness where the catalog puts it, or close by. In the corners of a wide field the catalog position can be off by most of the aperture; from 2.4.0 such a spare is centered on its star, or left out (the log counts it as *not found where the catalog puts it*). Before, it could be measured beside its star in some frames, and jump by half a magnitude.
+
 ## Comp health
 
 **Comp health…** measures each comp, each spare and the check star against the average of the *other* stars in the same frame. Clouds and airmass affect all stars alike and cancel out. What remains is each star's own behavior.

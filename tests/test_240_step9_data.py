@@ -382,7 +382,7 @@ class TestInputPage(unittest.TestCase):
             seen.clear()
             with mock.patch.object(clearv_app.filedialog, "askdirectory", lambda **k: seen.update(k) or ""):
                 self.app._browse(self.app.light_dir, "Lights")
-            self.assertEqual(seen.get("initialdir"), other)       # the box's own folder first
+            self.assertEqual(seen.get("initialdir"), os.path.dirname(other))   # 24 Dec: above the box's own folder
         finally:
             os.remove(os.path.join(self.home.name, "data_settings.json"))
             link.forget_library()
@@ -425,7 +425,7 @@ class TestInputPage(unittest.TestCase):
                              nights[0])
             self.assertEqual(self._opens_at(app.bias_dir, "Bias"), top)           # Bias and Dark: as before
             app.light_dir.set(os.path.join(nights[1], "Lights"))
-            self.assertEqual(self._opens_at(app.light_dir, "Lights"), app.light_dir.get())   # a filled box: itself
+            self.assertEqual(self._opens_at(app.light_dir, "Lights"), nights[1])   # a filled box: above it (24 Dec)
             app.flat_dir.set("  ")
             self.assertEqual(self._opens_at(app.flat_dir, "Flat"), nights[1])     # the lights' night
             app.light_dir.set("")

@@ -30,14 +30,16 @@ To choose your frames:
 3. Optionally, choose an **Output** folder (see below).
 4. Press **Scan folders**.
 
-**Where Browse opens** (from 2.4.0): at the folder already in the box (for **Master file…**, the master's folder).
+**Where Browse opens** (from 2.4.0): one level above the folder already in the box, so the folders beside it are in
+sight. (**Master file…** picks a file, so it opens in the box's own folder, or in the folder the master is in.)
 When the **Lights**, **Flat** or **Dark flats** box is empty and you have already chosen another of the three, it opens
 in the folder above that one: pick `10Nov26\Flats` and Browse for Lights opens in `10Nov26`, with *Lights* right there.
 (If the folder you chose is itself named for a night, its frames loose in it, it opens in that folder. For a SHOBS-P
-master it goes by the flats folder the master was saved in. When only the drive itself is above it, Browse opens as if
-nothing were chosen.) **Bias** and **Dark** are left out: they are not one night's.
-Otherwise, when the box is empty and you use SHOBS-DATA, Browse opens in SHOBS-DATA's library folder, so your nights are
-one click away. **Load series…** and **Add series…** open in your series folder, else the library; the AAVSO report
+master it goes by the flats folder the master was saved in.) Any other empty box, **Bias** and **Dark** too, opens one
+level above the last frames folder you picked in any of the five rows, on any drive; SHOBS-P remembers it when you
+close it. When only the drive itself is above a folder, Browse opens in that
+folder, not at the top of the drive. Before you have picked any folder, and when the last one is gone (a drive not plugged in),
+Browse opens in SHOBS-DATA's library folder if you use SHOBS-DATA. **Load series…** and **Add series…** open in your series folder, else the library; the AAVSO report
 picker in the Output folder, else the library; Multi-night's **Add files** in the folder of the last night added,
 else the Output folder, else the library. Without SHOBS-DATA they open where they did before when there is no folder
 to start from.
@@ -479,7 +481,8 @@ calibrated again (chapter 4).
 
 **The mount.** If the headers clearly show the mount (for example a meridian flip, or a derotator), that mount is
 used for these lights, and the hint under **Mount** says so. If it differs from your **Mount** box, the hint suggests
-changing the box when this is your own telescope. From 2.4.0 the headers' mount is no longer saved as yours by
+changing the box when this is your own telescope. The mount of a Las Cumbres Observatory telescope is known (equatorial
+for the 0.4 m and 1 m, alt-az for the 2 m), so it is used whatever the box says. From 2.4.0 the headers' mount is no longer saved as yours by
 itself: **Save as my setup** in the **Setup for these frames** box does that.
 
 **MicroObservatory frames** are recognized, and SHOBS-P uses that telescope's known setup for them: site, optics,
@@ -516,6 +519,8 @@ rows. LCO writes its headers under its own names, and SHOBS-P reads them:
   name alone does not say where a frame was taken.
 - The **overscan strip** along the top and right edge of a raw frame is left out: it is neither sky nor stars. Pixel
   positions stay as LCO wrote them.
+- The **mount** is set for the telescope: equatorial for the 0.4 m and 1 m, alt-az with a derotator for the 2 m. Your
+  **Mount** box keeps your own.
 - The **Bayer pattern** is set to MONO: LCO's cameras are monochrome. Yours comes back with your own lights.
 - **Raw sat ADU** follows the frames' header (60,000 ADU for raw frames), unless you typed a value for these lights or a
   SHOBS-FLUX profile gives one.

@@ -493,7 +493,7 @@ class TestMarkersAfterSolve(unittest.TestCase):
         old_after = app.after
         app.after = lambda ms, fn=None, *a: calls.append(fn)
         try:
-            app.current_step = self.ca.STEP_INPUT   # review S2: on any page
+            app.current_step = self.ca.STEP_PHOTO   # 2.4.0 (24 Dec): elsewhere it waits for this page
             app._resolve_for_loaded_series()
         finally:
             app.after = old_after

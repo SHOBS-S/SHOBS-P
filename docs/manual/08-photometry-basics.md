@@ -108,8 +108,8 @@ keeps **Gaia DR3** where your earlier work used it:
   the same brightness, are counted as one star, not added up as a pair.
 
 - **When the release changes with a solved image on the page,** its stars come off at once, so a click never puts
-  one release's star into a series made with the other. Opening a series solves that image again anyway (*Series
-  loaded on an image already solved: solving it again …*), or leaves it alone when it is another field. Close series
+  one release's star into a series made with the other. Opening a series has that image solved again when you next open
+  the Photometry page (*Series loaded. The image on the Photometry page is still the last frames' …*), or leaves it alone when it is another field. Close series
   and New reduction solve it again by themselves; the Log says *Solving again by itself: the stars on the image came
   from the other Gaia release (Gaia DR4 now).* **Add series file…** warns when the file was made with the other
   release; with no series open yet, the file's release becomes the series'.
@@ -615,7 +615,8 @@ On a defocused field:
 - after the run, the log reports how much each aperture's center jittered from frame to frame (the rms, in pixels),
   with a caution over 0.5 px.
 
-A donut's own second bright spot is not reported as *another star inside the aperture* (from 2.4.0). In-focus fields are
+A donut's own second bright spot is not reported as *another star inside the aperture* (from 2.4.0). For a real
+neighbor the note says how bright it is and how much light it adds (*V 12.31, 3.6 mag fainter, adds 4 %*). In-focus fields are
 measured exactly as before.
 
 ### Let SHOBS-P suggest the sizes

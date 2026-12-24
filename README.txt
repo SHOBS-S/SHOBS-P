@@ -85,6 +85,18 @@ brackets; [Fable review] = from the independent review of all four SHOBS apps, D
 - S  Las Cumbres Observatory (LCO) frames [158]: raw .fits.fz frames with LCO's own bias and flats, site, elevation,
      optics, gain and frame type from LCO's header names, the overscan strip left out. The telescope's name gets its
      site, since LCO moves cameras between sites.
+- S  Wide fields and LCO nights, from John's first six LCO runs (24 Dec 2026):
+     A spare, watch or color-calibration star far from the center of a wide field is measured on the star, or left out.
+     Its catalog position can be off by most of the aperture there, and the centering then settled on noise beside it
+     in some frames (TYC 3993-517-1 jumped 0.45 mag). RESULTS-CHANGING for such stars only.
+     A loaded comp's known magnitude picks its star when fainter catalog stars are near.
+     The mount of an LCO telescope is set for it. Calibration frames of another size than the lights are left out and named.
+     The color warning no longer depends on how far the comp is from the center.
+- S  Browse opens one level above the folder in the box; an empty box opens above the last frames folder picked, on any
+     drive, also after a restart.
+- S  Loading a series no longer solves the last frames' image by itself: only when you open the Photometry page.
+- S  "Other star inside the aperture" says how bright it is; the centering caution no longer sends you to Suggest... when
+     the aperture is already as large as the suggested one.
 - S  Two telescopes on one evening [159]: the second run is stored beside the first in a series instead of replacing it.
 - S  The self-test says so while it waits for SIMBAD [160].
 - S  Defocused nights near the donut limit [151]: the brightest spot and the middle of the light of up to 15 stars are
