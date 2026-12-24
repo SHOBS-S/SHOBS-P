@@ -4756,7 +4756,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._sat_typed_for = self.light_dir.get().strip() if hasattr(self, "light_dir") else ""
         self.sat_source.set("set here")
 
-    def _lco_frames(self, header: dict):
+    def _lco_frames(self, header: dict, again: bool = False):
         """2.4.0 (#158): what every LCO frame needs, whoever's site is used: all LCO cameras are monochrome, so the
         Bayer pattern is MONO (yours comes back with your own lights). LCO's headers say where their frames saturate (60,000 ADU raw, 46,800 electrons in the frames
         LCO has reduced, which look like the same camera's): the raw sat ADU follows them, unless a value was typed
@@ -4768,7 +4768,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self._pattern_before_mobs = {"folder": self.light_dir.get().strip(), "pattern": self.pattern.get()}
             self.pattern.set(core.MONO)
             self._read_mono_filter(header)
-            self.log("Bayer pattern MONO: LCO's cameras are monochrome.", keep_status=True)
+            if not again:   # said at Scan folders
+                self.log("Bayer pattern MONO: LCO's cameras are monochrome.", keep_status=True)
         words = lco_header.strip_words(header)
         if words:
             self.log(words)
@@ -10648,7 +10649,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.log(f"Your own site and optics are in use for these frames (taken at {taken}). The airmass and BJD "
                      "times use the Site boxes: check them before photometry.")
             try:   # 2.4.0 (#158): the camera is still LCO's (monochrome, its own saturation level)
-                self._lco_frames(core.read_header(self._lights()[0]))
+                self._lco_frames(core.read_header(self._lights()[0]), again=True)
             except Exception:
                 traceback.print_exc()
         self._update_setup_strip()
