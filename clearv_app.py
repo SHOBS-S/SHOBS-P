@@ -3752,6 +3752,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if index == STEP_PHOTO and self.preview is not None and self.preview_is_debayered:
             # The image is solved when its Photometry page is first shown for this frame (Discovery 2.2.9; every
             # mode 2.2.13, so stars can be picked without pressing anything).
+            due = getattr(self, "_series_resolve_due", None)
+            if due is not None and not self.busy:
+                self._series_resolve_due = None
+                if due == getattr(self, "_preview_token", 0) and self.chart_placed and self.series_path:
+                    self._resolve_for_loaded_series()   # 2.4.0 (24 Dec): a series loaded on another page
             if self.chart_placed:
                 if self.mode_key == "discovery" and getattr(self, "_summary_due", False):
                     self._summary_due = False   # after a mode switch only, not on every visit
@@ -5266,7 +5271,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return None
         d = info["detected"]
         if d.get("sure") and (info["mount"] == core.MOUNT_ALTAZ or info["mount"] != self._mount_choice_key()):
-            hint = f"These lights: {core.mount_label(info['mount'])} from the headers ({d.get('why')})."
+            hint = f"These lights: {core.mount_words(d)} from the headers ({d.get('why')})."
             if info["mount"] != self._mount_choice_key() and not d.get("network"):
                 hint += f" Set Mount to {core.mount_label(info['mount'])} if this is your own telescope."
         elif d.get("mount") and d["mount"] != info["mount"]:
@@ -9259,16 +9264,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def _header_work_list(folders: tuple) -> list:
         """Files whose headers Scan folders / Calibrate read, for these boxes (Lights, Flat, Dark flats, Bias, Dark):
         every file in the Lights folder (split_lights reads each), every flat and dark flat and a master file in the
-        box (Calibrate sorts them by header), the first raw frame of a Bias / Dark folder and a master in its box
-        (core.calibration_source, as Calibrate lists them). Any thread."""
+        box (Calibrate sorts them by header), every bias and dark (24 Dec: Calibrate compares every frame's size with
+        the lights') and a master in its box (core.calibration_source, as Calibrate lists them). Any thread."""
         lights_dir, flat_dir, dflat_dir, bias_dir, dark_dir = folders
         heads = core.list_fits(lights_dir) if lights_dir and not os.path.isfile(lights_dir) else []
         # Fable review P1b-3: every dark (Calibrate picks the darks at the lights' exposure from a mixed folder)
-        for box, first_only in ((flat_dir, False), (dflat_dir, False), (bias_dir, True), (dark_dir, False)):
+        for box in (flat_dir, dflat_dir, bias_dir, dark_dir):
             if not box:
                 continue
             frames, master = core.calibration_source(box)
-            heads += frames[:1] if first_only else frames
+            heads += frames
             if master:
                 heads.append(master)
         return heads
@@ -14645,10 +14650,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 text = ("Centering (defocused stars): frame-to-frame jitter of each aperture's center (rms): "
                         + ", ".join(f"{lab} {v:.2f} px" for lab, v in rms if math.isfinite(v)) + ".")
                 if bad:
-                    text = ("⚠ " + text + " " + ", ".join(lab for lab, _v in bad)
+                    how = self._larger_aperture_words(radius, defocus)
+                    text = (("" if "already as large" in how else "⚠ ") + text + " " + ", ".join(lab for lab, _v in bad)
                             + (" moves" if len(bad) == 1 else " move") + " more than 0.5 px from frame to frame: the "
                             "aperture cuts a different part of the donut each time, which adds noise the comps do not "
-                            "cancel. " + self._larger_aperture_words(radius, defocus))
+                            "cancel. " + how)
                 lines.append(text)
             # #24: at the flip, comp and check moving together while the target does not.
             flip = [o for o in pts if o.segment == "flip"]
@@ -17876,7 +17882,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return None
         return (cx, cy)
 
-    def _center_placed(self, xy, rd=None, extra: float = 0.0, mag=None, name: str = "") -> dict:
+    def _center_placed(self, xy, rd=None, extra: float = 0.0, mag=None, name: str = "",
+                       wide_only: bool = False) -> dict:
         """2.4.0 step 4 (#71, #72): center a marker placed from a name or sky position on its star, like a click,
         and say what happened. First exactly as 2.2.18 did (a star within about 1.5 FWHM that is the
         catalog star placed). When that fails, a wider search (3 FWHM or the aperture radius, plus extra px) takes
@@ -17894,7 +17901,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         series magnitude must fit within WIDE_FIT_MAG (the #77 window let a neighbor 1.2 mag brighter win), and
         without a field zero point there is no brightness check, so the hop is refused (why "nocheck"). A lone
         rival that carries the slot's own name (`name`) is this star catalogued off the stored position: said so
-        (out["own_sep"], arcsec)."""
+        (out["own_sep"], arcsec).
+        wide_only (24 Dec): the caller knows the normal centering finds noise there, not the star."""
         x0, y0 = float(xy[0]), float(xy[1])
         out = {"xy": (x0, y0), "centered": False, "how": "kept", "shift": 0.0, "why": "", "reach": 0.0}
         if self.preview is None or not self.preview_is_debayered:
@@ -17907,7 +17915,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             reach = max(2.0, 1.5 * fwhm) if fwhm else max(2.0, 0.5 * radius)
             out["reach"] = reach
             want = self._chart_star_at((x0, y0))
-            if info.get("found") and not info.get("blended") and info["shift"] <= reach:
+            if not wide_only and info.get("found") and not info.get("blended") and info["shift"] <= reach:
                 snapped = (float(info["x"]), float(info["y"]))
                 # Review: only when the star there is the one placed (not a neighbor the centring found).
                 got = self._chart_star_at(snapped)
@@ -17919,7 +17927,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 if same:
                     out.update(xy=snapped, centered=True, how="centered", shift=float(info["shift"]))
                     return out
-            if info.get("blended"):
+            if info.get("blended") and not wide_only:
                 out["why"] = "blended"
                 return out
             wide = max(3.0 * fwhm if fwhm else 0.0, radius, reach) + max(float(extra), 0.0)
@@ -17999,21 +18007,39 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         """2.4.0 (24 Dec): where a run would measure a star placed from its catalog position, checked against the star
         itself: (x, y, ok). In the corner of a wide field the position can be farther off than the centering
         reaches; it then settled on a noise bump beside the star, in some frames and not in others (LCO sq41, TYC
-        3993-517-1: 27 px off, jumping 0.45 mag). When the spot misses the nearest real star by more than 3 px and a
-        quarter of the aperture, or the centering moved more than tol px (it may be a neighbor), the star is looked for
-        as a named one is (_center_placed: its brightness must fit); ok is False, at (x, y), when that fails too."""
-        seeing = self._seeing()
-        fwhm = seeing if math.isfinite(seeing) else None
+        3993-517-1: 27 px off, jumping 0.45 mag).
+        A clear star (10 sigma) under the position, or a faint one with no clear star near: as before. When the spot
+        misses the nearest clear star by more than 3 px and a quarter of the aperture, only the wider search may place it
+        (_center_placed, wide_only: the normal centering would find the same bump again), and its brightness must fit.
+        When the centering moved more than tol px (it may be a neighbor): as a named star is placed. ok is False, at
+        (x, y), when that fails."""
         info = core.recenter_info(self.preview, x, y, radius)
         found = bool(info.get("found"))
-        off = core.marker_offset(self.preview, x, y, radius, fwhm)
+        if found and info["shift"] <= min(1.5, tol) and core.real_star(info):
+            return info["x"], info["y"], True
+        seeing = self._seeing()
+        off = core.marker_offset(self.preview, x, y, radius, seeing if math.isfinite(seeing) else None)
         miss = off["found"] and not off["blended"] and off["error"] > max(3.0, 0.25 * radius)
         if found and not miss and info["shift"] <= tol:
             return info["x"], info["y"], True
-        c = self._center_placed((x, y), rd=rd, mag=mag, name=name)
-        if c["centered"]:
-            return c["xy"][0], c["xy"][1], True
-        return float(x), float(y), False
+        c = self._center_placed((x, y), rd=rd, mag=mag, name=name, wide_only=bool(miss))
+        if not c["centered"]:
+            return float(x), float(y), False
+        if found and math.hypot(c["xy"][0] - info["x"], c["xy"][1] - info["y"]) <= 0.5:
+            return info["x"], info["y"], True   # the same star: the run's own centering, to the last digit
+        return c["xy"][0], c["xy"][1], True
+
+    def _watch_spot(self, x: float, y: float, radius: float, name: str) -> tuple:
+        """2.4.0 (24 Dec): (x, y) where a run measures a watch star. One with a sky position on a solved image: as
+        _measured_spot, its catalog magnitude only a guide (it may well vary). Otherwise, and when that finds nothing
+        better: the 2.2.8 centering, as before."""
+        w = next((w_ for w_ in self.watch_list if w_.get("name") == name), {})
+        if self.chart_placed and w.get("ra") is not None and w.get("dec") is not None:
+            sx, sy, ok = self._measured_spot(x, y, radius, radius, (w["ra"], w["dec"]), None, name)
+            if ok:
+                return sx, sy
+        cx, cy, moved = core.recenter(self.preview, x, y, radius)
+        return (cx, cy) if moved <= radius else (x, y)
 
     def _not_centered_words(self, c: dict, xy) -> str:
         """2.4.0 step 4 (#71): why a placed marker was left at the catalog position, and what to do."""
@@ -18168,6 +18194,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.log("Series loaded: the image on the Photometry page is another field (none of the series' comps or "
                      "check is on it). They are placed after Calibrate on this series' lights.")
             return
+        if self.current_step != STEP_PHOTO:
+            # 2.4.0 (24 Dec, John): the next step from Input or Output is usually new frames, and the solve of the old
+            # image kept the page locked meanwhile. The image stays as it is; show_step solves it if Photometry is opened.
+            self._series_resolve_due = getattr(self, "_preview_token", 0)
+            self.log("Series loaded. The image on the Photometry page is still the last frames': it is solved again, for "
+                     "this series' stars, if you open that page before you calibrate new frames.")
+            return
         self.chart_placed = []
         self.chart_solution = None
         self.variable_marks = []
@@ -18176,20 +18209,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.suggested_check = None   # 2.4.0 step 9a (#120): the survey's best check star (CK)
         self._comps_under_token = None   # review (S5): moved-out comps get their spare marks again after the solve
         self._auto_solved_for = None
-        # 2.4.0 (24 Dec, John): only with the Photometry page on screen. From Input or Output the next step is usually new
-        # frames, and the solve of the old image kept the page locked meanwhile; opening Photometry solves it (show_step).
-        now = self.current_step == STEP_PHOTO
         self.log("Series loaded on an image already solved: solving it again to place the target and the series' "
-                 "comps and check." if now else
-                 "Series loaded. The image on the Photometry page is still the last frames': it is solved again, for "
-                 "this series' stars, if you open that page before you calibrate new frames.")
+                 "comps and check.")
         try:
             self._update_pick_label()
             self.refresh_preview()
         except Exception:
             traceback.print_exc()
-        if not now:
-            return
         self._solve_label_next = ("Placing the series' stars (the image is solved again)", time.monotonic())   # nit e
         self.after(150, self._auto_solve)   # review (S2): on any page (Load series is on Input and Output)
 
@@ -19468,8 +19494,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if not (edge <= x < w - edge and edge <= y < h - edge):
             return None
         try:
-            cx, cy = core.recenter(self.preview, x, y, float(self.radius.get()))[:2]
-            if math.hypot(cx - x, cy - y) <= max(3.0, float(self.radius.get())):
+            r = float(self.radius.get())
+            sx, sy, ok = self._measured_spot(x, y, r, max(3.0, r), (ra, dec)) if self.chart_placed else (x, y, False)
+            if ok:
+                return (float(sx), float(sy))
+            cx, cy = core.recenter(self.preview, x, y, r)[:2]
+            if math.hypot(cx - x, cy - y) <= max(3.0, r):
                 return (float(cx), float(cy))
         except Exception:
             pass
@@ -24961,9 +24991,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             mag = self.spare_catalog.get(name, {}).get("mag", rec.get("mag_value"))
             if xy is None or mag is None or name in {c.name for c in comps} or (check is not None and name == check.name):
                 continue
-            cx, cy, moved = core.recenter(self.preview, xy[0], xy[1], radius)
-            spares.append(core.Star(name=name, x=cx if moved <= radius else xy[0], y=cy if moved <= radius else xy[1],
-                                    catalog_mag=float(mag)))
+            cx, cy, _ok = self._measured_spot(xy[0], xy[1], radius, radius, self._saved_radec(name), mag, name)
+            spares.append(core.Star(name=name, x=cx, y=cy, catalog_mag=float(mag)))
         if self.chart_placed:
             comp_mags = [c.catalog_mag for c in comps]
             avoid = [xy for _r, xy in self._marked_roles()] + list(self.watch_xy.values())
@@ -25043,9 +25072,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._watch_check_spots(radius)   # 2.4.0 step 9a: a spot far from its star's sky position is put back
         watch = []
         for name, (wx, wy) in self.watch_xy.items():
-            w = next((w_ for w_ in self.watch_list if w_.get("name") == name), {})
-            w_rd = (w["ra"], w["dec"]) if w.get("ra") is not None and w.get("dec") is not None else None
-            cx, cy, _ok = self._measured_spot(wx, wy, radius, radius, w_rd, w.get("mag"), name)
+            cx, cy = self._watch_spot(wx, wy, radius, name)
             watch.append(core.Star(name=name, x=cx, y=cy))
         # 2.2.14 (item 19): the mode check when a night would go into the open series. The series file records its
         # mode; a series from before that has none, and is not checked.

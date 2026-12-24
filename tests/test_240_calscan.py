@@ -522,7 +522,7 @@ class TestReadHeadersFirst(unittest.TestCase):
         self.assertEqual(ran, [main])                 # the step itself runs on the window's thread
         i = calls.index(("lock", False))
         self.assertEqual(calls[i + 1], ("end", 7))
-        self.assertTrue(any(c[0] == "words" and "18 of 18" in c[1] for c in calls), calls)   # 12 lights + 4 flats + 1 dark flat + 1 bias
+        self.assertTrue(any(c[0] == "words" and "20 of 20" in c[1] for c in calls), calls)   # 12 lights + 4 flats + 1 dark flat + 3 bias (24 Dec: all of them)
         # what Scan folders / Calibrate then do on the window's thread reads no header from disk
         with mock.patch.object(core, "_read_header_file", side_effect=AssertionError("read on the window thread")):
             lights, skipped, _ = core.split_lights(core.list_fits(self.lights_dir))

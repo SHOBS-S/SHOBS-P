@@ -16898,6 +16898,13 @@ def detect_mount(headers: list[dict]) -> dict:
     return out
 
 
+def mount_words(detected: dict) -> str:
+    """The detected mount in words; an LCO telescope's is equatorial, but not a German one."""
+    if detected.get("network") and detected.get("mount") == MOUNT_GEM:
+        return "equatorial"
+    return mount_label(detected.get("mount"))
+
+
 def resolve_mount(detected: dict | None, choice: str | None) -> tuple[str, str]:
     """2.2.18 (item 8): (mount used, note). The headers win only when they are sure; otherwise the Mount choice
     (German equatorial when none was made). The note says what was used and why ('' for a plain GEM default)."""
@@ -16907,7 +16914,7 @@ def resolve_mount(detected: dict | None, choice: str | None) -> tuple[str, str]:
         if d["mount"] == choice:
             return choice, ("" if choice == MOUNT_GEM else
                             f"Mount: {mount_label(choice)} (the headers agree: {d.get('why')}).")
-        return d["mount"], (f"Mount: {mount_label(d['mount'])} from the headers ({d.get('why')}); the Mount box "
+        return d["mount"], (f"Mount: {mount_words(d)} from the headers ({d.get('why')}); the Mount box "
                             f"says {mount_label(choice)} and is kept for other lights."
                             + ("" if d.get("network") else
                                f" If this is your own telescope, set Mount to {mount_label(d['mount'])}."))

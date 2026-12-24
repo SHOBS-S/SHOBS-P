@@ -701,7 +701,8 @@
   {
    "section": "Calibrate",
    "patterns": [
-    "Calibration frames of another size than the lights (9576x6388 px) are left out: 15 bias frames (2400x2400 px: … and 11 more)."
+    "Calibration frames of another size than the lights (9576x6388 px) are left out: …",
+    "15 bias frames (2400x2400 px: … and 11 more)"
    ],
    "todo": "Nothing; the frames that fit are used. When none fits, the message above comes instead."
   },
@@ -994,7 +995,7 @@
   {
    "section": "Photometry",
    "patterns": [
-    "Comp 2: 1 other star inside the aperture (r = 8 px; V 12.31, 3.6 mag fainter, adds 4 %); its light will be added to comp 2's. Choose another star, or a smaller aperture."
+    "Comp 2: 1 other star inside the aperture (r = 8 px…); its light will be added to comp 2's. Choose another star, or a smaller aperture."
    ],
    "todo": "A few percent of steady light does little harm to a comp; for more, or a neighbor that may vary, pick another star, or make the aperture smaller."
   },
@@ -1824,7 +1825,7 @@
    "patterns": [
     "Centering (defocused stars): frame-to-frame jitter of each aperture's center (rms): … moves more than 0.5 px from frame to frame: the aperture cuts a different part of the donut each time, …"
    ],
-   "todo": "Use a larger aperture (Suggest…), and run photometry again. When the line ends The aperture (r = 14.5 px) is already as large as Suggest… gives for these stars …, there is nothing to correct unless the light curve is noisier than it should be; then type a larger one."
+   "todo": "Use a larger aperture (Suggest…), and run photometry again. When the line ends The aperture (r = 14.5 px) is already as large as Suggest… gives for these stars …, it is a plain note, without the ⚠: nothing to correct unless the light curve is noisier than it should be; then type a larger one."
   },
   {
    "section": "Photometry",

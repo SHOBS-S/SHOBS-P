@@ -4,7 +4,7 @@ import math
 import os
 import sys
 import tempfile
-import types
+import time
 import unittest
 from unittest import mock
 
@@ -43,6 +43,7 @@ class TestLcoMount(unittest.TestCase):
         self.assertEqual(used, core.MOUNT_GEM)
         self.assertIn("kept for other lights", note)
         self.assertNotIn("your own telescope", note)
+        self.assertIn("Mount: equatorial from the headers", note)
 
     def test_other_lights_as_before(self):
         self.assertIsNone(core.detect_mount([{"TELESCOP": "EQ8-R"}])["mount"])
@@ -168,24 +169,40 @@ class TestOnTheImage(N.PlaceBase):
         _o, lines = self._logged(lambda: app._neighbor_at_pick("comp"))
         self.assertTrue(lines and "V 12.00, 2.0 mag fainter, adds 16 %" in lines[0], lines)
 
-    def test_a_spot_beside_the_star_is_put_on_it_or_refused(self):
-        """(9) LCO sq41, TYC 3993-517-1: the catalog position 0.9 of the aperture radius off the star"""
+    def _corner(self, watch_mag=None):
+        """(9) as LCO sq41, TYC 3993-517-1: the catalog position most of the aperture radius off the star, and a noise
+        bump (5 sigma) beside it. A real one in the image, so every centering sees it."""
         app, _f = self._setup(extra=[(300.0, 340.0, 11.0)],
-                              chart_extra=[(309.0, 340.0, self.star("TYC 1-1-1", 11.0))])
+                              chart_extra=[(309.0, 340.0, self.star("TYC 1-1-1", watch_mag or 11.0))])
+        app.preview[339:342, 309:312] += 25.0
         app.radius.set(10); app.sky_in.set(14); app.sky_out.set(20)
-        noise = {"x": 310.0, "y": 341.0, "shift": 1.4, "found": True, "peak_sigma": 1.6}
-        real = core.recenter_info
+        return app
 
-        def bump(img, x, y, r, *a, **k):
-            return dict(noise) if not a and not k else real(img, x, y, r, *a, **k)
-        with mock.patch.object(core, "recenter_info", bump), \
-                mock.patch.object(core, "recenter", lambda *a, **k: (310.0, 341.0, 1.4)):
-            x, y, ok = app._measured_spot(309.0, 340.0, 10.0, 3.0, self._rd(309.0, 340.0), 11.0, "TYC 1-1-1")
-            self.assertTrue(ok)
-            self.assertLess(math.hypot(x - 300.0, y - 340.0), 0.5)
-            # a star of another brightness there: not this one, so not measured as it
-            self.assertEqual(app._measured_spot(309.0, 340.0, 10.0, 3.0, self._rd(309.0, 340.0), 13.5, "TYC 1-1-1"),
-                             (309.0, 340.0, False))
+    def on_star(self, xy):
+        self.assertLess(math.hypot(xy[0] - 300.0, xy[1] - 340.0), 0.6, xy)
+
+    def test_a_spot_on_noise_beside_the_star(self):
+        app = self._corner()
+        old = core.recenter(app.preview, 309.0, 340.0, 10.0)
+        self.assertGreater(math.hypot(old[0] - 300.0, old[1] - 340.0), 5.0, "the bump must win the plain centering")
+        rd = self._rd(309.0, 340.0)
+        x, y, ok = app._measured_spot(309.0, 340.0, 10.0, 3.0, rd, 11.0, "TYC 1-1-1")
+        self.assertTrue(ok)
+        self.on_star((x, y))
+        self.assertEqual(app._measured_spot(309.0, 340.0, 10.0, 3.0, rd, 13.5, "TYC 1-1-1"), (309.0, 340.0, False))
+
+    def test_a_variable_watch_star_and_one_marked_by_hand(self):
+        rd = self._rd(309.0, 340.0)
+        app = self._corner(watch_mag=10.0)            # 1 mag fainter tonight than the catalog says
+        with mock.patch.object(app, "watch_list", [{"name": "W", "ra": rd[0], "dec": rd[1], "mag": 10.0}]):
+            self.on_star(app._watch_spot(309.0, 340.0, 10.0, "W"))
+            self.on_star(app._project_to_frame(*rd))
+        app, _f = self._setup(extra=[(300.0, 340.0, 11.0)])
+        app.radius.set(10); app.sky_in.set(14); app.sky_out.set(20)
+        app.chart_placed, app.chart_solution = [], None        # no plate solution: the 2.2.8 centering, as before
+        with mock.patch.object(app, "watch_list", [{"name": "W"}]):
+            self.assertEqual(app._watch_spot(309.0, 340.0, 10.0, "W"), core.recenter(app.preview, 309.0, 340.0, 10.0)[:2])
+            self.on_star(app._watch_spot(309.0, 340.0, 10.0, "W"))
 
     def test_a_well_placed_star_as_before(self):
         app, field = self._setup()
@@ -196,19 +213,35 @@ class TestOnTheImage(N.PlaceBase):
             self.assertEqual((sx, sy), want[:2])
 
     def test_series_load_waits_for_the_photometry_page(self):
-        """(7) no solve of the old image from Input or Output; opening Photometry solves it"""
-        app, _f = self._setup()
-        calls = []
-        for step, solves in ((self.ca.STEP_INPUT, False), (self.ca.STEP_OUTPUT, False), (self.ca.STEP_PHOTO, True)):
+        """(7) from Input or Output the last image is left alone; opening Photometry solves it again"""
+        app, ca = self.app, self.ca
+        for step in (ca.STEP_INPUT, ca.STEP_OUTPUT):
             self._setup()
-            calls.clear()
-            with mock.patch.object(app, "current_step", step), \
-                    mock.patch.object(app, "after", lambda ms, fn=None, *a: calls.append(fn)):
+            app.show_step(step)
+            app.series_path = "/tmp/x.cvseries"
+            placed, calls = list(app.chart_placed), []
+            with mock.patch.object(app, "_auto_solve", lambda: calls.append(1)):
                 app._resolve_for_loaded_series()
-            self.assertEqual(app._auto_solve in calls, solves, step)
-            self.assertEqual(app.chart_placed, [])        # so show_step solves it when the page is opened
-            self.assertIsNone(app._auto_solved_for)
-            self.assertFalse(app.busy)
+                self.assertEqual(app.chart_placed, placed)
+                app.show_step(ca.STEP_BLINK)
+                self.assertEqual(app.chart_placed, placed)
+                app.show_step(ca.STEP_PHOTO)
+                self.assertEqual(app.chart_placed, [])
+                t0 = time.time()
+                while not calls and time.time() - t0 < 5:
+                    app.update()
+                self.assertTrue(calls)
+        # new frames calibrated meanwhile: the note is about an image that is gone
+        self._setup()
+        app.show_step(ca.STEP_INPUT)
+        app.series_path = "/tmp/x.cvseries"
+        app._resolve_for_loaded_series()
+        app._preview_token += 1
+        app._auto_solved_for = app._preview_token
+        placed = list(app.chart_placed)
+        app.show_step(ca.STEP_PHOTO)
+        self.assertEqual(app.chart_placed, placed)
+        app.series_path = ""
 
     def test_browse_rule(self):
         """(6) on the real window: every frame box, and the last folder kept in the settings"""
