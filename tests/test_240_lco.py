@@ -19,7 +19,7 @@ import lco_sample as lco  # noqa: E402
 import onsky_log  # noqa: E402
 import photometry_core as core  # noqa: E402
 
-SHA = "2d63b93d705ac468349a87be1dddaabe79622aed8aa46894d0ac07b547aa9a72"
+SHA = "1a21fabbfa4ad470b1a8765c8ff2335a6ed16f2aa4569d32fefdf513de0a214c"
 ELP = "LCO ELP 0m4-15 / sq41 ELP 0m4-15"
 TFN = "LCO TFN 0m4-19 / sq32 TFN 0m4-19"
 
@@ -61,16 +61,55 @@ class TestLcoFrames(unittest.TestCase):
         keep, skipped, note = core.split_lights([light] + cal)
         self.assertEqual((keep, len(skipped), note), ([light], 3, ""))
 
-    def test_overscan_is_no_sky(self):
-        d, h = core.read_fits(lco.write(self.path("a-e00.fits.fz")))
-        self.assertEqual(d.shape, (120, 200))                        # positions and masters as LCO wrote them
-        cal = core.calibrate_frame(d, h, core.Masters())
-        self.assertTrue(np.isfinite(cal[:112, :190]).all())
-        self.assertTrue(np.isnan(cal[112:]).all() and np.isnan(cal[:, 190:]).all())
-        half = core.calibrate_frame(core.bin_image(d, 2), h, core.Masters())
-        self.assertTrue(np.isfinite(half[:56, :95]).all() and np.isnan(half[56:]).all())
-        window = core.calibrate_frame(d[20:60, 20:60], h, core.Masters())   # a window of the frame is left alone
-        self.assertTrue(np.isfinite(window).all())
+    def test_overscan_is_left_out(self):
+        p = lco.write(self.path("elp0m400-sq41-20261220-0112-e00.fits.fz"))
+        d, h = core.read_fits(p)
+        self.assertEqual(d.shape, (112, 190))
+        self.assertGreater(float(d.min()), 400.0)
+        self.assertEqual((h["NAXIS1"], h["NAXIS2"]), (190, 112))
+        self.assertEqual((core.read_header(p)["NAXIS1"], core.read_header(p)["NAXIS2"]), (190, 112))
+        self.assertTrue(lco_header.strip_words(dict(h, TRIMSEC="[25:200,1:112]")))
+        self.assertFalse(lco_header.strip_words(h))
+
+    def test_pointing_is_not_a_plate_solution(self):
+        raw = core.read_header(lco.write(self.path("a-e00.fits.fz")))
+        self.assertIsNone(core.header_wcs(raw))
+        self.assertAlmostEqual(core.header_plate_scale(raw), 0.74)
+        solved = core.read_header(lco.write(self.path("b-e91.fits.fz"), WCSERR=0, RLEVEL=91))
+        self.assertIsNotNone(core.header_wcs(solved))
+
+    def test_filters(self):
+        for name, want in (("B", ("B", "B")), ("R", ("R", "R")), ("V", ("V", "V")), ("gp", ("SG", "SG")), ("w", None)):
+            self.assertEqual(core.filter_from_header(lco_header.translate(lco.header(FILTER=name))), want, name)
+
+    def test_frame_numbers(self):
+        self.assertEqual(core.frame_number("elp0m400-sq41-20261220-0112-e00.fits.fz"), 112)
+        self.assertEqual(core.frame_number("Light_HD_0222.fit"), 222)
+
+    def test_lco_masters_are_refused(self):
+        p = lco.write(self.path("elp0m415-sq41-20261220-bias-bin1x1.fits.fz"), OBSTYPE="BIAS", RLEVEL=91, ISMASTER=True)
+        with self.assertRaisesRegex(ValueError, "master file made by LCO"):
+            core.prepare_masters([p], [], [], save=False)
+
+    def test_reduced_frame(self):
+        p = lco.write(self.path("elp0m400-sq41-20261220-0112-e91.fits.fz"), RLEVEL=91, GAIN=1.0, SATURATE=46800.0)
+        d, h = core.read_fits(p)
+        self.assertEqual((d.shape, h["CALSTAT"]), ((112, 190), "BDF"))
+        got = core.photon_noise_setup(h, 1, core.MONO, "luminance", precalibrated=True)
+        self.assertEqual((got["source"], got["e_per_adu"]), ("EGAIN", 1.0))
+
+    def test_saturation_follows_the_header(self):
+        import types as t
+        box = {"v": 60000.0}
+        a = t.SimpleNamespace(sat_source=t.SimpleNamespace(get=lambda: ""), sat_limit=None, said=[],
+                              light_dir=t.SimpleNamespace(get=lambda: "x"), _box_number=lambda _b: box["v"],
+                              _set_sat_box=lambda v: box.update(v=v))
+        a.log = lambda s, **k: a.said.append(s)
+        ca.App._lco_limits(a, lco_header.translate(lco.header(RLEVEL=91, SATURATE=46800.0)))
+        self.assertEqual((box["v"], len(a.said)), (46800, 1))
+        a._sat_typed_for = "x"                                       # a typed value stays
+        ca.App._lco_limits(a, lco_header.translate(lco.header()))
+        self.assertEqual(box["v"], 46800)
 
     def test_an_ordinary_frame_is_unchanged(self):
         d = np.full((40, 60), 500.0, np.float32)
@@ -117,6 +156,10 @@ class TestTwoTelescopesOneEvening(unittest.TestCase):
         self.assertEqual(self.app(stored, ELP, both)._night_key_for(tonight), "JD2461395b")
         self.assertEqual(self.app(stored, TFN.lower(), both)._night_key_for(tonight), "JD2461395")
         self.assertEqual(self.app(stored, "14in / mono", both)._night_key_for(tonight), "JD2461395c")
+        # a night stored under LCO's bare names is that telescope's; two sites never are one
+        self.assertTrue(core.same_instrument("0m4-15 / sq41", ELP))
+        self.assertFalse(core.same_instrument(ELP, ELP.replace("ELP", "TFN")))
+        self.assertEqual(self.app({"JD2461395": "0m4-15 / sq41"}, ELP, first)._night_key_for(tonight), "JD2461395")
 
     def test_same_telescope_and_older_series_as_before(self):
         first = [obs("JD2461395", 2461395.31)]
@@ -142,6 +185,16 @@ class TestTwoTelescopesOneEvening(unittest.TestCase):
         self.assertEqual(meta["night_notes"], {"JD2461395b": "windy"})
         self.assertEqual(meta["night_binning"]["JD2461395b"]["instrument"], ELP)
         self.assertEqual(meta["legacy_mixed_nights"], ["JD2461395b"])
+
+    def test_adding_a_file_that_letters_them_the_other_way(self):
+        o = [obs("JD2461395", 2461395.31), obs("JD2461395b", 2461395.56)]
+        meta = {"night_binning": {"JD2461395": {"instrument": TFN}, "JD2461395b": {"instrument": ELP}}}
+        got = core.separate_telescope_nights(o, meta, {"JD2461395": {"instrument": ELP}}, {"JD2461395"})
+        self.assertEqual([x.night for x in o], ["JD2461395c", "JD2461395"], got)
+
+    def test_free_key_never_runs_out(self):
+        taken = {"JD2461395"} | {f"JD2461395{c}" for c in "bcdefghijklmnopqrstuvwxyz"}
+        self.assertEqual(core.free_night_key("JD2461395", taken), "JD2461395bb")
 
 
 if __name__ == "__main__":

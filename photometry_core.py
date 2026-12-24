@@ -121,6 +121,9 @@ def frame_number(path: str):
     _205345 is not taken for a counter. None when the name ends in no number."""
     import re
     name = os.path.basename(str(path))
+    lco = lco_header.frame_number(name)   # 2.4.0 (#158): elp0m400-sq41-20261220-0112-e00 -> 112, not 0
+    if lco is not None:
+        return lco
     low = name.lower()
     for ext in sorted(IMAGE_EXTS, key=len, reverse=True):
         if low.endswith(ext):
@@ -444,6 +447,8 @@ def read_fits(path: str) -> tuple[np.ndarray, dict]:
                     break
         data = np.asarray(hdu.data, dtype=np.float32)
         header = lco_header.translate(dict(hdu.header))   # 2.4.0 (#158)
+        if data.ndim == 2:
+            data, header = lco_header.trim(data, header)   # the overscan strip is neither sky nor stars
     if data.ndim == 3 and data.shape[0] == 3:
         data = rgb_plane(data)   # 2.2.18 (item 1): the chosen channel of a color image, not always red
     elif data.ndim == 3 and data.shape[0] in (1, 4):
@@ -1619,6 +1624,10 @@ def prepare_masters(bias_paths: list[str], dark_paths: list[str], flat_paths: li
         headers = []
 
         def wrapped(data, header):
+            if lco_header.is_master(header):   # 2.4.0 (#158): in electrons, the dark per second
+                raise ValueError("The calibration frames hold a master file made by LCO, which does not fit raw "
+                                 "frames (it counts in electrons). Use LCO's raw frames (their names end in b00, d00 "
+                                 "or f00).")
             headers.append(header)
             return prep(data, header) if prep is not None else data
         return median_stack(paths, binning, log, wrapped), headers
@@ -1841,13 +1850,7 @@ def calibrate_frame(data: np.ndarray, header: dict, masters: Masters) -> np.ndar
         # vignetted pixels. norm_value=1 stops ccdproc taking the mean of the flat, which
         # would be NaN and blank the whole frame. photutils masks the NaN pixels.
         ccd = flat_correct(ccd, _ccd(masters.flat), norm_value=1.0)
-    out = np.asarray(ccd.data, dtype=np.float32)
-    area = lco_header.good_area(header, out.shape)   # 2.4.0 (#158): an overscan strip is neither sky nor stars
-    if area:
-        out = np.array(out)
-        out[area[0]:] = np.nan
-        out[:, area[1]:] = np.nan
-    return out
+    return np.asarray(ccd.data, dtype=np.float32)
 
 
 def debayer(img: np.ndarray, pattern: str, mode: str = "luminance") -> np.ndarray:
@@ -4536,7 +4539,8 @@ def photon_noise_setup(header: dict | None, binning: int, pattern: str, mode: st
                 "high and these error bars may be too small." if pedestal else
                 (" If the other software added a pedestal, the sky estimate is too high and the error bars may be too "
                  "small." if precalibrated else ""))
-    gain = None if precalibrated else header_e_per_adu(header)
+    # 2.4.0 (#158): an LCO reduced frame says its own units (GAIN 1: it counts in electrons)
+    gain = None if precalibrated and not lco_header.is_lco(header) else header_e_per_adu(header)
     egain_header = gain
     if gain is not None and step > 1:   # 2.4.0 (#142): per the camera's own ADU -> per stored ADU
         gain = gain / step
@@ -12389,14 +12393,23 @@ def night_key_jd(jd: float, lon_east_deg: float = 0.0) -> int:
 
 
 def same_instrument(a: str, b: str) -> bool:
-    """2.4.0 (#159): two '<TELESCOP> / <INSTRUME>' texts name one setup (case and spacing aside)."""
-    return " ".join(str(a or "").lower().split()) == " ".join(str(b or "").lower().split())
+    """2.4.0 (#159): two '<TELESCOP> / <INSTRUME>' texts name one setup (case and spacing aside). An LCO name with its
+    site and the same name as LCO writes it (a night stored before #158) are one setup too; two sites never are."""
+    def word(t):
+        return " ".join(str(t or "").lower().split())
+    a, b = word(a), word(b)
+    if a == b:
+        return True
+    bare_a, bare_b = word(lco_header.bare_name(a)), word(lco_header.bare_name(b))
+    return bare_a == bare_b and (a == bare_a or b == bare_b)
 
 
 def free_night_key(night: str, taken) -> str:
     """2.4.0 (#159): the night's key with the first free letter (JD2461395 -> JD2461395b)."""
     base = str(night)[:9]
-    return next((base + c for c in "bcdefghijklmnopqrstuvwxyz" if base + c not in taken), str(night))
+    letters = "bcdefghijklmnopqrstuvwxyz"
+    free = next((base + c for c in letters if base + c not in taken), None)
+    return free or next(base + c + d for c in letters for d in letters if base + c + d not in taken)
 
 
 NIGHT_META = ("night_binning", "color_cal", "night_notes", "reports_saved", "reports_sent")
@@ -12410,17 +12423,24 @@ def separate_telescope_nights(obs: list, meta: dict, have_setup: dict, have_nigh
         return str(info.get("instrument") or "").strip() if isinstance(info, dict) else ""
     theirs = meta.get("night_binning") or {}
     names = {o.night for o in obs}
-    taken, renamed = set(have_nights) | names, {}
-    for night in sorted(names & set(have_nights)):
-        a, b = inst(theirs.get(night)), inst((have_setup or {}).get(night))
-        if not a or not b or same_instrument(a, b):
+    have = {str(n): inst((have_setup or {}).get(n)) for n in have_nights}
+    taken, renamed = set(have) | names, {}
+    for night in sorted(names):
+        mine, base = inst(theirs.get(night)), str(night)[:9]
+        if not mine:
             continue
-        base = str(night)[:9]
-        # the same telescope's evening may already be here under a letter: that one is its night
-        new = next((n for n in sorted(have_nights) if str(n)[:9] == base and same_instrument(inst(have_setup.get(n)), a)),
-                   None) or free_night_key(night, taken)
-        renamed[night] = new
-        taken.add(new)
+        evening = [n for n in sorted(have) if n[:9] == base]
+        # the same telescope's evening may already be here under another letter: that one is its night
+        same = next((n for n in evening if have[n] and same_instrument(have[n], mine)), None)
+        if same is not None:
+            new = same
+        elif night in have and have[night]:
+            new = free_night_key(night, taken)
+        else:
+            continue
+        if new != night:
+            renamed[night] = new
+            taken.add(new)
     if renamed:
         for o in obs:
             o.night = renamed.get(o.night, o.night)
@@ -16390,7 +16410,7 @@ def _read_header_file(path: str) -> dict:
         hdu = hdul[0]
         if hdu.header.get("NAXIS", 0) == 0 and len(hdul) > 1:
             hdu = hdul[1]
-        return lco_header.translate(dict(hdu.header))   # 2.4.0 (#158)
+        return lco_header.trim_header(lco_header.translate(dict(hdu.header)))   # 2.4.0 (#158)
 
 
 def headers_cached(paths) -> bool:

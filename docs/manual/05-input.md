@@ -514,11 +514,18 @@ rows. LCO writes its headers under its own names, and SHOBS-P reads them:
 - **The telescope's name gets its site**: *LCO ELP 0m4-15 / sq41 ELP 0m4-15* is telescope 0m4-15 with camera sq41 at
   ELP (McDonald Observatory, Texas); TFN is Tenerife, OGG is Hawaii. LCO moves cameras between sites, so a camera
   name alone does not say where a frame was taken.
-- The **overscan strip** along the top and right edge of a raw frame is blanked: it is neither sky nor stars.
+- The **overscan strip** along the top and right edge of a raw frame is left out: it is neither sky nor stars. Pixel
+  positions stay as LCO wrote them.
+- **Raw sat ADU** follows the frames' header (60,000 ADU for raw frames), unless you typed a value for these lights or a
+  SHOBS-FLUX profile gives one.
+- LCO's **B** and **R** are its Johnson-Cousins filters, so they are reported as B and R, not as imaging filters.
+- A raw frame's sky coordinates only say where the telescope was told to point, so they are not used as a plate
+  solution. Solve finds the field from the star pattern.
 
-Do not pair LCO's own master files (their names have `bias`, `dark` or `skyflat` in them) with raw frames: they have
-another size and another unit. Frames LCO has already reduced (names ending in `e91`) need no calibration frames; they
-count in electrons, so set **raw sat ADU** from the `SATURATE` value in their header. A raw frame of an LCO 1 m camera
+LCO's own master files (their names have `bias`, `dark` or `skyflat` in them) do not fit raw frames, because they count
+in electrons: SHOBS-P refuses them and says so. Frames LCO has already reduced (names ending in `e91`) need no
+calibration frames; they count in electrons too, and raw sat ADU follows their header (46,800 for the 0.4 m
+telescopes). A raw frame of an LCO 1 m camera
 comes in several pieces and cannot be used: SHOBS-P says so and asks for the `e91` file. Keep each telescope in its own
 series (chapter 10).
 

@@ -239,7 +239,8 @@ class R1_12_NightKeyNoCascade(unittest.TestCase):
     def test_next_evening_keeps_its_own_key(self):
         import clearv_app as ca
         app = types.SimpleNamespace(observations=[], log=lambda *a, **k: None,
-                                    night_label=lambda n, **k: n)
+                                    night_label=lambda n, **k: n,
+                                    _lights_instrument=lambda: "", _stored_instrument=lambda n: "")   # #159
         app.night_key = lambda jd: f"JD{core.night_key_jd(jd, 150.0)}"   # eastern Australia, UT+10
         Obs = types.SimpleNamespace
         N = 2461000

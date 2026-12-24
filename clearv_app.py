@@ -51,6 +51,7 @@ import numpy as np
 import busy_bar   # 2.2.20 (item 3)
 import ui_watch   # 2.4.0 fit-in F1 (#116)
 import fit_process   # 2.4.0 cleanup (#118)
+import lco_header   # 2.4.0 (#158): LCO frames
 import iers_bg    # 2.4.0 fit-in F1 (#116): astropy's IERS table refresh off the Tk thread
 import text_scale   # 2.4.0 fit-in F1 (#109, Fable M1)
 import page_scroll   # 2.4.0 fit-in F1c (#109)
@@ -4755,6 +4756,30 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._sat_typed_for = self.light_dir.get().strip() if hasattr(self, "light_dir") else ""
         self.sat_source.set("set here")
 
+    def _lco_limits(self, header: dict):
+        """2.4.0 (#158): LCO's headers say where their frames saturate (60,000 ADU raw, 46,800 electrons in the frames
+        LCO has reduced, which look like the same camera's): the raw sat ADU follows them, unless a value was typed
+        for these lights, a loaded series set it, or a SHOBS-FLUX profile gives it."""
+        if not lco_header.is_lco(header):
+            return
+        words = lco_header.strip_words(header)
+        if words:
+            self.log(words)
+        try:
+            sat = float(header.get("SATURATE"))
+        except (TypeError, ValueError):
+            return
+        if (not math.isfinite(sat) or sat <= 0 or self.sat_source.get() == "from SHOBS-FLUX"
+                or "sat" in (self.__dict__.get("_camera_series_set") or set())
+                or getattr(self, "_sat_typed_for", None) == self.light_dir.get().strip()):
+            return
+        before = self._box_number(self.sat_limit)
+        if before is not None and abs(before - sat) < 0.5:
+            return
+        self._set_sat_box(int(round(sat)))
+        self.log(f"Raw sat ADU {sat:,.0f}, the saturation level in these LCO frames' header"
+                 + (f" (was {before:,.0f})" if before is not None else "") + ".", keep_status=True)
+
     def _flux_sat_sync(self, header: dict) -> str:
         """2.4.0 nit (John 12 Dec, 1): lights of the same camera as before: the raw sat ADU follows the SHOBS-FLUX
         camera profile's saturation (as the linear ADU does, #58), unless a value was typed for these lights this
@@ -9340,6 +9365,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self._lights_scope = lights_scope(header)   # review S3: MicroObservatory lights too (no question)
                 if not core.is_microobservatory(lights[0], header):
                     self._header_setup(header)   # 2.2.9: site and optics from the header (fills, asks, borrows)
+                    self._lco_limits(header)   # 2.4.0 (#158)
                     try:
                         self._check_aperture_scope(header)   # 2.3.1 (nit): the aperture belongs to the telescope
                     except Exception:
@@ -25801,6 +25827,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                             + "\n  • ".join(self.label_nights(d) for d in diffs) + "\nNights reduced differently can sit on different zero points "
                             "(a step between nights that is not the star).")
             already = any(o.night == night for o in self.observations)
+            twins = sorted({o.night for o in self.observations if o.night and o.night != night
+                            and str(o.night)[:9] == str(night)[:9] and self._stored_instrument(o.night)
+                            and not core.same_instrument(self._stored_instrument(o.night), self._lights_instrument())})
+            if twins and not already:   # 2.4.0 (#159)
+                warning += (f"\n\nThe series already holds this evening from another telescope or camera "
+                            f"({', '.join(twins)}). Yes stores this run beside it, as {night}.")
             if already:
                 warning += (f"\n\nThe night of {self.night_label(night, short=True, jd=night_points[0].jd)} ({night}) is already in the series. Yes replaces that night's points with this run "
                             "(the other nights stay).")
@@ -28666,9 +28698,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         label = self.night_label(last_night, short=True, jd=min(o.jd for o in timed if o.night == last_night)
                                  if last_obs else None)
         from datetime import datetime
-        year = f" {datetime.now().year}"
-        if label.endswith(year):
-            label = label[:-len(year)]
+        year, scope = f" {datetime.now().year}", self._night_scope_word(last_night)   # 2.4.0 (#159)
+        if label.endswith(year + scope):
+            label = label[:-len(year + scope)] + scope
         held = [n for n in self._series_holds() if n in nights]
         if held:
             # 2.3.5 (#81): one standing line instead of a ⚠ log line at every automatic save.
@@ -31215,6 +31247,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._fit_night_column("side", [str(r.get("side", "")) for r in rows])
         # 2.4.0 step 9b (John, 4 Dec): 're-center -0.001 (check, within its noise)' was cut off at 130 px
         self._fit_night_column("flip", [str(r.get("flip", "")) for r in rows])
+        if any(self._night_scope_word(r["night"]) for r in rows):   # 2.4.0 (#159): the date with its telescope
+            self._fit_night_column("night_text", [str(r.get("night_text", "")) for r in rows])
         try:   # the sideways bar follows the new columns and rows (shown or hidden) at once
             self._night_xscroll_set(*table.xview())
         except Exception:
@@ -31300,7 +31334,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if t is None:
                 continue
             c = robust(obs_list[k].check_std for k in idx)
-            label = night[-4:] if night.startswith("JD") else night
+            label = night[5:] if night.startswith("JD") else night   # 2461395b -> 1395b (#159)
             parts.append(f"{label} {t:.3f}" + (f" / {c:.3f}" if c is not None else ""))
         if not parts:
             return ""
