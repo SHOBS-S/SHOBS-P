@@ -85,7 +85,7 @@ brackets; [Fable review] = from the independent review of all four SHOBS apps, D
 - S  Las Cumbres Observatory (LCO) frames [158]: raw .fits.fz frames with LCO's own bias and flats, site, elevation,
      optics, gain and frame type from LCO's header names, the overscan strip left out. The telescope's name gets its
      site, since LCO moves cameras between sites.
-- S  Wide fields and LCO nights, from John's first six LCO runs (24 Dec 2026):
+- S  Wide fields and LCO nights, from John's first six LCO runs (24 Dec 2026) [162, 163]:
      A spare or color-calibration star far from the center of a wide field is measured on the star, or left out (also
      when no star shows there); a watch star is moved onto its star only when the light under its marker clearly is not it.
      Its catalog position can be off by most of the aperture there, and the centering then settled on noise beside it
