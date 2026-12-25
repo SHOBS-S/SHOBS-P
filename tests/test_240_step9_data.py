@@ -43,7 +43,7 @@ class TestLinkCopy(unittest.TestCase):
         # kit sync (2.4.0): the hash pin and the SHOBS-DATA sibling compare are retired; shared_check (the manifest's
         # hashes from shobs-build-kit) checks the exact bytes and never skips. The version stays pinned.
         import shared_check
-        self.assertEqual(link.SHOBS_DATA_LINK_VERSION, "1.2.1")
+        self.assertEqual(link.SHOBS_DATA_LINK_VERSION, "1.3.0")
         self.assertFalse([x for x in shared_check.check(HERE) if "shobs_data_link.py" in x])
 
     def test_no_shobs_data_no_library(self):

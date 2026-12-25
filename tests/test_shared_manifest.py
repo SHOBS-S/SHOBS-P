@@ -1,4 +1,4 @@
-"""Fable review D4 / X-1, X-2, X-3: shared files match shared_manifest.json; P carries profile 1.2.0 and link 1.2.1 (kit 1.0.5)."""
+"""Fable review D4 / X-1, X-2, X-3: shared files match shared_manifest.json; P carries profile 1.2.0 and link 1.3.0 (kit 1.0.6)."""
 import os
 import shutil
 import sys
@@ -40,7 +40,7 @@ class TestSharedManifest(unittest.TestCase):
         self.assertEqual(sp.SHOBS_PROFILE_VERSION, "1.2.0")
         self.assertEqual(onsky_log.NEEDS_PROFILE_VERSION, sp.SHOBS_PROFILE_VERSION)
         self.assertEqual(onsky_log.FORMAT_VERSION, sp.ONSKY_FORMAT_VERSION)
-        self.assertEqual(link.SHOBS_DATA_LINK_VERSION, "1.2.1")
+        self.assertEqual(link.SHOBS_DATA_LINK_VERSION, "1.3.0")
         self.assertTrue(issubclass(sp.NewerFormatError, sp.ProfileError))
 
     def test_a_hand_edit_is_named(self):
