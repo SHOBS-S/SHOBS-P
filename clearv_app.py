@@ -2289,7 +2289,7 @@ PERIOD_WRAP = 110            # characters: the Period box's verdict row wraps he
 
 
 def wrap_period_row(row: str, width: int = PERIOD_WRAP) -> list[str]:
-    """The verdict row as lines of at most `width` characters, the later ones under its words."""
+    """A row of the Period box as lines of at most `width` characters, the later ones under its words."""
     import textwrap
     if len(row) <= width:
         return [row]
@@ -30968,7 +30968,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 # 2.4.0 fit-in F4 (sheet sweep, m490): a plain row where the period is read (the Log says it once)
                 period_lines.append("Airmass not checked (no site or RA/Dec)")
             edge_text = core.period_edge_text(self.period) if not too_short else ""
-            if edge_text:
+            if edge_text and "looks constant" not in str(verdict_checks.get("constant") or ""):
+                # (John 26 Dec, HD 219134 at Tenerife: on a star that looks constant the peak is noise, so where in the
+                # range it sits means nothing, and a shorter search is no advice)
                 # 2.4.0 fit-in F4 (8c): a plain row (no ⚠ line under the boxes); the verdict row still counts it
                 verdict_checks["edge"] = True
                 period_lines.append("Edge    " + edge_text)
@@ -31591,7 +31593,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.note_text.set("   ".join(notes))
         self.summary_vars["series"].set("\n".join(series_lines))
         period_before = self.summary_vars["period"].get().removeprefix(self.PERIOD_STALE_ROW + "\n")
-        shown = [x for k, row in enumerate(period_lines) for x in (wrap_period_row(row) if k == 0 else [row])]
+        shown = [x for row in period_lines for x in wrap_period_row(row)]
         self.summary_vars["period"].set("\n".join(shown))
         # 2.4.0 (#98): this page refits by itself; the flash says it did. Review: the first fill of an empty box
         # ("—", a series just loaded) is no update and does not flash.

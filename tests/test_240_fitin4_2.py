@@ -339,6 +339,14 @@ class TestPeriodFollowsInApp(Base):
         self.assertEqual(len(rows), 1, got["period"])
         self.assertNotIn("⚠", rows[0])
         self.assertFalse(any("long end of the search" in c for c in got["cautions"]))
+        app.draw_output()                                                     # in the box itself every row wraps
+        self.assertTrue(all(len(ln) <= self.ca.PERIOD_WRAP for ln in app.summary_vars["period"].get().split("\n")))
+        app.period = dict(app.period, fap=0.9)                                # John 26 Dec: a star that looks constant
+        with mock.patch.object(core, "in_night_changes", return_value=[]), \
+                mock.patch.object(app, "_fill_summary", side_effect=grab):
+            app.draw_output()
+        self.assertIn("looks constant", got["period"][0])
+        self.assertFalse(any(ln.startswith("Edge") for ln in got["period"]), got["period"])
 
     def test_vsx_elements_travel_with_the_series_file(self):
         app = self.app
