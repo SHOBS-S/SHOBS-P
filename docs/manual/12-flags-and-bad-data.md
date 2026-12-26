@@ -189,6 +189,13 @@ An alt-az mount has no meridian flips and no pier sides, so there is nothing to 
 
 When a series of two or more nights has nights on both pier sides and neither **Pier side as segments** nor **Line up segments** is ticked (a single night with a flip gets no caution: its step is in the night table's **Flip/re-center step** column), a caution tells you how much each side reads against the other and suggests **Pier side as segments**. On a star that changes within a night (a short period against the night's length) the offset read from the light curve means little, so from 2.4.0 that line is a plain note with no ⚠.
 
+The two pier sides of one camera angle are 180° apart. Any other difference means the camera was turned between
+nights. From 2.4.0 SHOBS-P says so: **The camera was turned between nights (91° on 1 night, 44° on 1 night): each
+angle needs its own flats.** This is a note, not a pier-side caution, and the way to deal with it is a set of flats
+for each angle. Leave **Pier side as segments** off for such nights: it would also level the nights against each
+other, and that takes out a real change of the star between them. If it is ticked (and **Line up segments**
+is not), the note gets a ⚠ and says this.
+
 ### A re-center without a flip
 
 Some mounts stop at the meridian, re-center the target and carry on **on the same pier side** (the ROTATOR reading stays the same all night). No flip happened, but the field has moved, so every star sits on other pixels from there on, and the same small flat-field errors can make a step in the light curve.

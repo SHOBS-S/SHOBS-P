@@ -24,10 +24,13 @@ made the error 2–3 times too small. From 2.4.0 the two jobs are apart.
 
 **The period for the error** is the best one SHOBS-P has, in this order:
 
-1. **The series' own period**: the Output page's period search (or **Refit period**), when the Output page calls it
-   a reliable period (its fold is titled *Folded P = …*, not *Best peak (not significant)*). A best peak that is not
-   reliable (one short night, a peak carried by one night, a peak that follows airmass, or from 2.4.0 one with an equal
-   outside the range you searched) is not used, nor is a period from earlier settings (gray on the Output page).
+1. **The series' own period**: the Output page's period search (or **Refit period**), when it is good
+   enough for this. A best peak is not used when it comes from one short night, is carried by one night, follows airmass
+   or, from 2.4.0, when another period fits about as well, under half of its cycle was observed, it is near a day alias
+   or at the edge of the search, or the data span under 1.5 of its cycles. Nor is a period from earlier settings (gray on
+   the Output page). A period that is **⚠ Doubtful** only because the cycle count between far-apart nights is open, or
+   because there is one night, is used only when there is no period in 2 or 3 below: it can be a few percent off, and
+   then the error comes out larger than it should, never smaller.
 2. **The times CSV**: the period of the latest saved time of this star that has one.
 3. **VSX**: the period from the Star ID lookup, even when VSX gives no epoch.
 4. **The Period box**: a period you typed there, when there is nothing better. No epoch is needed for this.
@@ -120,7 +123,9 @@ Old elements can miss by part of a cycle: VSX epochs are often decades old, and 
 grows to an hour or more over tens of thousands of cycles. The predicted window then lands on the other branch of the
 light curve (for a maximum, on the night's minimum). From 2.3.5, when no predicted window holds the extremum, SHOBS-P
 measures the night's own extremum instead and adds a note: *"found away from the time the elements predict …: the
-elements may be off by part of a cycle"*. Its O − C is then large, which is the sign to use your own elements: your
+elements may be off by part of a cycle"*. From 2.4.0 the note is left out when the O − C is within a tenth of the
+period, and for the minimum of a pulsating star, whose elements predict only its maximum. With the note, the O − C is
+large, which is the sign to use your own elements: your
 own period (Output page, Period box) and one of your own well-measured times as the Epoch. Before 2.3.5 it said only
 *"polynomial: no extremum inside the window"*; clearing the **Epoch** box and pressing **Measure** again measures the
 night's own extremum.

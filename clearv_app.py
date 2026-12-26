@@ -2179,7 +2179,7 @@ def period_verdict(period_days, checks: dict) -> tuple[str, list[str]]:
     """2.4.0 fit-in F3 (area J): the one verdict on the best period, from the checks the Period box already makes.
     Returns (state, reasons): "reliable" (no reasons), "doubtful" (worst reason first) or "none" (why not).
     checks: fap, too_short, carried_by (night labels), night_fap, airmass_demoted, outside (text), alias, edge,
-    short_span, rival (text: a peak outside the search as strong as the best one), one_night (all points from one
+    short_span, phase_gap and ties (text: 26 Dec), rival (text: a peak outside the search as strong as the best one), one_night (all points from one
     night), constant (text for a star that looks constant), no_search (text when no search could be made).
     Display only: it changes no number."""
     if checks.get("no_search"):
@@ -2216,6 +2216,10 @@ def period_verdict(period_days, checks: dict) -> tuple[str, list[str]]:
         reasons.append("at the edge of the search")
     if checks.get("short_span"):
         reasons.append("the data span under 1.5 cycles")
+    if checks.get("phase_gap"):
+        reasons.append(checks["phase_gap"])     # 2.4.0 (John 26 Dec)
+    if checks.get("ties"):
+        reasons.append(checks["ties"])
     if checks.get("cycle_alias"):
         reasons.append(checks["cycle_alias"])   # 2.4.0 nit (John 12 Dec, 4)
     if checks.get("one_night"):
@@ -2227,6 +2231,70 @@ DEFAULT_MAX_PERIOD = 20.0    # d: the Period search boxes start at core.DEFAULT_
 CYCLE_GROUP_DAYS = 2.0       # 2.4.0 nit (12 Dec, 4): nights this close count as one stretch of data
 CYCLE_GROUPS_MAX = 3         # ... and with this many stretches or fewer,
 CYCLE_GAP_CYCLES = 10.0      # ... a gap of more than this many cycles leaves the cycle count open
+
+
+PHASE_GAP_MAX = 0.5          # 2.4.0 (26 Dec): with half the cycle or more never seen in one piece, no period is Reliable
+TIE_POWER = 0.95             # ... nor when, on a few stretches of data, a quite different period fits this nearly as well
+
+
+def phase_gap_check(phases) -> str:
+    """2.4.0 (John 26 Dec 2026: S033, 2 nights 4 d apart, true period 0.10297 d, searched over 0.02-20 d: 'Reliable
+    1.27221 d' with only a quarter of that cycle observed). '' or the reason: the longest stretch of the cycle with no
+    points is PHASE_GAP_MAX or more."""
+    ph = np.asarray(phases, dtype=float)
+    ph = np.sort(np.mod(ph[np.isfinite(ph)], 1.0))
+    if ph.size < 2:
+        return ""
+    gap = float(max(np.max(np.diff(ph)), ph[0] + 1.0 - ph[-1]))
+    if gap < PHASE_GAP_MAX:
+        return ""
+    seen = max(1, int(round(100.0 * (1.0 - gap))))
+    return f"the points cover only {seen} % of a cycle this long"
+
+
+def data_stretches(jds, gap_days: float = CYCLE_GROUP_DAYS) -> int:
+    """How many stretches of data the times fall in (nights within gap_days of each other are one)."""
+    t = np.sort(np.asarray([float(x) for x in jds if math.isfinite(float(x))]))
+    return 0 if not t.size else 1 + int(np.sum(np.diff(t) > gap_days))
+
+
+def period_ties_check(period: dict | None, jds) -> str:
+    """2.4.0 (26 Dec, the same case): on two or three stretches of data, the strongest peak more than 10 % away in
+    period that has TIE_POWER of the best peak's power. '' or the reason. (Closer peaks are the aliases of the open
+    cycle count: cycle_alias_check.)"""
+    if not 2 <= data_stretches(jds) <= CYCLE_GROUPS_MAX:
+        return ""
+    try:
+        f = np.asarray(period["freqs"], dtype=float)
+        w = np.asarray(period["power_spectrum"], dtype=float)
+        p0, best = float(period["period_days"]), float(period["power"])
+    except (KeyError, TypeError, ValueError):
+        return ""
+    if f.size < 3 or f.size != w.size or not (p0 > 0 and best > 0):
+        return ""
+    order = np.argsort(f)
+    f, w = f[order], w[order]
+    t = np.asarray([float(x) for x in jds if math.isfinite(float(x))])
+    longest = (t.max() - t.min()) / 1.5                 # a rival these nights are too short to test does not count
+    top = np.r_[False, (w[1:-1] >= w[:-2]) & (w[1:-1] >= w[2:]), False] & np.isfinite(w) & (f > 0)
+    far = top & (np.abs(1.0 / np.where(f > 0, f, np.inf) - p0) > 0.1 * p0) & (w >= TIE_POWER * best)
+    far &= f >= 1.0 / longest
+    if not far.any():
+        return ""
+    k = int(np.flatnonzero(far)[np.argmax(w[far])])
+    return f"{1.0 / f[k]:.5g} d fits about as well (power {w[k]:.2f} against {best:.2f})"
+
+
+PERIOD_WRAP = 110            # characters: the Period box's verdict row wraps here (it ran off the page's right edge)
+
+
+def wrap_period_row(row: str, width: int = PERIOD_WRAP) -> list[str]:
+    """The verdict row as lines of at most `width` characters, the later ones under its words."""
+    import textwrap
+    if len(row) <= width:
+        return [row]
+    return textwrap.wrap(row, width, initial_indent="", subsequent_indent="        ", break_long_words=False,
+                         break_on_hyphens=False, drop_whitespace=True)
 
 
 def cycle_alias_check(jds, period_days: float, catalog_period: float | None = None) -> dict | None:
@@ -30717,7 +30785,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._output_note = old_model or ""
         period_lines = []
         self._period_range_fix = None   # 2.2.19 (#19)
-        self._period_verdict = None
+        self._period_verdict, self._period_checks = None, {}
         # 2.2: one short night cannot pin a period down; show the fold and periodogram grayed, with a note.
         span_used = (max(o.jd for o in usable) - min(o.jd for o in usable)) if usable else 0.0
         one_night = len({o.night for o in usable}) == 1   # of the points used, not of the series
@@ -30799,7 +30867,6 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             am_trend = self.period.get("airmass_trend") or {}
             significant = (math.isfinite(fap) and fap <= 0.01 and not carried_now and not too_short
                            and not nights_say_no and not am_check.get("demoted") and not self.period.get("rival"))
-            ax.set_title(f"Folded  P = {p:.5f} d" if significant else f"Best peak (not significant)  P = {p:.5f} d")
             ax.grid(True, alpha=0.3)
             # 2.4.0 fit-in F3 (area J): one verdict row (Reliable / ⚠ Doubtful / None) leads the box; the rows
             # below give the reasons in plain words. Filled in further down, when every check has been read.
@@ -30916,8 +30983,17 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     ca_ = None
                 if ca_:
                     verdict_checks["cycle_alias"] = ca_["text"]
+                verdict_checks["phase_gap"] = phase_gap_check(phase)              # 2.4.0 (John 26 Dec)
+                verdict_checks["ties"] = period_ties_check(self.period, u_jd)
             period_lines[0] = period_verdict_line(p, verdict_checks)
-            self._period_verdict = period_verdict(p, verdict_checks)
+            self._period_verdict, self._period_checks = period_verdict(p, verdict_checks), verdict_checks
+            # 2.4.0 (26 Dec): the fold's title and the Best / Peak row say what the verdict says (the title read "not
+            # significant" beside a Doubtful verdict with FAP 6e-08)
+            state = self._period_verdict[0]
+            ax.set_title({"reliable": f"Folded  P = {p:.5f} d", "doubtful": f"Best peak (doubtful)  P = {p:.5f} d"}.get(
+                state, f"Best peak (not significant)  P = {p:.5f} d"))
+            if state != "reliable":
+                period_lines[1] = "Peak    " + period_lines[1][8:]
             marked = self._parse_marks()
             if marked:
                 freqs = np.asarray(self.period["freqs"])
@@ -31280,16 +31356,50 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         """2.2.14 (item 20): warn when the series mixes pier sides without 'Pier side as segments', and say when
         some nights' sides are unknown."""
         out = []
+        every_night = nights
         sides = [s for s in side_offs.get("counts", {}) if s]
-        offs = [abs(side_offs["offsets"][s]) for s in sides if s != side_offs.get("ref")]
+        # 2.4.0 (John 26 Dec 2026: HD 219134 and S033, 91° on 21 Dec and 44° on 25 Dec): sides 180° apart are the two
+        # pier sides of one camera angle; any other difference is a camera that was turned between nights. That was
+        # called "both pier sides", with the advice to level each side, which takes out a real change between nights.
+        cams = core.camera_angles(sides)
+        for info in (pier_by_night.get(n) or {} for n in nights):       # one night's two sides are one camera angle,
+            a, b = (cams.get(info.get(k)) for k in ("before", "after"))  # even when the readings are not quite 180° apart
+            if a and b and a != b:
+                cams = {s: a if c == b else c for s, c in cams.items()}
+        by_cam: dict = {}
+        for s in sides:
+            if cams[s]:                                 # East, West, before flip: that night's angle is not known
+                by_cam.setdefault(cams[s], []).append(s)
+        cam_nights = {c: {n for n in nights for key in ("before", "after")
+                          if (pier_by_night.get(n) or {}).get(key) in got} for c, got in by_cam.items()}
+        if len(by_cam) > 1:
+            named_cams = ", ".join(f"{c} on {len(cam_nights[c])} night{'' if len(cam_nights[c]) == 1 else 's'}"
+                                   for c in by_cam)
+            text = f"The camera was turned between nights ({named_cams}): each angle needs its own flats"
+            if self.pier_segments.get() and not self.norm_segments.get():
+                out.append(text + ". 'Pier side as segments' also levels these nights against each other, which takes out "
+                                  "a real change between them.")
+            else:
+                (plain if plain is not None else out).append(text + ".")
+            # the pier-side words below are about one camera angle: the one with both its sides on two nights or more
+            both = [c for c, got in by_cam.items() if len(got) > 1 and len(cam_nights[c]) > 1]
+            if not both and not self.pier_segments.get():
+                sides = []
+            elif both:
+                c = max(both, key=lambda x: len(cam_nights[x]))
+                sides, nights = by_cam[c], [n for n in nights if n in cam_nights[c]]
+        ref = side_offs.get("ref")
+        if sides and ref not in sides:                  # the series' reference is another camera angle
+            ref = max(sides, key=lambda s: (side_offs["counts"][s], s))
+        level = side_offs.get("offsets", {}).get(ref, 0.0)
+        offs = [abs(side_offs["offsets"][s] - level) for s in sides if s != ref]
         varies = self._varies_within_night(max(offs) if offs else 0.0)
         # 2.4.0 step 9b (John, 4 Dec): one night on both sides is a flip within the night, which the night
         # table's Flip/re-center step already reports; "Nights on both pier sides (210°: 1 night(s), 31°: 1
         # night(s))" counted that one night twice and said nothing useful.
         if len(sides) > 1 and len(nights) > 1 and not self.pier_segments.get() and not self.norm_segments.get():
-            ref = side_offs["ref"]
-            parts = [f"{s} reads {side_offs['offsets'][s]:+.3f} against {ref} ({side_offs['how'][s]})"
-                     for s in sides if s != ref]
+            parts = [f"{s} reads {side_offs['offsets'][s] - level:+.3f} against {ref}"
+                     + (f" ({side_offs['how'][s]})" if ref == side_offs["ref"] else "") for s in sides if s != ref]
             # 2.2.15 review: a side grouped from several readings names them ("30° (29°/30°)").
             read: dict = {}
             for info in pier_by_night.values():
@@ -31310,8 +31420,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                          "its light curve means little. Comp health shows each comp's step at the flip.")
                 (plain if plain is not None else out).append(words)
             else:
-                out.append(head + "; ".join(parts)
-                           + ". Tick 'Pier side as segments' to normalize each side on its own.")
+                # with a turned camera the box would level the angles against each other as well: not advised
+                out.append(head + "; ".join(parts) + ("." if len(by_cam) > 1 else
+                                                      ". Tick 'Pier side as segments' to normalize each side on its own."))
+        nights = every_night
         unknown = [n for n in nights if not (pier_by_night.get(n) or {}).get("source")]
         if unknown and len(unknown) < len(nights) and (self.pier_segments.get() or len(sides) > 1):
             out.append(f"Pier side unknown on {len(unknown)} night(s) (no ROTATOR, no PIERSIDE, no flip): left as "
@@ -31479,7 +31591,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.note_text.set("   ".join(notes))
         self.summary_vars["series"].set("\n".join(series_lines))
         period_before = self.summary_vars["period"].get().removeprefix(self.PERIOD_STALE_ROW + "\n")
-        self.summary_vars["period"].set("\n".join(period_lines))
+        shown = [x for k, row in enumerate(period_lines) for x in (wrap_period_row(row) if k == 0 else [row])]
+        self.summary_vars["period"].set("\n".join(shown))
         # 2.4.0 (#98): this page refits by itself; the flash says it did. Review: the first fill of an empty box
         # ("—", a series just loaded) is no update and does not flash.
         if self.summary_vars["period"].get() != period_before and period_before.strip() not in ("", "—"):
@@ -34139,7 +34252,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.update_idletasks()
         self._refresh_period()
         self.draw_output()
-        if self.status.get().startswith("Searching for a period"):
+        # 2.4.0 (26 Dec): "… press Refit (settings changed) to search it" stayed after the button was pressed
+        was = self.status.get()
+        old = ("Searching for a period", "Settings changed since this period search")
+        if not getattr(self, "_period_error", "") and (was.startswith(old) or _re.match(r"Period search [\d.]", was)):
             self.status.set("Period search done.")
 
     @staticmethod
@@ -36444,7 +36560,8 @@ class ExtremumWindow:
         """2.4.0 step 8 (#90): (period, why_not). The series' own period from the Output page's period search (or
         Refit period), when the Output page calls it significant: the same rule as its "Folded P = …" title (FAP 1%
         or less, not carried by one night, not one short night under two cycles, the FAP counting nights agrees, not
-        demoted by the airmass check). A best peak that fails it (a one-day alias of night offsets, the 20 d edge of
+        demoted by the airmass check). From 26 Dec 2026 also not when the verdict doubts the period itself (PERIOD_IN_DOUBT);
+        an open cycle count or a single long night leaves it close enough for the error. A best peak that fails it (a one-day alias of night offsets, the 20 d edge of
         a short night) would be worse than no period: the Fourier series at it cannot follow the star, and the
         error comes out several times too large. Then (None, the peak in words) so the result can say so."""
         app = self.app
@@ -36471,11 +36588,19 @@ class ExtremumWindow:
         ok = (isinstance(fap, (int, float)) and math.isfinite(fap) and fap <= 0.01 and not best.get("carried_by")
               and not too_short and not (math.isfinite(night_fap) and night_fap > 0.01)
               and not (best.get("airmass_check") or {}).get("demoted") and not best.get("rival"))
-        if ok:
+        checks = getattr(app, "_period_checks", None) or {}
+        doubt = next((words for key, words in self.PERIOD_IN_DOUBT if checks.get(key)), "")
+        if ok and not doubt:
             return p, ""
         return None, (f"the Output page's best peak, {p:.5g} d, is not a reliable period"
                       + (": one short night" if too_short else
-                         ": a peak outside its search range is as strong" if best.get("rival") else ""))
+                         ": a peak outside its search range is as strong" if best.get("rival") else
+                         f": {doubt}" if doubt else ""))
+
+    # verdict checks (draw_output) that say the period may be another one altogether, in the order they are said
+    PERIOD_IN_DOUBT = (("phase_gap", "under half of its cycle was observed"), ("ties", "another period fits about as well"),
+                       ("alias", "near a day alias"), ("edge", "at the edge of the search"),
+                       ("short_span", "the data span under 1.5 cycles"))
 
     def _noise_period(self):
         """2.4.0 step 8 (#90): (period, source, why_not) for the error's noise model: the best period SHOBS-P has,
@@ -36485,8 +36610,14 @@ class ExtremumWindow:
         series, why_not = self._series_period()
         # review S2: a times-CSV, VSX or typed period that is twice the series period wins (an eclipsing star's
         # period search returns half the period); the result line says so (_noise_lines).
-        got = core.extremum_noise_choice(series=series, csv_rows=self._csv_rows(),
-                                         vsx=self.app.catalog_period, typed=self._typed_period())
+        given = {"csv_rows": self._csv_rows(), "vsx": self.app.catalog_period, "typed": self._typed_period()}
+        got = core.extremum_noise_choice(series=series, **given)
+        # 26 Dec 2026: a Doubtful series period (open cycle count, one night) can be some % off, which makes the error a
+        # few times too large: a period saved with an earlier time, or VSX's, goes before it.
+        if series and not got["half"] and (getattr(self.app, "_period_verdict", None) or ("",))[0] == "doubtful":
+            known = core.extremum_noise_choice(series=None, **given)
+            if known["source"] in ("times CSV", "VSX"):
+                got = known
         self._noise_half = got["half"]
         return got["period"], got["source"], why_not
 
@@ -36721,9 +36852,8 @@ class ExtremumWindow:
             try:
                 r = core.measure_extremum(t, vals, kind, period=noise_p, t_guess=None, half_width=hw,
                                           window_period=period, tune_period=True, period_source=source_words)
-                r.setdefault("warnings", []).append(
-                    "found away from the time the elements predict (" + "; ".join(sorted(set(problems))) + "): "
-                    "the elements may be off by part of a cycle")
+                r["away"] = ("found away from the time the elements predict (" + "; ".join(sorted(set(problems))) + "): "
+                             "the elements may be off by part of a cycle")
                 problems = []
                 results.append(r)
             except ValueError as exc:
@@ -36746,8 +36876,15 @@ class ExtremumWindow:
                 if not math.isfinite(t_sys):
                     t_sys = r["t"]   # no RA/Dec: JD against the elements (said in the text)
                 # A minimum may be a secondary eclipse (half a cycle).
-                r["oc"] = core.o_minus_c(t_sys, period, epoch,
-                                         **core.extremum_cycle_args(kind, job.get("var_type")))
+                args = core.extremum_cycle_args(kind, job.get("var_type"))
+                r["oc"] = core.o_minus_c(t_sys, period, epoch, **args)
+                # 2.4.0 (John 26 Dec, S033's minimum, O-C -0.6 min): the window was looked for at whole cycles of the
+                # elements, so a minimum half a cycle later was always "found away". Only an O-C that really is off
+                # says the elements may be; a pulsator's minimum has no predicted time (its O-C is a phase).
+                if args["after_max"] or abs(r["oc"]["oc_d"]) <= 0.1 * period:
+                    r.pop("away", None)
+            if r.get("away"):
+                r.setdefault("warnings", []).append(r.pop("away"))
         return results, problems
 
     def _measure_done(self, job, out, tok):

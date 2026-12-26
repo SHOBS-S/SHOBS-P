@@ -17093,6 +17093,26 @@ def group_pier_sides(pier_by_night: dict, tol: float = PIER_ANGLE_TOL) -> dict:
     return out
 
 
+def camera_angles(labels) -> dict:
+    """2.4.0 (26 Dec 2026): {side label: camera angle label}: which pier sides belong to one camera angle. '30°' and
+    '210°' (180° apart) are one angle, named by its shorter label; '91° flipped' is 91° on the other pier side, the camera
+    turned back; labels without an angle (East, before flip) are all one angle, ''. The labels are group_pier_sides'."""
+    axes: list = []
+    out = {}
+    for label in sorted({str(x or "") for x in labels}, key=lambda x: (len(x), x)):
+        m = _SIDE_ANGLE.match(label)
+        if not m:
+            out[label] = ""
+            continue
+        a = float(m.group(1)) % 180.0
+        near = next((x for x in axes if rotator_difference(a, x[0]) <= PIER_ANGLE_TOL), None)
+        if near is None:
+            near = (a, side_label(m.group(1)))
+            axes.append(near)
+        out[label] = near[1]
+    return out
+
+
 def side_text(info: dict | None) -> str:
     """Night table text for a night's sides: '30°', '30°/210°', 'before/after flip', or '—'."""
     if not info:

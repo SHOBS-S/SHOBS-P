@@ -166,7 +166,7 @@ Up to three lines can appear under the table: the spread of the nightly means (w
 ### The four plots
 
 - **Top left, the light curve.** One color per night. Gray **×** are flagged points, left out. Points ringed **○** come after a meridian flip. If you choose **Plot bins** (for example **Night** or **30 min**), black **◆** show the binned means. The **Time axis** box switches between **JD**, **UTC** and **Local time**. Local time is the site's (the **Time zone** in the Site box), and the axis says its offset, for example **Local time (UTC−5)**. Hover over a point to see its details.
-- **Top right, the phase plot.** The used points folded on the best period from the periodogram. Its title says **Folded** only when the period is significant; otherwise it says **Best peak (not significant)**. Chapter 13 explains.
+- **Top right, the phase plot.** The used points folded on the best period from the periodogram. Its title follows the verdict in the Period box: **Folded** when the period is **Reliable**, **Best peak (doubtful)** when it is **⚠ Doubtful**, and **Best peak (not significant)** when there is no significant period. Chapter 13 explains.
 - **Bottom left, the check star.** It should be flat. Its title gives its scatter and catalog magnitude.
 - **Bottom right, the periodogram** (Lomb-Scargle). See chapter 13.
 

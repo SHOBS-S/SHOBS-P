@@ -2330,6 +2330,28 @@
   {
    "section": "Output, Variables mode",
    "patterns": [
+    "… the points cover only … % of a cycle this long"
+   ],
+   "todo": "Lower the max period to one your nights cover, or add nights."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "… d fits about as well (power … against …)"
+   ],
+   "todo": "Add nights. Do not report either period yet."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
+    "The camera was turned between nights (… on … night…): each angle needs its own flats…",
+    "Nights on both pier sides …"
+   ],
+   "todo": "Use flats taken at each angle. Leave Pier side as segments off: it would take out a real change between the nights."
+  },
+  {
+   "section": "Output, Variables mode",
+   "patterns": [
     "Period  None: no significant period: the star looks constant at this precision …",
     "… one short night covers under two cycles of the best peak …",
     "… needs at least 8 usable points.",

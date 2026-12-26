@@ -71,7 +71,7 @@ The pier-side and line-up checkboxes from chapter 12 also affect the search.
 | Line | Meaning |
 |---|---|
 | **Period** | The verdict, in one line (from 2.4.0): **Reliable**, **⚠ Doubtful** with the reasons, or **None** with the reason. See "The verdict line" below. |
-| **Best** (or **Peak**) | The best period in days, with its formal ± (from 2.4.0: from the peak's sinusoid amplitude, the scatter and the time span, Montgomery & O'Donoghue 1999; the peak is also refined between the search's grid points), and in hours. It reads **Peak** when the peak did not pass the significance tests below. The ± assumes one clean sinusoid; aliases and a second period are not in it. |
+| **Best** (or **Peak**) | The best period in days, with its formal ± (from 2.4.0: from the peak's sinusoid amplitude, the scatter and the time span, Montgomery & O'Donoghue 1999; the peak is also refined between the search's grid points), and in hours. It reads **Peak** unless the verdict is **Reliable**. The ± assumes one clean sinusoid; aliases and a second period are not in it. |
 | **Power** | The peak's height (0 to 1), and its **FAP**, false-alarm probability, worked out two ways: from the points, and counting nights |
 | **Basis** | Every point, or how many bins; **, HJD** when the search ran on heliocentric times (from 2.4.0, whenever the target's RA/Dec and the site are known: over a season the light time moves by up to ±8 minutes, a sizeable part of a short period's cycle). The fold then uses the same HJD. |
 | **Alias** | The one-day alias of the best period (see below) |
@@ -102,13 +102,23 @@ the report's settings file.
 
 ## What "significant" means here
 
-A period is shown as **Best**, and the fold is titled **Folded**, only when *all* of these hold:
+A period counts as significant only when *all* of these hold:
 
 1. **Its false-alarm probability is 1% or less**, counting the points.
 2. **It is still 1% or less counting nights.** Points from one night share that night's offset (a slightly different zero point, sky, or airmass). A thousand points from five nights are not a thousand independent measurements. SHOBS-P works out a second FAP that allows for this.
 3. **No single night carries it.** SHOBS-P repeats the search leaving out each night in turn. If the period disappears without one night, that night alone made it, usually by being offset from the others.
 4. **The data cover at least two cycles** on a single night.
 5. **It does not follow airmass** (see below).
+
+The row under the verdict and the title of the fold follow the verdict:
+
+| Verdict | Row | Title of the fold |
+|---|---|---|
+| **Reliable** | **Best** | **Folded  P = …** |
+| **⚠ Doubtful** | **Peak** | **Best peak (doubtful)  P = …** |
+| **None** | **Peak** | **Best peak (not significant)  P = …** |
+
+(Before 2.4.0 a doubtful period could be titled *Folded* or *not significant*.)
 
 When one night is too short for even the shortest period searched (under two of its cycles; a 50-minute night with
 the search starting at 0.02 d), there is nothing to test. The Period box then holds one line and no peak:
@@ -135,7 +145,7 @@ significant period: the star does change (0.08 mag within 5–6 Oct 2026; point 
 do not pin a period down. Add nights.** The test compares the night cut into six parts with the scatter from one
 point to the next; it is for the wording only and changes no number.
 
-> **Caution:** A periodogram always has a highest peak. **Best peak (not significant)** is *not* the star's period. Do not report it as one.
+> **Caution:** A periodogram always has a highest peak. A **Best peak**, doubtful or not significant, is *not* yet the star's period. Do not report it as one.
 
 ## Aliases
 
@@ -172,6 +182,13 @@ Each appears as a purple dotted line on the periodogram, and the Period box give
   saved times' or one you marked.
 - **⚠ Doubtful … one night only: add nights to confirm it** (from 2.4.0): one night never makes a period **Reliable**, however
   low its FAP. A slow change of the sky or the comps can look like a cycle or two.
+- **⚠ Doubtful … the points cover only 24 % of a cycle this long** (from 2.4.0): half the cycle or more was never seen in
+  one piece. Two nights of a short-period star can fit a period many times too long this way. Lower the max period
+  to one your nights cover, and press **Refit period**.
+- **⚠ Doubtful … 0.10289 d fits about as well (power 0.93 against 0.94)** (from 2.4.0): with only two or three stretches
+  of data, a quite different period has at least 95% of the best peak's power (one too long for your
+  nights to test is left out). Add nights. To see how the other
+  period does, type it in **Mark periods (days)** or search a narrower range.
 
 ## The airmass check
 
