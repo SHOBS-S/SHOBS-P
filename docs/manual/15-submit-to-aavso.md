@@ -42,10 +42,7 @@ report's own comps, check and scintillation, and (from 2.4.0) the Period box's v
 changed since the last search. Keep it with the report: with it, a night can be
 reduced again the same way.
 
-When a series file is open, saving the report also notes it in the series (for the **Sent** column), so the series
-file is rewritten: the status line ends with **Series file updated: SZ_Lyn.cvseries.** The series keeps its own site
-and observer code. If the Input page's latitude, longitude, elevation or observer code differ from the series', you
-are asked first (see chapter 10, "Report saves and the series file").
+Saving a report does not change the series file (from 2.4.0).
 
 ### The AUID: when the star has none
 
@@ -136,28 +133,10 @@ AAVSO WebObs… on the Results row.**
 
 **Report each night once.** The simplest habit for a campaign: after you add a night, click it in the night table, save the report for just that night, and upload it.
 
-### The duplicate warning
-
-Saving a report never warns: many reports are saved and never uploaded. The warning comes when you upload, that is
-when you press **Open AAVSO WebObs…** on the Output page.
-
-- When the upload page opens, SHOBS-P marks the nights of the last report you saved as **sent**. The night table's
-  **Sent** column then shows where and when, for example `✓ WebObs 2026-10-18`, and the log says **Marked sent to
-  AAVSO WebObs: …**.
-- If the last saved report holds a night that was already sent in another report, SHOBS-P asks before the page opens:
-
-  > Night 5–6 Oct 2026 was already sent on 2026-10-06 (in AAVSO_…); AAVSO will hold duplicates. Open anyway?
-  >
-  > … holds it again. Upload only the nights not sent yet (save a report of just one night: highlight it first), or
-  > delete the earlier upload at AAVSO. A night that was never really sent can be unmarked: double-click it in the
-  > night table.
-
-  **No** does not open the page.
-- **Unmark a night.** If an upload never went through, or you deleted it at the AAVSO, double-click the night in the
-  night table. SHOBS-P asks **Mark it as not sent?**; **Yes** clears the mark, and the next upload of a report with that
-  night will not warn.
-
-The marks are saved in the series file. The same marks and warning apply to the transit uploads (chapter 17).
+SHOBS-P does not know what you have uploaded, and does not ask. The AAVSO keeps a second copy of a night uploaded
+twice, so check WebObs when you are not sure. (Earlier versions marked a night as sent when an upload page opened, which
+is not the same as an upload. From 2.4.0 those marks, the **Sent** column and the question before opening the page are
+gone.)
 
 ## Which points go in
 
@@ -199,7 +178,7 @@ Stars from the AAVSO sequence appear under their **AUID**. Other stars appear un
 
 ## Upload with WebObs
 
-After saving (and, without an Output folder, a **Saved** dialog), the status line names the file (after the **⚠ No AUID** warning, if the star has no AUID) and points to **Open AAVSO WebObs…**, beside **Save AAVSO report** in the **Results** row of the Output page. That button checks for nights already sent and marks the report's nights as sent (see "The duplicate warning" above).
+After saving (and, without an Output folder, a **Saved** dialog), the status line names the file (after the **⚠ No AUID** warning, if the star has no AUID) and points to **Open AAVSO WebObs…**, beside **Save AAVSO report** in the **Results** row of the Output page. That button only opens the page: SHOBS-P keeps no record of what you upload.
 
 1. Press **Open AAVSO WebObs…** on the Results row. AAVSO's photometry submission page opens in your browser.
 2. Log in with your AAVSO account.

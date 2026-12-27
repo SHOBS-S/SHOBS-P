@@ -41,10 +41,6 @@ To save and upload it:
    to open the submit page in your browser.
 5. Upload the file there.
 
-When the page opens, SHOBS-P marks the report's night as sent (the night table's **Sent** column). If that night was
-already sent in another report, it asks first whether to open the page anyway, because the AAVSO would hold
-duplicates. See "The duplicate warning" in [15. Submit to AAVSO](15-submit-to-aavso.md).
-
 The report uses the same format as EXOTIC's (`#TYPE=EXOPLANET`): a header with your site, filter, exposure,
 binning, the priors and the fitted results, then one line per frame with the BJD_TDB time, the relative flux, its
 error and the detrend columns. Times are always BJD_TDB.
@@ -215,9 +211,6 @@ To upload it:
 3. The data tag has the form `YYYYMMDD_username_description_n`, for example `20261015_jsmith_SHOBS-P-transit_1`.
    The description may use only letters, numbers and hyphens.
 
-As with the AAVSO pages, opening ExoFOP marks the night of the package you saved last as sent, and warns first if
-it was already sent in another package.
-
 ## The ExoClock file
 
 ExoClock (exoclock.space) collects transit times to keep planets' ephemerides up to date for the Ariel mission.
@@ -240,9 +233,7 @@ ExoClock (exoclock.space) collects transit times to keep planets' ephemerides up
 > (what to pick on the form is in ExoClock_info.txt)."*
 
 **Go to ExoClock…** opens the upload page (https://www.exoclock.space/upload/) in your browser; log in and upload the
-`ExoClock_…txt` file. As with the other upload pages, the night of the file you saved last is marked sent (**Sent**
-shows `ExoClock` and the date), and SHOBS-P warns first if that night was already sent. Chapter 17 walks through the
-form.
+`ExoClock_…txt` file. Chapter 17 walks through the form.
 
 
 ## The plot PNG and the light-curve CSV

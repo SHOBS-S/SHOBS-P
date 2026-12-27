@@ -291,6 +291,9 @@ brackets; [Fable review] = from the independent review of all four SHOBS apps, D
      pulsator's minima.
 - D  [Fable review] Discovery: a third Suspect test (a run of points), frame-wide events left out of it; Gaia DR4
      notes on suspects; the scan of a field with no flats measures the sky without whole-number steps.
+- S  No more "sent" tracking: opening an upload page is not an upload. The Sent column, the marks, the "already sent,
+     open anyway?" question and the double-click that cleared a mark are gone; the Open buttons only open the page.
+     Saving an AAVSO report, ExoFOP package or ExoClock file no longer rewrites the open series.
 
 New in 2.3.6 (messages, from the 14 Nov 2026 message review [79]; screen and file text only: every measured
 number is the same as in 2.3.5; S = shared by every mode, T = Transits)

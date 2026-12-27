@@ -2851,8 +2851,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.comp_coords = {}            # 2.2.3: {comp/check name: (ra, dec)} to recognize one star under two names
         self._save_one_night = False     # 2.2.3: the current Save is for the highlighted night only
         self.reports_saved = {}          # 2.2.3: {night: [{"file":..., "date":..., "scope": "night"|"series"}]}
-        # 2.2.18 (item 10): {night: [{"to": "webobs"|"exoplanet"|"exofop", "file":..., "date":...}]}: nights marked
-        # "sent" when an upload page was opened for the report that held them (kept in the series).
+        # 2.2.18 to 27 Dec 2026: nights marked "sent". Nothing sets or shows them any more (John: opening a page is
+        # not an upload); an old series' marks are carried through its file untouched.
         self.reports_sent = {}
         self._night_by_item = {}
         self.comp_catalog_mags = {}
@@ -5922,7 +5922,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             return False
         self.status.set(f"Opened {what or url} in your browser.")
         self.log(f"Opened {url}", keep_status=True)   # 2.3.6 (m043/m044): the friendlier status line stays
-        return True   # 2.2.18 (item 10): the upload buttons mark "sent" only after this
+        return True
 
     def offer_upload(self, path: str, button: str, url: str, where: str, note: str = "", page_button: bool = False,
                      holds: str = ""):
@@ -5964,13 +5964,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             url()
             return
         if url:
-            # 2.2.18 (item 10): the status line's upload button is an upload button too.
-            page = {core.AAVSO_WEBOBS_URL: "webobs", core.AAVSO_EXOPLANET_URL: "exoplanet"}.get(url)
-            plan = self._upload_check(page) if page else {}
-            if plan is None:
+            if url in (core.AAVSO_WEBOBS_URL, core.AAVSO_EXOPLANET_URL) and self._beta_no_upload():
                 return
-            if self.open_link(url) and page:
-                self._mark_sent(page, plan)
+            self.open_link(url)
 
     def _status_opens_findings(self) -> bool:
         """(review N5) the status line is a link to the Findings list only while it shows a ⚠ / ✖ and the list has
@@ -6081,17 +6077,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         return win
 
     def open_webobs(self):
-        plan = self._upload_check("webobs")   # 2.2.18 (item 10)
-        if plan is None:
+        if self._beta_no_upload():
             return
-        if self.open_link(core.AAVSO_WEBOBS_URL, "AAVSO WebObs (upload the report with its file tool)"):
-            self._mark_sent("webobs", plan)
+        self.open_link(core.AAVSO_WEBOBS_URL, "AAVSO WebObs (upload the report with its file tool)")
 
-    # ---- 2.2.18 (item 10): "sent" marks, and the duplicate warning at the upload buttons -----------------------
-    UPLOAD_PAGES = {"webobs": ("AAVSO WebObs", "AAVSO", "WebObs"),
-                    "exoplanet": ("the AAVSO Exoplanet Database", "AAVSO", "AAVSO exo"),
-                    "exofop": ("ExoFOP", "ExoFOP", "ExoFOP"),
-                    "exoclock": ("ExoClock", "ExoClock", "ExoClock")}   # 2.2.20 (#47)
+    def _beta_no_upload(self) -> bool:
+        """beta review S1: no upload pages from a beta: True, with the reason on the status line."""
+        if self.beta_why:
+            self.status.set(self.beta_why)
+        return bool(self.beta_why)
 
     # ---- 2.2.20 (#47): Save for ExoClock / Go to ExoClock (Transit fit page's Results row) ----------------------------
     def _report_fit_radec(self, r: dict, report: dict) -> tuple[float, float]:
@@ -6311,10 +6305,6 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._result_dir = folder
         self.log(f"ExoClock folder: {final} ({len(jd)} frames, JD_UTC mid-exposure, flux not detrended)",
                  keep_status=True)
-        try:
-            self._remember_report("exoclock", tp._fit_nights(), path)
-        except Exception:
-            pass
         self.status.set(self._series_note(f"✔ Saved {os.path.basename(final)}: upload the .txt inside (what to pick "
                                           f"on the form is in {EXOCLOCK_INFO_NAME})."))   # 2.2.21 (nit j)
         try:
@@ -6325,11 +6315,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def open_exoclock(self):
         """2.2.20 (#47): ExoClock's upload page in the browser (as Open AAVSO WebObs…)."""
-        plan = self._upload_check("exoclock")
-        if plan is None:
+        if self._beta_no_upload():
             return
-        if self.open_link(EXOCLOCK_UPLOAD_URL, "ExoClock's upload page (log in; pick Mid-exposure on the form)"):
-            self._mark_sent("exoclock", plan)
+        self.open_link(EXOCLOCK_UPLOAD_URL, "ExoClock's upload page (log in; pick Mid-exposure on the form)")
 
     @staticmethod
     def _report_id(entry: dict) -> str:
@@ -6382,7 +6370,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         return {k: own[k] for k in self._SERIES_SITE_KEYS if own.get(k)}
 
     def _report_series_write(self) -> bool:
-        """2.2.21 (nit j): a report save (or a "sent" mark) rewrites the open series to note it: with the series' own
+        """2.2.21 (nit j): a noted report save rewrites the open series to note it: with the series' own
         site and observer, and never silently: the Log says so, and the status line says "Series file updated: <name>"
         after the save's own words (see _series_note). True when the file was written."""
         if not self.series_path:
@@ -6409,8 +6397,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         return f"{text}   {note}" if note else text
 
     def _remember_report(self, page: str, nights, path: str) -> None:
-        """A report (or ExoFOP package) just saved for an upload page: noted for its nights in reports_saved (kept in
-        the series), so opening that page later, in this session or the next, marks them sent."""
+        """A fit CSV or AAVSO exoplanet report just saved: noted for its nights in reports_saved (kept in the series),
+        where Fit the series' nights… finds it (multinight.series_saved_files). It says nothing about uploads."""
         stamp = time.strftime("%Y-%m-%d %H:%M")
         entry = {"file": os.path.basename(os.path.normpath(path)), "date": stamp, "scope": "night", "to": page,
                  "path": os.path.abspath(path), "stamp": time.time()}
@@ -6420,140 +6408,6 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if not any(e.get("to", "webobs") == page and self._report_id(e) == rid for e in have):
                 have.append(dict(entry))
         self._report_series_write()   # 2.2.21 (nit j): the series' own site; said on the status line
-
-    def _last_report(self, page: str) -> dict | None:
-        """The last report saved for an upload page, from reports_saved: {"id", "file", "nights"}; None if none."""
-        best = None
-        have = {o.night for o in self.observations}
-        for night, entries in self.reports_saved.items():
-            if night not in have:   # round 2: a removed night's report is not "the last report"
-                continue
-            for e in entries:
-                if not isinstance(e, dict) or e.get("to", "webobs") != page:
-                    continue
-                try:
-                    when = float(e["stamp"])
-                except (KeyError, TypeError, ValueError):
-                    try:
-                        when = time.mktime(time.strptime(str(e.get("date") or "")[:16], "%Y-%m-%d %H:%M"))
-                    except ValueError:
-                        when = 0.0
-                if best is None or when > best[0]:
-                    best = (when, self._report_id(e), str(e.get("file") or "?"))
-        if best is None:
-            return None
-        nights = sorted(n for n, entries in self.reports_saved.items() if n in have and any(
-            isinstance(e, dict) and e.get("to", "webobs") == page and self._report_id(e) == best[1] for e in entries))
-        return {"id": best[1], "file": best[2], "nights": nights}
-
-    def _upload_check(self, page: str):
-        """Before an upload page opens: the nights of the last report saved for it that were already sent in
-        another report get one question (open anyway?). Returns None when the page must not open, else a plan for
-        _mark_sent once it has opened ({} when there is nothing to mark: nothing saved for this page, or every
-        night of the last report already marked for it, e.g. Open ExoFOP… used to browse)."""
-        if self.beta_why:   # beta review S1: no upload pages from a beta (Open ExoFOP… still browses)
-            if page == "exofop":
-                return {}
-            self.status.set(self.beta_why)
-            return None
-        last = self._last_report(page)
-        if not last or not last["nights"]:
-            return {}
-        where, who, _short = self.UPLOAD_PAGES[page]
-        before, todo = [], []
-        for night in last["nights"]:
-            entries = [e for e in self.reports_sent.get(night, []) if e.get("to") == page]
-            if any(self._report_id(e) == last["id"] for e in entries):
-                continue   # this very report is already marked for this night
-            todo.append(night)
-            if entries:
-                before.append((night, entries[-1]))
-        if not todo:
-            return {}
-        if before:
-            dates = sorted({str(e.get("date") or "?").split(" ")[0] for _n, e in before})
-            files = sorted({str(e.get("file") or "?") for _n, e in before})
-            names = ", ".join(self.night_label(n, short=True) for n, _e in before)
-            word = "Nights" if len(before) > 1 else "Night"
-            verb = "were" if len(before) > 1 else "was"
-            if not ask_no(
-                    APP_TITLE,
-                    f"{word} {names} {verb} already sent on {' and '.join(dates)} (in {', '.join(files)}); "
-                    f"{who} will hold duplicates. Open anyway?\n\n"
-                    f"{last['file']} holds {'them' if len(before) > 1 else 'it'} again. Upload only the nights not "
-                    "sent yet (save a report of just one night: highlight it first), or delete the earlier upload "
-                    f"at {who}. A night that was never really sent can be unmarked: double-click it in the night "
-                    "table."):
-                self.log(f"{where}: not opened ({names} already sent).")
-                return None
-        return {"id": last["id"], "file": last["file"], "nights": todo}
-
-    def _mark_sent(self, page: str, plan: dict) -> None:
-        """After the upload page opened: the plan's nights are marked sent to it (stored in the series)."""
-        if not plan or not plan.get("nights") or self.beta_why:   # beta review S1: a beta marks nothing sent
-            return
-        where = self.UPLOAD_PAGES[page][0]
-        stamp = time.strftime("%Y-%m-%d %H:%M")
-        for night in plan["nights"]:
-            self.reports_sent.setdefault(night, []).append(
-                {"to": page, "file": plan["file"], "path": plan["id"], "date": stamp})
-        self.log(f"Marked sent to {where}: " + ", ".join(self.night_label(n, short=True) for n in plan["nights"])
-                 + f" ({plan['file']}).")
-        self._sent_changed()
-
-    def _sent_changed(self) -> None:
-        if self.series_path:
-            if self._report_series_write():   # 2.2.21 (nit j)
-                self.status.set(self._series_note(self.status.get()))
-        else:   # round 2: no series file yet, so the mark lasts only for this session
-            self.log("The sent mark is kept in the series file: save the series (Output page) to keep it after "
-                     "SHOBS-P closes.")
-        try:
-            self.draw_output()
-        except Exception:
-            traceback.print_exc()
-
-    def _sent_text(self, night: str) -> str:
-        """The night table's Sent column: 'WebObs 18 Oct', or '—'."""
-        parts = []
-        for e in self.reports_sent.get(night, []):
-            short = self.UPLOAD_PAGES.get(e.get("to"), ("", "", str(e.get("to") or "?")))[2]
-            part = f"{short} {str(e.get('date') or '')[:10]}".strip()   # review: ISO date (2026-10-18)
-            if part not in parts:
-                parts.append(part)
-        return ("✓ " + ", ".join(parts)) if parts else "—"
-
-    def unmark_sent(self, night: str, ask: bool = True) -> bool:
-        """A night marked sent by hand back to not sent (the upload never went through, or was deleted)."""
-        entries = self.reports_sent.get(night) or []
-        if not entries:
-            return False
-        if ask:
-            pages = sorted({self.UPLOAD_PAGES.get(e.get("to"), (str(e.get("to")),))[0] for e in entries})
-            if not ask_no(
-                    APP_TITLE,
-                    f"{self.night_label(night, short=True)} is marked sent to {' and '.join(pages)} "
-                    f"({', '.join(sorted({str(e.get('file')) for e in entries}))}).\n\nMark it as not sent? Do this "
-                    "only when that upload did not go through or you deleted it there; the next upload of a report "
-                    "with this night will then not warn."):
-                return False
-        self.reports_sent.pop(night, None)
-        self.log(f"{self.night_label(night, short=True)}: marked as not sent.")
-        self._sent_changed()
-        return True
-
-    def _on_night_double(self, event):
-        job = getattr(self, "_night_click_job", None)   # review: the double-click's single clicks do nothing
-        if job:
-            try:
-                self.after_cancel(job)
-            except Exception:
-                pass
-            self._night_click_job = None
-        row = self.night_table.identify_row(event.y)
-        night = self._night_by_item.get(row) if row else None
-        if night is not None and self.reports_sent.get(night):
-            self.unmark_sent(night)
 
     def output_directory(self, title: str, parent=None) -> str:
         folder = self._out_folder()
@@ -28489,7 +28343,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if getattr(self, "_rgb_channel", None):
             meta["rgb_channel"] = self._rgb_channel   # 2.2.18 (review S4): for information (the night setup has it)
         meta["reports_saved"] = self.reports_saved
-        meta["reports_sent"] = self.reports_sent   # 2.2.18 (item 10): a new key; older versions ignore it
+        meta["reports_sent"] = self.reports_sent   # old "sent" marks, carried through (27 Dec 2026)
         meta["comp_coords"] = {k: list(v) for k, v in self.comp_coords.items()}
         # 2.4.0 step 4 (#72): the star records (position = identity, every name, every V with its source). The
         # keys above (comp_coords, comp_catalog_mags, active_comps, the slots) stay as before for everything else.
@@ -31176,7 +31030,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                        ("mean", "Mean mag ± err", 145), ("tsig", "Target σ", 85), ("csig", "Check σ", 85),
                        ("side", "Side", 80), ("flip", "Flip/re-center step", 130), ("bv", "B−V", 70),
                        ("flags", "Flags", 170),
-                       ("sent", "Sent", 70), ("note", "Note", 260))   # 2.2.18 (item 10): Sent
+                       ("note", "Note", 260))
 
     def _build_summary(self, card):
         holder = ttk.Frame(card, style="Card.TFrame")
@@ -31207,14 +31061,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             cw = col_width(self.night_table, label, width)
             self.night_table.column(col, width=cw, minwidth=cw, anchor=W, stretch=(col == "note"))
         scroll = ttk.Scrollbar(table_row, orient=VERTICAL, command=self.night_table.yview)
-        # 2.4.0 step 9b review: columns that fit their text (Side, Sent, Flip/re-center step) can run past a small
-        # window's right edge; a sideways bar appears under the table only then, so Flags/Sent/Note stay reachable.
+        # 2.4.0 step 9b review: columns that fit their text (Side, Flip/re-center step) can run past a small
+        # window's right edge; a sideways bar appears under the table only then, so Flags and Note stay reachable.
         self.night_xscroll = ttk.Scrollbar(holder, orient="horizontal", command=self.night_table.xview)
         self.night_table.configure(yscrollcommand=scroll.set, xscrollcommand=self._night_xscroll_set)
         self.night_table.pack(side=LEFT, fill=X, expand=True)
         scroll.pack(side=LEFT, fill=Y)
         self.night_table.bind("<ButtonRelease-1>", self._on_night_click)
-        self.night_table.bind("<Double-1>", self._on_night_double)   # 2.2.18 (item 10): unmark "sent"
         # 2.4.0 step 1 (John, 16 Nov): the two lines under the night table take room only while they say something
         # (an empty line each cost the plot 17 px on a small screen). They follow their text by themselves (a trace
         # on the variable), so every place that sets one shows or hides its line: a series loaded or closed, a mode
@@ -31286,17 +31139,6 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         night = self._night_by_item.get(row) if row else None
         if night is None:
             return
-        # 2.2.18 (item 10, review): wait a moment, so a double-click (unmark "sent") does not zoom twice first.
-        job = getattr(self, "_night_click_job", None)
-        if job:
-            try:
-                self.after_cancel(job)
-            except Exception:
-                pass
-        self._night_click_job = self.after(250, lambda: self._night_click_apply(night))
-
-    def _night_click_apply(self, night: str):
-        self._night_click_job = None
         self.highlight_night = None if self.highlight_night == night else night
         if self.highlight_night is None:
             self.night_table.selection_remove(self.night_table.selection())
@@ -31529,7 +31371,6 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 "flip": core.night_steps_text(flip_steps.get(night)),
                 "bv": f"{float(np.median(bv)):.3f}" if bv else "—",
                 "flags": ", ".join(f"{n} {w}" for w, n in flags.most_common()) or "—",
-                "sent": self._sent_text(night),   # 2.2.18 (item 10)
                 "note": ("* " + note) if note else "",
             })
         return rows
@@ -31626,7 +31467,6 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self._night_xscroll_set(*table.xview())
         except Exception:
             pass
-        self._fit_night_column("sent", [str(r.get("sent", "")) for r in rows])   # 2.2.18 (item 10)
         means = [r["value"] for r in rows if math.isfinite(r["value"])]
         errs = [r["err"] for r in rows if math.isfinite(r["err"])]
         if len(means) > 1:
@@ -31634,9 +31474,6 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                  + ("     Click a night to zoom the light curve to it; click it again to show all." if len(rows) > 1 else ""))
         else:
             self.spread_text.set("")
-        if any(str(r.get("sent", "—")) != "—" for r in rows):   # 2.2.18 (item 10)
-            self.spread_text.set((self.spread_text.get() + "     " if self.spread_text.get() else "")
-                                 + "Double-click a night marked sent to unmark it.")
         self.caution_text.set("   ".join("⚠ " + c for c in cautions))
 
     def _mono_series(self, points) -> bool:
@@ -34438,8 +34275,6 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                                            "flagged, trimmed or inside a planet's transit. Choose another night or "
                                            "the whole series in the Saving box, or untick Leave flagged points out.")
             return False
-        # 2.2.18 (item 10): saving never warns about duplicates any more; Open AAVSO WebObs… does (an upload is what
-        # duplicates, and many reports are never uploaded: HD 219134's go to Dr. Elliott).
         self._save_one_night = scope == "night"
         try:
             path = self.output_path(
@@ -34456,7 +34291,6 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if not self.guarded_write(path, write):   # 2.3.6 (#79 smaller bugs)
             return False
         self._write_variables_settings(path, points)   # 2.3.1 (nit): Variables reports get a settings file too
-        self._note_report(points, path, scope)
         self._field_image_with_report(path)   # 2.2.19 (#28)
         self.saved_notice(path, f"It holds the {self._scope_words(scope)}. Upload with the AAVSO WebObs file tool "
                                 "after you check the observer code, chart, and comparison magnitude.")
@@ -35112,7 +34946,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.log(f"AAVSO report: check star {used} reported as {name}.")
         return True
 
-    # ---- 2.2.3: save just the highlighted night, and duplicate-upload warnings --------------
+    # ---- 2.2.3: save just the highlighted night --------------
     def _save_scope(self, what: str) -> str | None:
         """'night' or 'series' for a Save. 2.4.0 fit-in F3 (area L, John's call 3): read from the scope box on
         the Results row (the highlighted night by default); no question."""
@@ -35248,16 +35082,6 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         """2.2.7: a line on the Input page when the Transit fit page shows an EXOTIC report, not this setup."""
         if hasattr(self, "report_note"):
             self.report_note.set(text)
-
-    def _note_report(self, points: list, path: str, scope: str):
-        stamp = time.strftime("%Y-%m-%d %H:%M")
-        for night in sorted({o.night for o in points}):
-            # 2.2.18 (item 10): which upload page it is for, its full path and the save time (the last report saved
-            # for a page is found here, also in a later session).
-            self.reports_saved.setdefault(night, []).append(
-                {"file": os.path.basename(path), "date": stamp, "scope": scope, "to": "webobs",
-                 "path": os.path.abspath(path), "stamp": time.time()})
-        self._report_series_write()   # 2.2.21 (nit j)
 
     def save_csv(self):
         if not self.observations:
@@ -35442,7 +35266,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         box_lines = max(len(snap["series"]), len(snap["period"]), len(snap["color"]) or 1)
         rows = snap["rows"]
         cols = [(c, label) for c, label, _w in self.SUMMARY_COLUMNS
-                if c != "sent" and (c != "note" or any(r.get("note") for r in rows))]   # 2.2.18 (item 10): not in the PNG
+                if c != "note" or any(r.get("note") for r in rows)]
         # 2.2.14 review: the night table counts too (its right-hand columns were clipped), up to 16 in for long notes.
         table_in = min(16.0, (sum(self._col_chars(c, rows, label) + 2 for c, label in cols)) * 0.075 + 0.2)
         width_in = max(pw / dpi, 0.1 + sum(box_w), table_in)

@@ -141,8 +141,8 @@ and is read as DR3, the release it was made with (chapter 8, *Which Gaia release
 
 - **Save series** always asks where to save it, suggesting `<star>.cvseries`.
 - After that, many actions save it again by themselves: adding or removing a night, night notes, **Use comps…**,
-  **Trim** and **Clear trim**, planet-transit flags, catalog magnitudes typed in **Use comps…**, and report bookkeeping (saved reports and the
-  nights marked sent). The status line says so (*"Auto-saved to …"*). From 2.4.0 a series last saved by an older
+  **Trim** and **Clear trim**, planet-transit flags, catalog magnitudes typed in **Use comps…**, and saving an AAVSO
+  exoplanet report or a transit's light-curve CSV. The status line says so (*"Auto-saved to …"*). From 2.4.0 a series last saved by an older
   SHOBS-P is not saved automatically; only **Save series** writes it (chapter 10).
 - **The backup copy.** The first time SHOBS-P writes to a series file in a session, it keeps the previous version as
   `<name>_prev.cvseries`. Later writes in that session leave the `_prev` file alone, so it always holds the series

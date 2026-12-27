@@ -1819,7 +1819,7 @@ def corner_result(fit: dict, title: str = "") -> dict:
 
 # ---- 2.2.21 (#44): the nights of the open Transits series --------------------------------------------------------
 # Upload-page key under which the Transit fit page's Save light-curve CSV… records a night's fit CSV in the series'
-# reports_saved (never an upload page: no Sent mark, no "already sent" question).
+# reports_saved, for Fit the series' nights….
 FIT_CSV_KEY = "fitcsv"
 SERIES_BUTTON = "Fit the series' nights…"
 

@@ -56,7 +56,7 @@ Create shortcut.command) and for 2.3.3 (damaged catalog answers turned away; the
 12. **[Flags and bad data](12-flags-and-bad-data.md)** — saturation, cloud, dew/haze (the Keep question), planet transits in a variable's frames, pier side.
 13. **[Look for a period](13-look-for-a-period.md)** — the periodogram, what "significant" means here, aliases, the airmass check.
 14. **[Time a maximum or minimum](14-time-a-maximum-or-minimum.md)** — Time of max/min, O − C.
-15. **[Submit to AAVSO](15-submit-to-aavso.md)** — the Extended report, AUIDs, single-night vs series reports, uploading with WebObs, the duplicate warning and the Sent column, the No-AUID warning, the notes check.
+15. **[Submit to AAVSO](15-submit-to-aavso.md)** — the Extended report, AUIDs, single-night vs series reports, uploading with WebObs, the No-AUID warning, the notes check.
 
 ## Part 4 — Transits mode
 

@@ -152,7 +152,6 @@ Hover over a row's label to read what the row is for. A button that cannot work 
 | **Flip/re-center step** | The jump at a meridian flip, e.g. `+0.012`; ⚠ when it is large. On a night where the mount re-centered without flipping (from 2.4.0), each step says what it is, e.g. `re-center +0.050 ⚠` or `re-center +0.004, flip +0.012` (chapter 12) |
 | **B−V** | The night's color, if you measured it |
 | **Flags** | Counts of flagged points, e.g. `12 cloud, 3 sat` |
-| **Sent** | Where and when the night's report was sent, e.g. `✓ WebObs 2026-10-18`, or **—** (chapter 15) |
 | **Note** | Your night note (chapter 10) |
 
 Click a row to zoom the light curve and check-star plot to that night. Click it again to show all nights.

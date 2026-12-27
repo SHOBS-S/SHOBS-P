@@ -4,7 +4,7 @@ Most variable-star questions need more than one night: a period, a time of minim
 
 ## What a series keeps
 
-A series file keeps every point of every night, with its flags, plus the settings you used: the Star ID, comps and check star with their names and catalog magnitudes, the aperture sizes, the period search range, your night notes, which comps you chose with **Use comps…**, your answers about dew/haze and planet transits, and which nights you have already sent in a report (the **Sent** column, chapter 15). Each night also keeps its mount (alt-az nights have no pier sides) and, for color images that were already debayered, the channel measured.
+A series file keeps every point of every night, with its flags, plus the settings you used: the Star ID, comps and check star with their names and catalog magnitudes, the aperture sizes, the period search range, your night notes, which comps you chose with **Use comps…**, and your answers about dew/haze and planet transits. Each night also keeps its mount (alt-az nights have no pier sides) and, for color images that were already debayered, the channel measured.
 
 It keeps each comp's and the check star's position on the sky, and with every point the pixel positions measured on that frame (so a loaded series' drift across the night can be read without opening a frame); it does **not** keep the markers you placed on an image. On every new night the solve places the target from its RA/Dec and, from 2.3.4, the series' comps and check star from their sky positions, so a series night is usually: calibrate, wait for the solve, **Run photometry**.
 
@@ -206,8 +206,9 @@ When you load a series of a different star, SHOBS-P clears the current target's 
 
 ## Report saves and the series file
 
-Saving a report while a series file is open (**Save AAVSO report**, an AAVSO exoplanet report, **Save for ExoClock**,
-an ExoFOP package, or marking nights sent) notes the report in the series, so the series file is rewritten. This is
+Saving an AAVSO exoplanet report or a transit's light-curve CSV while a series file is open notes the file in the series,
+where **Fit the series' nights…** finds it (chapter 17), so the series file is rewritten. (From 2.4.0 **Save AAVSO
+report**, **Save for ExoClock** and an ExoFOP package no longer change the series file.) This is
 never silent: the log says *"Series file updated: …"*, and the save's status line ends with **Series file updated:
 SZ_Lyn.cvseries.**
 

@@ -2231,7 +2231,7 @@
   {
    "section": "Output, Variables mode",
    "patterns": [
-    "Saved … — upload to AAVSO WebObs with Open AAVSO WebObs… on the Results row.   Series file updated: ….cvseries."
+    "Saved … — upload to the AAVSO Exoplanet Database … on the Results row.   Series file updated: ….cvseries."
    ],
    "todo": "Nothing. See 10. Build a multi-night series."
   },
@@ -2271,13 +2271,6 @@
     "Not saved: fix the Notes (Output page), then save again."
    ],
    "todo": "Correct the Notes box on the Output page and save again."
-  },
-  {
-   "section": "Output, Variables mode",
-   "patterns": [
-    "Night … was already sent on … (in …); AAVSO will hold duplicates. Open anyway?"
-   ],
-   "todo": "Upload only the nights not sent yet. If that night was never really sent, double-click it in the night table to unmark it. See 15. Submit to AAVSO."
   },
   {
    "section": "Output, Variables mode",

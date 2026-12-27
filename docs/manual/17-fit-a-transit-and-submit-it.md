@@ -790,12 +790,8 @@ recent observations it has, and whether it asks for a bigger telescope than your
 The times need the target's RA/Dec and your site's latitude and longitude, as for every BJD time. Without them,
 SHOBS-P says *"ExoClock file not saved: …"*.
 
-**Uploading twice.** **Open AAVSO Exoplanet Database…**, **Open ExoFOP…** and **Go to ExoClock…** work like **Open
-AAVSO WebObs…** in chapter 15: when the page opens, the night of the report (or package, or file) you saved last is
-marked sent, and the night table's **Sent** column shows it (for example `✓ AAVSO exo 2026-10-06`, `✓ ExoFOP
-2026-10-06` or `✓ ExoClock 2026-10-27`). If that night was already sent in another report, SHOBS-P asks before
-opening the page. Double-click the night in the night table to
-unmark it.
+**Open AAVSO Exoplanet Database…**, **Open ExoFOP…** and **Go to ExoClock…** only open the page. SHOBS-P keeps no record
+of what you upload (from 2.4.0).
 
 If the verdict is "inconclusive" or "none", SHOBS-P asks before saving a report and writes the verdict into its
 notes. Chapter 19 describes every file and the upload sites.

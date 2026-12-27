@@ -4666,11 +4666,9 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
 
     def open_aavso_exoplanet(self):
         """2.2.15 (item 8): AAVSO Exoplanet Database's submit page."""
-        plan = self.app._upload_check("exoplanet")   # 2.2.18 (item 10)
-        if plan is None:
+        if self.app._beta_no_upload():
             return
-        if self.app.open_link(core.AAVSO_EXOPLANET_URL, "the AAVSO Exoplanet Database's submit page"):
-            self.app._mark_sent("exoplanet", plan)
+        self.app.open_link(core.AAVSO_EXOPLANET_URL, "the AAVSO Exoplanet Database's submit page")
 
     def exofop_page(self) -> tuple[str, str]:
         """2.2.15 (item 9): (URL, what) of the target's ExoFOP-TESS page: by TOI, else by TIC, else ExoFOP's home."""
@@ -4697,9 +4695,6 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         """2.2.15 (item 9): open the target's ExoFOP-TESS page (TOI or TIC), else ExoFOP-TESS's home. The first time,
         a hint on how ExoFOP uploads work."""
         app = self.app
-        plan = app._upload_check("exofop")   # 2.2.18 (item 10): {} when only browsing (nothing new to mark)
-        if plan is None:
-            return
         url, what = self.exofop_page()
         home = url == core.EXOFOP_TESS_URL
         # The hint once on the first click, and once more the first time ExoFOP's home has to stand in.
@@ -4721,8 +4716,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                   "The upload steps and the data tag are in the user's manual, chapter 19 (Reports), under "
                   "\"To upload it\".",
                 parent=app)
-        if app.open_link(url, what):
-            app._mark_sent("exofop", plan)
+        app.open_link(url, what)
         if home:
             app.status.set("Opened ExoFOP-TESS (no TOI or TIC number known for this target): search for the star there.")
 
@@ -4834,7 +4828,6 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                 if not _remove_tree(out):
                     self._stale_parts = getattr(self, "_stale_parts", set()) | {os.path.normcase(os.path.abspath(out))}
                 self.app.log(f"ExoFOP package unchanged: {last['folder']} (same fit and files; nothing new written)")
-                self.app._remember_report("exofop", self._fit_nights(), last["folder"])   # 2.2.18 (item 10)
                 self.app.status.set(self.app._series_note(   # 2.2.21 (nit j): "Series file updated: <name>."
                     f"ExoFOP package unchanged: {os.path.basename(last['folder'])}"))
                 return
@@ -4861,7 +4854,6 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             return
         self._last_package = {"print": fingerprint, "folder": final}
         out = final
-        self.app._remember_report("exofop", self._fit_nights(), out)   # 2.2.18 (item 10)
         self.app.log(f"ExoFOP package folder: {out}")
         # 2.2.17 (item 9): no AAVSO report copy inside (John); Save AAVSO exoplanet report writes that one.
         self.app.saved_notice(out, "Package folder: light curve (CSV), fit and ExoFOP notes (text), and the plot.")
