@@ -804,9 +804,7 @@ class TestInApp(unittest.TestCase):
                     mock.patch.object(app, "_remember_report") as remembered, \
                     mock.patch.object(app, "log", side_effect=lambda t, *a, **k: logs.append(str(t))):
                 first = app.save_exoclock()
-                # Go to ExoClock… and the sent marks still know the upload file (not the folder)
-                self.assertEqual(remembered.call_args[0][0], "exoclock")
-                self.assertEqual(remembered.call_args[0][2], first)
+                remembered.assert_not_called()             # 27 Dec 2026: no record kept, the series is not rewritten
                 status = app.status.get()
                 second = app.save_exoclock()
                 dialog.assert_not_called()                 # a folder, as the ExoFOP package: no file dialog

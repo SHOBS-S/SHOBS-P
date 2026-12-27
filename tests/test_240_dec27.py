@@ -43,6 +43,26 @@ class TestNoSentTracking(unittest.TestCase):
                                       ca.core.AAVSO_WEBOBS_URL])
         self.assertEqual(app.reports_sent, {"JD1": [{"to": "webobs"}]}, "an old series' marks are left as they are")
 
+    def test_a_double_click_on_a_night_is_one_click(self):
+        import tkinter as tk
+        try:
+            root = tk.Tk()
+        except tk.TclError:
+            self.skipTest("needs a display")
+        try:
+            hits = []
+            app = types.SimpleNamespace(night_table=ca.ttk.Treeview(root))
+            app.night_table.pack()
+            app.night_table.bind("<ButtonRelease-1>", lambda _e: hits.append(1))
+            app.night_table.bind("<Double-ButtonRelease-1>", lambda _e: "break")
+            root.update()
+            for _ in range(2):
+                app.night_table.event_generate("<ButtonPress-1>", x=5, y=5)
+                app.night_table.event_generate("<ButtonRelease-1>", x=5, y=5)
+            self.assertEqual(len(hits), 1)
+        finally:
+            root.destroy()
+
     def test_a_beta_opens_no_upload_page(self):
         app = fake("a beta")
         ca.App.open_webobs(app)

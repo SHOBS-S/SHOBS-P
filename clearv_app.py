@@ -28705,7 +28705,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # from before this session. The new file is written completely (X.part) before anything is renamed.
         # 2.4.0 step 4 (S033; re-review 2): a comp the user cleared that is still in the comps in use: asked once
         # (Leave it out re-derives every night first; Keep it leaves the choice), never trimmed without a re-derive.
-        # Re-review 3 (M1): not asked (ask=False) on bookkeeping writes — a report note or sent mark (the report on
+        # Re-review 3 (M1): not asked (ask=False) on bookkeeping writes — a report note (the report on
         # disk was written from the numbers as they are), a night note, planet-transit flags — so the numbers never
         # change under a report already saved; the user's clear stays pending and the next real save asks.
         if ask:
@@ -28728,7 +28728,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             # on 2.3.6) is written by this version only on Save series; every automatic write (a run, a stack change,
             # transit flags, a report note) leaves the file on disk as it is.
             self._last_write_older = made_by
-            self._older_pending = True   # review M2: a note/sent mark refused here makes the series unsaved
+            self._older_pending = True   # review M2: a note refused here makes the series unsaved
             if not getattr(self, "_older_write_logged", False):
                 self._older_write_logged = True
                 self.log(f"Not saved automatically: {os.path.basename(path)} was last saved by SHOBS-P {made_by}; "
@@ -28839,7 +28839,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def series_unsaved(self) -> bool:
         """True when the open series has points that are not in its file (never saved, or changed since). 2.4.0
         (review M2): also when an automatic write to a series made by another SHOBS-P version was refused (a report
-        note, a sent mark, a night note), so closing asks before that is lost."""
+        note, a night note), so closing asks before that is lost."""
         if not self.observations:
             return False
         if not self.series_path:
@@ -31068,6 +31068,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self.night_table.pack(side=LEFT, fill=X, expand=True)
         scroll.pack(side=LEFT, fill=Y)
         self.night_table.bind("<ButtonRelease-1>", self._on_night_click)
+        # a double-click counts as one click (its second release would only undo the first and draw twice)
+        self.night_table.bind("<Double-ButtonRelease-1>", lambda _e: "break")
         # 2.4.0 step 1 (John, 16 Nov): the two lines under the night table take room only while they say something
         # (an empty line each cost the plot 17 px on a small screen). They follow their text by themselves (a trace
         # on the variable), so every place that sets one shows or hides its line: a series loaded or closed, a mode

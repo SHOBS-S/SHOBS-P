@@ -2231,13 +2231,6 @@
   {
    "section": "Output, Variables mode",
    "patterns": [
-    "Saved … — upload to the AAVSO Exoplanet Database … on the Results row.   Series file updated: ….cvseries."
-   ],
-   "todo": "Nothing. See 10. Build a multi-night series."
-  },
-  {
-   "section": "Output, Variables mode",
-   "patterns": [
     "This series was observed from …; the Input page has …. Keep the series' site?"
    ],
    "todo": "Yes keeps the series' site and observer code in the file (usually right). No writes the Input page's into the series."
@@ -2669,6 +2662,13 @@
     "Click one in the night table first, then … again."
    ],
    "todo": "Choose the night and press Choose this night; the usual question for that night follows."
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
+    "Saved … — upload to the AAVSO Exoplanet Database … on the Results row.   Series file updated: ….cvseries."
+   ],
+   "todo": "Nothing. See 10. Build a multi-night series."
   },
   {
    "section": "Output, Transits mode",

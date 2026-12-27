@@ -159,7 +159,7 @@ class TestNitsInApp(unittest.TestCase):
         self._set_page_site("40", "-100", "500", "")   # the example profile's site, no observer code
         report = os.path.join(self.dir, "AAVSO_SZ_Lyn.txt")
         with mock.patch.object(ca.messagebox, "askyesno", return_value=True) as ask:
-            app._remember_report("exoclock", ["2026-10-20"], report)
+            app._remember_report("exoplanet", ["2026-10-20"], report)
             self.assertEqual(ask.call_count, 1)
             msg = ask.call_args[0][1]
         self.assertIn("This series was observed from 35.37, -81.96, 300 m, observer JABA; the Input page has 40, "
@@ -170,14 +170,14 @@ class TestNitsInApp(unittest.TestCase):
         self.assertEqual((meta["lat"], meta["lon"], meta["elevation"], meta["observer"]),
                          ("35.37", "-81.96", "300", "JABA"))
         self.assertEqual(len(json.load(open(path, encoding="utf-8"))["observations"]), 10)   # no night replaced
-        self.assertTrue(any(e.get("to") == "exoclock" for e in meta["reports_saved"]["2026-10-20"]))
+        self.assertTrue(any(e.get("to") == "exoplanet" for e in meta["reports_saved"]["2026-10-20"]))
         # never silent: the save's status line names the series file
         app.offer_upload(report, "Open AAVSO WebObs…", core.AAVSO_WEBOBS_URL, "AAVSO WebObs")
         self.assertIn("Series file updated: SZ_Lyn.cvseries", app.status.get())
         self.assertTrue(app.status.get().startswith("Saved AAVSO_SZ_Lyn.txt — upload to AAVSO WebObs:"))
         # asked once for this series and site; the same answer is used for the next save
         with mock.patch.object(ca.messagebox, "askyesno", return_value=True) as ask:
-            app._remember_report("webobs", ["2026-10-21"], report + "2")
+            app._remember_report("exoplanet", ["2026-10-21"], report + "2")
             ask.assert_not_called()
         # the Input page's site is not changed by the save
         self.assertEqual((app.lat.get(), app.observer.get()), ("40", ""))
@@ -187,11 +187,11 @@ class TestNitsInApp(unittest.TestCase):
         app.star_id.set("")
         path = self._load_series()
         with mock.patch.object(ca.messagebox, "askyesno") as ask:   # same site: no question
-            app._remember_report("webobs", ["2026-10-20"], os.path.join(self.dir, "a.txt"))
+            app._remember_report("exoplanet", ["2026-10-20"], os.path.join(self.dir, "a.txt"))
             ask.assert_not_called()
         self._set_page_site("35.4", "-81.96", "300", "JABA")
         with mock.patch.object(ca.messagebox, "askyesno", return_value=False):
-            app._remember_report("webobs", ["2026-10-21"], os.path.join(self.dir, "b.txt"))
+            app._remember_report("exoplanet", ["2026-10-21"], os.path.join(self.dir, "b.txt"))
         with open(path, encoding="utf-8") as fh:
             meta = json.load(fh)["meta"]
         self.assertEqual(meta["lat"], "35.4")
