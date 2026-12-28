@@ -93,6 +93,15 @@ brackets; [Fable review] = from the independent review of all four SHOBS apps, D
      A loaded comp's known magnitude picks its star when fainter catalog stars are near.
      The mount of an LCO telescope is set for it. Calibration frames of another size than the lights are left out and named.
      The color warning no longer depends on how far the comp is from the center.
+- S  A defocused field solves (28 Dec 2026): each donut counts as one star, at the middle of its light; its bright knots
+     counted as two or three, so an LCO night stayed "Not solved", and catalog stars sat about 7 px off (now 1 to 3).
+     A donut field near the limit no longer takes its star size from noise (1.7 px for rings of 9.6 px): RESULTS-
+     CHANGING for the suggested aperture on such nights.
+- S  A night of a far telescope added to a loaded series is stored with that telescope's name and aperture; it was
+     stored with yours. The scintillation part of its error bars follows the right aperture.
+- S  Closing a series no longer puts another telescope's site under the lights in use, nor keeps it for their telescope
+     (an LCO Tenerife night got the Texas site: airmass 1.52 for 1.22). An LCO header's site is always used. RESULTS-
+     CHANGING for the airmass and local times of such nights; magnitudes are the same.
 - S  Browse opens one level above the folder in the box; an empty box opens above the last frames folder picked, on any
      drive, also after a restart.
 - S  Loading a series no longer solves the last frames' image by itself: only when you open the Photometry page.

@@ -399,7 +399,8 @@ as your setup unless you press **Save as my setup**.
   them at once. The box says, for example, **site 31.6800, -110.8800, 1268 m; focal length 560 mm, pixel 13.5 µm.
   From the lights' headers (… / …), 2843 km from your site. In use for these frames only: nothing is saved as
   yours.** Your own site, optics and camera settings are set aside and come back by themselves the next time you scan
-  a folder of your own lights. Two buttons:
+  a folder of your own lights. This works the same with a series of that telescope loaded, so a night you add to it is
+  stored with that telescope's name and aperture, not yours. Two buttons:
   - **Save as my setup**: these are your own frames (your first night, or you moved). The site, time zone, optics
     and the mount the headers show are saved as yours; SHOBS-SCHED reads them too.
   - **Use my own setup**: your saved site and optics are used for these frames after all. SHOBS-P remembers that
@@ -411,6 +412,8 @@ as your setup unless you press **Save as my setup**.
   focal length, pixel size or time zone you had to type for them.
 - **MicroObservatory frames** get that telescope's setup the same way, without a question (see below). **Save as my
   setup** is grayed for them: it is MicroObservatory's telescope, not yours.
+- **LCO frames** always carry their telescope's right site, elevation and optics, so the header's are used every time. A
+  site you type over them is used while those lights are in the box and is not remembered for that telescope.
 - **A site you typed for these frames only** (next paragraph) shows here too, with the same two buttons.
 - **A header's site that is wrong.** If the header's site is in use and you type another latitude or longitude over
   it (some programs write the longitude west-positive: 110.88 where SHOBS-P needs -110.88), your typed site is used

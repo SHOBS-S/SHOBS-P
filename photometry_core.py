@@ -2922,8 +2922,11 @@ def field_defocus(img: np.ndarray, n: int = 15) -> dict:
         near = bool(not donut and (some or gap >= DONUT_APART))
         by_gap = bool((some and gap >= DONUT_APART) or gap >= DONUT_APART_SURE)
         n_rings = len(radii)
-        if by_gap:   # the sizes from every star measured, not from the few with a clear ring
-            radii = [r for _x, _y, r in measured]
+        sizes = [r for _x, _y, r in measured]
+        if by_gap and not (n_rings >= 3 and sizes and np.median(sizes) < 0.5 * np.median(radii)):
+            # the sizes from every star measured, not from the few with a clear ring (28 Dec 2026: but not when they
+            # are far smaller than the rings seen: faint stars' noise peaks gave 1.7 px for 9.6 px rings)
+            radii = sizes
             r95 = [v for v in (enclosed_radius(data, x, y, r, 0.95) for x, y, r in measured) if math.isfinite(v)]
         out = {"donut": bool(donut or by_gap), "n": tested,
                "rings": n_rings,
@@ -5656,6 +5659,33 @@ def detect_sources(img: np.ndarray, max_sources: int = 80, nsigma: float = 5.0, 
             if len(picked) >= max_sources:
                 break
     return picked
+
+
+def detect_defocused(img: np.ndarray, radius: float, max_sources: int = 80) -> list[tuple[float, float]]:
+    """2.4.0 (28 Dec 2026): detect_sources for a defocused field, one position per star, on the middle of its light.
+    detect_sources finds the bright knots of a donut's ring: a bright star came out as two or three "stars" 8 to 15 px
+    apart, none at its center, so the 80 places filled up with pieces and the field did not lock (LCO sq33, HD 219134:
+    7 to 9 catalog stars matched of the 8 needed). Here the image is first averaged over a star's own width
+    (radius: field_defocus's quarter-maximum radius, px), which turns each ring into one peak: 15 or 16 matched, with
+    smaller offsets, on 12 frames of the four LCO cameras. [] when the radius is not known."""
+    from scipy import ndimage
+
+    try:
+        radius = float(radius)
+    except (TypeError, ValueError):
+        return []
+    if not math.isfinite(radius) or radius < 2.0:
+        return []
+    data = np.array(img, dtype=np.float32, copy=True)
+    fin = np.isfinite(data)
+    if not fin.any():
+        return []
+    data[~fin] = float(np.median(data[fin]))
+    size = 2 * min(int(round(radius)), 40) + 1
+    # (nsigma 15: detect_sources divides it by the 3 of its own 3x3 averaging, which adds nothing to an image that is
+    # already averaged wider; 5 let the noise fill the list)
+    return detect_sources(ndimage.uniform_filter(data, size=size), max_sources=max_sources, nsigma=15.0,
+                          min_sep=max(8.0, 1.5 * radius))
 
 
 def quick_stack(frames: list) -> np.ndarray | None:

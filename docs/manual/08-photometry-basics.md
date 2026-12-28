@@ -173,7 +173,7 @@ The automatic solve stays quiet when it fails: the step strip shows **1 Not solv
 |---|---|
 | **Solve needs to know roughly where the frame is: …** | Your headers give no position and the Input page has no RA/Dec. Type the target's name on the Input page and press Enter (or, in Discovery, the field center), then **Solve again**. |
 | **Not solved: the star catalogs did not answer.** with *"Gaia DR4 (HTTP 503) and APASS DR9 (no stars came back) did not answer: a catalog service outage …"* | A catalog server is down (not your settings). **Solve again** in a few minutes. Meanwhile you can mark stars and type comp and check magnitudes by hand. |
-| **Not solved: the catalog stars did not lock onto this frame.** (an error box; the numbers are at its end) | Usually wrong optics. Check **Focal length (mm)**, **Pixel size (µm)** and **Binning** on the Input page; the window shows the plate scale it used. Also check that the **Target** marker is on your star. |
+| **Not solved: the catalog stars did not lock onto this frame.** (an error box; the numbers are at its end) | Usually wrong optics. Check **Focal length (mm)**, **Pixel size (µm)** and **Binning** on the Input page; the window shows the plate scale it used. Also check that the **Target** marker is on your star. If the optics are right and no target is marked, click your target on the image (**Target**), then **Solve again**: a marked target needs fewer matching stars. |
 | "Only N stars were found on this frame" (in the same window) | Very short exposures or a small telescope. Mark the stars by hand and type their names and magnitudes. |
 | **Not solved: the catalog request failed.** | The internet or a catalog server was down. **Solve again** later. |
 
@@ -608,6 +608,9 @@ said. The comp survey, the aperture test and the run all use the same answer.
 
 On a defocused field:
 
+- the image is solved on one position per star, the middle of its light, not on the bright knots of each ring (from
+  2.4.0). Before, the knots counted as separate stars: a strongly defocused field could stay **Not solved** with the
+  right optics, and the catalog stars sat several pixels off theirs;
 - every star is centered on the middle of its light, the same way on every frame;
 - **Suggest…** sizes the aperture to hold 95 % of the star's light (never smaller than the donut), instead of using
   the FWHM, which means little on a donut;

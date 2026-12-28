@@ -9946,7 +9946,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self.status.set(f"{n_lights} MicroObservatory lights: telescope setup in use.")
             return
         if self._own_setup is None:
-            self._own_setup = self._setup_snapshot()
+            self._own_setup = self._own_under_series() or self._own_snapshot()
+        self._site_is_the_lights()
         self._typed_borrow = None   # 2.3.2 review S1: this borrow comes from the frames, not from typed boxes
         self.pattern.set(core.MONO)
         self.debayer_mode.set("luminance")
@@ -10112,9 +10113,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if here is None or (leaving and over is None and not had):
             return   # a Site box is empty; or nothing typed over the header's to file before a run
         values = {}
-        if over is not None:
+        if over is not None and not st.get("known_site"):
             values["lat"], values["lon"] = f"{here[0]:.4f}", f"{here[1]:.4f}"
-        for name in ("elevation", "focal_mm", "pixel_um", "site_tz"):
+        for name in (("focal_mm", "pixel_um") if st.get("known_site") else
+                     ("elevation", "focal_mm", "pixel_um", "site_tz")):
             v = str(self._setup_value(name)).strip()
             if name in ("focal_mm", "pixel_um"):
                 # review nit: your own optics the header never overrode are not "typed for this telescope's frames"
@@ -10128,6 +10130,59 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if old is not None and old.get("use") == "frames" and old.get("values") == values:
             return
         self._store_frames_record(st.get("scope"), st["site"], "frames", values)
+
+    def _own_under_series(self) -> dict | None:
+        """2.4.0 (28 Dec 2026): your own setup while the Site and Optics boxes show a loaded series' far site, else
+        None. Load series puts the series' site, focal length and pixel size in the boxes, without setting yours
+        aside; new lights from that same far telescope were then compared with the series' site, taken for your own
+        frames, and their night was stored with your telescope's name and aperture (LCO nights as 'iOptron 14 RC',
+        356 mm)."""
+        held = getattr(self, "_site_before_series", None)
+        if self._own_setup is not None or not held:
+            return None
+        before, series = held
+        here = self._box_site()
+        try:
+            theirs = (float(series.get("lat")), float(series.get("lon")))
+        except (TypeError, ValueError):
+            return None
+        if here is None or core.site_distance_km(here, theirs) > 1.0:
+            return None   # typed over since the load: the boxes are the user's
+        try:
+            mine = (float(before.get("lat")), float(before.get("lon")))
+        except (TypeError, ValueError):
+            mine = None   # no site of yours was in the boxes
+        if mine is not None and core.site_distance_km(mine, theirs) <= 50:
+            return None   # a series of your own site
+        own = self._own_snapshot()
+        kept = self.__dict__.get("_optics_before_series") or {}   # the boxes as they were (typed, held or saved)
+        for k in ("focal_mm", "pixel_um"):
+            own[k] = kept.get(k) or self._saved_optics(k)
+        own["site_tz"] = str(kept.get("site_tz") or self.settings.get("site_tz") or site_time.computer_zone_name())
+        return own
+
+    def _own_snapshot(self) -> dict:
+        """Your setup from the boxes, with your own latitude, longitude and elevation where a loaded series' are shown
+        (a series of your own site can carry an older elevation)."""
+        own = self._setup_snapshot()
+        held = getattr(self, "_site_before_series", None)
+        if held:
+            before, series = held
+            for k in ("lat", "lon", "elevation"):
+                if self._site_same(own.get(k, ""), series.get(k, "")):
+                    own[k] = before.get(k, "")
+        return own
+
+    def _site_is_the_lights(self):
+        """The Site boxes now hold the scanned lights' site, not the loaded series': closing the series puts back only
+        the observer code. (28 Dec 2026: it put back the site of the lights scanned before the series was loaded,
+        which was then taken for one typed over this header and kept for this telescope: LCO's Tenerife nights got
+        its Texas site, airmass 1.52 for 1.22.)"""
+        held = getattr(self, "_site_before_series", None)
+        if held:
+            before, series = held
+            self._site_before_series = (dict(series, observer=before.get("observer", "")), series)
+            self._site_moved_on = True   # the next Load series takes its "before" from the boxes, not from this
 
     def _header_setup(self, header: dict):
         """2.2.9 (John): Scan folders takes the site and optics from the lights' FITS header. 2.4.0 fit-in F3 (A1):
@@ -10150,6 +10205,20 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self.log(f"The lights' header gives latitude {raw[0]:g}, longitude {raw[1]:g}: not a real site, so "
                          "it is not used. The Site boxes are used for these frames.")
         opt = core.header_optics(header)
+        under = self._own_under_series() if site is not None else None
+        series_vals = {}   # a loaded series of these lights' own site: what its boxes know and the header may not
+        held, here = getattr(self, "_site_before_series", None), self._box_site()
+        if site is not None and held and here is not None \
+                and (self._frames_setup or {}).get("kind") != "frames" \
+                and self._site_same(self.lat.get(), held[1].get("lat", "")) \
+                and self._site_same(self.lon.get(), held[1].get("lon", "")) \
+                and core.site_distance_km(here, site[:2]) <= self.FRAMES_SAME_SITE_KM:
+            series_vals = {k: self._setup_value(k) for k in ("elevation", "focal_mm", "pixel_um", "site_tz")}
+        if under is not None:
+            # yours is set aside now, as Load series did not, so the frames are compared with your own site
+            self._own_setup = under
+        if site is not None and self._own_setup is not None:
+            self._site_is_the_lights()
         own = self._own_setup
         ref = own if own is not None else self._setup_snapshot()
         scope = lights_scope(header)
@@ -10207,7 +10276,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                          "changes that.")
                 return
             if self._own_setup is None:
-                self._own_setup = self._setup_snapshot()
+                self._own_setup = self._own_snapshot()
+                self._site_is_the_lights()
             else:
                 # Start from your own setup, not the previous telescope's (MicroObservatory's MONO and 4000 ADU,
                 # or another eVscope's optics), keeping it set aside.
@@ -10219,6 +10289,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 self.scale_approx = False
             self._typed_borrow = None   # 2.3.2 review S1: the frames' own site now, not a typed one
             vals = (self._frames_record(scope, site) or {}).get("values") or {}   # rule 6: typed for them before
+            known = lco_header.is_lco(header)
+            if known:   # LCO's own site is always in its header: a "typed" one kept by an older version is not used
+                vals = {k: v for k, v in vals.items() if k not in ("lat", "lon", "elevation", "site_tz")}
             back = []
             # review round 2: the site typed over this telescope's header before is used again, and said
             used = site
@@ -10235,6 +10308,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 back.append(f"elevation {fnum(vals['elevation']):g} m")
             elif carried_elev is not None:
                 self.elevation.set(f"{carried_elev:g}")
+            elif fnum(series_vals.get("elevation")) is not None:
+                self.elevation.set(str(series_vals["elevation"]))
             else:
                 self.elevation.set("")
             for key in ("focal_mm", "pixel_um", "aperture_mm"):
@@ -10243,6 +10318,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 elif key != "aperture_mm" and (fnum(vals.get(key)) or 0) > 0:
                     getattr(self, key).set(fnum(vals[key]))
                     back.append(f"{'focal length' if key == 'focal_mm' else 'pixel size'} {fnum(vals[key]):g}")
+                elif key != "aperture_mm" and (fnum(series_vals.get(key)) or 0) > 0:
+                    getattr(self, key).set(fnum(series_vals[key]))
             self.telescope_name.set("")   # 2.2.16 (item 5): another telescope; yours comes back with your setup
             got = ", ".join(f"{k.split('_')[0]} from {v}" for k, v in opt["source"].items())
             self.log((f"Using the site you typed over this telescope's header before, {used[0]:.4f}, {used[1]:.4f} "
@@ -10258,7 +10335,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             # up from the site's latitude/longitude (tzfpy), so local times (and trims typed as clock times)
             # are the site's; without the package (an older install), the 2.2.21 line as before.
             if not self._zone_from_site(used[0], used[1], "the frames' site"):
-                if vals.get("site_tz") and site_time.is_valid(str(vals["site_tz"])):
+                if not vals.get("site_tz") and site_time.is_valid(str(series_vals.get("site_tz") or "")):
+                    self.site_tz.set(str(series_vals["site_tz"]))   # the loaded series' own
+                elif vals.get("site_tz") and site_time.is_valid(str(vals["site_tz"])):
                     self.site_tz.set(str(vals["site_tz"]))
                     self.log(f"  Time zone {vals['site_tz']}, as used for this telescope's frames before.",
                              keep_status=True)
@@ -10266,7 +10345,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     self.log(f"  Check the Time zone box (Input page, Site): local times use "
                              f"{self.site_tz.get() or 'this computer'}'s zone until you pick the frames' site zone.")
             self._frames_setup = {"kind": "frames", "folder": folder, "site": tuple(site), "cam": cam,
-                                  "scope": scope, "where": where}
+                                  "scope": scope, "where": where, "known_site": known}
             # 2.3.3 (nit, 8 Nov): no elevation in the header: said on the status line, not only in the log (the
             # scintillation error and the AAVSO exoplanet report need it); the strip keeps saying it until typed.
             self.status.set("Lights from another site: their site and optics are in use for these frames."
@@ -10831,6 +10910,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 pass
         self._own_setup = None
         self._typed_borrow = None   # 2.3.2 (item 1)
+        self._site_is_the_lights()   # the Site boxes are yours again, whatever series is open
         self._frames_setup = None   # 2.4.0 fit-in F3 (A1): the strip goes (a scan fills it again)
         self._update_setup_strip()
         self.scale_approx = False
@@ -20074,6 +20154,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         solve_image = getattr(self, "_preview_token", 0)
 
         def work():
+            solve_img = None   # the stack the stars were found on, when one frame showed too few
             try:
                 if len(stack_paths) >= 5 and stack_setup[0] is not None:
                     self.call_ui(self._job_words, f"{solve_label}: only {len(sources)} stars on this frame, stacking "
@@ -20095,6 +20176,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                         if len(more) > len(sources):
                             self._chart_diag["stacked"] = (len(frames), len(sources), len(more))
                             sources[:] = more
+                            solve_img = stacked
                             self._chart_diag["sources"] = len(more)
                 # 2.2.13 (John): every catalog at once, merged into one star list, so a click finds the star whatever
                 # catalog's circles are shown; the Catalog box now only chooses which circles are drawn.
@@ -20161,66 +20243,110 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 tol = max(2.0, min(6.0, 3.2 / scale))
                 n = len(match_set)
                 needed = 2 if n <= 2 else (3 if n < 20 else 6)
-                anchor = target_xy
-                header_solved = None
-                if wcs is not None:
-                    header_solved = core.wcs_solve(wcs, wcs_factor, sources, usable, ra_hours * 15.0, dec, scale,
-                                                   (height_px, width_px), tolerance_px=max(tol, 3.0))
-                    if header_solved is not None and header_solved["hits"] < min(needed, 6):
-                        header_solved = None
-                if header_solved is not None:
-                    solved = header_solved
-                    anchor = solved["target_xy"]
-                    self._chart_diag["target"] = anchor
-                    self._chart_diag["from_header"] = True
-                    if not field_solve and target_radec is not None:
-                        # Where the header's solution puts the typed target, against the Target marker.
-                        tx_, ty_ = core.wcs_sky_to_pixel(wcs, target_radec[0], target_radec[1])
-                        tx_, ty_ = core.wcs_to_image(tx_, ty_, wcs_factor)
-                        if np.isfinite(tx_) and np.isfinite(ty_):
-                            self._chart_diag["header_target_xy"] = (float(tx_), float(ty_))
-                            self._chart_diag["header_target_off"] = math.hypot(float(tx_) - target_xy[0],
-                                                                               float(ty_) - target_xy[1])
-                elif field_solve:
-                    solved = core.solve_field(sources, usable, ra_hours * 15.0, dec, scale, tolerance_px=tol,
-                                              frame_shape=(height_px, width_px))   # 2.2.17 (item 1): small fields
-                    if solved is not None and solved["hits"] >= 8:
+
+                said = set()
+
+                def say(words):
+                    if words not in said:   # once, however many sets of detections are tried
+                        said.add(words)
+                        self.call_ui(self._job_words, words)
+
+                def lock(src):
+                    """The placement from these stars: (solution or None, its anchor, what _chart_diag gets)."""
+                    diag = {}
+                    anchor = target_xy
+                    header_solved = None
+                    if wcs is not None:
+                        header_solved = core.wcs_solve(wcs, wcs_factor, src, usable, ra_hours * 15.0, dec, scale,
+                                                       (height_px, width_px), tolerance_px=max(tol, 3.0))
+                        if header_solved is not None and header_solved["hits"] < min(needed, 6):
+                            header_solved = None
+                    if header_solved is not None:
+                        solved = header_solved
                         anchor = solved["target_xy"]
-                        self._chart_diag["target"] = anchor
-                        self._chart_diag["field_solved"] = True
+                        diag["target"] = anchor
+                        diag["from_header"] = True
+                        if not field_solve and target_radec is not None:
+                            # Where the header's solution puts the typed target, against the Target marker.
+                            tx_, ty_ = core.wcs_sky_to_pixel(wcs, target_radec[0], target_radec[1])
+                            tx_, ty_ = core.wcs_to_image(tx_, ty_, wcs_factor)
+                            if np.isfinite(tx_) and np.isfinite(ty_):
+                                diag["header_target_xy"] = (float(tx_), float(ty_))
+                                diag["header_target_off"] = math.hypot(float(tx_) - target_xy[0],
+                                                                       float(ty_) - target_xy[1])
+                    elif field_solve:
+                        solved = core.solve_field(src, usable, ra_hours * 15.0, dec, scale, tolerance_px=tol,
+                                                  frame_shape=(height_px, width_px))   # 2.2.17 (item 1): small fields
+                        if solved is not None and solved["hits"] >= 8:
+                            anchor = solved["target_xy"]
+                            diag["target"] = anchor
+                            diag["field_solved"] = True
+                        else:
+                            solved = None
                     else:
-                        solved = None
-                else:
-                    solved = core.match_chart(sources, match_set, target_xy, ra_hours * 15.0, dec, scale,
-                                              tolerance_px=tol, scale_slop=slop)
-                if not field_solve and n >= 12 and (solved is None or solved["hits"] < needed):
-                    # The target marker may sit on a neighbor: try the detected stars near the click as the anchor.
-                    near = sorted(sources, key=lambda p: math.hypot(p[0] - target_xy[0], p[1] - target_xy[1]))
-                    near = [p for p in near if 1.5 < math.hypot(p[0] - target_xy[0], p[1] - target_xy[1]) < 120][:15]
-                    self.call_ui(self._job_words, f"{solve_label}: no lock at the target marker, trying {len(near)} nearby "
-                                                  "stars as the target…")   # 2.2.20 (item 3)
-                    best = None
-                    for p in near:
-                        trial = core.match_chart(sources, match_set, p, ra_hours * 15.0, dec, scale,
-                                                 tolerance_px=tol, scale_slop=slop)
-                        if trial and (best is None or trial["hits"] > best[0]["hits"]):
-                            best = (trial, p)
-                    base_hits = solved["hits"] if solved else 0
-                    if best and best[0]["hits"] >= max(needed, 8) and best[0]["hits"] >= 3 * max(base_hits, 1):
-                        solved, anchor = best
-                        self._chart_diag["moved_from"] = target_xy
-                        self._chart_diag["target"] = anchor
-                    else:
-                        # Last resort: solve the field from star patterns, then find the target by its RA/Dec.
-                        self.call_ui(self._job_words, "Solving the field from star patterns…" if solve_label == "Solving" else f"{solve_label}: from star patterns…")   # 2.2.20 (item 3)
-                        fs = core.solve_field(sources, usable, ra_hours * 15.0, dec, scale, tolerance_px=tol,
-                                              frame_shape=(height_px, width_px))   # 2.2.17 (item 1)
-                        if fs is not None and fs["hits"] >= max(needed, 8):
-                            solved = fs
-                            anchor = fs["target_xy"]
-                            if math.hypot(anchor[0] - target_xy[0], anchor[1] - target_xy[1]) > 1.5:
-                                self._chart_diag["moved_from"] = target_xy
-                            self._chart_diag["target"] = anchor
+                        solved = core.match_chart(src, match_set, target_xy, ra_hours * 15.0, dec, scale,
+                                                  tolerance_px=tol, scale_slop=slop)
+                    if not field_solve and n >= 12 and (solved is None or solved["hits"] < needed):
+                        # The target marker may sit on a neighbor: try the detected stars near the click as the anchor.
+                        away = [(math.hypot(p[0] - target_xy[0], p[1] - target_xy[1]), p) for p in src]
+                        near = [p for d_, p in sorted(away, key=lambda q: q[0]) if 1.5 < d_ < 120][:15]
+                        if "near" not in said:
+                            said.add("near")
+                            say(f"{solve_label}: no lock at the target marker, trying "
+                                f"{len(near)} nearby stars as the target…")   # 2.2.20 (item 3)
+                        best = None
+                        for p in near:
+                            trial = core.match_chart(src, match_set, p, ra_hours * 15.0, dec, scale,
+                                                     tolerance_px=tol, scale_slop=slop)
+                            if trial and (best is None or trial["hits"] > best[0]["hits"]):
+                                best = (trial, p)
+                        base_hits = solved["hits"] if solved else 0
+                        if best and best[0]["hits"] >= max(needed, 8) and best[0]["hits"] >= 3 * max(base_hits, 1):
+                            solved, anchor = best
+                            diag["moved_from"] = target_xy
+                            diag["target"] = anchor
+                        else:
+                            # Last resort: solve the field from star patterns, then find the target by its RA/Dec.
+                            say("Solving the field from star patterns…" if solve_label == "Solving"
+                                else f"{solve_label}: from star patterns…")   # 2.2.20 (item 3)
+                            fs = core.solve_field(src, usable, ra_hours * 15.0, dec, scale, tolerance_px=tol,
+                                                  frame_shape=(height_px, width_px))   # 2.2.17 (item 1)
+                            if fs is not None and fs["hits"] >= max(needed, 8):
+                                solved = fs
+                                anchor = fs["target_xy"]
+                                if math.hypot(anchor[0] - target_xy[0], anchor[1] - target_xy[1]) > 1.5:
+                                    diag["moved_from"] = target_xy
+                                diag["target"] = anchor
+                    return solved, anchor, diag
+
+                # 2.4.0 (28 Dec 2026): a donut's ring gives several detections per star, so a defocused field is
+                # solved on one position per star first; the plain detections are tried when that does not lock.
+                # Near the donut limit (some rings) the order is the other way round.
+                plain = list(sources)
+                sets = [plain]
+                try:
+                    defocus = core.field_defocus(preview_ref)
+                    if defocus.get("donut") or defocus.get("near"):
+                        whole = core.detect_defocused(preview_ref if solve_img is None else solve_img,
+                                                      defocus["radius"])
+                        if len(whole) >= 6:
+                            sets.insert(0 if defocus.get("donut") else 1, whole)
+                except Exception:   # (out of memory on a very large frame: the plain detections still solve)
+                    traceback.print_exc()
+                locks = []
+                for src_set in sets:
+                    if cancel.is_set():
+                        raise ValueError("canceled")
+                    got = lock(src_set)
+                    locks.append((got[0]["hits"] if got[0] else 0, src_set is plain, got, src_set))
+                    if locks[-1][0] >= max(needed, 8):
+                        break
+                # the most matches; with no lock at all, what the plain detections gave (the message counts them)
+                if max(k[0] for k in locks) < needed:
+                    locks = [k for k in locks if k[1]] or locks
+                _hits, _plain, (solved, anchor, found_diag), used = max(locks, key=lambda k: k[:2])
+                self._chart_diag.update(found_diag)
+                self._chart_diag["sources"] = len(used)
                 placed = core.place_stars(stars, solved, anchor, ra_hours * 15.0, dec, scale) if solved else []
                 vet = None
                 if solved:
@@ -29253,6 +29379,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         reduced (airmass, BJD, the report's observer code) with the closed series' site. They go back to what the
         Input page held before the series was loaded. A box typed over since the load is the user's and is kept."""
         held = getattr(self, "_site_before_series", None)
+        self._site_moved_on = False
+        under = self._own_under_series()   # a far series over your own setup: its optics and zone go back too
         self._site_before_series = None
         if not held:
             return
@@ -29265,10 +29393,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 if str(var.get() or "") == series.get(k, "") and before.get(k, "") != series.get(k, ""):
                     var.set(before.get(k, ""))
                     back.append(k)
+            for k in ("focal_mm", "pixel_um", "site_tz") if under else ():
+                if not self._site_same(self._setup_value(k), under[k]):
+                    getattr(self, k).set(under[k])
+                    back.append(k)
         finally:
             self._loading_meta = False
         if back:
-            words = {"lat": "latitude", "lon": "longitude", "elevation": "elevation", "observer": "observer code"}
+            words = {"lat": "latitude", "lon": "longitude", "elevation": "elevation", "observer": "observer code",
+                     "focal_mm": "focal length", "pixel_um": "pixel size", "site_tz": "time zone"}
             self.log("Input page: your own " + ", ".join(words[k] for k in back) + " "
                      + ("is" if len(back) == 1 else "are") + " back (the closed series had "
                      + self._site_words(series) + ").", keep_status=True)
@@ -29581,6 +29714,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # 2.4.0 fit-in F4 (nit, 13 Nov): the Input page's own site and observer code, as they were before the first
         # series file changed them, so Close series can put them back (see _site_back_after_series)
         site_before = {k: str(getattr(self, k).get() or "") for k in self._SERIES_SITE_KEYS}
+        held = getattr(self, "_site_before_series", None)
+        if held is not None and self.__dict__.get("_site_moved_on"):
+            # lights were scanned since that series was loaded: the boxes' site is theirs (or yours); only the
+            # observer code can still be the series'
+            if site_before.get("observer", "") == held[1].get("observer", ""):
+                site_before["observer"] = held[0].get("observer", "")
+            self._site_before_series = None
+        self._site_moved_on = False
+        if getattr(self, "_site_before_series", None) is None:   # (as the site: the first "before" stands)
+            self._optics_before_series = {k: self._setup_value(k) for k in ("focal_mm", "pixel_um", "site_tz")}
         self._meta_file_name = os.path.basename(path)   # 2.4.0 step 9b: named in the Gaia release line
         self._meta_from_load = True
         try:
