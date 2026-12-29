@@ -133,7 +133,7 @@ SHOBS-P asks once for those lights: **Color or monochrome camera?**, with the bu
 With **MONO**, the **Channel** box becomes **Filter**. SHOBS-P reads the filter from the FITS `FILTER` keyword, so
 with a filter wheel each night is labeled correctly by itself. If your headers have no filter, choose it in the
 **Filter** box (SHOBS-P remembers that choice). A photometric V, B or R filter can be named with its system in the header,
-in either order: `Johnson V`, `Bessell V`, `V (Bessell)`, `Cousins R`. From 2.4.0 *Bessell* is read with two l's (the
+in either order: `Johnson V`, `Bessell V`, `V (Bessell)`, `Cousins R`, `Johnson-Cousins R`. From 2.4.0 *Bessell* is read with two l's (the
 correct spelling) as well as with one, and brackets around any part of a name do not matter; before, `Bessell V` was reported as Clear (CV). A bare `R` or `B` is taken for an
 imaging filter (TR, TB), so name a photometric R or B in full. The choices are:
 

@@ -2174,8 +2174,16 @@ def filter_from_header(header: dict):
         text = str(value).strip().lower()
         # 2.4.0 (29 Dec): "Bessell V" with two l's (the astronomer's name, and what NINA users type) as well as
         # "Bessel V"; brackets are separators, so "V (Bessell)" reads like "V Bessell"
-        compact = _re.sub(r"[\s_\-()\[\]]+", "", text).replace("bessell", "bessel")
-        for cand in (text, compact, compact.replace("filter", "")):
+        compact = _re.sub(r"[\s_\-/()\[\]]+", "", text).replace("bessell", "bessel").replace("filter", "")
+        # "Johnson-Cousins V", "Johnson/Cousins R", "Kron-Cousins R": any of the systems together (R never by Johnson
+        # alone: his R is not the catalogs' Cousins R)
+        m = _re.fullmatch(r"((?:johnson|kron|cousins|bessel)+)(b|v|rc?)|(b|v|rc?)((?:johnson|kron|cousins|bessel)+)",
+                          compact)
+        if m:
+            system, band = m.group(1) or m.group(4), (m.group(2) or m.group(3))[0].upper()
+            if band != "R" or system.replace("johnson", ""):
+                return (band, band)
+        for cand in (text, compact):
             if cand in _FILTER_NAMES:
                 return _FILTER_NAMES[cand]
         return None

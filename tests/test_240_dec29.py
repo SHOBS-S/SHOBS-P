@@ -32,7 +32,8 @@ class TestBessellSpelling(unittest.TestCase):
     def test_both_spellings_every_band_and_order(self):
         for band in "VBR":
             for name in ("Bessell {}", "Bessel {}", "{} Bessell", "bessell-{}", "BESSELL_{}", "Bessell{}",
-                         "{} (Bessell)", "Bessell {} Filter"):
+                         "{} (Bessell)", "Bessell {} Filter", "Johnson-Cousins {}", "Johnson/Cousins {}",
+                         "Cousins {}", "{} (Johnson/Cousins)", "Kron-Cousins {}"):
                 self.assertEqual(self.band(name.format(band)), (band, band), name.format(band))
 
     def test_brackets_and_rc(self):
@@ -43,7 +44,7 @@ class TestBessellSpelling(unittest.TestCase):
     def test_the_others_read_as_before(self):
         for name, want in (("V", ("V", "V")), ("Johnson V", ("V", "V")), ("Clear", ("CV", "V")), ("L", ("CV", "V")),
                            ("R", ("TR", "R")), ("G", ("TG", "V")), ("Sloan g'", ("SG", "SG")), ("r (sdss)", ("SR", "SR")),
-                           ("Cousins R", ("R", "R")), ("Bessell I", None), ("Bessell U", None), ("Bessell", None),
+                           ("Cousins R", ("R", "R")), ("Johnson R", None), ("Johnson Johnson R", None), ("Bessell I", None), ("Bessell U", None), ("Bessell", None),
                            ("Neutral Density", None), ("Ha", None)):
             self.assertEqual(self.band(name), want, name)
 

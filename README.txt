@@ -103,7 +103,7 @@ brackets; [Fable review] = from the independent review of all four SHOBS apps, D
      (an LCO Tenerife night got the Texas site: airmass 1.52 for 1.22). An LCO header's site is always used. RESULTS-
      CHANGING for the airmass and local times of such nights; magnitudes are the same.
 - S  A filter named "Bessell V" (two l's, the correct spelling), B, R or Rc is that photometric filter (29 Dec 2026); it was
-     reported as CV. Brackets in a filter name do not matter. RESULTS-CHANGING for nights shot with such a name.
+     reported as CV. So was "Johnson-Cousins R". Brackets in a filter name do not matter. RESULTS-CHANGING for nights shot with such a name.
 - M  Variables: the check star's sigma in the Series box and over its plot is the night table's Check sigma (robust
      scatter); on one night they read 0.004 and 0.003.
 - S  "1 other star inside the aperture" leaves the Findings when you mark another star in that slot, clear it, or change
