@@ -135,7 +135,7 @@ Hover over a row's label to read what the row is for. A button that cannot work 
 - **Points**: how many points in total, and how many are used. The rest are flagged (chapter 12).
 - **Nights** and the time **span**.
 - **Comps**: the comparison stars in use.
-- **Check**: the check star and its scatter (σ). A check σ close to the target's scatter on a constant star tells you the noise floor of your setup. If the check star has no catalog magnitude, it says `(instrumental)`.
+- **Check**: the check star and its scatter (σ). A check σ close to the target's scatter on a constant star tells you the noise floor of your setup. If the check star has no catalog magnitude, it says `(instrumental)`. This σ, the one over the check star plot, and **Check σ** in the night table are the same robust scatter (1.4826 × the median distance from the median), so a few stragglers do not raise it, and on a single night all three read the same (from 2.4.0; before, the box and the plot used the plain standard deviation and could read a little higher). It needs at least 5 used points.
 - **Filter**: the AAVSO filter code (for example TG for the green channel of a color camera, V for a V filter), and the camera binning.
 
 ### The night table

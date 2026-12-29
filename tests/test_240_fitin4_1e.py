@@ -206,7 +206,7 @@ class TestNeighborAtPick(unittest.TestCase):
             radius=types.SimpleNamespace(get=lambda: "8"), _preview_token=3, _pick_sources=(3, sources),
             comp_name=types.SimpleNamespace(get=lambda: "TYC 1-2-3"), _slot_notes={},
             log=lambda t, **k: said.append(t), status=types.SimpleNamespace(set=lambda t: said.append("S:" + t)),
-            update_star_panel=lambda: None)
+            update_star_panel=lambda: None, _pick_listed=lambda r: False, _pick_finding=lambda *a: None)
         return app, said
 
     def test_a_star_inside_the_aperture_is_said_on_the_slot(self):

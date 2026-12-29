@@ -9,6 +9,7 @@ from __future__ import annotations
 import collections
 import copy
 import io
+import functools
 import json
 import math
 import os
@@ -575,6 +576,21 @@ def placeholder_star_name(name) -> bool:
 # and never matches "Gaia DR3 123" by number
 _NAME_PREFIXES = ("gaiadr3", "gaiadr2", "gaia", "dr3", "apass", "tycho-2", "tycho2", "tycho", "tyc", "2mass", "ucac4",
                   "auid")
+
+
+def keeps_pick_findings(method):
+    """2.4.0 (29 Dec, Fable review): around a step that empties and fills slots again (a name typed over a marked slot,
+    comps moved between slots, a new placement): a star that had an "other star inside the aperture" entry in the
+    Findings before, and is still marked after, has it still, under the slot it is in now."""
+    @functools.wraps(method)
+    def wrapped(self, *args, **kwargs):
+        before = App._pick_marked(self)
+        try:
+            return method(self, *args, **kwargs)
+        finally:
+            if before:
+                App._pick_findings_back(self, before)
+    return wrapped
 
 
 def name_key(text) -> str:
@@ -3155,6 +3171,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if hasattr(self, "pick_label"):
             self._update_pick_label()
         self._refresh_watch_box()   # 2.2.14 (item 15): the box said "on this frame" for the old frame's positions
+        self._pick_findings_follow()   # 2.4.0 (29 Dec): no markers, so nothing to say about their stars
 
     def _filter_code(self) -> str:
         """AAVSO filter code for reports: the filter wheel's (FITS FILTER) on a monochrome camera, else the OSC
@@ -17157,15 +17174,22 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         return (f"Defocused stars ({what}{why}): each star is centered on its light centroid, not on the bright side of "
                 "its ring.")
 
-    def _neighbor_at_pick(self, role: str, quiet: bool = False):
+    def _neighbor_at_pick(self, role: str, quiet: bool = False, entry_only: bool = False):
         """2.4.0 fit-in F4 (m234): another star inside the aperture of the star just marked is said at pick time, on
         the slot's own line and in the Log (before, only Suggest… showed it). Nothing is said when there is none.
-        quiet (22 Dec): the aperture changed: only the slot's own line is made again (_aperture_notes)."""
+        quiet (22 Dec): the aperture changed: only the slot's own line is made again (_aperture_notes), and its
+        Findings entry while that is still listed (29 Dec). entry_only: just the Findings entry (_pick_findings_back)."""
         try:
+            try:
+                radius = float(self.radius.get())
+            except Exception:   # the box is being edited: nothing can be judged, the entry of the same star stays
+                self._pick_findings_follow()
+                return
+            listed = self._pick_listed(role)
+            self._pick_finding(role, None)   # 2.4.0 (29 Dec): the last star's entry goes, also when this one is fine
             xy = self.target_xy if role == "target" else getattr(self, f"{role}_xy", None)
             if xy is None or self.preview is None or not self.preview_is_debayered:
                 return
-            radius = float(self.radius.get())
             tok = getattr(self, "_preview_token", 0)
             cache = getattr(self, "_pick_sources", None)
             if cache is None or cache[0] != tok:
@@ -17197,8 +17221,15 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                              f"{'them' if n_dead != 1 else 'it'} in every frame. Another star is safer if one "
                              "is free.")
             text = " ".join(parts)
+            if entry_only:
+                if inside:
+                    self._pick_finding(role, text, radius)
+                return
             if not quiet:
-                self.log(text, keep_status=True)
+                # its Findings entry is made just below, the slot's own: the log file keeps its [WARN] (29 Dec)
+                self.log(text, keep_status=True, step=f"{App.PICK_STEP}: {role_label(role)}")
+            if inside and (listed or not quiet):   # quiet: an entry the user ticked ✓ Done stays away
+                self._pick_finding(role, text, radius)
             if role != "target":
                 self._slot_notes[role] = (getattr(self, f"{role}_name").get().strip(), text, bool(inside))
                 self.__dict__.setdefault("_aperture_notes_for", {})[role] = (radius, text)
@@ -17260,6 +17291,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     # nothing to say at this radius; asked again at the next change
                     self._aperture_notes_for[role] = (radius, None)
                     changed = True
+        # 2.4.0 (29 Dec): the target has no slot line, and another line may have taken a comp's: their entries too
+        for role, rec in list(getattr(self, "_pick_finding_for", {}).items()):
+            if abs(radius - rec[3]) > 1e-6 and self._pick_listed(role):
+                self._neighbor_at_pick(role, entry_only=True)
         if changed:
             self.update_star_panel()
 
@@ -17385,6 +17420,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._last_lookup_name = None
         self.lookup_star()   # a typed position is used at once; a name: SIMBAD/VSX, then the catalogs and J-name
 
+    @keeps_pick_findings
     def _slot_retyped(self, role: str, text: str) -> bool:
         """2.4.0 fit-in F4 (#64 item 3, m336; nit of 5 Nov; RESULTS-CHANGING for that comp's V): a name typed over
         a slot that already has a marker. Before, Enter only changed the label: the marker and the magnitude stayed
@@ -18099,6 +18135,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         return why + (f"; it is {edge}" if edge else "") + ". Click the star to center it."
 
     PLACE_STEP = "Placing a comp or check star"
+    PICK_STEP = "Marking a star"   # 2.4.0 (29 Dec): the "other star inside the aperture" entry of the star in a slot
 
     GAIA_STEP = "Gaia DR4 check"   # 2.4.0 step 9c: a picked comp or check that Gaia DR4 shows varying
 
@@ -18139,6 +18176,78 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if text:
             store.add("warn", text, step=step, where="Photometry page")
 
+    def _pick_finding(self, role: str, text: str | None, radius: float = 0.0):
+        """2.4.0 (29 Dec, John): the Findings entry about the star just marked in a slot (another star inside its
+        aperture); None takes it off. It belongs to that star: a slot marked again on another star kept the old star's
+        warning, as true as it looked."""
+        self.__dict__.setdefault("_pick_finding_for", {}).pop(role, None)
+        store = getattr(self, "findings", None)
+        if store is None:
+            return
+        step = f"{self.PICK_STEP}: {role_label(role)}"
+        store.drop_step(step)
+        if text:
+            store.add("warn", text, step=step, where=self.PICK_STEP)
+            self._pick_finding_for[role] = (getattr(self, "_preview_token", 0), self._mark_xy(role),
+                                            self._pick_name(role), radius, text)
+
+    def _pick_listed(self, role: str) -> bool:
+        """Is the slot's own entry still in the Findings list (not ticked off, not cleared)?"""
+        step = f"{self.PICK_STEP}: {role_label(role)}"
+        return any(f.step == step for f in getattr(getattr(self, "findings", None), "items", ()))
+
+    def _mark_xy(self, role: str):
+        return self.target_xy if role == "target" else getattr(self, f"{role}_xy", None)
+
+    def _pick_name(self, role: str) -> str:
+        """The name in a slot's box ("" for the target, whose name can be typed at any time)."""
+        return "" if role == "target" else getattr(self, f"{role}_name").get().strip()
+
+    def _pick_findings_follow(self):
+        """2.4.0 (29 Dec): whatever moved or emptied a slot (a clear, a series loaded, Suggest…, the solve), an entry
+        about a star that is no longer the slot's goes. The same star keeps it: recentered, renamed where it stands,
+        or found again on another frame."""
+        try:
+            token = getattr(self, "_preview_token", 0)
+            for role, (tok, was, name, radius, text) in list(getattr(self, "_pick_finding_for", {}).items()):
+                xy, now = self._mark_xy(role), self._pick_name(role)
+                if xy is None or (now != name if tok != token else
+                                  math.hypot(xy[0] - was[0], xy[1] - was[1]) > 3.0 and (now != name or not name)):
+                    self._pick_finding(role, None)
+                else:   # the same star: where it is and what it is called now
+                    self._pick_finding_for[role] = (token, (float(xy[0]), float(xy[1])), now, radius, text)
+        except Exception:
+            traceback.print_exc()
+
+    def _pick_marked(self) -> list:
+        """(slot, its record) of the marked stars whose entry is listed now, for keeps_pick_findings."""
+        return [(role, rec) for role, rec in getattr(self, "_pick_finding_for", {}).items()
+                if self._pick_listed(role)]
+
+    def _pick_findings_back(self, before: list):
+        """The entries of `before` (_pick_marked) that are gone though their star is still marked, made again."""
+        try:
+            token = getattr(self, "_preview_token", 0)
+            for role in ("target",) + tuple(COMP_ROLES) + ("check",):
+                xy = self._mark_xy(role)
+                if xy is None or self._pick_listed(role):
+                    continue
+                key = name_key(self._pick_name(role))
+                for old_role, (tok, was, name, radius, text) in before:
+                    if not ((key and name_key(name) == key)
+                            or (tok == token and math.hypot(xy[0] - was[0], xy[1] - was[1]) <= 3.0)):
+                        continue
+                    try:
+                        float(self.radius.get())
+                    except Exception:   # the Aperture box is empty just now: as it was, judged again when it is filled
+                        if old_role == role:
+                            self._pick_finding(role, text, radius)
+                    else:
+                        self._neighbor_at_pick(role, entry_only=True)
+                    break
+        except Exception:
+            traceback.print_exc()
+
     def _place_finding(self, role: str, text: str | None):
         """2.4.0 step 4 (#71): the Findings panel's entry for a slot whose marker could not be centered or placed;
         text None takes it off (the slot was marked again or cleared). 2.4.0 step 9c: the slot's Gaia DR4 entry goes
@@ -18147,6 +18256,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if store is None:
             return
         self._gaia_finding(role, None)
+        self._pick_finding(role, None)   # 2.4.0 (29 Dec): and what was said about the star that was marked there
         step = f"{self.PLACE_STEP}: {role_label(role)}"
         store.drop_step(step)
         if text:
@@ -18277,6 +18387,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._solve_label_next = ("Placing the series' stars (the image is solved again)", time.monotonic())   # nit e
         self.after(150, self._auto_solve)   # review (S2): on any page (Load series is on Input and Output)
 
+    @keeps_pick_findings
     def _auto_place_named_slots(self) -> list:
         """2.3.4 (John): after the solve, every comp/check slot that holds a name but no marker (a loaded series, or
         names kept from an earlier run) gets its marker, so a series run is solve -> Run.
@@ -18474,6 +18585,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._place_finding(role, text)
         self._slot_notes[role] = (name, text, True)
 
+    @keeps_pick_findings
     def _set_slot(self, role: str, xy, text: str, vet: bool = True, rd=None):
         """rd (2.4.0 step 4): the sky position the marker was placed from, when it was (so the wider centering knows
         which catalog star is meant)."""
@@ -19034,6 +19146,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         """Catalog color, red-color warning, and variable-star check for the target, comps, and check star."""
         if not hasattr(self, "star_status"):
             return
+        self._pick_findings_follow()   # 2.4.0 (29 Dec)
         try:
             self._series_v_reconcile()   # 2.4.0 step 4 (#56): the series' magnitude stays in its box
         except Exception:
@@ -30875,8 +30988,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 verdict_checks["rival"] = (f"a peak at {rival['period']:.5g} d, outside the range you searched, is at "
                                            f"least as strong (power {rival['power']:.2f} against {self.period['power']:.2f})")
             if not (math.isfinite(fap) and fap <= 0.01) and not too_short:
-                in_night = [float(np.std(corrected[np.array([o.night == n for o in usable])]))
-                            for n in nights if sum(o.night == n for o in usable) >= 3]
+                # 2.4.0 (29 Dec): the night table's Target σ is this scatter too, so the same method (5 points or more)
+                in_night = [core.robust_sigma(corrected[np.array([o.night == n for o in usable])])
+                            for n in nights if sum(o.night == n for o in usable) >= 5]
                 night_meds = [float(np.median(corrected[np.array([o.night == n for o in usable])]))
                               for n in nights if sum(o.night == n for o in usable) >= 3]
                 per_point = f"scatter {np.median(in_night):.3f} mag per point" if in_night else ""
@@ -31041,7 +31155,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             f"Points  {len(obs_list)} ({len(usable)} used)",
             f"Nights  {len(nights)}   span {span:.1f} d",
             *self._comps_lines(comps),   # 2.2.14 (item 9): wrapped, so 6+ comps do not run off the box
-            f"Check   {self.check_used or '—'}" + (f"   σ {np.std(check_vals_all):.3f}" if len(check_vals_all) > 1 else "")
+            f"Check   {self.check_used or '—'}" + self._sigma_text(check_vals_all, "   σ ")
             + ("   (instrumental)" if check_kind == "instrumental" and check_vals_all else ""),
             *self._series_v_lines(),   # 2.4.0 step 4 (#56 item 5): each comp's and the check's magnitude and source
             # 2.2.14 (item 9): the camera binning ("bin None" was the plot's binning box); plot bins only when on.
@@ -31088,10 +31202,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             for night in nights:
                 nm = np.array([o.night == night for o in obs_list], dtype=bool)
                 c_off += self._pin_off_scale(ax, cx, check_vals, nm & excluded & in_zoom, alpha_for(night, 1.0))
-            spread = f"  σ = {np.std(good):.3f}" if good.size > 1 else ""
+            spread = self._sigma_text(good, "  σ = ")
             if zoom is not None:
                 spread = (f" · {self.night_label(zoom, short=True)}"
-                          + (f" σ {np.std(good):.3f}" if good.size > 1 else "")
+                          + self._sigma_text(good, " σ ")
                           + (" (flagged points only)" if only_flagged else ""))
             off_txt = f"  ({c_off} flagged off scale)" if c_off else ""
             catalog = ""
@@ -31288,6 +31402,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if self.highlight_night is None:
             self.night_table.selection_remove(self.night_table.selection())
         self.draw_output()
+
+    @staticmethod
+    def _sigma_text(values, lead: str) -> str:
+        """2.4.0 (29 Dec, John): the check star's σ in the Series box and over its plot, the same robust scatter
+        (core.robust_sigma) as the night table's Check σ: one word, one method (they read 0.004 and 0.003 on the same
+        night). '' with fewer than 5 points, where the night table shows a dash."""
+        sigma = core.robust_sigma(values)
+        return f"{lead}{sigma:.3f}" if math.isfinite(sigma) else ""
 
     @staticmethod
     def _check_values(obs_list):
@@ -31672,28 +31794,6 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             lines = (["Not measured: a mono camera", "has one channel per run."] if self._mono_series(points) else
                      ["Not measured.", "Tick 'Also measure R and B'", "on the Photometry page."])
         return lines, cautions
-
-    @staticmethod
-    def _night_scatter_text(obs_list, mag, excluded, nights) -> str:
-        """Robust scatter (1.4826 x MAD) of the target and the check star within each night."""
-        def robust(values):
-            v = np.asarray([x for x in values if x is not None and math.isfinite(x)], dtype=float)
-            if v.size < 5:
-                return None
-            return float(1.4826 * np.median(np.abs(v - np.median(v))))
-
-        parts = []
-        for night in nights:
-            idx = [k for k, o in enumerate(obs_list) if o.night == night and not excluded[k]]
-            t = robust(mag[k] for k in idx)
-            if t is None:
-                continue
-            c = robust(obs_list[k].check_std for k in idx)
-            label = night[5:] if night.startswith("JD") else night   # 2461395b -> 1395b (#159)
-            parts.append(f"{label} {t:.3f}" + (f" / {c:.3f}" if c is not None else ""))
-        if not parts:
-            return ""
-        return "  Scatter per night (robust σ, target / check): " + "; ".join(parts) + "."
 
     def _analysis_values(self, points):
         """Values for the fold, period search, and export: check-star zero point (if on), then
@@ -33686,6 +33786,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         return [n for n in self.active_comps
                 if not any(math.isfinite(core.star_inst(o, n, self.comps_used, aliases)) for o in night_points)]
 
+    @keeps_pick_findings
     def _comps_follow_in_use(self, reason: str = "") -> bool:
         """2.2.19 (#34): the Photometry page's comp box and comp markers show the comps in use: the series' Use comps…
         choice (active_comps), or the comps it was run with when that choice is cleared. Comps moved out of the box are

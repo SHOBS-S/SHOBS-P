@@ -1940,7 +1940,8 @@ _FILTER_NAMES = {
     "v": ("V", "V"), "johnsonv": ("V", "V"), "besselv": ("V", "V"), "vbessel": ("V", "V"), "jv": ("V", "V"),
     "vjohnson": ("V", "V"), "visual": ("V", "V"),
     "johnsonb": ("B", "B"), "besselb": ("B", "B"), "bbessel": ("B", "B"), "jb": ("B", "B"), "bjohnson": ("B", "B"),
-    "rc": ("R", "R"), "cousinsr": ("R", "R"), "besselr": ("R", "R"), "rbessel": ("R", "R"), "rcousins": ("R", "R"),
+    "rc": ("R", "R"), "cousinsr": ("R", "R"), "besselr": ("R", "R"), "rbessel": ("R", "R"),
+    "besselrc": ("R", "R"), "rcbessel": ("R", "R"), "rcousins": ("R", "R"),
     # Imaging (LRGB) filters: a bare R, G, or B on a filter wheel is almost always an imaging filter, reported like
     # a color camera's channels (TR, TG, TB).
     "r": ("TR", "R"), "red": ("TR", "R"), "g": ("TG", "V"), "green": ("TG", "V"), "b": ("TB", "B"), "blue": ("TB", "B"),
@@ -2171,7 +2172,9 @@ def filter_from_header(header: dict):
         if sloan:
             return (sloan, sloan)
         text = str(value).strip().lower()
-        compact = text.replace(" ", "").replace("-", "").replace("_", "")
+        # 2.4.0 (29 Dec): "Bessell V" with two l's (the astronomer's name, and what NINA users type) as well as
+        # "Bessel V"; brackets are separators, so "V (Bessell)" reads like "V Bessell"
+        compact = _re.sub(r"[\s_\-()\[\]]+", "", text).replace("bessell", "bessel")
         for cand in (text, compact, compact.replace("filter", "")):
             if cand in _FILTER_NAMES:
                 return _FILTER_NAMES[cand]

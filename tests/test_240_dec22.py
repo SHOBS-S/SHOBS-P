@@ -160,7 +160,8 @@ class TestDonutLobeIsNoNeighbor(unittest.TestCase):
         app = types.SimpleNamespace(
             target_xy=None, comp_xy=xy, preview=img, preview_is_debayered=True, _preview_token=1, _slot_notes={},
             radius=types.SimpleNamespace(get=lambda: radius), comp_name=types.SimpleNamespace(get=lambda: "A"),
-            said=[], update_star_panel=lambda: None)
+            said=[], update_star_panel=lambda: None, _pick_listed=lambda r: False,
+            _pick_finding=lambda *a: None)
         app.log = lambda t, **k: app.said.append(t)
         app.status = types.SimpleNamespace(set=lambda t: None)
         return app

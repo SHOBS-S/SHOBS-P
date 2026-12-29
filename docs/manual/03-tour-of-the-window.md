@@ -187,6 +187,8 @@ says *⚠ N things need a look (click to see them)*, to open the **Findings** wi
   *Photometry on 165 lights*);
 - **What to do**, for the messages listed in [23. Messages explained](23-messages-explained.md), in the same words as
   that chapter;
+- an entry about a star you marked (for example *Check: 1 other star inside the aperture*) goes by itself when you mark
+  another star in that slot, clear the slot, or change the aperture so that it no longer holds;
 - **✓ Done** beside each entry takes it off the list; **Clear all** empties it; **Show log** shows the log (the
   Photometry page's or the Calibrate page's, when one of those pages is in front; from any other page, from 2.4.0,
   the Log opens in a window of its own and the page you are on stays where it is); **Close** closes the window and
