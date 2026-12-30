@@ -5130,23 +5130,29 @@ def package_fingerprint(files, png_print=None) -> str:
 # kept the first fit's beside the new one's: two dips, two O − C, two error scales (Multi-night read the old one).
 _OLD_FIT_NOTE = re.compile(
     r"SHOBS-P(?:: (?:near-)?grazing fit; | O - C | verdict |: detected; size caution|: timing usable, depth unreliable"
-    r"|:? Robustness|: detrend chosen by BIC|: Auto chose |: depth .*\(stat\)|: .* in the settings file saved beside "
-    r"this report$)", re.IGNORECASE)
+    r"|:? Robustness|: .* is limited by its prior range: |: detrend chosen by BIC|: Auto chose |: depth .*\(stat\)|: .* in the settings file saved beside "
+    r"this report$)")
 
 
 def notes_without_old_fit(notes: str, new_items: list) -> str:
     """An opened report's NOTES without the items its own SHOBS-P fit wrote and this fit writes afresh. What is about
-    the data stays (camera, processing bin, trimmed or left-out frames, the user's words). The flip time and the error
-    scale go only when this fit gives its own: a later refit reads them back."""
+    the data stays (camera, processing bin, trimmed or left-out frames, the user's words). The error scale goes only when
+    this fit gives its own, and of a flip this fit does not restate the time stays: a later refit reads them back."""
     def has(words):
         return any(words in t for t in new_items)
     flip, err = has("meridian flip at BJD_TDB"), has("ERR is each point's measured error")
     keep = []
     for part in str(notes or "").split(" | "):
         t = part.strip()
-        if _OLD_FIT_NOTE.match(t) or (flip and t.startswith("SHOBS-P: meridian flip at BJD_TDB")) or \
-                (err and t.startswith("SHOBS-P: ERR is each point's measured error")):
+        if _OLD_FIT_NOTE.match(t) or (err and t.startswith("SHOBS-P: ERR is each point's measured error")):
             continue
+        m = re.match(r"SHOBS-P: meridian flip at BJD_TDB \d+\.\d+", t)
+        if m:
+            if not flip:
+                keep.append(m.group(0))
+            continue
+        if t.startswith("SHOBS-P settings:"):
+            part = re.sub(r"; detrend [^;]*", "", part)   # the first fit's
         keep.append(part)
     return " | ".join(keep)
 

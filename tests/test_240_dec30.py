@@ -325,7 +325,9 @@ class TestTable(D.Case):
         self.assertIn("dip as observed 1.50 +/- 0.11 %", again)
         for words in ("dip as observed", "SHOBS-P O - C", "ERR is each point's measured error"):
             self.assertEqual(again.count(words), 1, words)
-        self.assertTrue(again.startswith(data + " | " + flip))   # the data's notes, and a flip this fit does not restate
+        # the data's notes, and the time (only) of a flip this fit does not restate
+        self.assertTrue(again.startswith(data + " | SHOBS-P: meridian flip at BJD_TDB 2461404.60000 | "), again)
+        self.assertNotIn("baseline step", again)
         tp.result = dict(tp.result, verdict=dict(r["verdict"], state="none", detected=False))
         flat = tp._file_meta()["notes"]
         self.assertNotIn("dip as observed", flat)
@@ -335,6 +337,11 @@ class TestTable(D.Case):
         self.assertEqual(tp._file_meta()["notes"].count("SHOBS-P verdict"), 1)
         new = ["SHOBS-P: meridian flip at BJD_TDB 2461404.6; x"]
         self.assertEqual(tu.notes_without_old_fit("a | " + flip, new), "a")
+        self.assertEqual(tu.notes_without_old_fit(
+            "SHOBS-P: b is limited by its prior range: its MCMC samples pile up against 1.1, so the error bar is not a "
+            "measurement. | SHOBS-P settings: r 26.9 px (bin 1); detrend airmass; Gain 0.243 e-/ADU (header EGAIN) | "
+            "shobs-p verdict on my scope: good", []),
+            "SHOBS-P settings: r 26.9 px (bin 1); Gain 0.243 e-/ADU (header EGAIN) | shobs-p verdict on my scope: good")
 
     def test_note_forms(self):
         r = {"best": {"b": 0.87, "k": 0.17}, "summary": {"depth": (0.0289, 0.0012), "dip": (0.024, 0.001)}}
