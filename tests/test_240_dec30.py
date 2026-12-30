@@ -343,6 +343,8 @@ class TestTable(D.Case):
             "shobs-p verdict on my scope: good", []),
             "SHOBS-P settings: r 26.9 px (bin 1); Gain 0.243 e-/ADU (header EGAIN) | shobs-p verdict on my scope: good")
 
+        self.assertEqual(tu.notes_without_old_fit("SHOBS-P settings: detrend none; Gain 1", []), "SHOBS-P settings: Gain 1")
+
     def test_note_forms(self):
         r = {"best": {"b": 0.87, "k": 0.17}, "summary": {"depth": (0.0289, 0.0012), "dip": (0.024, 0.001)}}
         self.assertEqual(tc.grazing_note(r), "SHOBS-P: grazing fit; dip as observed 2.40 +/- 0.10 % (the Depth result is "

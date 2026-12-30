@@ -5152,7 +5152,7 @@ def notes_without_old_fit(notes: str, new_items: list) -> str:
                 keep.append(m.group(0))
             continue
         if t.startswith("SHOBS-P settings:"):
-            part = re.sub(r"; detrend [^;]*", "", part)   # the first fit's
+            part = re.sub(r"(settings: )detrend [^;]*(?:; )?|; detrend [^;]*", r"\1", part)   # the first fit's
         keep.append(part)
     return " | ".join(keep)
 
