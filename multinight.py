@@ -2390,6 +2390,8 @@ class MultiNightWindow:
                 self.planet.update({k: got.get(k) for k in ("t0", "t0_err", "period", "period_err", "ra", "dec",
                                                               "reference", "source") if got.get(k) is not None})
                 self.planet.pop("eph_source", None)
+                for k in ("eph_typed", "typed_over"):   # 2.4.0 (30 Dec): the lookup's values now, not typed ones
+                    self.planet.pop(k, None)
                 self.planet["from_cache"] = got.get("from_cache")   # 2.2.21 (#21): "from cache (fetched …)"
                 # review (#18): a planet from a report lacks Teff (limb darkening), b and the rest: fill what is
                 # missing from the lookup, never overwrite what the page or the report gave.

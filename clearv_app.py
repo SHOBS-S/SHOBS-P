@@ -7455,7 +7455,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                          ("k", "k_err")):
             if box_shows(key, info.get(key), p.get(key)):
                 p[err] = info.get(err)
-        if info.get("looked_up") or info.get("from_cache"):
+        if info.get("source"):
+            # 2.4.0 (John 30 Dec): also for a planet from an older series, whose lookup time is not on record
             # Fable nit (#93): the values typed over after the lookup, so the fit inputs' lookup line does not call
             # them all the lookup's ("(live)")
             typed = [label for key, label in (("period", "period"), ("t0", "t0"), ("a_rs", "a/R*"), ("b", "b"),
@@ -7465,6 +7466,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 typed.append("depth")
             if typed:
                 p["typed_over"] = typed
+            # 2.4.0 (John 30 Dec, TOI-3711.01): his own T0 and period were credited to ExoFOP in the O − C line
+            eph_typed = [w for w, label in (("T0", "t0"), ("period", "period")) if label in typed]
+            if eph_typed:
+                p["eph_typed"] = eph_typed
         try:
             return tcore.complete_planet(p)
         except Exception:

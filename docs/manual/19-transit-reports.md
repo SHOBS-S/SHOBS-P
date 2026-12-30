@@ -93,7 +93,9 @@ settings file beside it. The items:
 - SHOBS-P's processing bin (see above),
 - the O − C against the predicted Tc, for example `SHOBS-P O - C +5.38 +/- 11.15 min (+0.48 sigma; …) vs predicted Tc
   … at epoch 2362; ephemeris from …` (not for "no transit", or for times left in JD_UTC); when the Archive was down
-  and SHOBS-P used its saved answer, the source ends `, from cache (fetched 12 Oct 2026)`,
+  and SHOBS-P used its saved answer, the source ends `, from cache (fetched 12 Oct 2026)`; with a T0 or period you typed
+  over the lookup's, it says `ephemeris from the Input page (T0 and period typed); T0 and period with no stated
+  uncertainty` and gives the prediction no ± (from 2.4.0; before, it credited the catalog and wrote `+/- 0.000000`),
 - on a night with a meridian flip, the flip time and the flip-step decision, written whether or not the step was
   kept, for example `SHOBS-P: meridian flip at BJD_TDB 2463218.67686; baseline step -1.45+/-0.05% (kept, dBIC 629) …`
   or `SHOBS-P: meridian flip at BJD_TDB …; Flip step not needed: …, no step in this fit`. A later refit of the report
@@ -156,9 +158,11 @@ Beside the report, SHOBS-P writes:
     Exoplanet Archive (or ExoFOP) answered, `from the lookup cache (fetched …)` when it did not, `typed on the Input
     page`, or `not looked up (the report's own values)` for a fit of an opened report. When you typed over some of
     the looked-up values on the Input page before fitting, the row names them: `…(live); typed over on the Input page
-    after it: period, b`. A fit of an opened report now
+    after it: period, b`, and with a typed T0 or period the **catalog** row adds `ephemeris from the Input page (…
+    typed)`. A fit of an opened report now
     gets a settings file too, holding these rows. The report's own `#PRIORS` line keeps its usual, shorter form, and
-    the `#NOTES` line does not grow: the full values are here.
+    the `#NOTES` line does not grow: the full values are here. A period with no error is written there without one
+    (`Period=3.010635000`; before 2.4.0 `+/- 0.000000000`).
 - `…_field.png`: the reference frame exactly as shot (never turned or mirrored), filling the picture on a smooth
   dark-gray background. The target, comps and check star are marked with their apertures to scale, with a scale
   bar at the bottom right. Yellow **N** and **E** arrows in the top-right corner show where north and east lie on

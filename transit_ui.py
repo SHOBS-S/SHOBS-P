@@ -94,9 +94,33 @@ def planet_summary(p: dict | None) -> str:
     if p.get("b") is not None:
         parts.append(f"b {p['b']:.2f}")
     if p.get("source"):
-        parts.append(f"({p['source']})")
+        # 2.4.0 (John 30 Dec): values typed over the lookup's are named, so the catalog is not credited with them
+        typed = ", ".join({"t0": "T0"}.get(w, w) for w in p.get("typed_over") or ())
+        parts.append(f"({p['source']}" + (f"; typed on the Input page: {typed}" if typed else "") + ")")
     return "   ".join(parts)
 
+
+
+# 2.4.0 (John 30 Dec, TOI-3711.01): the table's depth rows. In a grazing fit the dip as observed leads and the depth row
+# is named for what it is.
+DEPTH_ROW, AREA_ROW, DIP_ROW = "Depth (%)", "(Rp/R*)² (%)", "Dip as observed (%)"
+
+
+def dip_words(r) -> str:
+    """'dip as observed 1.40 ± 0.08%, ' for a grazing fit's one-line results, else ''."""
+    d = tc.grazing_dip(r)
+    return f"dip as observed {d[0] * 100:.2f} ± {d[1] * 100:.2f}%, " if d else ""
+
+
+def fit_legend(r) -> str:
+    """The fit's line in the plot's legend: its size and depth; a grazing fit's dip as observed first."""
+    s = r["summary"]
+    size = f"Rp/R* {s['k'][0]:.3f} ± {s['k'][1]:.3f}"
+    d = tc.grazing_dip(r)
+    if not d:
+        return f"SHOBS-P: {size}, depth {s['depth'][0] * 100:.2f}%"
+    return (f"SHOBS-P: dip as observed {d[0] * 100:.2f} ± {d[1] * 100:.2f}% ({tc.grazing_word(r)})\n"
+            f"{size}, (Rp/R*)² {s['depth'][0] * 100:.2f}%" + (", poorly constrained" if tc.area_poor(r) else ""))
 
 
 def quality_text(r, plot_bin_min=None) -> str:
@@ -2727,10 +2751,10 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         self._fit_settings = getattr(self, "_pending_settings", None)   # 2.4.0 (#98)
         self.meta_for_files = meta
         s = result["summary"]
-        self.prog_text.set(f"✔ Done: Tc {s['tc'][0]:.5f} ± {s['tc'][1]:.5f}, Rp/R* {s['k'][0]:.4f} ± {s['k'][1]:.4f}, "
+        self.prog_text.set(f"✔ Done: Tc {s['tc'][0]:.5f} ± {s['tc'][1]:.5f}, " + dip_words(result) + f"Rp/R* {s['k'][0]:.4f} ± {s['k'][1]:.4f}, "
                            f"MCMC acceptance {result['chain']['acceptance']:.2f}")
         self.app.log(f"Transit fit: Tc {s['tc'][0]:.6f} ± {s['tc'][1]:.6f} BJD_TDB, Rp/R* {s['k'][0]:.4f} ± "
-                     f"{s['k'][1]:.4f}, depth {s['depth'][0] * 100:.2f}%, b {s['b'][0]:.2f}, beta {result['beta']:.2f}")
+                     f"{s['k'][1]:.4f}, " + dip_words(result) + f"depth {s['depth'][0] * 100:.2f}%, b {s['b'][0]:.2f}, beta {result['beta']:.2f}")
         fline = tc.flip_step_line(result)   # 2.3.0 (#8): the flip step's BIC verdict, on the result line too
         if fline:
             self.prog_text.set(self.prog_text.get() + "; " + fline)
@@ -3102,9 +3126,10 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         """2.4.0 fit-in F4 (m755): '1.84 ± 0.05 (stat) ± 0.04 (comps)' once the comp check has run; else the plain
         '1.84 ± 0.05'."""
         ce = (r or {}).get("comp_err")
+        poor = ", poorly constrained" if plain and tc.area_poor(r) else ""   # 2.4.0 (30 Dec): a grazing fit
         if not plain or not ce or not math.isfinite(ce.get("depth", float("nan"))):
-            return plain
-        return f"{plain} (stat) ± {ce['depth'] * 100:.2f} (comps)"
+            return plain + poor
+        return f"{plain} (stat) ± {ce['depth'] * 100:.2f} (comps){poor}"
 
     def _show_comp_error_row(self) -> None:
         """The Depth row after the comp check (the table is filled when the fit lands, before the check)."""
@@ -3116,7 +3141,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             plain = f"{s['depth'][0] * 100:.2f} ± {s['depth'][1] * 100:.2f}"
             for iid in self.table.get_children():
                 vals = list(self.table.item(iid, "values"))
-                if vals and vals[0] == "Depth (%)":
+                if vals and vals[0] in (DEPTH_ROW, AREA_ROW):
                     vals[1] = self._depth_cell(r, plain)
                     self.table.item(iid, values=vals)
                     break
@@ -3165,16 +3190,21 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         def num(v, fmt, scale=1.0):
             return fmt.format(v * scale) if isinstance(v, (int, float)) and math.isfinite(v) else ""
 
+        o = tc.oc_summary(r) if r else None
+        dip = tc.grazing_dip(r)   # 2.4.0 (John 30 Dec): a grazing fit's dip as observed comes before its size
+        depth_row = AREA_ROW if dip else DEPTH_ROW
         rows = [
             ("Tc (BJD_TDB)", val("tc", "{:.5f}"), num(ff.get("tc"), "{:.5f}"),
              num((r or {}).get("tc_pred"), "{:.5f}")
-             # 2.2.19 (#29): the predicted Tc with its propagated ephemeris uncertainty
-             + ((f" ± {r['tc_pred_err']:.5f}" if r["tc_pred_err"] >= 5e-5 else f" ± {r['tc_pred_err']:.1e}")
-                if r and r.get("tc_pred") is not None and r.get("tc_pred_err") is not None else ""), exo("Tc", "{:.5f}")),
+             # 2.2.19 (#29): the predicted Tc with its propagated ephemeris uncertainty; 2.4.0 (30 Dec): none given
+             # says so (it read "± 0.0e+00")
+             + ("" if not o else " (± not given)" if not tc.pred_err_shown(o) else
+                f" ± {o['pred_err']:.5f}" if o["pred_err"] >= 5e-5 else f" ± {o['pred_err']:.1e}"),
+             exo("Tc", "{:.5f}")),
             ("Rp/R*", val("k", "{:.4f}"), NC if free_off else num(ff.get("k"), "{:.4f}"),
              num(p.get("k"), "{:.4f}"), exo("Rp/R*", "{:.4f}")),
             # 2.2.13: the published depth is (Rp/R*)² when Rp/R* is known, the same value the checks compare with.
-            ("Depth (%)", self._depth_cell(r, val("depth", "{:.2f}", 100)),
+            (depth_row, self._depth_cell(r, val("depth", "{:.2f}", 100)),
              NC if free_off else num(ff.get("k", float("nan")) ** 2, "{:.2f}", 100),
              # 2.4.0 (#70): every published (Rp/R*)² (the range the size check uses)
              (tc.range_text(tc.published_range(p)).replace(" %", "") or num(tc.published_depth(p)[0], "{:.2f}", 100)),
@@ -3198,19 +3228,22 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             rows.append(("Time slope (/day)", val("c_t", "{:.4f}"), "", "", ""))
         if "c_t2" in s:
             rows.append(("Time curve (/day²)", val("c_t2", "{:.4f}"), "", "", ""))
+        if dip:
+            rows.insert(1, (DIP_ROW, f"{dip[0] * 100:.2f} ± {dip[1] * 100:.2f}",
+                            NC if free_off else num(tc.dip_of(ff), "{:.2f}", 100) if ff else "", "", ""))
         if tc.listed_depths(p):
             # 2.4.0 (#70): the Archive's listed depths (not (Rp/R*)²); step 9a: used to judge only when they and
             # (Rp/R*)² disagree (size_check); the same values the verdict uses (Fable nit)
             dl = tc.listed_depths(p)
-            rows.insert(next(i for i, r_ in enumerate(rows) if r_[0] == "Depth (%)") + 1,
+            rows.insert(next(i for i, r_ in enumerate(rows) if r_[0] == depth_row) + 1,
                         ("Listed depths (%)", "", "", (f"{dl[0] * 100:.2f}" if len(dl) == 1 else
                                                        f"{dl[0] * 100:.2f}–{dl[-1] * 100:.2f} ({len(dl)})"), ""))
         if r:
             # 2.2.19 (#29): O − C in minutes and in sigma (fit and ephemeris sigma in quadrature).
-            o = tc.oc_summary(r)
             rows.insert(1, ("O − C (min)", (f"{o['oc_min']:+.2f} ± {o['sigma_min']:.2f} ({o['nsigma']:+.1f}σ)"
                                             if math.isfinite(o["nsigma"]) else f"{o['oc_min']:+.2f}") if o else "", "",
-                            f"0 ± {o['pred_err_min']:.2f} (ephemeris)" if o else "0", ""))
+                            "0" if not o else f"0 ± {o['pred_err_min']:.2f} (ephemeris)" if tc.pred_err_shown(o) else
+                            "0 (ephemeris ± not given)", ""))
             flip = r.get("flip")
             ft = r.get("flip_test")
             if ft and not flip:
@@ -3237,12 +3270,14 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                      ("Points", str(r["n_points"]), "", "", str(len(self.report["t"])) if self.report else "")]
         warn_names = set()
         if r and r.get("flip") and not r["flip"].get("depth_ok", True):
-            warn_names.update({"Depth (%)", "Rp/R*", "Flip step (ppt)", "Step–depth correlation"})
+            warn_names.update({depth_row, "Rp/R*", "Flip step (ppt)", "Step–depth correlation"})
         for _lvl, text in (r or {}).get("flags", []):
             for key, label in (("a/R* =", "a/R*"), ("b =", "Impact parameter b"), ("Grazing", "Rp/R*"),
                                ("shape left free", "Rp/R*")):
                 if key in text:
                     warn_names.add(label)
+        if tc.area_poor(r):
+            warn_names.add(depth_row)
         undetected = bool(r) and _state(r.get("verdict")) == "none"
         stale = self.fit_is_stale()
         for row in rows:
@@ -3427,7 +3462,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         model = tc.occultation(tc.separation(tt, best["tc"], r["period"], best["a_rs"], best["b"]), best["k"], u1, u2)
         s = r["summary"]
         ax.plot((tt - best["tc"]) * 24, model, color=GREEN, lw=2,
-                label=f"SHOBS-P: Rp/R* {s['k'][0]:.3f} ± {s['k'][1]:.3f}, depth {s['depth'][0] * 100:.2f}%")
+                label=fit_legend(r))
         p = r["planet"]
         if p.get("k") and p.get("a_rs") and p.get("b") is not None:
             pub = tc.occultation(tc.separation(tt, best["tc"], r["period"], p["a_rs"], min(p["b"], p["a_rs"] * 0.99)),
@@ -5609,7 +5644,10 @@ class NebWindow:
         self.app = app
         self.page = page
         planet = page.current_planet() or {}
-        depth = tc.published_depth(planet)[0] or (page.result["summary"]["depth"][0] if page.result else None)
+        depth = tc.published_depth(planet)[0]
+        if not depth and page.result:
+            # 2.4.0 (30 Dec): with no published depth, the signal to explain is the dip as observed in a grazing fit
+            depth = (tc.grazing_dip(page.result) or page.result["summary"]["depth"])[0]
         if not depth:
             messagebox.showinfo("SHOBS-P", "The NEB check needs the transit depth: enter the planet on the Input page "
                                            "(Lookup), or fit the transit first.")
@@ -5668,7 +5706,8 @@ class NebWindow:
         self.summary = StringVar(value="")
         ttk.Label(top, textvariable=self.summary, style="Card.TLabel", wraplength=1300, justify=LEFT).pack(anchor=W, pady=(6, 0))
         cols = ("star", "sep", "mag", "dmag", "needed", "measured", "verdict")
-        self.tree = ttk.Treeview(top, columns=cols, show="headings", height=16)
+        box = ttk.Frame(top, style="Card.TFrame")
+        self.tree = ttk.Treeview(box, columns=cols, show="headings", height=16)
         for col, label, width in (("star", "Star", 260), ("sep", "Distance (″)", 100), ("mag", "Mag", 70),
                                   ("dmag", "Δmag", 70), ("needed", "Needed depth", 120),
                                   ("measured", "Measured drop", 150), ("verdict", "Verdict", 300)):
@@ -5676,7 +5715,18 @@ class NebWindow:
         for tag, colour in (("cleared", "#2e7d32"), ("cannot", "#6b7a85"), ("possible", "#b00020"),
                             ("check", "#b35c00"), ("noisy", "#b35c00")):
             self.tree.tag_configure(tag, foreground=colour)
-        self.tree.pack(fill=BOTH, expand=True, pady=(6, 0))
+        # 2.4.0 (John 30 Dec): the Verdict column was cut off at the window's right edge. The columns are as wide as
+        # their words (_fit_columns), and a sideways scroll bar shows when the window is narrower than that.
+        self.xscroll = ttk.Scrollbar(box, orient="horizontal", command=self.tree.xview)
+        yscroll = ttk.Scrollbar(box, orient="vertical", command=self.tree.yview)
+        self.tree.configure(xscrollcommand=self._xview, yscrollcommand=yscroll.set)
+        self.tree.grid(row=0, column=0, sticky="nsew")
+        yscroll.grid(row=0, column=1, sticky="ns")
+        self.xscroll.grid(row=1, column=0, sticky="ew")
+        self.xscroll.grid_remove()
+        box.rowconfigure(0, weight=1)
+        box.columnconfigure(0, weight=1)
+        box.pack(fill=BOTH, expand=True, pady=(6, 0))
         self.rows = []
         self.update()
 
@@ -5757,19 +5807,47 @@ class NebWindow:
             self.tree.insert("", END, tags=(tag,), values=(
                 name, f"{d:.0f}", f"{st['mag']:.2f}", f"{st['mag'] - tmag:+.2f}",
                 f"{needed * 100:.1f}%" if needed <= 1 else ">100%", meas, verdict))
+        self._fit_columns()
         counts = {t: sum(1 for r in rows if r[7] == t) for t in ("cleared", "cannot", "possible", "check", "noisy")}
         on_target = ""
         if res is not None:
             s = res["summary"]
-            snr = s["depth"][0] / max(s["depth"][1], 1e-9)
-            on_target = (f"On target: the target itself shows a {s['depth'][0] * 100:.2f} ± {s['depth'][1] * 100:.2f}% "
-                         f"transit ({snr:.0f}σ) at Tc {s['tc'][0]:.4f}. ")
+            dip = tc.grazing_dip(res)   # 2.4.0 (John 30 Dec): "a 6.77 ± 10.90% transit (1σ)" read as no detection
+            v, e = dip or s["depth"]
+            on_target = (f"On target: the target itself shows a {v * 100:.2f} ± {e * 100:.2f}% "
+                         f"{'dip' if dip else 'transit'} ({v / max(e, 1e-9):.0f}σ) at Tc {s['tc'][0]:.4f}"
+                         + ("" if not dip else f" ({tc.grazing_word(res)}; (Rp/R*)² {s['depth'][0] * 100:.2f} ± "
+                            f"{s['depth'][1] * 100:.2f}%" + (", poorly constrained" if tc.area_poor(res) else "") + ")")
+                         + ". ")
         self.summary.set(on_target + f"{len(rows)} labeled neighbors within {limit / 60:g}′ (target mag {tmag:.2f}): "
                          f"{counts['cannot']} too faint to matter, {counts['cleared']} cleared, "
                          f"{counts['check'] + counts['noisy']} still to check, {counts['possible']} possible source(s)."
                          + ("" if not self.folded else " Not listed, because each is a close pair another catalog shows "
                             "as one star (the pair's own stars are listed): "
                             + "; ".join(n for n, _of in self.folded) + "."))
+
+    def _xview(self, first, last):
+        try:
+            self.xscroll.set(first, last)
+            if float(first) > 0.0 or float(last) < 1.0:
+                self.xscroll.grid()
+            else:
+                self.xscroll.grid_remove()
+        except Exception:
+            pass
+
+    def _fit_columns(self):
+        """2.4.0 (30 Dec): Star and Verdict at least as wide as their longest text, in the font the rows are drawn in."""
+        try:
+            from tkinter import font as tkfont
+            spec = ttk.Style(self.tree).lookup("Treeview", "font")
+            body = tkfont.Font(self.tree, font=spec) if spec else tkfont.nametofont("TkDefaultFont")
+            for col, label, width in (("star", "Star", 260), ("verdict", "Verdict", 300)):
+                texts = [str(self.tree.set(i, col)) for i in self.tree.get_children()]
+                w = max([col_width(self.tree, label, width)] + [body.measure(t) + 24 for t in texts])
+                self.tree.column(col, width=w, minwidth=w)
+        except Exception:
+            pass
 
     @staticmethod
     def _apart(a: dict, b: dict) -> float:

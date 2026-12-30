@@ -243,10 +243,35 @@ figures. Its columns are:
   lookup's uncertainties are kept (from 2.4.0; before, an a/R\* of 8.7312 shown as 8.731 lost its uncertainty and the
   prior fell to the minimum width). A value you type yourself has no published uncertainty, so its prior uses the
   minimum width.
-  On the **Tc** row this column holds the predicted Tc for your epoch, with its uncertainty.
+  On the **Tc** row this column holds the predicted Tc for your epoch, with its uncertainty, or *(± not given)* when
+  the T0 has none (see "O − C" below).
 - A fourth column with a report's own values appears when you fit an EXOTIC report.
 
 Rows a caution talks about are shown in orange.
+
+### A grazing transit: the dip as observed (2.4.0)
+
+A planet that only grazes the star's edge never has its whole disk on the star, so the dip in your light curve is not
+(Rp/R\*)². Worse, a big planet far out and a smaller one a little closer in make the same dip, so your data cannot tell
+which it is: on TOI-3711.01 the curve plainly drops 1.4 %, while (Rp/R\*)² came out as 6.77 ± 10.90 %. That is not a
+failed detection. The dip and its time are measured well; only the planet's size is not.
+
+So in a grazing fit (b above 1 − Rp/R\*, the note says *Grazing geometry*):
+
+- the table gets a row **Dip as observed (%)**, above **Rp/R\***: the fitted model's drop at mid-transit, limb darkening
+  included, with its error. This is the number to compare with the curve, and with a depth another observer read off
+  theirs.
+- the **Depth (%)** row is called **(Rp/R\*)² (%)**, and says *poorly constrained* when its error is more than 20 % of
+  its value.
+- the plot's legend, the line when the fit is done, the NEB check, and the ExoFOP package's fit file give the dip as
+  observed as well.
+
+The same happens when b is within its own error of that limit and (Rp/R\*)² is poorly constrained (*near-grazing*): the
+night's noise can put b on either side. Nothing in the fit changes: Tc, the verdict and ΔBIC are the same as before. The
+AAVSO report's `#RESULTS` line keeps its fixed form, with (Rp/R\*)² as **Depth**.
+
+A V-shaped, grazing dip can also be two stars eclipsing each other. The depth in two filters, and in odd and even
+transits, helps to tell.
 
 ### O − C
 
@@ -257,6 +282,15 @@ for an epoch before the ephemeris's T0. A note gives the whole story, for exampl
 and ephemeris σ in quadrature) vs predicted Tc 2461328.625780 ± 0.007706 BJD_TDB (±11.10 min) at epoch 2362;
 ephemeris from …"*. The same line goes into the report's notes and the fit CSV. The note turns orange when O − C is
 more than 3σ from zero.
+
+**Your own T0 or period.** When you type a T0 or period over the looked-up one on the Input page, the ephemeris is yours,
+and from 2.4.0 everything says so: *"ephemeris from the Input page (T0 and period typed)"*, or, with only one typed,
+*"the Input page (T0 typed), with the period from ExoFOP TOI (…)"*. The line at the top of the page names every typed
+value: *(ExoFOP TOI; typed on the Input page: period, T0)*. (Before, both were still credited to the catalog, in the saved
+reports too.) A typed value has no error. Without T0's error there is none for the prediction either: the Published
+column says *(± not given)* and *0 (ephemeris ± not given)*, and the note ends *"T0 and period with no stated
+uncertainty"* and calls the O − C's ± *"fit σ only"*. Before, it read ± 0.0e+00, as if the prediction were exact. Add your
+T0's own error yourself when you judge the O − C.
 
 The fit may put Tc anywhere within your data (plus 0.2 day either side), never only in a window around the
 prediction. If the
@@ -658,7 +692,13 @@ To clear the neighbors:
 2. Run photometry on a transit night and fit the transit.
 3. Open the NEB check again. Each watched neighbor now has a **Measured drop** and a verdict.
 
-The check needs a solved image and the transit depth. The depth, the target's position and the neighbors always come
+The line above the table starts with the target's own transit on that night. In a grazing fit it gives the dip as
+observed, with (Rp/R\*)² behind it (from 2.4.0): *"the target itself shows a 1.42 ± 0.10% dip (14σ) … (grazing; (Rp/R\*)²
+4.30 ± 8.67%, poorly constrained)"*. The **Star** and **Verdict** columns are as wide as their longest text; when the window is
+narrower than the table, a scroll bar under it reaches the rest.
+
+The check needs a solved image and the transit depth: the published one, else your fit's (in a grazing fit, the dip as
+observed). The depth, the target's position and the neighbors always come
 from one star. With your photometry shown they are the Input page's. With an opened report (chapter 19) shown, the
 check runs only when the report is of the Input page's star, and then uses the report's depth. For a report of
 another star, it says so and does not run (from 2.4.0; before, it mixed that report's depth with the Input page's

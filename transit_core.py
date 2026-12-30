@@ -663,6 +663,7 @@ def prayer_bead(problem: TransitProblem, best: dict, max_shifts: int = PB_MAX_SH
     from scipy.optimize import least_squares
     vals = {p: [best[p]] for p in problem.free if p in PB_NAMES}
     depths = [best["k"] ** 2]
+    dips = [dip_of(best)]
     flux0 = problem.flux
     try:
         for j in shifts:
@@ -678,12 +679,13 @@ def prayer_bead(problem: TransitProblem, best: dict, max_shifts: int = PB_MAX_SH
             for name in vals:
                 vals[name].append(p[name])
             depths.append(p["k"] ** 2)
+            dips.append(dip_of(p))
     finally:
         problem.flux = flux0
     if len(depths) < 8:
         return None
     return {"n": len(depths) - 1, "err": {name: float(np.std(v, ddof=1)) for name, v in vals.items()},
-            "depth_err": float(np.std(depths, ddof=1))}
+            "depth_err": float(np.std(depths, ddof=1)), "dip_err": float(np.std(dips, ddof=1))}
 
 
 def apply_prayer_bead(summary: dict, pb: dict | None) -> list:
@@ -696,6 +698,10 @@ def apply_prayer_bead(summary: dict, pb: dict | None) -> list:
         if name in summary and math.isfinite(e) and e > summary[name][1]:
             summary[name] = (summary[name][0], float(e))
             raised.append(name)
+    # the dip as observed follows the same rule; not in the list, which names the fit's own values
+    e = pb.get("dip_err")
+    if "dip" in summary and e is not None and math.isfinite(e) and e > summary["dip"][1]:
+        summary["dip"] = (summary["dip"][0], float(e))
     return raised
 
 
@@ -780,13 +786,61 @@ def autocorr_time(chain: np.ndarray, c: float = 5.0) -> float:
     return float(max(taus)) if taus else float("nan")
 
 
+# ---- 2.4.0 (John 30 Dec, TOI-3711.01): the dip as observed in a grazing fit ----------------------------------
+# A planet that only grazes the star's edge covers less of it than its whole disk, so the dip on the light curve is
+# smaller than (Rp/R*)², and size and impact parameter trade off: TOI-3711.01's dip was 1.4 % while its (Rp/R*)² read
+# 6.77 ± 10.90 %, which looked like no detection beside ΔBIC 283. The dip itself is well measured whatever the size
+# is, so a grazing fit shows it first. Display only: the fit, Tc and the verdict do not use it.
+
+AREA_POOR = 0.20   # a grazing fit's (Rp/R*)² whose error is more than this share of it is "poorly constrained"
+
+
+def dip_of(p: dict) -> float:
+    """The model's drop at mid-transit (fraction, limb darkening included) for one set of fit parameters."""
+    u1, u2 = kipping_to_u(p["q1"], p["q2"])
+    return float(1.0 - occultation(np.array([p["b"]]), p["k"], u1, u2)[0])
+
+
+def _area_wide(r: dict) -> bool:
+    v, e = ((r.get("summary") or {}).get("depth") or (float("nan"), float("nan")))
+    return not (v > 0 and e <= AREA_POOR * v)
+
+
+def grazing_word(r: dict | None) -> str:
+    """'grazing' when the planet's disk is never wholly on the star's (b > 1 − Rp/R*, as the "Grazing geometry" note
+    says it); 'near-grazing' when b's error reaches that far and (Rp/R*)² is poorly constrained, the same trade-off
+    with the median just on the other side; else ''."""
+    best = (r or {}).get("best") or {}
+    try:
+        room = 1.0 - best["k"] - best["b"]
+    except (KeyError, TypeError):
+        return ""
+    if room < 0:
+        return "grazing"
+    sb = ((r.get("summary") or {}).get("b") or (0.0, 0.0))[1]
+    return "near-grazing" if room < sb and _area_wide(r) else ""
+
+
+def grazing_dip(r: dict | None) -> tuple | None:
+    """(dip, error) as observed for a grazing or near-grazing fit; None for any other, whose depth says it already."""
+    if not grazing_word(r):
+        return None
+    d = (r.get("summary") or {}).get("dip")
+    return (float(d[0]), float(d[1])) if d and all(math.isfinite(v) for v in d) and d[0] > 0 else None
+
+
+def area_poor(r: dict | None) -> bool:
+    """A fit that shows its dip as observed and whose (Rp/R*)² is poorly constrained (AREA_POOR)."""
+    return bool(grazing_dip(r)) and _area_wide(r)
+
+
 def summarize(problem: TransitProblem, flat: np.ndarray) -> dict:
     """Median and 68% interval for every free parameter and the derived ones."""
     out = {}
     for i, name in enumerate(problem.free):
         lo, med, hi = np.percentile(flat[:, i], [15.865, 50, 84.135])
         out[name] = (float(med), float((hi - lo) / 2.0))
-    derived = {"depth": [], "inc": [], "t14": [], "u1": [], "u2": []}
+    derived = {"depth": [], "inc": [], "t14": [], "u1": [], "u2": [], "dip": []}
     pick = flat[np.random.default_rng(3).integers(0, len(flat), min(len(flat), 4000))]
     for x in pick:
         p = problem.full(x)
@@ -796,6 +850,7 @@ def summarize(problem: TransitProblem, flat: np.ndarray) -> dict:
         u1, u2 = kipping_to_u(p["q1"], p["q2"])
         derived["u1"].append(u1)
         derived["u2"].append(u2)
+        derived["dip"].append(dip_of(p))   # 30 Dec: the dip as observed (shown in a grazing fit)
     for name, values in derived.items():
         lo, med, hi = np.percentile(values, [15.865, 50, 84.135])
         out[name] = (float(med), float((hi - lo) / 2.0))
@@ -2778,6 +2833,15 @@ def ephemeris_source(planet: dict) -> str:
     src = planet.get("eph_source")
     if src:
         return src
+    typed = [k for k in ("T0", "period") if k in (planet.get("eph_typed") or ())]
+    if typed:
+        # 2.4.0 (John 30 Dec, TOI-3711.01): values typed over the lookup's are the user's, not the catalog's
+        text = f"the Input page ({' and '.join(typed)} typed)"
+        rest = [k for k in ("T0", "period") if k not in typed and planet.get("t0" if k == "T0" else "period")]
+        if rest:
+            text += f", with the {rest[0]} from " + ephemeris_source({k: v for k, v in planet.items()
+                                                                       if k != "eph_typed"})
+        return text
     ref = (planet.get("reference") or "").strip()
     if ref.lower().startswith("ephemeris:"):
         ref = ref.split(":", 1)[1].strip()
@@ -2818,7 +2882,10 @@ def oc_summary(result: dict) -> dict | None:
     return {"epoch": int(ep) if ep is not None else None, "pred": float(r["tc_pred"]), "pred_err": pred_err, "pred_err_min": pred_err * 1440,
             "tc": float(tc_fit), "fit_err_min": fit_err * 1440, "oc_min": oc, "sigma_min": sig,
             "nsigma": oc / sig if math.isfinite(sig) and sig > 0 else float("nan"),
-            "source": r.get("eph_source") or "the published ephemeris", "err_known": r.get("eph_err_known") is not False}
+            "source": r.get("eph_source") or "the published ephemeris", "err_known": r.get("eph_err_known") is not False,
+            # 2.4.0 (30 Dec): a period without an error adds one of its own, unless this is T0's own epoch
+            "period_err_known": (not ep or r.get("planet") is None
+                                 or r["planet"].get("period_err") is not None)}
 
 
 def _pm_minutes(m: float) -> str:
@@ -2826,13 +2893,35 @@ def _pm_minutes(m: float) -> str:
     return f"±{m * 60:.2f} s" if m < 0.1 else f"±{m:.2f} min"
 
 
+def eph_err_words(o: dict) -> str:
+    """2.4.0 (30 Dec): what the predicted Tc's error leaves out: '', or 'T0 with no stated uncertainty', …"""
+    miss = [w for w, known in (("T0", o["err_known"]), ("period", o.get("period_err_known", True))) if not known]
+    return f"{' and '.join(miss)} with no stated uncertainty" if miss else ""
+
+
+def pred_err_shown(o: dict) -> bool:
+    """2.4.0 (30 Dec): the predicted Tc has an error worth showing. Without T0's own there is none to show: what is
+    left (the period's part, or nothing) read '± 0.000000 (±0.00 s)', as if the prediction were exact."""
+    return bool(o["err_known"] and o["pred_err"] > 0)
+
+
+def oc_error_words(o: dict) -> str:
+    """What O − C's own ± holds."""
+    if pred_err_shown(o):
+        return "fit and ephemeris σ in quadrature"
+    return "fit σ and the period's in quadrature" if o["pred_err"] > 0 else "fit σ only"
+
+
 def oc_text(o: dict, ascii_only: bool = False) -> str:
     """2.2.19 (#29): "O − C +5.38 ± 11.15 min (+0.48σ; fit and ephemeris σ in quadrature) vs predicted Tc
     2461328.625780 ± 0.007706 (±11.10 min) at epoch 2362; ephemeris from <source>". ascii_only for report headers."""
     ns = f"{o['nsigma']:+.2f}σ" if math.isfinite(o["nsigma"]) else "σ n/a"
-    text = (f"O − C {o['oc_min']:+.2f} ± {o['sigma_min']:.2f} min ({ns}; fit and ephemeris σ in quadrature) vs "
-            f"predicted Tc {o['pred']:.6f} ± {o['pred_err']:.6f} BJD_TDB ({_pm_minutes(o['pred_err_min'])}) at epoch "
-            f"{o['epoch']}; ephemeris from {o['source']}" + ("" if o["err_known"] else " (T0 with no stated uncertainty)"))
+    shown = pred_err_shown(o)
+    miss = eph_err_words(o)
+    text = (f"O − C {o['oc_min']:+.2f} ± {o['sigma_min']:.2f} min ({ns}; {oc_error_words(o)}) vs predicted Tc "
+            f"{o['pred']:.6f}" + (f" ± {o['pred_err']:.6f}" if shown else "") + " BJD_TDB"
+            + (f" ({_pm_minutes(o['pred_err_min'])})" if shown else "")
+            + f" at epoch {o['epoch']}; ephemeris from {o['source']}" + (f"; {miss}" if miss else ""))
     if ascii_only:
         text = re.sub(r"(\d)σ", r"\1 sigma", text).replace("σ", "sigma").replace("−", "-").replace("±", "+/-")
         import photometry_core as core
@@ -4557,7 +4646,8 @@ def aavso_exoplanet_report(result: dict, meta: dict) -> str:
     def pm(name, fmt):
         return f"{fmt.format(s[name][0])} +/- {fmt.format(s[name][1])}" if name in s else "na"
 
-    priors = [f"Period={result['period']:.9f} +/- {pl.get('period_err') or 0:.9f}"]
+    # 2.4.0 (30 Dec): a period with no error (typed on the Input page) says none, not "+/- 0.000000000"
+    priors = [f"Period={result['period']:.9f}" + (f" +/- {pl['period_err']:.9f}" if pl.get("period_err") else "")]
     if "k" in (pl or {}) and pl.get("k"):
         priors.append(f"Rp/R*={pl['k']:.4f}")
     for name, label, fmt in (("a_rs", "a/R*", "{:.3f}"), ("b", "b", "{:.3f}")):
@@ -4694,7 +4784,10 @@ def exofop_notes(result: dict, meta: dict, mono: bool = False) -> str:
             + f"  Photometric aperture: {ap_text}\n"
             f"  Coverage: {cov}{span}\n"
             f"  Result: Tc {s['tc'][0]:.5f} ± {s['tc'][1]:.5f}, depth "
-            f"{s['depth'][0] * 1e6:.0f} ± {s['depth'][1] * 1e6:.0f} ppm\n"
+            f"{s['depth'][0] * 1e6:.0f} ± {s['depth'][1] * 1e6:.0f} ppm"
+            + ("" if not grazing_dip(result) else   # 2.4.0 (30 Dec)
+               f" ((Rp/R*)^2{', poorly constrained' if area_poor(result) else ''}); {grazing_word(result)}, dip as observed "
+               f"{grazing_dip(result)[0] * 1e6:.0f} ± {grazing_dip(result)[1] * 1e6:.0f} ppm") + "\n"
             # 2.2.16 (item 6): the comp-choice spread, beside the statistical errors above.
             + (f"  Comp-choice check (diagnostic): {comp_systematic_text(result['comp_loo'])}\n"
                if result.get("comp_loo") else "")
@@ -4790,7 +4883,7 @@ def fit_inputs_lines(result: dict) -> list:
     cat = src + (f" ({ref})" if ref else "")
     # step 3 regression (18 Nov): the ephemeris source is often the same catalog and reference again; say it once
     ref_core = (ref.split("ephemeris:", 1)[-1] if ref.lower().startswith("ephemeris:") else ref).strip().lstrip("; ")
-    if eph and eph != cat and not (ref_core and ref_core in eph and src in eph):
+    if eph and eph != cat and (pl.get("eph_typed") or not (ref_core and ref_core in eph and src in eph)):
         cat += f"; ephemeris from {eph}"
     out.append(f"Fit input catalog: {cat}")
     if pl.get("from_cache"):
@@ -4972,6 +5065,9 @@ def fit_text(result: dict, meta: dict) -> str:
     if meta.get("exoclock_status"):
         lines.append(f"ExoClock       {meta['exoclock_status'].replace('ExoClock: ', '')}")
     lines += ["", "Fitted values (MCMC median and 68% interval):"]
+    dip = grazing_dip(result)   # 2.4.0 (30 Dec): a grazing fit's dip as observed, above its poorly known size
+    if dip:
+        lines.append(f"  {'Dip as observed':<16}{dip[0]:.5f} ± {dip[1]:.5f} ({grazing_word(result)} fit)")
     for name in ("tc", "k", "depth", "a_rs", "b", "inc", "t14", "u1", "u2", "c_am", "c_t", "c_t2", "step"):
         if name in s:
             label = {"tc": "Tc (BJD_TDB)", "k": "Rp/R*", "depth": "Depth", "a_rs": "a/R*", "b": "b", "inc": "inc (deg)",
@@ -4979,15 +5075,19 @@ def fit_text(result: dict, meta: dict) -> str:
                      "c_t2": "time curve", "step": "flip step"}[name]
             v, e = s[name]
             fmt = "{:.6f}" if name == "tc" else "{:.5f}"
-            lines.append(f"  {label:<16}{fmt.format(v)} ± {fmt.format(e)}")
+            lines.append(f"  {label:<16}{fmt.format(v)} ± {fmt.format(e)}"
+                         + (" ((Rp/R*)^2, poorly constrained)" if name == "depth" and area_poor(result) else ""))
     o = oc_summary(result)
     if o is not None:
         # 2.2.19 (#29): the predicted Tc with its propagated error, and O − C in minutes and in sigma.
-        lines.append(f"  Predicted Tc    {o['pred']:.6f} ± {o['pred_err']:.6f} ({_pm_minutes(o['pred_err_min'])}; epoch "
-                     f"{o['epoch']}; ephemeris from {o['source']})")
+        shown, miss = pred_err_shown(o), eph_err_words(o)
+        lines.append(f"  Predicted Tc    {o['pred']:.6f}"
+                     + (f" ± {o['pred_err']:.6f} ({_pm_minutes(o['pred_err_min'])}; " if shown else " (")
+                     + f"epoch {o['epoch']}; ephemeris from {o['source']}" + (f"; {miss}" if miss else "") + ")")
         lines.append(f"  O − C           {o['oc_min']:+.2f} ± {o['sigma_min']:.2f} min ("
                      + (f"{o['nsigma']:+.2f}σ" if math.isfinite(o["nsigma"]) else "σ n/a")
-                     + f"; fit ±{o['fit_err_min']:.2f} and ephemeris ±{o['pred_err_min']:.2f} min in quadrature)")
+                     + (f"; fit ±{o['fit_err_min']:.2f} and ephemeris ±{o['pred_err_min']:.2f} min in quadrature)"
+                        if shown else f"; {oc_error_words(o)})"))
     lines += ["", "Priors           " + ", ".join(f"{k} {m:.4g} ± {sd:.2g}" for k, (m, sd) in result["priors"].items())
               + f"; limb darkening u1 {result['ld_prior'][0]:.2f}, u2 {result['ld_prior'][1]:.2f} ± {result['ld_prior'][2]:.2f}"
               + (f" (Claret 2004, Sloan {core_band_label(result['ld_band'])})" if result.get("ld_band") else
