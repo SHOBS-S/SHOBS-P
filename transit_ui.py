@@ -95,7 +95,7 @@ def planet_summary(p: dict | None) -> str:
         parts.append(f"b {p['b']:.2f}")
     if p.get("source"):
         # 2.4.0 (John 30 Dec): values typed over the lookup's are named, so the catalog is not credited with them
-        typed = ", ".join({"t0": "T0"}.get(w, w) for w in p.get("typed_over") or ())
+        typed = tc.typed_words(p)
         parts.append(f"({p['source']}" + (f"; typed on the Input page: {typed}" if typed else "") + ")")
     return "   ".join(parts)
 
@@ -1205,6 +1205,8 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             return None
         return (night,) + part + (
                 tuple(self.app.active_comps or self.app.comps_used), planet_summary(self.current_planet()),
+                # 2.4.0 (30 Dec, Fable): T0 and the whole period too: a changed T0 left the old O − C on the page
+                tuple((self.current_planet() or {}).get(k) for k in ("t0", "period")),
                 str(self.app._scint_setup() if hasattr(self.app, "_scint_setup") else None),
                 tuple(self._trims))   # 2.2.17 (item 5)
 
@@ -3230,7 +3232,8 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             rows.append(("Time curve (/day²)", val("c_t2", "{:.4f}"), "", "", ""))
         if dip:
             rows.insert(1, (DIP_ROW, f"{dip[0] * 100:.2f} ± {dip[1] * 100:.2f}",
-                            NC if free_off else num(tc.dip_of(ff), "{:.2f}", 100) if ff else "", "", ""))
+                            NC if free_off else num(tc.dip_of(ff), "{:.2f}", 100) if "q1" in ff and "q2" in ff
+                            else "", "", ""))
         if tc.listed_depths(p):
             # 2.4.0 (#70): the Archive's listed depths (not (Rp/R*)²); step 9a: used to judge only when they and
             # (Rp/R*)² disagree (size_check); the same values the verdict uses (Fable nit)
@@ -4598,13 +4601,10 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             y -= 0.24 / total
         y -= 0.06 / total
         width = [max(len(r[k]) if k < len(r) else 0 for r in rows) for k in range(len(cols))]
-        xs, acc = [], 0.02
-        for k in range(len(cols)):
-            xs.append(acc)
-            acc += min(0.35, (width[k] + 2) / max(sum(width) + 2 * len(cols), 1) * 0.96)
+        xs, cell_size = png_columns(rows, avail / (w_in * 130.0), w_in * 130.0)
         for j, r in enumerate(rows):
             for k, cell in enumerate(r):
-                fig.text(xs[k], y, cell, fontsize=8, va="top", family="monospace" if k else None,
+                fig.text(xs[k], y, cell, fontsize=cell_size, va="top", family="monospace" if k else None,
                          fontweight="bold" if j == 0 else "normal", color="#1a1a1a")
             y -= 0.2 / total
         for part, colour in note_lines:
@@ -5120,6 +5120,39 @@ def package_fingerprint(files, png_print=None) -> str:
                 if not _CREATED_LINE.match(line):
                     h.update(line.encode("utf-8") + b"\n")
     return h.hexdigest()
+
+
+def png_columns(rows: list, room: float, width_px: float, size: float = 8, dpi: float = 130) -> tuple:
+    """2.4.0 (30 Dec, Fable): (where each column of the saved picture's table starts (figure fraction), font size). A
+    column's share of the width follows its longest text and is at most 0.35, but it is never less than that text needs:
+    "4.30 ± 8.67 (stat) ± 0.06 (comps), poorly constrained" ran into the next column. When the texts do not all fit on a
+    narrow plot, they are drawn a little smaller (down to 5 points)."""
+    from matplotlib.backends.backend_agg import RendererAgg
+    from matplotlib.font_manager import FontProperties
+    n = max((len(r) for r in rows), default=0)
+    renderer = RendererAgg(10, 10, dpi)
+
+    def px(text, k, bold, size):
+        prop = FontProperties(size=size, weight="bold" if bold else "normal", family="monospace" if k else None)
+        return renderer.get_text_width_height_descent(str(text), prop, ismath=False)[0] if text else 0.0
+    chars = [max(len(str(r[k])) if k < len(r) else 0 for r in rows) for k in range(n)]
+    while True:
+        need = [(max(px(r[k], k, j == 0, size) if k < len(r) else 0.0 for j, r in enumerate(rows)) + 14) / width_px
+                for k in range(n)]
+        if sum(need) <= room or size <= 5:
+            break
+        size -= 0.5
+    share = [min(0.35, (c + 2) / max(sum(chars) + 2 * n, 1) * 0.96) for c in chars]
+    wide = [max(a, b) for a, b in zip(share, need)]
+    if sum(wide) > room:   # give up the spare width
+        spare = sum(w - m for w, m in zip(wide, need))
+        cut = min(1.0, (sum(wide) - room) / spare) if spare > 0 else 0.0
+        wide = [w - cut * (w - m) for w, m in zip(wide, need)]
+    xs, acc = [], 0.02
+    for w in wide:
+        xs.append(acc)
+        acc += w
+    return xs, size
 
 
 def wrap_to_width(text: str, width_px: float, size: float, weight: str = "normal", dpi: float = 130) -> list:
@@ -5686,6 +5719,8 @@ class NebWindow:
         win.after_idle(lambda: fit_to_content(win))
         top = ttk.Frame(win, style="Card.TFrame", padding=10)
         top.pack(fill=BOTH, expand=True)
+        # 2.4.0 (30 Dec, Fable): never wider than the window can be (90 % of the screen), or the text is cut off
+        wrap = max(400, min(1300, int(0.9 * win.winfo_screenwidth()) - 40))
         ttk.Label(top, text="Nearby eclipsing binary (NEB) check", font=(core.UI_FONT, 15, "bold"),
                   style="Card.TLabel").pack(anchor=W)
         ttk.Label(top, text=(
@@ -5694,7 +5729,7 @@ class NebWindow:
             f"{depth * 100:.2f}% signal. Over 100% means it cannot. Neighbors that could are cleared by measuring them: "
             "Watch them, run photometry on a transit night, fit the transit, then open this check again. A neighbor is "
             "cleared when its measured drop at the transit time is more than 3σ below what it would need."),
-            style="Hint.TLabel", wraplength=1300, justify=LEFT).pack(anchor=W, pady=(2, 6))
+            style="Hint.TLabel", wraplength=wrap, justify=LEFT).pack(anchor=W, pady=(2, 6))
         opts = ttk.Frame(top, style="Card.TFrame")
         opts.pack(fill=X)
         self.radius = DoubleVar(value=2.5)
@@ -5704,7 +5739,7 @@ class NebWindow:
         ttk.Button(opts, text="Watch the neighbors that need checking", style="Accent.TButton",
                    command=self.watch_needed).pack(side=LEFT, padx=10)
         self.summary = StringVar(value="")
-        ttk.Label(top, textvariable=self.summary, style="Card.TLabel", wraplength=1300, justify=LEFT).pack(anchor=W, pady=(6, 0))
+        ttk.Label(top, textvariable=self.summary, style="Card.TLabel", wraplength=wrap, justify=LEFT).pack(anchor=W, pady=(6, 0))
         cols = ("star", "sep", "mag", "dmag", "needed", "measured", "verdict")
         box = ttk.Frame(top, style="Card.TFrame")
         self.tree = ttk.Treeview(box, columns=cols, show="headings", height=16)
@@ -5840,8 +5875,11 @@ class NebWindow:
         """2.4.0 (30 Dec): Star and Verdict at least as wide as their longest text, in the font the rows are drawn in."""
         try:
             from tkinter import font as tkfont
-            spec = ttk.Style(self.tree).lookup("Treeview", "font")
-            body = tkfont.Font(self.tree, font=spec) if spec else tkfont.nametofont("TkDefaultFont")
+            body = getattr(self, "_row_font", None)
+            if body is None:
+                spec = ttk.Style(self.tree).lookup("Treeview", "font")
+                body = self._row_font = (tkfont.Font(self.tree, font=spec) if spec else
+                                         tkfont.nametofont("TkDefaultFont"))
             for col, label, width in (("star", "Star", 260), ("verdict", "Verdict", 300)):
                 texts = [str(self.tree.set(i, col)) for i in self.tree.get_children()]
                 w = max([col_width(self.tree, label, width)] + [body.measure(t) + 24 for t in texts])

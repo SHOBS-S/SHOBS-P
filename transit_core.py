@@ -822,11 +822,15 @@ def grazing_word(r: dict | None) -> str:
 
 
 def grazing_dip(r: dict | None) -> tuple | None:
-    """(dip, error) as observed for a grazing or near-grazing fit; None for any other, whose depth says it already."""
-    if not grazing_word(r):
+    """(dip, error) as observed for a grazing or near-grazing fit; None for any other, whose depth says it already.
+    Only a dip the night measured (its own error within AREA_POOR of it) and never with "no transit measured": there b
+    is anyone's guess, so it always reaches the limit (Fable: "0.56 ± 17.46 %, near-grazing" on a flat night)."""
+    if not grazing_word(r) or ((r.get("verdict") or {}).get("state") == "none"):
         return None
     d = (r.get("summary") or {}).get("dip")
-    return (float(d[0]), float(d[1])) if d and all(math.isfinite(v) for v in d) and d[0] > 0 else None
+    if not d or not all(math.isfinite(v) for v in d):
+        return None
+    return (float(d[0]), float(d[1])) if d[0] > 0 and d[1] <= AREA_POOR * d[0] else None
 
 
 def area_poor(r: dict | None) -> bool:
@@ -2828,6 +2832,11 @@ def cautions(flags, verdict: dict | None) -> list:
     return [f for f in (flags or []) if not (note and f[1] == note)]
 
 
+def typed_words(planet: dict | None) -> str:
+    """'period, T0': the values typed over the lookup's on the Input page ('' for none)."""
+    return ", ".join({"t0": "T0"}.get(w, w) for w in (planet or {}).get("typed_over") or ())
+
+
 def ephemeris_source(planet: dict) -> str:
     """2.2.12: where the planet's t0 and period came from, for the O − C line."""
     src = planet.get("eph_source")
@@ -4580,7 +4589,7 @@ def planet_from_report(rep: dict) -> dict:
         return (pri.get(name) or (None, None))[1]
 
     planet = {"name": h.get("EXOPLANET_NAME", ""), "host": h.get("STAR_NAME", ""), "period": v("Period"),
-              "period_err": e("Period"), "k": v("Rp/R*"), "a_rs": v("a/R*"), "a_rs_err": e("a/R*"),
+              "period_err": e("Period") or None, "k": v("Rp/R*"), "a_rs": v("a/R*"), "a_rs_err": e("a/R*"),
               "inc": v("inc"), "source": "the report's priors"}
     if planet["inc"] is not None and planet["a_rs"]:
         planet["b"] = planet["a_rs"] * math.cos(math.radians(planet["inc"]))
@@ -4898,7 +4907,9 @@ def fit_inputs_lines(result: dict) -> list:
         when = "not recorded"
     if pl.get("typed_over") and (pl.get("from_cache") or pl.get("looked_up")):
         # Fable nit: values typed over on the Input page after the lookup are not the lookup's
-        when += "; typed over on the Input page after it: " + ", ".join(pl["typed_over"])
+        when += "; typed over on the Input page after it: " + typed_words(pl)
+    elif pl.get("typed_over"):   # an older series: the lookup's time is not on record
+        when += "; typed over on the Input page: " + typed_words(pl)
     out.append(f"Fit input lookup: {when}")
     return [_ascii_line(x) for x in out]
 

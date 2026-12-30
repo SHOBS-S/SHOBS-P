@@ -28,7 +28,7 @@ _FITS = {}
 
 def fitted(b=1.1, k=0.3, a_rs=5.4, planet=OWN):
     """A made-up night of 240 one-minute points around 29 Dec's predicted transit."""
-    key = (b, k, a_rs, id(planet))
+    key = (b, k, a_rs, repr(sorted(planet.items(), key=str)))
     if key not in _FITS:
         rng = np.random.default_rng(5)
         t = 2461404.5504 + np.arange(240) * 62.0 / 86400
@@ -84,6 +84,23 @@ class TestGrazingDip(unittest.TestCase):
         r["best"]["b"] = 0.3
         self.assertIsNone(tc.grazing_dip(r))
 
+    def test_a_flat_night_shows_no_dip(self):
+        # Fable: b is anyone's guess there, so it always reaches the grazing limit: "0.56 ± 17.46 % (near-grazing)"
+        r = fitted(k=0.0, planet=LOOKUP)
+        self.assertEqual(r["verdict"]["state"], "none")
+        self.assertIsNone(tc.grazing_dip(r))
+        self.assertFalse(tc.area_poor(r))
+        self.assertTrue(tu.fit_legend(r).startswith("SHOBS-P: Rp/R* "))
+        self.assertNotRegex(tc.fit_text(r, {}) + tc.exofop_notes(r, {}), "(?i)dip as observed|poorly")
+
+    def test_a_dip_that_is_not_measured_is_not_shown(self):
+        r = {"best": {"b": 1.0, "k": 0.2}, "summary": {"b": (1.0, 0.3), "depth": (0.04, 0.09), "dip": (0.005, 0.004)}}
+        self.assertIsNone(tc.grazing_dip(r))
+        r["summary"]["dip"] = (0.014, 0.001)
+        self.assertEqual(tc.grazing_dip(r), (0.014, 0.001))
+        r["verdict"] = {"state": "none"}
+        self.assertIsNone(tc.grazing_dip(r))
+
     def test_legend_fit_file_and_exofop_block(self):
         r = fitted()
         d = f"{tc.grazing_dip(r)[0] * 100:.2f}"
@@ -119,7 +136,7 @@ class TestTypedEphemeris(unittest.TestCase):
         said = "\n".join([tc.oc_text(o), tc.oc_text(o, ascii_only=True), tc.fit_text(r, {}),
                           tc.aavso_exoplanet_report(r, {}).split("#DATE,")[0], "\n".join(tc.fit_inputs_lines(r)),
                           "\n".join(tu.fit_csv_comments(r, {}))] + [t for _l, t in r["flags"]])
-        for bad in ("0.000000 BJD", "0.00 s", "0.0e+00", "+/- 0.000000000", "ephemeris σ", "ephemeris sigma",
+        for bad in ("0.000000 BJD", "(±0.00 s)", "(+/-0.00 s)", "0.0e+00", "+/- 0.000000000", "ephemeris σ", "ephemeris sigma",
                     "ephemeris from ExoFOP", "from ExoFOP TOI (ExoFOP-TESS TOI catalog)\nShape"):
             self.assertNotIn(bad, said)
         self.assertIn("fit σ only", said)
@@ -148,6 +165,25 @@ class TestTypedEphemeris(unittest.TestCase):
         self.assertTrue(t.endswith("; period with no stated uncertainty"))
         r["epoch"] = 0   # T0's own night: the period does not matter
         self.assertNotIn("no stated", tc.oc_text(tc.oc_summary(r)))
+
+    def test_an_older_report_with_a_zero_error_has_none(self):
+        text = tc.aavso_exoplanet_report(fitted(), {}).replace("Period=3.010635000,", "Period=3.010635000 +/- 0.000000000,")
+        self.assertIsNone(tc.planet_from_report(tc.parse_exoplanet_report(text))["period_err"])
+
+    def test_lookup_line_names_typed_values(self):
+        r = fitted()
+        self.assertIn("Fit input lookup: 29 Dec 2026 15:50 UTC (live); typed over on the Input page after it: period, T0",
+                      tc.fit_inputs_lines(r))
+        r["planet"] = {k: v for k, v in r["planet"].items() if k != "looked_up"}
+        self.assertIn("Fit input lookup: not recorded; typed over on the Input page: period, T0", tc.fit_inputs_lines(r))
+
+    def test_findings_know_every_form_of_the_line(self):
+        import findings
+        base = dict(tc.oc_summary(fitted()))
+        for kw in ({}, {"pred_err": 0.001, "pred_err_min": 1.44, "period_err_known": True},
+                   {"err_known": True, "pred_err": 0.003, "pred_err_min": 4.3}):
+            text = tc.oc_text(dict(base, **kw)) + "."
+            self.assertIn("own error", findings.match_hint(text, findings.load_hints()), text)
 
     def test_report_priors_keep_a_real_error_and_read_back_without_one(self):
         r = fitted()
@@ -178,6 +214,16 @@ class TestInputPage(D.Case):
         self.assertTrue(tu.planet_summary(p).endswith("(ExoFOP TOI; typed on the Input page: period, T0)"))
         p = self.fields(pl_t0="2461395.60037")
         self.assertEqual((p["eph_typed"], p["period_err"]), (["T0"], 0.0008003))
+
+    def test_a_changed_t0_is_a_change(self):
+        tp = self.app.transit_page
+        obs = [mock.Mock(night="n", mag=1.0, jd=float(i)) for i in range(30)]
+        with mock.patch.object(self.app, "_usable", return_value=obs), mock.patch.object(tp.night, "get", return_value="n"):
+            self.fields(pl_t0="2461395.60037")
+            a = tp._signature()
+            self.assertEqual(a, tp._signature())
+            self.app.pl_t0.set("2461395.60137")
+            self.assertNotEqual(a, tp._signature())
 
     def test_a_series_without_the_lookups_time(self):
         p = self.fields({k: v for k, v in LOOKUP.items() if k != "looked_up"}, pl_t0="2461395.60037")
@@ -216,6 +262,27 @@ class TestTable(D.Case):
         cell = [tp.table.item(i, "values")[1] for i in tp.table.get_children()
                 if tp.table.item(i, "values")[0] == tu.AREA_ROW][0]
         self.assertRegex(cell, r"\(stat\) ± 0\.06 \(comps\), poorly constrained$")
+
+    def test_a_free_fit_without_limb_darkening_does_not_stop_the_table(self):
+        r = fitted()
+        ff = dict(r["free_fit"], unconstrained="", p={k: v for k, v in r["free_fit"]["p"].items() if k not in ("q1", "q2")})
+        _tp, rows = self.table(dict(r, free_fit=ff))
+        self.assertEqual([x for x in rows if x[0] == tu.DIP_ROW][0][2], "")
+
+    def test_saved_picture_columns_never_overlap(self):
+        tp, rows = self.table(dict(fitted(), comp_err={"depth": 0.0006, "tc": 0.001}))
+        rows = [["Parameter", "SHOBS-P (MCMC)", "Free shape", "Published / prior"]] + [x[:4] for x in rows]
+        for width in (1040, 1350, 2000):
+            room = (width - 52) / width
+            xs, size = tu.png_columns(rows, room, width)
+            xs = xs + [0.02 + room]
+            self.assertGreaterEqual(size, 6)
+            self.assertTrue(size == 8 or width == 1040)
+            for r_ in rows:
+                for k, cell in enumerate(r_):
+                    # DejaVu Sans Mono at 130 dpi: 0.602 em a character
+                    if k:
+                        self.assertLess(xs[k] * width + len(cell) * 0.602 * size * 130 / 72, xs[k + 1] * width, (width, cell))
 
     def test_ordinary(self):
         r = fitted()

@@ -2795,7 +2795,9 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
-    "O − C … (…; fit σ only) vs predicted Tc … at epoch …; ephemeris from the Input page (T0 and period typed); T0 and period with no stated uncertainty."
+    "O − C … (…; fit σ only) vs predicted Tc … at epoch …; ephemeris from the Input page (T0 and period typed); T0 and period with no stated uncertainty.",
+    "O − C … (…; fit σ and the period's in quadrature) vs predicted Tc … at epoch …; ephemeris from …; T0 with no stated uncertainty.",
+    "O − C … (…; fit and ephemeris σ in quadrature) vs predicted Tc … at epoch …; ephemeris from …; period with no stated uncertainty."
    ],
    "todo": "Nothing, or add your T0's own error yourself when you judge the O − C (chapter 17, \"O − C\")."
   },

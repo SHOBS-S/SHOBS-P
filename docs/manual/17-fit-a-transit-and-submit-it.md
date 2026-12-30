@@ -267,7 +267,8 @@ So in a grazing fit (b above 1 − Rp/R\*, the note says *Grazing geometry*):
   observed as well.
 
 The same happens when b is within its own error of that limit and (Rp/R\*)² is poorly constrained (*near-grazing*): the
-night's noise can put b on either side. Nothing in the fit changes: Tc, the verdict and ΔBIC are the same as before. The
+night's noise can put b on either side. The dip itself has to be measured: when its own error is more than 20 % of it, or
+the verdict is *no transit measured*, the table stays as for any other fit. Nothing in the fit changes: Tc, the verdict and ΔBIC are the same as before. The
 AAVSO report's `#RESULTS` line keeps its fixed form, with (Rp/R\*)² as **Depth**.
 
 A V-shaped, grazing dip can also be two stars eclipsing each other. The depth in two filters, and in odd and even
@@ -290,7 +291,10 @@ value: *(ExoFOP TOI; typed on the Input page: period, T0)*. (Before, both were s
 reports too.) A typed value has no error. Without T0's error there is none for the prediction either: the Published
 column says *(± not given)* and *0 (ephemeris ± not given)*, and the note ends *"T0 and period with no stated
 uncertainty"* and calls the O − C's ± *"fit σ only"*. Before, it read ± 0.0e+00, as if the prediction were exact. Add your
-T0's own error yourself when you judge the O − C.
+T0's own error yourself when you judge the O − C. With only the T0 typed, the looked-up period's error still counts: *"fit
+σ and the period's in quadrature … T0 with no stated uncertainty"*. With only the period typed, the prediction keeps its ±
+(T0's own error) and the note ends *"period with no stated uncertainty"*. Changing the T0 or period takes the old fit off
+the page, as any other change to the planet does.
 
 The fit may put Tc anywhere within your data (plus 0.2 day either side), never only in a window around the
 prediction. If the
