@@ -309,6 +309,42 @@ class TestTable(D.Case):
         self.assertNotIn("dip as observed", tp._file_meta()["notes"])
         self.assertEqual(tc.grazing_note(None), "")
 
+    def test_a_refitted_report_gives_one_fit(self):
+        r = fitted()
+        tp, _rows = self.table(r)
+        flip = "SHOBS-P: meridian flip at BJD_TDB 2461404.60000; baseline step -1.45+/-0.05% (kept, dBIC 629)"
+        data = "Mono | SHOBS-P processing bin 1 (mono) | my own words, grazing fit; or not | SHOBS-P: trimmed 3 frames"
+        tp.meta_for_files = {"notes": data + " | " + flip, "filter": "CV"}
+        first = tp._file_meta()["notes"]
+        self.assertEqual(first.count("dip as observed"), 1)
+        tp.report = {"header": {"NOTES": first, "SOFTWARE": "SHOBS-P 2.4.0"}, "planet": {}, "results": {}}
+        self.addCleanup(setattr, tp, "report", None)
+        tp.meta_for_files = {"notes": first, "filter": "CV", "from_report": True}
+        tp.result = dict(r, summary=dict(r["summary"], dip=(0.0150, 0.0011)))
+        again = tp._file_meta()["notes"]
+        self.assertIn("dip as observed 1.50 +/- 0.11 %", again)
+        for words in ("dip as observed", "SHOBS-P O - C", "ERR is each point's measured error"):
+            self.assertEqual(again.count(words), 1, words)
+        self.assertTrue(again.startswith(data + " | " + flip))   # the data's notes, and a flip this fit does not restate
+        tp.result = dict(tp.result, verdict=dict(r["verdict"], state="none", detected=False))
+        flat = tp._file_meta()["notes"]
+        self.assertNotIn("dip as observed", flat)
+        self.assertNotIn("SHOBS-P O - C", flat)
+        self.assertEqual(flat.count("SHOBS-P verdict NO TRANSIT MEASURED"), 1)
+        tp.meta_for_files = {"notes": flat, "filter": "CV"}
+        self.assertEqual(tp._file_meta()["notes"].count("SHOBS-P verdict"), 1)
+        new = ["SHOBS-P: meridian flip at BJD_TDB 2461404.6; x"]
+        self.assertEqual(tu.notes_without_old_fit("a | " + flip, new), "a")
+
+    def test_note_forms(self):
+        r = {"best": {"b": 0.87, "k": 0.17}, "summary": {"depth": (0.0289, 0.0012), "dip": (0.024, 0.001)}}
+        self.assertEqual(tc.grazing_note(r), "SHOBS-P: grazing fit; dip as observed 2.40 +/- 0.10 % (the Depth result is "
+                                             "(Rp/R*)^2)")
+        r = {"best": {"b": 0.80, "k": 0.14}, "summary": {"b": (0.8, 0.2), "depth": (0.0196, 0.14), "dip": (0.014, 0.001)}}
+        self.assertIn("near-grazing fit; dip as observed 1.40", tc.grazing_note(r))
+        r["verdict"] = {"state": "none"}
+        self.assertEqual(tc.grazing_note(r), "")
+
     def test_ordinary(self):
         r = fitted()
         r.update(best=dict(r["best"], b=0.2, k=0.1), tc_pred_err=0.0077, eph_err_known=True)

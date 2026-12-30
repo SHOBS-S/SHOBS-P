@@ -4338,7 +4338,10 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             words = moved[0] if len(moved) == 1 else ", ".join(moved[:-1]) + " and " + moved[-1]
             add(9, "SHOBS-P: " + words + (" is" if len(moved) == 1 else " are")
                 + " in the settings file saved beside this report")
-        parts = ([meta["notes"]] if meta.get("notes") else []) + [t for _r, _i, t in sorted(items)]
+        old = meta.get("notes") or ""
+        if self.report is not None and self.result is not None:
+            old = notes_without_old_fit(old, [t for _r, _i, t in items])
+        parts = ([old] if old else []) + [t for _r, _i, t in sorted(items)]
         meta["notes"] = " | ".join(parts)
         return meta
 
@@ -5121,6 +5124,31 @@ def package_fingerprint(files, png_print=None) -> str:
                 if not _CREATED_LINE.match(line):
                     h.update(line.encode("utf-8") + b"\n")
     return h.hexdigest()
+
+
+# 2.4.0 (30 Dec, Fable): what SHOBS-P writes into a report's NOTES about its FIT. A report opened, refitted and saved again
+# kept the first fit's beside the new one's: two dips, two O − C, two error scales (Multi-night read the old one).
+_OLD_FIT_NOTE = re.compile(
+    r"SHOBS-P(?:: (?:near-)?grazing fit; | O - C | verdict |: detected; size caution|: timing usable, depth unreliable"
+    r"|:? Robustness|: detrend chosen by BIC|: Auto chose |: depth .*\(stat\)|: .* in the settings file saved beside "
+    r"this report$)", re.IGNORECASE)
+
+
+def notes_without_old_fit(notes: str, new_items: list) -> str:
+    """An opened report's NOTES without the items its own SHOBS-P fit wrote and this fit writes afresh. What is about
+    the data stays (camera, processing bin, trimmed or left-out frames, the user's words). The flip time and the error
+    scale go only when this fit gives its own: a later refit reads them back."""
+    def has(words):
+        return any(words in t for t in new_items)
+    flip, err = has("meridian flip at BJD_TDB"), has("ERR is each point's measured error")
+    keep = []
+    for part in str(notes or "").split(" | "):
+        t = part.strip()
+        if _OLD_FIT_NOTE.match(t) or (flip and t.startswith("SHOBS-P: meridian flip at BJD_TDB")) or \
+                (err and t.startswith("SHOBS-P: ERR is each point's measured error")):
+            continue
+        keep.append(part)
+    return " | ".join(keep)
 
 
 def png_columns(rows: list, room: float, width_px: float, size: float = 8, dpi: float = 130) -> tuple:

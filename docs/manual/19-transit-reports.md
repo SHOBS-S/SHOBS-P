@@ -85,7 +85,8 @@ settings file beside it. The items:
 - "timing usable, depth unreliable", with the reason,
 - in a grazing fit, the dip as observed (from 2.4.0): `SHOBS-P: grazing fit; dip as observed 1.42 +/- 0.10 % (the Depth
   result is (Rp/R*)^2, poorly constrained)`, because the **Depth** in `#RESULTS` is not the dip there (chapter 17, "A
-  grazing transit"),
+  grazing transit"). It says `near-grazing fit` when b is just short of the limit, and leaves out `poorly constrained` when
+  (Rp/R*)^2 is known to 20 %,
 - any trimmed span,
 - any point left out as a single-point outlier (from 2.4.0: the frame, its BJD_TDB and how far it was from the fit),
 - cloud-flagged frames put back into the fit,
@@ -290,7 +291,9 @@ To open a report:
    b and the limb darkening) and its measured errors (ERR divided by the S its NOTES give), so the refit can
    reproduce the reported numbers; the page's note says so. When the Input page holds the same planet, its priors
    are used instead (the errors are still the measured ones), and the note says that. Before, b was left free, the
-   limb darkening came from a default star, and the scaled errors were scaled again.
+   limb darkening came from a default star, and the scaled errors were scaled again. When you save the refit, its own
+   NOTES items (verdict, dip, O − C, error scale, flip step) take the place of the first fit's; what the report says about
+   the data stays.
 3. When the fit is done, the table has a fourth column with the report's own values (headed with its software, for
    example **EXOTIC 4.3.2 report**), and the plot shows the report's model as a pink dashed line.
 

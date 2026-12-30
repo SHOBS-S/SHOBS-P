@@ -113,6 +113,7 @@ brackets; [Fable review] = from the independent review of all four SHOBS apps, D
      10.90 %". The fit, Tc and the verdict are the same.
 - M  Transits: a T0 or period typed over the looked-up one is credited to the Input page, not to the catalog, on the page
      and in every saved file, and a typed T0 no longer shows "+/- 0.0e+00" (or +/- 0.000000000 in a report's #PRIORS).
+- M  Transits: a SHOBS-P report opened, refitted and saved again no longer keeps the first fit's results in its NOTES.
 - M  Transits: the NEB check's Verdict column is as wide as its text, with a scroll bar when the window is narrower.
 - S  Browse opens one level above the folder in the box; an empty box opens above the last frames folder picked, on any
      drive, also after a restart.
