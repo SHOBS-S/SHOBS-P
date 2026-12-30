@@ -5126,7 +5126,7 @@ def png_columns(rows: list, room: float, width_px: float, size: float = 8, dpi: 
     """2.4.0 (30 Dec, Fable): (where each column of the saved picture's table starts (figure fraction), font size). A
     column's share of the width follows its longest text and is at most 0.35, but it is never less than that text needs:
     "4.30 ± 8.67 (stat) ± 0.06 (comps), poorly constrained" ran into the next column. When the texts do not all fit on a
-    narrow plot, they are drawn a little smaller (down to 5 points)."""
+    narrow plot, they are drawn smaller (a file, so it can be enlarged)."""
     from matplotlib.backends.backend_agg import RendererAgg
     from matplotlib.font_manager import FontProperties
     n = max((len(r) for r in rows), default=0)
@@ -5139,7 +5139,7 @@ def png_columns(rows: list, room: float, width_px: float, size: float = 8, dpi: 
     while True:
         need = [(max(px(r[k], k, j == 0, size) if k < len(r) else 0.0 for j, r in enumerate(rows)) + 14) / width_px
                 for k in range(n)]
-        if sum(need) <= room or size <= 5:
+        if sum(need) <= room or size <= 3:   # 3 points only on a plot far narrower than the window can be
             break
         size -= 0.5
     share = [min(0.35, (c + 2) / max(sum(chars) + 2 * n, 1) * 0.96) for c in chars]

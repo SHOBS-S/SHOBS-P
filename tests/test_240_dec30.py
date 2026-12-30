@@ -272,17 +272,21 @@ class TestTable(D.Case):
     def test_saved_picture_columns_never_overlap(self):
         tp, rows = self.table(dict(fitted(), comp_err={"depth": 0.0006, "tc": 0.001}))
         rows = [["Parameter", "SHOBS-P (MCMC)", "Free shape", "Published / prior"]] + [x[:4] for x in rows]
-        for width in (1040, 1350, 2000):
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+        from matplotlib.figure import Figure
+        fig = Figure(dpi=130)
+        FigureCanvasAgg(fig)
+        for width in (600, 1040, 1350, 2000):
             room = (width - 52) / width
             xs, size = tu.png_columns(rows, room, width)
             xs = xs + [0.02 + room]
-            self.assertGreaterEqual(size, 6)
-            self.assertTrue(size == 8 or width == 1040)
+            self.assertTrue(size == 8 or width <= 1040)
+            self.assertTrue(size >= 6 or width == 600)
             for r_ in rows:
                 for k, cell in enumerate(r_):
-                    # DejaVu Sans Mono at 130 dpi: 0.602 em a character
-                    if k:
-                        self.assertLess(xs[k] * width + len(cell) * 0.602 * size * 130 / 72, xs[k + 1] * width, (width, cell))
+                    if cell:   # as _write_png draws it
+                        w = fig.text(0, 0, cell, fontsize=size, family="monospace" if k else None).get_window_extent().width
+                        self.assertLess(xs[k] * width + w, xs[k + 1] * width, (width, cell))
 
     def test_ordinary(self):
         r = fitted()

@@ -825,7 +825,8 @@ def grazing_dip(r: dict | None) -> tuple | None:
     """(dip, error) as observed for a grazing or near-grazing fit; None for any other, whose depth says it already.
     Only a dip the night measured (its own error within AREA_POOR of it) and never with "no transit measured": there b
     is anyone's guess, so it always reaches the limit (Fable: "0.56 ± 17.46 %, near-grazing" on a flat night)."""
-    if not grazing_word(r) or ((r.get("verdict") or {}).get("state") == "none"):
+    v = (r or {}).get("verdict") or {}
+    if not grazing_word(r) or v.get("state") == "none" or ("state" not in v and v.get("detected") is False):
         return None
     d = (r.get("summary") or {}).get("dip")
     if not d or not all(math.isfinite(v) for v in d):

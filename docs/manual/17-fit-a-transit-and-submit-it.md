@@ -293,8 +293,8 @@ column says *(± not given)* and *0 (ephemeris ± not given)*, and the note ends
 uncertainty"* and calls the O − C's ± *"fit σ only"*. Before, it read ± 0.0e+00, as if the prediction were exact. Add your
 T0's own error yourself when you judge the O − C. With only the T0 typed, the looked-up period's error still counts: *"fit
 σ and the period's in quadrature … T0 with no stated uncertainty"*. With only the period typed, the prediction keeps its ±
-(T0's own error) and the note ends *"period with no stated uncertainty"*. Changing the T0 or period takes the old fit off
-the page, as any other change to the planet does.
+(T0's own error) and the note ends *"period with no stated uncertainty"*. Changing the T0 or period takes a fit of your
+own photometry off the page, as any other change to the planet does (a fit of an opened report stays until you fit again).
 
 The fit may put Tc anywhere within your data (plus 0.2 day either side), never only in a window around the
 prediction. If the
