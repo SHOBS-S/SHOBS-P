@@ -109,7 +109,7 @@ brackets; [Fable review] = from the independent review of all four SHOBS apps, D
 - S  "1 other star inside the aperture" leaves the Findings when you mark another star in that slot, clear it, or change
      the aperture so that it no longer holds; it follows its star when comps change slots.
 - M  Transits: a grazing fit shows the dip as observed first (30 Dec 2026), with (Rp/R*)^2 beside it, marked poorly
-     constrained when it is: table, plot legend, NEB check and the ExoFOP fit file. TOI-3711.01's 1.4 % dip read "6.77 +/-
+     constrained when it is: table, plot legend, NEB check, the ExoFOP fit file and the AAVSO report's NOTES. TOI-3711.01's 1.4 % dip read "6.77 +/-
      10.90 %". The fit, Tc and the verdict are the same.
 - M  Transits: a T0 or period typed over the looked-up one is credited to the Input page, not to the catalog, on the page
      and in every saved file, and a typed T0 no longer shows "+/- 0.0e+00" (or +/- 0.000000000 in a report's #PRIORS).

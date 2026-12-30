@@ -83,6 +83,9 @@ settings file beside it. The items:
 
 - the verdict, when it is not "detected" (for example `SHOBS-P verdict INCONCLUSIVE: …`),
 - "timing usable, depth unreliable", with the reason,
+- in a grazing fit, the dip as observed (from 2.4.0): `SHOBS-P: grazing fit; dip as observed 1.42 +/- 0.10 % (the Depth
+  result is (Rp/R*)^2, poorly constrained)`, because the **Depth** in `#RESULTS` is not the dip there (chapter 17, "A
+  grazing transit"),
 - any trimmed span,
 - any point left out as a single-point outlier (from 2.4.0: the frame, its BJD_TDB and how far it was from the fit),
 - cloud-flagged frames put back into the fit,

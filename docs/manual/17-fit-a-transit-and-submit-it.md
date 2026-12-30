@@ -269,7 +269,7 @@ So in a grazing fit (b above 1 − Rp/R\*, the note says *Grazing geometry*):
 The same happens when b is within its own error of that limit and (Rp/R\*)² is poorly constrained (*near-grazing*): the
 night's noise can put b on either side. The dip itself has to be measured: when its own error is more than 20 % of it, or
 the verdict is *no transit measured*, the table stays as for any other fit. Nothing in the fit changes: Tc, the verdict and ΔBIC are the same as before. The
-AAVSO report's `#RESULTS` line keeps its fixed form, with (Rp/R\*)² as **Depth**.
+AAVSO report's `#RESULTS` line keeps its fixed form, with (Rp/R\*)² as **Depth**; its notes give the dip as observed.
 
 A V-shaped, grazing dip can also be two stars eclipsing each other. The depth in two filters, and in odd and even
 transits, helps to tell.

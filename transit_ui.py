@@ -4290,6 +4290,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         left = (self.result or {}).get("left_out")
         if left:   # 2.4.0 fit-in F3 (#117): points left out as single-point outliers
             add(4, ascii_(left["report_note"]))
+        add(1, tc.grazing_note(self.result))   # 2.4.0 (John 30 Dec): beside the report's (Rp/R*)^2 Depth
         o = tc.oc_summary(self.result or {})
         if o is not None and state != "none" and not own:
             add(2, "SHOBS-P " + tc.oc_text(o, ascii_only=True))   # 2.2.19 (#29): Tc against the prediction

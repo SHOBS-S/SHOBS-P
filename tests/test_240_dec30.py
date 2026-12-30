@@ -288,6 +288,27 @@ class TestTable(D.Case):
                         w = fig.text(0, 0, cell, fontsize=size, family="monospace" if k else None).get_window_extent().width
                         self.assertLess(xs[k] * width + w, xs[k + 1] * width, (width, cell))
 
+    def test_the_aavso_notes_give_the_dip(self):
+        r = fitted()
+        tp, _rows = self.table(r)
+        tp.meta_for_files = {"notes": "Mono", "filter": "CV"}
+        for package in (False, True):
+            notes = tp._file_meta(package)["notes"]
+            d = tc.grazing_dip(r)
+            want = (f"SHOBS-P: grazing fit; dip as observed {d[0] * 100:.2f} +/- {d[1] * 100:.2f} % (the Depth result is "
+                    "(Rp/R*)^2, poorly constrained)")
+            self.assertEqual(notes.count(want), 1)
+            self.assertLess(notes.index(want), notes.index("SHOBS-P O - C"))
+            self.assertTrue(want.isascii())
+        text = tc.aavso_exoplanet_report(r, dict(tp._file_meta(), notes=notes))
+        back = tc.parse_exoplanet_report(text)
+        self.assertIn(want, back["header"]["NOTES"])
+        self.assertIn("Depth", back["results"])
+        ordinary = dict(r, best=dict(r["best"], b=0.2, k=0.1))
+        tp.result = ordinary
+        self.assertNotIn("dip as observed", tp._file_meta()["notes"])
+        self.assertEqual(tc.grazing_note(None), "")
+
     def test_ordinary(self):
         r = fitted()
         r.update(best=dict(r["best"], b=0.2, k=0.1), tc_pred_err=0.0077, eph_err_known=True)

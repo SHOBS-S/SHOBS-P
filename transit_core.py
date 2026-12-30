@@ -834,6 +834,15 @@ def grazing_dip(r: dict | None) -> tuple | None:
     return (float(d[0]), float(d[1])) if d[0] > 0 and d[1] <= AREA_POOR * d[0] else None
 
 
+def grazing_note(r: dict | None) -> str:
+    """The report NOTES' line for a grazing fit, whose Depth result is (Rp/R*)^2 ('' for any other fit). ASCII."""
+    d = grazing_dip(r)
+    if not d:
+        return ""
+    return (f"SHOBS-P: {grazing_word(r)} fit; dip as observed {d[0] * 100:.2f} +/- {d[1] * 100:.2f} % (the Depth result is "
+            f"(Rp/R*)^2{', poorly constrained' if area_poor(r) else ''})")
+
+
 def area_poor(r: dict | None) -> bool:
     """A fit that shows its dip as observed and whose (Rp/R*)² is poorly constrained (AREA_POOR)."""
     return bool(grazing_dip(r)) and _area_wide(r)
