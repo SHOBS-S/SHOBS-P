@@ -2886,6 +2886,13 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
+    "Leaving out … moves Tc … s later … (the night without it needs another detrend: …)"
+   ],
+   "todo": "Look at Drift in night in Comp health; if that comp is SUSPECT, leave it out with Use comps…"
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
     "Comp choice check (…): … Auto chose another detrend than the fit's (…) without … (…)."
    ],
    "todo": "Look at Drift in night in Comp health; if that comp is SUSPECT, leave it out with Use comps…"
