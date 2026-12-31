@@ -21820,6 +21820,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             j_ = survey["index"].get(n_)
             return float(survey["scatter"][j_]) if j_ is not None else float("nan")
 
+        def drift_of(n_):   # 2.4.0 (#168): (drift, error) over the night, mag
+            j_ = survey["index"].get(n_)
+            if j_ is None or survey.get("drift") is None:
+                return float("nan"), float("nan")
+            return float(survey["drift"][j_]), float(survey["drift_err"][j_])
+
         def spares_for(picked):
             # #121 (John 4 Dec, WASP-43 b): every steady star of about the target's brightness, of ANY colour (the
             # stars Comp health measures as spares); for a very red target the colour-matched ones are faint too
@@ -21836,16 +21842,27 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             picked = {n_ for n_, _dm in picks_}
             # Fable r3 N2 / S2: a pick already kept on purpose is skipped (others still judged); a loaded series'
             # comps are judged only beside the other picks, never pushed out by the spares
-            return cs.noisiest_pick({n_: sc_of(n_) for n_ in picked}, core.comp_noisy, n_frames=n_read,
-                                    spares=spares_for(picked), skip=set(noise_kept),
-                                    own_only=set(series_) | series_names)
+            spares_ = spares_for(picked)
+            own_ = set(series_) | series_names
+            # 2.4.0 (#168): the noise floor from the night's own stars, as Comp health takes it
+            floor_ = core.comp_noise_floor([sc_of(n_) for n_ in picked] + list(spares_.values()))
+            w_ = cs.noisiest_pick({n_: sc_of(n_) for n_ in picked},
+                                  lambda sc_, ref_: core.comp_noisy(sc_, ref_, floor=floor_), n_frames=n_read,
+                                  spares=spares_, skip=set(noise_kept), own_only=own_)
+            if w_ is not None:
+                return w_ + (noise_factor,)
+            # 2.4.0 (#168): then a pick that drifts through the night (a loaded series' comps are the record)
+            w_ = cs.drifting_pick({n_: drift_of(n_)[0] for n_ in picked}, {n_: drift_of(n_)[1] for n_ in picked},
+                                  core.comp_drifts, others={n_: drift_of(n_)[0] for n_ in spares_},
+                                  skip=set(noise_kept) | own_)
+            return None if w_ is None else w_ + (core.COMP_DRIFT_FACTOR, "drift")
 
         def noise_pass(picks_, relaxed_):
             for _round in range(len(cands)):
                 w_ = worst_of(picks_)
                 if w_ is None:
                     break
-                noisy[w_[0]] = w_[1:] + (noise_factor,)
+                noisy[w_[0]] = w_[1:]
                 rej_ = set(self._survey_rejected)
                 new_picks, new_relaxed = pick_all()
                 if len(new_picks) < min(cs.NOISY_MIN_COMPS, len(picks_)):
@@ -21905,7 +21922,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 # Fable r3 N1/N3: everything the try changes is put back when it is abandoned
                 before_try = (dict(noisy), set(self._survey_rejected), self._survey_set_err,
                               list(getattr(self, "_survey_series_failed", [])), dict(noise_kept))
-                noisy[w_[0]] = w_[1:] + (noise_factor,)
+                noisy[w_[0]] = w_[1:]
                 p0, _r0 = noise_pass(*pick_all())
                 again = self._survey_final_picks(p0, survey, choose, cands, inside, seq_names, t_bv,
                                                  min_size=need if own_back else 2,
@@ -21915,7 +21932,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     noisy.update(before_try[0])
                     noise_kept.clear()
                     noise_kept.update(before_try[4])
-                    noise_kept[w_[0]] = w_[1:] + (noise_factor,)
+                    noise_kept[w_[0]] = w_[1:]
                     (self._survey_rejected, self._survey_set_err,
                      self._survey_series_failed) = before_try[1], before_try[2], before_try[3]
                     continue   # the next noisy pick (if any) is still judged
@@ -21942,12 +21959,16 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         self._survey_own_back = set(own_back)
         if survey is not None:
             kept_noisy = [n for n, _dm in picks if n in noise_kept]
-            survey["noise_note"] = ("" if not kept_noisy else
-                                    ", ".join(f"{n} ({cs.mmag(noise_kept[n][0])}, over {noise_kept[n][3]:.1f} × "
-                                              + self._noise_ref_words(noise_kept[n]) + ")" for n in kept_noisy)
-                                    + (" is" if len(kept_noisy) == 1 else " are")
-                                    + " noisy, but kept: without "
-                                    + ("it" if len(kept_noisy) == 1 else "them") + " fewer than three would be left")
+            kept_words = []
+            for drifts_, what_ in ((False, "noisy"), (True, "drifting")):   # 2.4.0 (#168): each for its own reason
+                k_ = [n for n in kept_noisy if self._is_drift(noise_kept[n]) == drifts_]
+                if k_:
+                    kept_words.append(", ".join(
+                        f"{n} ({cs.mmag(abs(noise_kept[n][0]))}{' through the night' if drifts_ else ''}, over "
+                        f"{noise_kept[n][3]:.1f} × {self._noise_ref_words(noise_kept[n])})" for n in k_)
+                        + (" is " if len(k_) == 1 else " are ") + what_ + ", but kept: without "
+                        + ("it" if len(k_) == 1 else "them") + " fewer than three would be left")
+            survey["noise_note"] = "; ".join(kept_words)
         if survey is not None:
             relaxed = relaxed_set   # Fable 8: the colour-tier words follow the set actually chosen
         self.suggested_comps = [(name, dm, where[name][0], where[name][1]) for name, dm in picks]
@@ -22118,6 +22139,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 continue
             if comp_sc and core.comp_noisy(sc, float(np.median(comp_sc)) * cs.noise_margin(survey.get("frames"))):
                 continue   # #121 (Fable r2 N3): a check star noisy beside the comps is no check
+            if survey.get("drift") is not None and core.comp_drifts(
+                    float(survey["drift"][j]), float(survey["drift_err"][j]), core.steadier_quarter(
+                        [abs(float(survey["drift"][survey["index"][n_]])) for n_ in win
+                         if n_ in survey["index"] and n_ != name and n_ not in out])):
+                continue   # 2.4.0 (#168): nor is one that drifts through the night
             dm = inst - t_inst
             if abs(dm) > self.CHECK_MAX_DMAG:
                 continue
@@ -22734,8 +22760,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     for rr in radii:
                         whole = cs.ensemble_stats(out["mags"][rr][:, 1:], flipped)
                         st_ev = cs.ensemble_stats(out["mags"][rr][ev][:, 1:], fl_ev) if ev.sum() >= 3 else whole
+                        # 2.4.0 (#168): each star's steady drift through the night, on the evenly spread frames too
+                        d_, de_ = cs.ensemble_drift(out["mags"][rr][ev][:, 1:], out["jd"][ev], fl_ev,
+                                                    st_ev["in_ensemble"], core.night_drift)
                         out["stats"][rr] = dict(st_ev, step=whole["step"], flip=whole["flip"],
-                                                n_before=whole["n_before"], n_after=whole["n_after"])
+                                                n_before=whole["n_before"], n_after=whole["n_after"],
+                                                drift=d_, drift_err=de_)
                     # #61: the stars like the target, by brightness on the reference frame at the current aperture
                     k_ref = idx.index(lights.index(ref_path)) if ref_path in lights and \
                         lights.index(ref_path) in idx else 0
@@ -22886,6 +22916,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         nan = float("nan")
         pick = lambda arr, j: float(arr[j]) if j is not None else nan
         scatter = np.array([pick(st["scatter"], j) for j in cols])
+        drift, drift_err = (np.array([pick(st[k_], j) if k_ in st else nan for j in cols])
+                            for k_ in ("drift", "drift_err"))   # 2.4.0 (#168)
         inst = np.array([c[1] for c in cands], dtype=float)
         # Fable 6 / re-review 4: the comp brightness window (as _suggest_comps: a faint target gets 0.5-2 mag
         # brighter comps, the widest of its two passes; else within 1 mag) decides what is judged and said
@@ -22968,6 +23000,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             # a star that jumps at the flip lower (the set is then the best-ranked)
             step_rel = np.array([pick(st["step"], j) for j in cols]) if st["flip"] else np.full(len(cols), nan)
         view = {"index": {c[0]: k for k, c in enumerate(cands) if cols[k] is not None}, "scatter": scatter,
+                "drift": drift, "drift_err": drift_err,   # 2.4.0 (#168)
                 "step": step_rel, "peak_max": peak_max, "peaks": peaks_c, "dist": dist,
                 "flip": bool(st["flip"]) and tdiffs is not None and bool(np.isfinite(step_rel).any()),
                 "ref_scatter": ref_sc, "out": out, "flip_seen": bool(st["flip"]), "flip_why": flip_why, "tdiffs": tdiffs, "b_rows": b_rows,
@@ -23212,9 +23245,18 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         return picks, set_step, series_kept, relaxed, shortened
 
     @staticmethod
+    def _is_drift(why) -> bool:
+        """2.4.0 (#168): this left-out (or kept) comp was named for its drift, not its scatter."""
+        return len(why) > 4 and why[4] == "drift"
+
+    @staticmethod
     def _noise_ref_words(why) -> str:
         """#121: what a noisy comp was judged against: "the other suggested comps' 6.2 mmag" or "the steadier spare
-        stars' 6.4 mmag (lower quartile of 12)" (why = (scatter, ref, n spares or 0, factor))."""
+        stars' 6.4 mmag (lower quartile of 12)" (why = (scatter, ref, n spares or 0, factor)). 2.4.0 (#168): a
+        drifting comp's why is (drift, ref, n stars, factor, "drift")."""
+        if App._is_drift(why):
+            return (f"the steadier stars' {cs.mmag(why[1])} ("
+                    + (f"lower quartile of {why[2]}" if why[2] >= 4 else f"median of {why[2]}") + ")")
         if why[2]:
             return (f"the steadier spare stars' {cs.mmag(why[1])} ("
                     + (f"lower quartile of {why[2]}" if why[2] >= 4 else f"median of {why[2]}") + ")")
@@ -23287,7 +23329,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         for name, why in (getattr(self, "_survey_noisy", None) or {}).items():
             # #121: left out for noise before colour
             if name not in out and name not in picked and (inside is None or name in inside):
-                out[name] = (f"noisy: scatters {cs.mmag(why[0])} tonight, over {why[3]:.1f} × "
+                out[name] = ((f"drifts {1000.0 * why[0]:+.1f} mmag through the night, over {why[3]:.1f} × "
+                              if self._is_drift(why) else
+                              f"noisy: scatters {cs.mmag(why[0])} tonight, over {why[3]:.1f} × ")
                              + self._noise_ref_words(why))
         rejected = getattr(self, "_survey_rejected", set())
         said_key = (id(survey), lin, tuple(n for n, _d in picks))
@@ -23363,7 +23407,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 why += (f", B−V {info['bv']:.2f} (target {info['target_bv']:.2f}"
                         + (f", {frm}" if frm else "") + ")")
                 if info.get("any_colour"):   # #121
-                    why += " — the stars nearer in color are noisy tonight, so the steadiest of any color"
+                    why += " — the stars nearer in color are noisy or drift tonight, so the steadiest of any color"
                 elif info.get("relaxed"):
                     why += " — the closest color left here (no more within 0.3)"
             elif info.get("bv") is None:
@@ -35656,6 +35700,12 @@ class CompHealthWindow:
         n_over, n_with = pair
         return (f"⚠ {n_over} of {n_with} frames" if n_over else f"0 of {n_with}")
 
+    @staticmethod
+    def _drift_text(row) -> str:
+        """2.4.0 (#168): the star's steady drift through the night (the largest over the nights), or "—"."""
+        d = row.get("drift", float("nan"))
+        return f"{d:+.3f}" if isinstance(d, float) and math.isfinite(d) else "—"
+
     def __init__(self, app, result):
         win = Toplevel(app)
         win.title(f"{APP_TITLE} — comparison star health")
@@ -35684,9 +35734,10 @@ class CompHealthWindow:
         positions = result.get("positions") or {}
         table_box = ttk.Frame(top, style="Card.TFrame")
         table_box.pack(fill=X, side="bottom", pady=(6, 0))
-        cols = ("star", "role", "spread", "scatter", "flip", "pier", "nights", "linear", "pos", "dist", "verdict")
+        cols = ("star", "role", "spread", "scatter", "drift", "flip", "pier", "nights", "linear", "pos", "dist", "verdict")
         lin = app._linear_limit() if hasattr(app, "_linear_limit") else None
         headings = {"star": "Star", "role": "Role", "spread": "Night offset", "scatter": "Scatter in night",
+                    "drift": "Drift in night",   # 2.4.0 (#168)
                     "flip": "Flip step", "pier": "Both pier sides", "nights": "Nights",
                     "linear": "Over linear limit" if lin else "Over saturation",   # 2.2.19 (#16)
                     "pos": "Pixel (x, y)", "dist": "From target", "verdict": "Verdict"}
@@ -35704,6 +35755,7 @@ class CompHealthWindow:
             table.insert("", END, values=(row["label"].replace(" (check)", ""), row.get("kind", ""),
                                           f"{sp:.4f}" if math.isfinite(sp) else "—",
                                           f"{sc:.4f}" if math.isfinite(sc) else "—",
+                                          self._drift_text(row),   # 2.4.0 (#168)
                                           f"{st:+.3f}" if isinstance(st, float) and math.isfinite(st) else "—",
                                           row.get("pier") or "—",   # 2.2.14 (item 20)
                                           row["nights"],

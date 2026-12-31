@@ -13439,6 +13439,98 @@ def comp_noisy(scatter: float, others: float, factor: float = COMP_NOISY_FACTOR,
                floor: float = COMP_NOISY_FLOOR) -> bool:
     """True when a comp scattering `scatter` (mag) is noisy beside comps whose typical scatter is `others`."""
     return (math.isfinite(scatter) and math.isfinite(others) and scatter > floor and scatter > factor * others)
+
+
+# 2.4.0 (#168, John 31 Dec, TOI-2364 b): the noise floor comes from the night, not a fixed 10 mmag. A comp scattering
+# 9.1 mmag beside others at 4 passed on a night whose transit is 8 mmag deep. The floor is COMP_FLOOR_FACTOR x the
+# steadier quarter of the night's stars, never over the old 10 mmag (nights with noisy stars, e.g. #121's WASP-43 b,
+# are judged as before) and never under 7 mmag (a faint comp at 6 mmag beside bright ones at 2 does no harm in a mean).
+COMP_FLOOR_FACTOR = 2.5
+COMP_FLOOR_MIN = 0.007
+
+
+def steadier_quarter(values) -> float:
+    """The lower quartile of the finite values (the median with fewer than 4); NaN with none. The single lowest of
+    many is the luckiest, not the typical steady star (as comp_survey.spare_reference)."""
+    v = [float(x) for x in values if x is not None and math.isfinite(float(x))]
+    if not v:
+        return float("nan")
+    return float(np.percentile(v, 25)) if len(v) >= 4 else float(np.median(v))
+
+
+def comp_noise_floor(scatters) -> float:
+    """2.4.0 (#168): comp_noisy's floor (mag) for a night whose stars scatter `scatters`."""
+    ref = steadier_quarter(scatters)
+    if not math.isfinite(ref):
+        return COMP_NOISY_FLOOR
+    return float(min(max(COMP_FLOOR_FACTOR * ref, COMP_FLOOR_MIN), COMP_NOISY_FLOOR))
+
+
+# 2.4.0 (#168): a comp that drifts steadily through the night. The scatter hardly shows it and the flip step is taken
+# from the frames at the flip on purpose, so nothing tested it: TOI-2364 b's third comp drifted 20 mmag in 3.9 h.
+# Tuned on 60 nights of John's series: most stars drift under 15 mmag in a night (flat and color residue, more
+# on long nights), so only a star over COMP_DRIFT_FLOOR, over COMP_DRIFT_FACTOR x the steadier quarter's drift and over
+# COMP_DRIFT_SIGMA x its own error is named.
+COMP_DRIFT_FLOOR = 0.015
+COMP_DRIFT_FACTOR = 2.0
+COMP_DRIFT_SIGMA = 4.0
+COMP_DRIFT_MIN_POINTS = 12
+COMP_DRIFT_MIN_HOURS = 0.5
+
+
+def night_drift(jd, values, after_flip=None) -> tuple[float, float]:
+    """2.4.0 (#168): (drift, error), in mag over the run: the slope of `values` (a star minus the others) against time
+    x the time covered. The slope is the median slope of pairs of points on the SAME side of a meridian flip
+    (Theil-Sen), so neither a step at the flip nor a few bad points make a drift. (NaN, NaN) with fewer than
+    COMP_DRIFT_MIN_POINTS points or a run shorter than COMP_DRIFT_MIN_HOURS."""
+    nan = float("nan")
+    t, v = np.asarray(jd, dtype=float), np.asarray(values, dtype=float)
+    side = np.zeros(t.size, dtype=bool) if after_flip is None else np.asarray(after_flip, dtype=bool)
+    ok = np.isfinite(t) & np.isfinite(v)
+    t, v, side = t[ok], v[ok], side[ok]
+    if t.size < COMP_DRIFT_MIN_POINTS:
+        return nan, nan
+    order = np.argsort(t, kind="stable")
+    t, v, side = t[order] - t[order][0], v[order], side[order]
+    span = float(t[-1])
+    if span * 24.0 < COMP_DRIFT_MIN_HOURS:
+        return nan, nan
+    slopes = []
+    for s_ in (False, True):
+        ts, vs = t[side == s_], v[side == s_]
+        if ts.size < 3:
+            continue
+        if ts.size > 80:   # a long night in 40 time-ordered medians: the same slope, a fraction of the pairs
+            ts = np.array([np.mean(x) for x in np.array_split(ts, 40)])
+            vs = np.array([np.median(x) for x in np.array_split(vs, 40)])
+        a, b = np.triu_indices(ts.size, 1)
+        dt = ts[b] - ts[a]
+        keep = dt > 0.1 * span
+        if keep.any():
+            slopes.append((vs[b] - vs[a])[keep] / dt[keep])
+    if not slopes:
+        return nan, nan
+    slope = float(np.median(np.concatenate(slopes)))
+    rest, sxx = v - slope * t, 0.0
+    for s_ in (False, True):
+        on = side == s_
+        if on.any():
+            rest[on] -= np.median(rest[on])
+            sxx += float(np.sum((t[on] - np.mean(t[on])) ** 2))
+    if sxx <= 0:
+        return nan, nan
+    sigma = 1.4826 * float(np.median(np.abs(rest)))
+    return slope * span, 1.06 * sigma / math.sqrt(sxx) * span   # 1.06: Theil-Sen's error against least squares'
+
+
+def comp_drifts(drift: float, err: float, others: float) -> bool:
+    """2.4.0 (#168): True when a comp drifting `drift` (mag over the night, error `err`) is no steady comp beside
+    stars whose steadier quarter drifts `others` (mag, absolute). One rule for Comp health and the comp survey."""
+    d = abs(drift) if drift is not None else float("nan")
+    return bool(math.isfinite(d) and math.isfinite(err) and math.isfinite(others) and d > COMP_DRIFT_FLOOR
+                and d > COMP_DRIFT_FACTOR * others and d > COMP_DRIFT_SIGMA * err)
+
+
 CHI2_TERM_CAP = 25.0   # one point adds at most 5 sigma squared to chi2 (a cosmic ray or hot pixel stays one point)
 
 
@@ -16118,6 +16210,8 @@ def comp_health(observations: list[Obs], names: list[str], check_name: str = "",
     "pier" / "pier_kind" from pier_verdicts: steady on both sides, or a stepper.
     2.2.19 (#16): with linear_limit (raw ADU), each row's "over_linear" = (frames with the star's raw peak at or above
     it, frames with a recorded raw peak); (0, 0) for series saved before 2.2.19 (no per-star peaks).
+    2.4.0 (#168): each row's "drift" / "drift_err": its steady drift through a night (night_drift; the largest over the
+    nights), judged on a single night (comp_drifts); the noise floor comes from the night (comp_noise_floor).
     """
     spare_names = list(spare_names or [])
     aliases = aliases or {}
@@ -16166,6 +16260,7 @@ def comp_health(observations: list[Obs], names: list[str], check_name: str = "",
         return {"labels": labels, "too_few": True}
     night_list = sorted(set(nights))
     night_arr = np.array(nights)
+    jd_arr = np.array(row_jd, dtype=float)
 
     import warnings
     # 2.3.4 (#75): each star on its own zero point before the reference is averaged. The reference was a mean of the
@@ -16221,12 +16316,16 @@ def comp_health(observations: list[Obs], names: list[str], check_name: str = "",
             steps = []
             night_steps = {}   # 2.2.14 (item 20)
             seg_scatter = []
+            drifts = []   # 2.4.0 (#168)
             for night in night_list:
                 sel = (night_arr == night) & np.isfinite(resid[:, j])
                 if sel.sum() >= 3:
                     v = resid[sel, j]
                     nightly[lab][night] = float(np.median(v))
                     within.append(1.4826 * float(np.median(np.abs(v - np.median(v)))))
+                    dr = night_drift(jd_arr[sel], v, flip_rows[sel])
+                    if math.isfinite(dr[0]):
+                        drifts.append(dr)
                     # 2.2.2: the step at a meridian flip inside this night, when both sides have 3+ points.
                     pre, post = sel & ~flip_rows, sel & flip_rows
                     if pre.sum() >= 3 and post.sum() >= 3:
@@ -16238,7 +16337,8 @@ def comp_health(observations: list[Obs], names: list[str], check_name: str = "",
                         seg_scatter.append(1.4826 * float(np.median(np.abs(flat))))
             meds = np.array(list(nightly[lab].values()))
             spread = float(np.max(np.abs(meds - np.median(meds)))) if meds.size >= 2 else float("nan")
-            summary.append({"label": lab, "kind": kinds[j], "night_spread": spread,
+            most = max(drifts, key=lambda d_: abs(d_[0])) if drifts else (float("nan"), float("nan"))
+            summary.append({"drift": most[0], "drift_err": most[1],"label": lab, "kind": kinds[j], "night_spread": spread,
                             "scatter": float(np.median(within)) if within else float("nan"),
                             "flip_step": max(steps, key=abs) if steps else float("nan"),
                             "seg_scatter": float(np.median(seg_scatter)) if seg_scatter else float("nan"),
@@ -16246,6 +16346,7 @@ def comp_health(observations: list[Obs], names: list[str], check_name: str = "",
         spreads = np.array([s["night_spread"] for j, s in enumerate(summary)
                             if math.isfinite(s["night_spread"]) and core_set[j]])
         typical = float(np.median(spreads)) if spreads.size else float("nan")
+        noise_floor = comp_noise_floor([x["scatter"] for x in summary])   # 2.4.0 (#168)
         for j, s in enumerate(summary):
             sp = s["night_spread"]
             if not math.isfinite(sp):
@@ -16266,7 +16367,10 @@ def comp_health(observations: list[Obs], names: list[str], check_name: str = "",
                 elif (math.isfinite(st) and abs(st) > 0.015 and abs(st) > 3.0 * sc_seg
                       and abs(st) > 2.0 * typical_step):
                     s["verdict"] = f"SUSPECT: jumps {st:+.3f} at the flip"
-                elif others and comp_noisy(sc, float(np.median(others))):
+                elif comp_drifts(s["drift"], s["drift_err"], steadier_quarter(
+                        [abs(x["drift"]) for k, x in enumerate(summary) if k != j])):   # 2.4.0 (#168)
+                    s["verdict"] = f"SUSPECT: drifts {s['drift']:+.3f} through the night"
+                elif others and comp_noisy(sc, float(np.median(others)), floor=noise_floor):
                     s["verdict"] = "SUSPECT: noisier than the others tonight"
                 else:
                     s["verdict"] = "steady tonight (one night)"
@@ -16292,6 +16396,10 @@ def comp_health(observations: list[Obs], names: list[str], check_name: str = "",
             excluded.append(labels[j])
         nightly, summary, resid = evaluate(core_set)
     pier_verdicts(summary)   # 2.2.14 (item 20)
+    for row in summary:
+        # 2.4.0 (#168): never "steady" beside a pier-side column (and text) that does not call it steady
+        if row["verdict"] == "steady tonight (one night)" and row["flip_steps"] and row["pier_kind"] != "steady":
+            row["verdict"] = f"steady on each side, but steps {row['flip_step']:+.3f} at the flip (one night)"
     if linear_limit is not None and math.isfinite(float(linear_limit)):
         for row in summary:   # 2.2.19 (#16)
             name = row["label"][:-len(" (check)")] if row.get("kind") == "check" else row["label"]

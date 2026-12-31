@@ -2473,7 +2473,8 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
                      after_flip=None, flip_step=None, flagged_mask=None, allow_airmass: bool = True,
                      detrend_rows=None, flagged=None, comp_mags=None, comp_names=None, measured=None,
                      cancel=None, progress=None, log=None, flip_gated: bool = False,
-                     detrend_progress=None, transit_measured: bool = True) -> dict | None:
+                     detrend_progress=None, transit_measured: bool = True,
+                     detrend_auto: bool = False) -> dict | None:
     """2.4.0 step 6b (#35): least-squares refits of one night over reasonable reduction choices.
 
     t, flux, err, airmass, after_flip, flagged_mask: the main fit's data and settings (flagged_mask: flagged frames
@@ -2496,7 +2497,13 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
     transit_measured (2.4.0, #123, Joanna 5 Dec): False when the main fit's verdict is "none" (NO TRANSIT MEASURED). The
     formal errors of an unmeasured transit are huge, so the spread always looks small against them: the result is
     marked "inconclusive" (no robustness flag is raised, and the note says the check says nothing about depth or Tc)
-    instead of reading as a pass."""
+    instead of reading as a pass.
+    detrend_auto (2.4.0, #170, John 31 Dec): the main fit's detrend was Auto's choice, so every refit of other data
+    (trimmed, flagged frames, a comp left out, re-measured) chooses its OWN detrend by the same BIC rule, as 6c-2 did
+    for the flip step. Inheriting the main fit's put one refit on a detrend it would itself call unreasonable:
+    TOI-2364 b 30 Dec, aperture r 17.6 with the r 22 fit's "none" (18 BIC worse than its own time slope) moved Tc by
+    9 min; with its own it moves 1.6 min. A detrend picked by hand is kept in every refit. Each row's "detrend" is
+    the label of the one it used."""
     say = log or (lambda _m: None)
     t = np.asarray(t, dtype=float)
     flux = np.asarray(flux, dtype=float)
@@ -2510,6 +2517,13 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
     def fit(tt, ff, ee, aa, af, fm, **kw):
         k = dict(base_kw, **kw)
         return lsq_fit(tt, ff, ee, aa, planet, after_flip=af, flagged_mask=fm, **k)
+
+    def refit(tt, ff, ee, aa, af, fm):
+        # 2.4.0 (#170): other data than the main fit's: with Auto, its own detrend (never airmass where the main fit
+        # could not use it)
+        if not detrend_auto:
+            return fit(tt, ff, ee, aa, af, fm)
+        return fit(tt, ff, ee, aa if allow_airmass else None, af, fm, detrend_auto=True)
 
     try:   # the reference is the night as fitted: the main fit's own step decision
         ref = fit(t, flux, err, am, after_flip, flagged_mask, flip_step=flip_step)
@@ -2558,14 +2572,14 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
                             ("last 10 % of the points trimmed", order[-n_cut:])):
             keep = np.ones(t.size, bool)
             keep[drop] = False
-            jobs.append(("trim", label, lambda k_=keep: fit(t[k_], flux[k_], err[k_], _cut(am, k_),
-                                                            _cut(after_flip, k_), _cut(flagged_mask, k_))))
+            jobs.append(("trim", label, lambda k_=keep: refit(t[k_], flux[k_], err[k_], _cut(am, k_),
+                                                              _cut(after_flip, k_), _cut(flagged_mask, k_))))
     # the flagged frames the other way
     fm = None if flagged_mask is None else np.asarray(flagged_mask, dtype=bool)
     if fm is not None and fm.any() and (~fm).sum() >= 10:
         k_ = ~fm
         jobs.append(("flagged", f"the {int(fm.sum())} flagged frames left out",
-                     lambda: fit(t[k_], flux[k_], err[k_], _cut(am, k_), _cut(after_flip, k_), None)))
+                     lambda: refit(t[k_], flux[k_], err[k_], _cut(am, k_), _cut(after_flip, k_), None)))
     elif fm is None and flagged and len(flagged.get("t", [])):
         n0, n1 = t.size, len(flagged["t"])
         tt = np.r_[t, np.asarray(flagged["t"], float)]
@@ -2579,7 +2593,7 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
                                                                                               bool)
             af = np.r_[base_af, fl_af]
         mask = np.r_[np.zeros(n0, bool), np.ones(n1, bool)]
-        jobs.append(("flagged", f"the {n1} flagged frames put back", lambda: fit(tt, ff, ee, aa, af, mask)))
+        jobs.append(("flagged", f"the {n1} flagged frames put back", lambda: refit(tt, ff, ee, aa, af, mask)))
     # each comp left out (as leave_one_comp_out: the ensemble without it, on the same frames)
     cm = None if comp_mags is None else np.asarray(comp_mags, dtype=float)
     if cm is not None and cm.ndim == 2 and cm.shape[1] >= 2 and cm.shape[0] == t.size:
@@ -2591,8 +2605,8 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
                 with np.errstate(invalid="ignore", over="ignore"):
                     factor = 10 ** (0.4 * (set_ensemble(np.delete(cm, j_, axis=1)) - ens_all))
                 ok = np.isfinite(factor)
-                return fit(t[ok], (flux * factor)[ok], (err * factor)[ok], _cut(am, ok), _cut(after_flip, ok),
-                           _cut(flagged_mask, ok))
+                return refit(t[ok], (flux * factor)[ok], (err * factor)[ok], _cut(am, ok), _cut(after_flip, ok),
+                             _cut(flagged_mask, ok))
             jobs.append(("comp", f"{names[j]} left out", one))
     # the re-measured curves (aperture, sky ring)
     for group, label, factor in measured or []:
@@ -2603,13 +2617,14 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
         if ok.sum() < max(10, int(0.5 * t.size)):
             too_few.append(label)
             continue
-        jobs.append((group, label, lambda f_=fac, k_=ok: fit(t[k_], (flux * f_)[k_], (err * f_)[k_], _cut(am, k_),
-                                                             _cut(after_flip, k_), _cut(flagged_mask, k_))))
+        jobs.append((group, label, lambda f_=fac, k_=ok: refit(t[k_], (flux * f_)[k_], (err * f_)[k_], _cut(am, k_),
+                                                               _cut(after_flip, k_), _cut(flagged_mask, k_))))
 
     def row_of(group, label, r_):
         return {"group": group, "label": label, "depth": float(r_["depth"][0]), "tc": float(r_["p"]["tc"]),
                 "rms": float(r_.get("rms", float("nan"))), "n": int(len(r_["t"])),
                 "step": r_.get("t_flip") is not None,   # 6c-2: this fit kept a flip step
+                "detrend": detrend_label(detrend_key(r_["detrend_flags"])),   # 2.4.0 (#170, #171)
                 # 2.4.0 (#145): the limits this fit ran to; "pegged" when its depth or Tc is a limit, not a value
                 "bound": list(r_.get("at_bound") or []),
                 "pegged": any(h.get("limits", True) for h in (r_.get("at_bound") or []))}
@@ -2654,6 +2669,9 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
         if most[k_] is not None and bool(most[k_].get("step")) != bool(ref_row.get("step")) and \
                 "(its flip step differs)" not in most[k_]["label"]:
             most[k_] = dict(most[k_], label=most[k_]["label"] + " (its flip step differs)")
+        # 2.4.0 (#170): and when Auto gave it another detrend than the night as fitted
+        if most[k_] is not None and most[k_]["group"] != "detrend" and most[k_]["detrend"] != ref_row["detrend"]:
+            most[k_] = dict(most[k_], label=most[k_]["label"] + f" (its own detrend: {most[k_]['detrend']})")
     out = {"rows": rows, "ref": ref_row, "spread": spread, "formal": formal, "most": most, "left_out": left_out,
            "skipped": skipped + [f"{x} (measured on too few frames)" for x in too_few], "groups": [g for g, _w in ROBUST_GROUPS if any(r_["group"] == g for r_ in rows)]}
     flags = []
@@ -2683,6 +2701,7 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
                                   f"{m['label']}, which moves it by {move}. Report the larger spread with the "
                                   "result, or find out which choice is right before reporting."))
     out["flags"] = flags
+    out["detrend_auto"] = bool(detrend_auto)   # 2.4.0 (#170)
     out["note"] = robustness_text(out)
     out["flags"].append(("info", out["note"]))
     return out
@@ -2793,6 +2812,15 @@ def robustness_text(rob: dict | None, ascii_only: bool = False) -> str:
         txt += (f". Flip step: {len(other)} of {len(rob['rows'])} refits {how} "
                 f"({'; '.join(other[:4])}{'; …' if len(other) > 4 and not ascii_only else ''}"
                 f"{'; ...' if len(other) > 4 and ascii_only else ''})")
+    # 2.4.0 (#170): with Auto each refit of other data picks its own detrend; say when some pick another one
+    ref_d = rob["ref"].get("detrend")
+    own = [r_ for r_ in rob["rows"] if r_["group"] != "detrend" and r_.get("detrend", ref_d) != ref_d]
+    if own:
+        dots = "..." if ascii_only else "…"
+        n_o = sum(1 for r_ in rob["rows"] if r_["group"] != "detrend")
+        txt += (f". Detrend: Auto chose another one than the fit's ({ref_d}) for {len(own)} of {n_o} refits ("
+                + "; ".join(f"{r_['label']}: {r_['detrend']}" for r_ in own[:4])
+                + (f"; {dots}" if len(own) > 4 else "") + ")")
     txt += "."
     if rob.get("measure_note"):   # Fable N14: why the aperture and sky ring were not tried, in every file too
         tried = any(r_["group"] in ("aperture", "sky") for r_ in rob["rows"])
@@ -2801,6 +2829,53 @@ def robustness_text(rob: dict | None, ascii_only: bool = False) -> str:
     if ascii_only:
         txt = txt.replace("–", "-").replace("Δ", "d").replace("±", pm)
     return txt
+
+
+def robustness_rows(rob: dict | None) -> list:
+    """2.4.0 (#171, John 31 Dec): every fit of the robustness check for the results window, the Log and the settings
+    file, the night as fitted first. Each: {"label", "depth" (%), "ddepth" (% against the night as fitted, None for
+    it), "tc", "dtc_min" (likewise), "rms" (ppt), "n", "detrend", "step" ('yes' / 'no'), "most" (what it moves most:
+    '', 'depth', 'Tc' or 'depth and Tc'), "limit" (the fit limit's words or ''), "ref": bool}."""
+    if not rob:
+        return []
+    ref = rob["ref"]
+    most = rob.get("most") or {}
+
+    def is_most(row, key):
+        m = most.get(key)
+        # `most` holds a relabeled copy: the same refit by its group and numbers
+        return m is not None and m["group"] == row["group"] and m["depth"] == row["depth"] and m["tc"] == row["tc"] \
+            and str(m["label"]).startswith(row["label"])
+    out = []
+    for row in [ref] + list(rob["rows"]):
+        me = row is ref
+        out.append({"label": "the night as fitted" if me else row["label"], "ref": me,
+                    "depth": row["depth"] * 100, "ddepth": None if me else (row["depth"] - ref["depth"]) * 100,
+                    "tc": row["tc"], "dtc_min": None if me else (row["tc"] - ref["tc"]) * 1440.0,
+                    "rms": row["rms"] * 1000, "n": row["n"], "detrend": row.get("detrend") or "",
+                    "step": "yes" if row.get("step") else "no",
+                    "most": "" if me else " and ".join(w for k, w in (("depth", "depth"), ("tc", "Tc"))
+                                                       if is_most(row, k)),
+                    "limit": bound_words(row["bound"]) if row.get("bound") else ""})
+    return out
+
+
+def robustness_has_flip(rob: dict | None, result: dict | None = None) -> bool:
+    """2.4.0 (#171): the night has a meridian flip step to speak of (the fit tested or kept one, or a refit kept one)."""
+    r = result or {}
+    return bool(r.get("flip") or r.get("flip_test")
+                or any(x.get("step") for x in [(rob or {}).get("ref") or {}] + list((rob or {}).get("rows") or [])))
+
+
+def robustness_row_text(row: dict, flip: bool = False) -> str:
+    """2.4.0 (#171): one refit as a Log line."""
+    moved = "" if row["ref"] else f" ({row['ddepth']:+.3f})"
+    dt = "" if row["ref"] else f" ({row['dtc_min']:+.1f} min)"
+    return (f"  {row['label']}: depth {row['depth']:.3f} %{moved}, Tc {row['tc']:.5f}{dt}, rms {row['rms']:.2f} ppt, "
+            f"{row['n']} points, detrend {row['detrend'] or 'none'}"
+            + (f", flip step {row['step']}" if flip else "")
+            + (f"; moves the {row['most']} most" if row["most"] else "")
+            + (f"; ON A FIT LIMIT: {row['limit']}" if row["limit"] else ""))
 
 
 def err_scaled_note(result: dict | None) -> str:

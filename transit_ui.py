@@ -521,6 +521,10 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         self.robust_button = groups.add("analysis", ttk.Button(g, text="Robustness check",
                                                                command=self.robustness_check))
         _gate(app, self.robust_button, self._robust_why, busy=False)   # 2.4.0 fit-in F2 (was set by hand)
+        # 2.4.0 (#171, John 31 Dec): the check's results window opens by itself when it is done; this brings it back
+        self.robust_table_button = groups.add("analysis", ttk.Button(g, text="Robustness results…",
+                                                                     command=self.open_robustness_results))
+        _gate(app, self.robust_table_button, self._robust_table_why, busy=False)
 
         # ---- 7. View only
         g = groups.parent("view")
@@ -1847,6 +1851,8 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             for row in r["robust"]["rows"]:
                 lines.append(f"  {row['label']}: depth {row['depth'] * 100:.3f} %, Tc {row['tc']:.6f}, "
                              f"rms {row['rms'] * 1000:.2f} ppt, {row['n']} points"
+                             + (f", detrend {row['detrend']}" if row.get("detrend") else "")   # 2.4.0 (#170)
+                             + (", flip step kept" if row.get("step") else "")
                              + (f" (ON A FIT LIMIT: {tc.bound_words(row['bound'], ascii_only=True)})"
                                 if row.get("bound") else ""))   # 2.4.0 (#145)
         return lines
@@ -2365,6 +2371,25 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             return "Fit the transit first: the robustness check refits the fit on the page."
         return ""
 
+    def _robust_table_why(self) -> str:
+        """2.4.0 (#171): Robustness results… shows the last check of the fit on the page."""
+        return "" if (self.result or {}).get("robust") else "Press Robustness check first: this shows its results."
+
+    def open_robustness_results(self):
+        """2.4.0 (#171): the window with every refit of the check (one at a time: a new one replaces the old)."""
+        r = self.result
+        if not (r or {}).get("robust"):
+            self.app.status.set(self._robust_table_why())   # the button is greyed with this reason; a backstop only
+            return None
+        old = getattr(self, "robust_window", None)
+        if old is not None:
+            try:
+                old.win.destroy()
+            except Exception:
+                pass
+        self.robust_window = RobustnessWindow(self.app, self, r)
+        return self.robust_window
+
     def _job_why(self) -> str:
         """2.4.0 fit-in F2 (#79 item 6): why a Transit fit page job button is grayed now ('' = free): the comp check,
         or another job holding the run lock."""
@@ -2457,6 +2482,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                     log=lambda msg: app.call_ui(app.log, msg, True),
                     # 2.4.0 (#123, Fable S4): only NO TRANSIT MEASURED; an inconclusive fit has normal errors
                     transit_measured=_state(r.get("verdict")) != "none",
+                    detrend_auto=bool(choice),   # 2.4.0 (#170): Auto's fit: each refit picks its own detrend
                     fallback_note=lambda w: app.call_ui(self._say_in_window, w))   # (cleanup review S7)
                 if rob is not None and why_not:
                     rob["measure_note"] = why_not
@@ -2615,6 +2641,11 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             self._notes_text(tc.cautions(r["flags"], r.get("verdict")))
             for level, text in rob["flags"]:
                 app.log(("Transit fit: " + text) if level == "info" else "⚠ " + text)
+            # 2.4.0 (#171): every refit, one Log line each
+            rows_ = tc.robustness_rows(rob)
+            flip_ = tc.robustness_has_flip(rob, r)
+            app.log("Robustness check, every refit (against the night as fitted):\n"
+                    + "\n".join(tc.robustness_row_text(row, flip_) for row in rows_), keep_status=True)
             sp, fe = rob["spread"], rob["formal"]
             done = getattr(self, "_robust_done_text", "")
             self.prog_text.set(done + ("   " if done else "")
@@ -2637,6 +2668,11 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             else:
                 app.status.set("Robustness check done" + (": the result moves more than its formal error, see the "
                                                           "notes." if warned else ": within the formal errors."))
+            _refresh_gates(app)
+            try:   # 2.4.0 (#171): the results in their own window, as the NEB check's
+                self.open_robustness_results()
+            except Exception as exc:
+                app.log(f"The robustness results window could not be opened: {exc}", keep_status=True)
         except Exception as exc:
             app.log(f"Robustness check not shown: {exc}")
         finally:
@@ -5703,6 +5739,149 @@ NEB_OTHER_STAR = ("The NEB check works on one star: its transit depth, its posit
                   "image. The report shown is of {report}, but the Input page and the solved image are of {mine}.\n\n"
                   "To check {mine}, press Close report first. To check {report}, set it up on the Input page (type "
                   "its name and press Enter) and solve one of its frames.")
+
+
+class RobustnessWindow:
+    """2.4.0 (#171, John 31 Dec): the robustness check's results in their own window, laid out as the NEB check's: the
+    outcome on top, then the night as fitted and every refit, one row each. (Before, the page had only the range, the
+    spread and the choice that moved it most, at the end of the notes.)"""
+
+    COLS = (("label", "What was changed", 260), ("depth", "Depth (%)", 90), ("ddepth", "Depth change", 110),
+            ("dtc", "Tc shift (min)", 110), ("rms", "rms (ppt)", 90), ("n", "Points", 70),
+            ("detrend", "Detrend", 130), ("step", "Flip step", 80), ("note", "Note", 160))
+
+    def __init__(self, app, page, result):
+        rob = result["robust"]
+        self.app, self.rob = app, rob
+        self.rows = tc.robustness_rows(rob)
+        self.flip = tc.robustness_has_flip(rob, result)
+        win = Toplevel(app)
+        self.win = win
+        win.title("SHOBS-P — robustness check")
+        win.after_idle(lambda: fit_to_content(win))
+        top = ttk.Frame(win, style="Card.TFrame", padding=10)
+        top.pack(fill=BOTH, expand=True)
+        wrap = max(400, min(1300, int(0.9 * win.winfo_screenwidth()) - 40))
+        nav = ttk.Frame(top, style="Card.TFrame")
+        nav.pack(fill=X, side="bottom", pady=(8, 0))
+        ttk.Button(nav, text="Close", command=win.destroy).pack(side=RIGHT)
+        ttk.Label(top, text="Robustness check", font=(core.UI_FONT, 15, "bold"), style="Card.TLabel").pack(anchor=W)
+        name = ((result.get("planet") or {}).get("name") or "").strip()
+        s = result.get("summary") or {}
+        fit = (f"The fit on the page{' of ' + name if name else ''}: depth {s['depth'][0] * 100:.2f} ± "
+               f"{s['depth'][1] * 100:.2f} %, Tc {s['tc'][0]:.5f} ± {s['tc'][1] * 1440:.2f} min. "
+               if "depth" in s and "tc" in s else "")
+        ttk.Label(top, text=(
+            fit + "Each row fits the night again (least squares) with one reasonable choice made differently, and shows "
+            "how far the depth and Tc move from the night as fitted. Small moves mean the result does not hang on "
+            "one choice."), style="Hint.TLabel", wraplength=wrap, justify=LEFT).pack(anchor=W, pady=(2, 6))
+        self.verdict = StringVar(value=self.verdict_text(rob))
+        warned = any(lv == "warn" for lv, _t in rob.get("flags") or [])
+        self.verdict_label = ttk.Label(top, textvariable=self.verdict, wraplength=wrap, justify=LEFT,
+                                       style="Warn.TLabel" if warned else "Card.TLabel")
+        self.verdict_label.pack(anchor=W, pady=(0, 4))
+        # the same table as the NEB check's: columns as wide as their words, a sideways bar only when needed
+        self.cols = [c for c in self.COLS if c[0] != "step" or self.flip]
+        box = ttk.Frame(top, style="Card.TFrame")
+        self.tree = ttk.Treeview(box, columns=[c[0] for c in self.cols], show="headings",
+                                 height=min(max(len(self.rows), 4), 20))
+        for col, label, width in self.cols:
+            _col(self.tree, col, label, width, stretch=(col == "note"))
+        self.tree.tag_configure("ref", font=(core.UI_FONT, 10, "bold"))
+        self.tree.tag_configure("most", foreground="#b35c00" if warned else "#33424d")
+        self.tree.tag_configure("limit", foreground="#b00020")
+        for row in self.rows:
+            self.tree.insert("", END, values=[self.cell(row, c[0]) for c in self.cols],
+                             tags=("ref",) if row["ref"] else ("limit",) if row["limit"] else
+                             ("most",) if row["most"] else ())
+        self.xscroll = ttk.Scrollbar(box, orient="horizontal", command=self.tree.xview)
+        yscroll = ttk.Scrollbar(box, orient="vertical", command=self.tree.yview)
+        self.tree.configure(xscrollcommand=self._xview, yscrollcommand=yscroll.set)
+        self.tree.grid(row=0, column=0, sticky="nsew")
+        yscroll.grid(row=0, column=1, sticky="ns")
+        self.xscroll.grid(row=1, column=0, sticky="ew")
+        self.xscroll.grid_remove()
+        box.rowconfigure(0, weight=1)
+        box.columnconfigure(0, weight=1)
+        box.pack(fill=BOTH, expand=True, pady=(2, 0))
+        self._fit_columns()
+        foot = self.foot_text(rob)
+        if foot:
+            ttk.Label(top, text=foot, style="Hint.TLabel", wraplength=wrap, justify=LEFT).pack(anchor=W, pady=(6, 0))
+
+    @staticmethod
+    def verdict_text(rob) -> str:
+        """The outcome in words, then the spreads beside the formal errors."""
+        sp, fe = rob["spread"], rob["formal"]
+        nums = (f"Depth {tc.robust_pm('depth', sp['depth'])} across the choices (formal error "
+                f"{tc.robust_pm('depth', fe['depth'])}); Tc {tc.robust_pm('tc', sp['tc'])} (formal error "
+                f"{tc.robust_pm('tc', fe['tc'])}).")
+        if rob.get("inconclusive"):
+            why = ("no transit was measured, so this says nothing about the depth or Tc" if rob.get("no_transit") else
+                   "the fit runs to a limit, so the numbers are limits, not measurements")
+            return f"Inconclusive: {why}. {nums}"
+        warns = [t for lv, t in rob.get("flags") or [] if lv == "warn"]
+        if warns:
+            return "\n".join("⚠ " + t for t in warns) + "\n" + nums
+        return "Within the formal errors: the result does not depend on any one of these choices. " + nums
+
+    @staticmethod
+    def foot_text(rob) -> str:
+        """What was not tried and why, and what Auto did in the refits."""
+        out = []
+        if rob.get("detrend_auto"):
+            out.append("The fit's detrend was Auto's choice, so each refit of changed data chose its own the same way.")
+        if rob.get("left_out"):
+            out.append("Not tried (not reasonable choices here): " + "; ".join(rob["left_out"]) + ".")
+        if rob.get("skipped"):
+            out.append("No fit: " + "; ".join(rob["skipped"]) + ".")
+        if rob.get("measure_note"):
+            tried = any(r_["group"] in ("aperture", "sky") for r_ in rob["rows"])
+            out.append((f"Aperture and sky ring: {rob['measure_note']}." if tried else
+                        f"Aperture and sky ring not tried: {rob['measure_note']}."))
+        out.append("Every row is in the Log, and in the settings file saved beside the report.")
+        return " ".join(out)
+
+    @staticmethod
+    def cell(row: dict, col: str) -> str:
+        if col == "label":
+            return row["label"][:1].upper() + row["label"][1:]
+        if col == "depth":
+            return f"{row['depth']:.3f}"
+        if col == "ddepth":
+            return "" if row["ref"] else f"{row['ddepth']:+.3f}"
+        if col == "dtc":
+            return "" if row["ref"] else f"{row['dtc_min']:+.1f}"
+        if col == "rms":
+            return f"{row['rms']:.2f}"
+        if col == "n":
+            return str(row["n"])
+        if col == "note":
+            return "; ".join(t for t in (f"on a fit limit: {row['limit']}" if row["limit"] else "",
+                                         f"moves the {row['most']} most" if row["most"] else "") if t)
+        return str(row[col])
+
+    def _xview(self, first, last):
+        try:
+            self.xscroll.set(first, last)
+            if float(first) > 0.0 or float(last) < 1.0:
+                self.xscroll.grid()
+            else:
+                self.xscroll.grid_remove()
+        except Exception:
+            pass
+
+    def _fit_columns(self):
+        """Every column at least as wide as its longest text, in the font the rows are drawn in (bold: the first row)."""
+        try:
+            from tkinter import font as tkfont
+            body = tkfont.Font(self.tree, font=(core.UI_FONT, 10, "bold"))
+            for col, label, width in self.cols:
+                texts = [str(self.tree.set(i, col)) for i in self.tree.get_children()]
+                w = max([col_width(self.tree, label, 0)] + [body.measure(t) + 24 for t in texts])
+                self.tree.column(col, width=w, minwidth=w)
+        except Exception:
+            pass
 
 
 class NebWindow:

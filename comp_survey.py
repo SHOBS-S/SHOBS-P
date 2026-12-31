@@ -340,6 +340,23 @@ def _wmedian(x, w) -> float:
     return float(x[np.searchsorted(c, 0.5 * c[-1])])
 
 
+def ensemble_drift(mags, jd, flipped, use, drift_of) -> tuple:
+    """2.4.0 (#168): (drift, error) per candidate (mag over the frames read, NaN when not measured): each candidate
+    against the median of the others in the ensemble, by drift_of(jd, values, after_flip) (photometry_core.night_drift,
+    the rule Comp health uses; passed in: no import here)."""
+    m = np.asarray(mags, dtype=float)
+    if m.ndim != 2 or m.shape[1] == 0 or jd is None or len(jd) != m.shape[0]:
+        n = m.shape[1] if m.ndim == 2 else 0
+        return np.full(n, np.nan), np.full(n, np.nan)
+    after = flip_sides(flipped) if flipped is not None and len(flipped) == m.shape[0] else None
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        z = m - np.nanmedian(m, axis=0)
+        d = z - _others_median(z, np.asarray(use, dtype=bool))
+    pairs = [drift_of(jd, d[:, j], after) for j in range(m.shape[1])]
+    return np.array([p[0] for p in pairs], dtype=float), np.array([p[1] for p in pairs], dtype=float)
+
+
 def ensemble_stats(mags, flipped=None, iterations: int = 3, near_flip: int = FLIP_NEAR) -> dict:
     """mags: instrumental magnitudes, frames in TIME ORDER in rows, candidates in columns (NaN = not measured).
     flipped: per frame, its orientation against the reference frame (None or all one value: no flip). Each
@@ -763,6 +780,27 @@ def noise_margin(n_frames) -> float:
     except (TypeError, ValueError):
         return 1.0
     return 1.0 + 1.0 / math.sqrt(2.0 * (n - 1)) if n >= 3 else 1.0
+
+
+def drifting_pick(drift_of: dict, err_of: dict, drifts, others=(), skip=()):
+    """2.4.0 (#168, John 31 Dec, TOI-2364 b): the pick that drifts steadily through the night, too much to suggest.
+    drift_of / err_of: {name: mag over the night} of the picks; others: the drifts of every steady star of about the
+    target's brightness (their steadier quarter is the reference, as Comp health's); drifts(d, err, ref) -> bool is
+    photometry_core.comp_drifts. Returns (name, drift, ref, n others) for the largest, or None."""
+    def fin(v):
+        return v is not None and math.isfinite(float(v))
+    worst = None
+    for n, d in drift_of.items():
+        if n in skip or not fin(d) or not fin(err_of.get(n)):
+            continue
+        pool = {m: v for m, v in dict(others).items() if m != n and fin(v)}
+        pool.update({m: v for m, v in drift_of.items() if m != n and fin(v)})
+        if len(pool) < 2:
+            continue
+        ref, cnt = spare_reference({m: abs(float(v)) for m, v in pool.items()})
+        if drifts(float(d), float(err_of[n]), ref) and (worst is None or abs(d) > abs(worst[1])):
+            worst = (n, float(d), ref, cnt)
+    return worst
 
 
 LAST_RESORT_REACH = 0.3   # #121 (John 4 Dec, WASP-43 b): the any-colour fill reaches 0.3 mag beyond the usual window
