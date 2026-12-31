@@ -442,7 +442,8 @@ In short, a suggested comp is:
   on the page;
 - **steady tonight**: once the image is solved and the target placed, the **comp survey** measures the candidates on
   about every 10th frame of the night (the busy bar counts the frames: *Choosing comps from the night's frames…*).
-  A star that scatters like a variable, or is noisy beside the other suggested comps, is left out; on a Transits
+  A star that scatters like a variable, is noisy beside the other suggested comps, or drifts through the night is
+  left out; on a Transits
   night with a meridian flip the set is chosen so the target's own step at the flip is small.
 
 Nothing is suggested while the survey reads; its set comes up when it is done, and each S line says what the night's

@@ -121,7 +121,7 @@ class TestNoisyComp(unittest.TestCase):
 
     def test_comp_health_uses_the_shared_rule(self):
         src = inspect.getsource(core)
-        self.assertIn('elif others and comp_noisy(sc, float(np.median(others))):', src)
+        self.assertIn('elif others and comp_noisy(sc, float(np.median(others)), floor=noise_floor):', src)
         self.assertNotIn("sc > 0.01 and sc > 1.5 * float(np.median(others))", src)
 
 
@@ -311,7 +311,7 @@ if HAVE_TK:
             self.assertIn("PEAKY", names)
             self.assertTrue(app.suggested_info["PEAKY"]["any_colour"])
             line = [ln for ln in app._suggested_lines() if "PEAKY" in ln][0]
-            self.assertIn("the stars nearer in color are noisy tonight, so the steadiest of any color", line)
+            self.assertIn("the stars nearer in color are noisy or drift tonight, so the steadiest of any color", line)
 
         def test_no_any_colour_fill_without_noise(self):
             # nothing noisy: a star outside the colour bands is never suggested (the old rule stands)

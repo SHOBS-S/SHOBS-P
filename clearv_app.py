@@ -35849,7 +35849,9 @@ class CompHealthWindow:
     def _pier_text(rows) -> str:
         """2.2.14 (item 20): which stars read the same on both pier sides (good comps for a campaign that flips) and
         which step at the flip, from every night with both sides."""
-        steady = [r["label"].replace(" (check)", "") for r in rows if r.get("pier_kind") == "steady"]
+        # 2.4.0 (#168): never "good comps" for a star the Verdict column calls SUSPECT
+        steady = [r["label"].replace(" (check)", "") for r in rows if r.get("pier_kind") == "steady"
+                  and "SUSPECT" not in str(r.get("verdict") or "")]
         steps = [f"{r['label'].replace(' (check)', '')} ({r['pier'].split(' ', 1)[1]})" for r in rows
                  if r.get("pier_kind") == "steps"]
         if not steady and not steps:

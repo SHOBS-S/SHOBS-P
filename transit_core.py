@@ -2624,7 +2624,7 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
         return {"group": group, "label": label, "depth": float(r_["depth"][0]), "tc": float(r_["p"]["tc"]),
                 "rms": float(r_.get("rms", float("nan"))), "n": int(len(r_["t"])),
                 "step": r_.get("t_flip") is not None,   # 6c-2: this fit kept a flip step
-                "detrend": detrend_label(detrend_key(r_["detrend_flags"])),   # 2.4.0 (#170, #171)
+                "detrend": detrend_label(detrend_key(r_.get("detrend_flags") or detrend_flags)),   # 2.4.0 (#170, #171)
                 # 2.4.0 (#145): the limits this fit ran to; "pegged" when its depth or Tc is a limit, not a value
                 "bound": list(r_.get("at_bound") or []),
                 "pegged": any(h.get("limits", True) for h in (r_.get("at_bound") or []))}
@@ -2869,8 +2869,8 @@ def robustness_has_flip(rob: dict | None, result: dict | None = None) -> bool:
 
 def robustness_row_text(row: dict, flip: bool = False) -> str:
     """2.4.0 (#171): one refit as a Log line."""
-    moved = "" if row["ref"] else f" ({row['ddepth']:+.3f})"
-    dt = "" if row["ref"] else f" ({row['dtc_min']:+.1f} min)"
+    moved = "" if row["ref"] else f" ({round(row['ddepth'], 3) + 0.0:+.3f})"
+    dt = "" if row["ref"] else f" ({round(row['dtc_min'], 1) + 0.0:+.1f} min)"
     return (f"  {row['label']}: depth {row['depth']:.3f} %{moved}, Tc {row['tc']:.5f}{dt}, rms {row['rms']:.2f} ppt, "
             f"{row['n']} points, detrend {row['detrend'] or 'none'}"
             + (f", flip step {row['step']}" if flip else "")

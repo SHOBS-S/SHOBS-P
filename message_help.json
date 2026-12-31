@@ -1470,7 +1470,21 @@
   {
    "section": "Photometry",
    "patterns": [
-    "S3 = … : … mag brighter than the target, B−V … (target …) — the stars nearer in color are noisy tonight, so the steadiest of any color, …"
+    "Left out by the comp survey: … (drifts … mmag through the night, over 2.0 × the steadier stars' … mmag (…))"
+   ],
+   "todo": "Nothing. Another star is suggested instead."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "…; … (… mmag through the night, over … × …) is drifting, but kept: without it fewer than three would be left"
+   ],
+   "todo": "Check Comp health after the run, and the Robustness check on a transit; a hand-picked steadier star may do better."
+  },
+  {
+   "section": "Photometry",
+   "patterns": [
+    "S3 = … : … mag brighter than the target, B−V … (target …) — the stars nearer in color are noisy or drift tonight, so the steadiest of any color, …"
    ],
    "todo": "Nothing. On a long night watch the check star for a slow trend with airmass (a comp of another color dims differently)."
   },
@@ -4838,6 +4852,27 @@
     "The data changed since this fit: press Fit transit first, then Robustness check."
    ],
    "todo": "Press Fit transit, then Robustness check."
+  },
+  {
+   "section": "Notes: Output, Transits mode",
+   "patterns": [
+    "Press Robustness check first: this shows its results."
+   ],
+   "todo": "Press Robustness check."
+  },
+  {
+   "section": "Notes: Output, Transits mode",
+   "patterns": [
+    "Robustness check, every refit (against the night as fitted): …"
+   ],
+   "todo": "Nothing."
+  },
+  {
+   "section": "Notes: Output, Transits mode",
+   "patterns": [
+    "The robustness results window could not be opened: …"
+   ],
+   "todo": "Press Robustness results…"
   },
   {
    "section": "Notes: Output, Transits mode",

@@ -138,8 +138,8 @@ strip; the page has no progress bar of its own.
   box back makes them black again.
 - **Comps** row: **Comp health…**, **Use comps…** (below).
 - **Analysis** row: **Nearby-binary (NEB) check…**, **Multi-night…**, **Fit the series' nights…** and
-  **Robustness check** (all below). **Fit the series' nights…** is grayed unless a Transits series with two or more
-  nights is open; **Robustness check** is grayed until there is a fit on the page.
+  **Robustness check**, with **Robustness results…** beside it (all below). **Fit the series' nights…** is grayed unless a Transits series with two or more
+  nights is open; **Robustness check** is grayed until there is a fit on the page, **Robustness results…** until the check has run.
 - From 2.4.0 a button that cannot work yet is grayed, and hovering over it says why. While a fit, the comp check or
   another step runs (the busy bar), **Fit transit**, **Trim and refit**, **Clear trim**, **Comp health…**, **Use
   comps…**, **Multi-night…**, **Fit the series' nights…**, **Robustness check** and the report buttons are grayed until
@@ -518,7 +518,7 @@ file with no *Fit input* lines (one saved before 2.4.0) cannot be used, and a bo
 The depth and Tc can move with choices that are all reasonable: the detrend, how much baseline is kept, the flagged
 frames, the comps, the aperture and the sky ring. **Robustness check** (Analysis row) makes that visible. It is
 optional: press it after a fit. It refits the night once per variation, by least squares (no MCMC), with the same
-planet priors and the same meridian-flip decision as the fit on the page, in the background (the busy bar counts
+planet priors as the fit on the page, in the background (the busy bar counts
 *Robustness check: refit 7 of 12*; **Cancel** stops it; with a detrend you picked by hand it first works out Auto's
 BICs, *Robustness check: choosing the detrend… trying airmass (2 of 6)*). The variations are:
 
@@ -537,13 +537,39 @@ BICs, *Robustness check: choosing the detrend… trying airmass (2 of 6)*). The 
   not calibrated in this session, or when the Binning box no longer matches the night. A star whose aperture or sky
   ring would run off the frame in a variation is not measured in that frame.
 
-The result goes into the notes, the Log, the report's NOTES and the settings file, for example *"Robustness check
+**Which detrend the refits use.** When the fit's detrend was **Auto**'s choice, every refit of changed data (trimmed,
+flagged frames, a comp left out, another aperture or sky ring) chooses its own detrend by the same BIC rule. When you
+picked the detrend by hand, every refit keeps yours. Before (2.4.0 betas), every refit took the fit's detrend, and that
+could show a move that is not real: on one night the fit at r 22 px needed no detrend, but the r 17.6 px curve did; without one
+its Tc moved by 9 minutes, with its own by 1.6. The note says when some refits chose otherwise: *"Detrend: Auto chose
+another one than the fit's (none) for 1 of 10 refits (aperture r 17.6 px: time slope)."* Choosing takes a second or
+three per refit.
+
+**The results window.** When the check is done, its results open in a window laid out like the NEB check's: the outcome
+on top (**Within the formal errors**, a ⚠ that names the choice that moves the result most, or **Inconclusive**), then
+a table with the night as fitted in the first row and one row per refit:
+
+| Column | Meaning |
+|---|---|
+| **What was changed** | The one choice made differently |
+| **Depth (%)**, **Depth change (%)** | The refit's depth, and how far it is from the night as fitted |
+| **Tc shift (min)** | How far the mid-transit time moves (+ = later) |
+| **rms (ppt)** | The scatter left over; a refit with a much larger rms is a poorer light curve, so weigh its move less |
+| **Points** | Points in the refit |
+| **Detrend** | The detrend it used |
+| **Flip step** | Whether it kept a step at the flip (only on a night with one) |
+| **Note** | *moves the depth most*, *moves the Tc most*, or the fit limit it ran to |
+
+Under the table: what was not tried, and why. **Robustness results…** opens the window again for the fit on the page. The Log
+lists the same rows.
+
+The result also goes into the notes, the Log, the report's NOTES and the settings file, for example *"Robustness check
 (12 least-squares refits: detrend choice, trim first/last 10 %, each comp left out, aperture ±20 %, sky ring
 shifted): depth 1.37-1.73 %, ± 0.180 % across choices (formal ± 0.293 %); Tc ± 4.48 min across choices (formal
 ± 6.32 min); rms 15.53-21.00 ppt. Moves the depth most: last 10 % of the points trimmed; Tc most: aperture r 3.2
 px."* The result line adds *"Robustness: depth ± 0.180 % (formal ± 0.293 %), Tc ± 4.48 min (formal ± 6.32 min)"*.
 The **spread** is half the full range of the refits (with the fit itself), so it reads like a ± and can be held
-against the fit's formal error. The settings file also lists every refit's depth, Tc, rms and points.
+against the fit's formal error. The settings file also lists every refit's depth, Tc, rms, points and detrend.
 
 A plain note means every spread is within its formal error. When the depth or Tc moves **more** than its formal
 error, the notes get a ⚠ that names the choice that moves it most, for example *"Robustness: the Tc moves more

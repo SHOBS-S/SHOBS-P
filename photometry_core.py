@@ -13445,7 +13445,7 @@ def comp_noisy(scatter: float, others: float, factor: float = COMP_NOISY_FACTOR,
 # 9.1 mmag beside others at 4 passed on a night whose transit is 8 mmag deep. The floor is COMP_FLOOR_FACTOR x the
 # steadier quarter of the night's stars, never over the old 10 mmag (nights with noisy stars, e.g. #121's WASP-43 b,
 # are judged as before) and never under 7 mmag (a faint comp at 6 mmag beside bright ones at 2 does no harm in a mean).
-COMP_FLOOR_FACTOR = 2.5
+COMP_FLOOR_FACTOR = 2.0
 COMP_FLOOR_MIN = 0.007
 
 
@@ -13523,25 +13523,25 @@ def night_drift(jd, values, after_flip=None) -> tuple[float, float]:
     return slope * span, 1.06 * sigma / math.sqrt(sxx) * span   # 1.06: Theil-Sen's error against least squares'
 
 
-# The comp survey is stricter: leaving a star out costs nothing while three steady ones are there, and it reads a tenth
-# of the frames, so a real 20 mmag drift can measure 12 +/- 5 (TOI-2364 b's frames, resampled: Comp health's
-# limits caught it 5 to 7 times in 10).
-SURVEY_DRIFT_FLOOR = 0.010
+# The comp survey uses the same rule with a lower significance: it reads about 70 of a flip night's frames (24 on others),
+# so the errors are 2-3 x larger, and leaving a star out costs little. TOI-2364 b's frames re-measured and drawn as the
+# survey draws them (20 draws, r 18.4 and 22): the comp that spoiled the fit is left out in 19, the good fourth comp
+# (it drifts 12 mmag, with the target) in 4. A lower floor is worse: at 10 mmag the good one went in 9, and the
+# set without it gave a depth of 1.1 % for a 0.8 % transit.
 SURVEY_DRIFT_SIGMA = 2.5
 
 
-def comp_drifts(drift: float, err: float, others: float, floor: float = COMP_DRIFT_FLOOR,
-                sigma: float = COMP_DRIFT_SIGMA) -> bool:
+def comp_drifts(drift: float, err: float, others: float, sigma: float = COMP_DRIFT_SIGMA) -> bool:
     """2.4.0 (#168): True when a comp drifting `drift` (mag over the night, error `err`) is no steady comp beside
     stars whose steadier quarter drifts `others` (mag, absolute). The defaults are Comp health's."""
     d = abs(drift) if drift is not None else float("nan")
-    return bool(math.isfinite(d) and math.isfinite(err) and math.isfinite(others) and d > floor
+    return bool(math.isfinite(d) and math.isfinite(err) and math.isfinite(others) and d > COMP_DRIFT_FLOOR
                 and d > COMP_DRIFT_FACTOR * others and d > sigma * err)
 
 
 def survey_drifts(drift: float, err: float, others: float) -> bool:
-    """2.4.0 (#168): comp_drifts with the comp survey's stricter limits."""
-    return comp_drifts(drift, err, others, SURVEY_DRIFT_FLOOR, SURVEY_DRIFT_SIGMA)
+    """2.4.0 (#168): comp_drifts as the comp survey asks it (SURVEY_DRIFT_SIGMA)."""
+    return comp_drifts(drift, err, others, SURVEY_DRIFT_SIGMA)
 
 
 CHI2_TERM_CAP = 25.0   # one point adds at most 5 sigma squared to chi2 (a cosmic ray or hot pixel stays one point)
@@ -16400,6 +16400,7 @@ def comp_health(observations: list[Obs], names: list[str], check_name: str = "",
     # A drifting star in the reference makes every other star look as if it drifts the opposite way.
     # Take the suspects out of the reference and measure again, so steady stars read as steady.
     excluded = []
+    drifters = set()   # 2.4.0 (#168)
     for _ in range(3):
         suspects = [j for j, s in enumerate(summary) if s["verdict"].startswith("SUSPECT") and core_set[j]]
         if not suspects or int(core_set.sum()) - len(suspects) < 2:
@@ -16407,7 +16408,14 @@ def comp_health(observations: list[Obs], names: list[str], check_name: str = "",
         for j in suspects:
             core_set[j] = False
             excluded.append(labels[j])
+            if summary[j]["verdict"].endswith("through the night"):
+                drifters.add(j)
         nightly, summary, resid = evaluate(core_set)
+    for j in drifters:
+        # 2.4.0 (#168): taking several drifters out moves the reference, so one of them can end a little under the limit:
+        # it was left out for its drift and is not called steady in the row above the line that says so
+        if summary[j]["verdict"] == "steady tonight (one night)":
+            summary[j]["verdict"] = f"SUSPECT: drifts {summary[j]['drift']:+.3f} through the night"
     pier_verdicts(summary)   # 2.2.14 (item 20)
     for row in summary:
         # 2.4.0 (#168): never "steady" beside a pier-side column (and text) that does not call it steady

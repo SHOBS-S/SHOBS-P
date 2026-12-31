@@ -166,14 +166,14 @@ otherwise):
   than 5 mmag. (A star a little noisier than that is ranked lower instead.)
 - not **noisy beside the other suggested comps**: judged the way **Comp health** judges
   *SUSPECT: noisier than the others tonight*: each suggested comp's scatter against the median of the other suggested
-  comps'. A comp over 10 mmag **and** over 1.5 × that is left out, whatever its color, and its slot is filled again
+  comps'. A comp over the night's noise floor (twice the scatter of the steadier quarter of the stars, between 7 and 10 mmag) **and** over 1.5 × that is left out, whatever its color, and its slot is filled again
   (from any color band), until none is noisy. It is also judged against the **spare** stars (the steady stars of about
   the target's brightness that were not picked, of any color, as Comp health measures them; the steadier quarter of
   them, with four or more), so a set filled mostly with faint
   stars, each looking normal beside the others, still gives way to steadier stars. A loaded series' comps are judged
   only beside the other comps (they are the record). When the noise test empties slots and the color bands have
   nothing steady left, the slots are filled from the steadiest stars of **any color**, reaching 0.3 mag further on
-  the bright side; their S line says *the stars nearer in color are noisy tonight, so the steadiest of any color*,
+  the bright side; their S line says *the stars nearer in color are noisy or drift tonight, so the steadiest of any color*,
   and the comp box notes the color difference without a ⚠. On a night where nothing is noisy, a star outside the
   color bands is still never suggested. (On a very red target, B−V 1.33, every star within 0.6 in color may be faint,
   while the steady stars nearby are bluer.) Because the spare stars include the brighter ones, a comp fainter than the target that scatters over 10 mmag usually gives way to a steadier star, whatever its color: on such fields noise, not color, decides the faint half of the window. On a meridian-flip night the set finally chosen for its flip step is
@@ -184,6 +184,17 @@ otherwise):
   MicroObservatory night: two faint, well color-matched stars filled S3 and S4 at half the target's SNR,
   and Comp health then called both SUSPECT; with them left out, a brighter, steadier star from the wider color band
   takes their place.) The survey reads fewer frames than the run, so its comparison allows for that (on 16 frames a comp must be about 1.8 × the others, not 1.5 ×, before it is left out), and Comp health can still, rarely, disagree.
+
+- not **drifting through the night** (from 2.4.0): each suggested comp's steady drift against the other stars, from the
+  first frame read to the last, with a jump at a meridian flip not counted. A comp that drifts more than 15 mmag, more
+  than twice the steadier quarter of the stars, and more than 2.5 times its own error is left out and its slot filled
+  again, like a noisy one, and it stays (the suggestions line says so) when fewer than three would be left. Comp health
+  judges the whole night by the same rule, at 4 times the error (*SUSPECT: drifts … through the night*): the survey
+  reads a part of the frames, so it asks for less certainty. A loaded series' comps are not judged. (The night that
+  showed it, a 0.8 % transit: one suggested comp drifted 20 mmag in 3.9 hours. Its scatter, 9 mmag, was under the old
+  fixed 10 mmag floor, and it hardly moved at the flip itself, so it passed both tests and spread the depth by
+  ± 0.20 % between comps. A comp that drifts 12 mmag the way the target does helped that night, so the limit is not
+  lower.)
 
 The edge, brightness and color rules above still apply first, except that noise is judged **before** color: the
 color bands (within 0.3, then 0.6) only order the steady stars, so a well color-matched but noisy star does not take

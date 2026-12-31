@@ -115,6 +115,14 @@ brackets; [Fable review] = from the independent review of all four SHOBS apps, D
      and in every saved file, and a typed T0 no longer shows "+/- 0.0e+00" (or +/- 0.000000000 in a report's #PRIORS).
 - M  Transits: a SHOBS-P report opened, refitted and saved again no longer keeps the first fit's results in its NOTES.
 - M  Transits: the NEB check's Verdict column is as wide as its text, with a scroll bar when the window is narrower.
+- S  Comps that drift [168] (31 Dec 2026): a comp that drifts more than 15 mmag through a night is no longer suggested, and
+     Comp health calls it SUSPECT (new column: Drift in night). A comp is noisy from 7 to 10 mmag, by the night's own
+     stars (it was always 10). The verdict no longer says steady where the pier-side column does not. Changes which
+     comps are suggested; the photometry is the same.
+- M  Transits: with Auto detrend, each refit of the Robustness check chooses its own detrend [170]. RESULTS-CHANGING for
+     the check's spread: on TOI-2364 b a refit with the wrong detrend moved Tc by 9 min; with its own, 1.6.
+- M  Transits: the Robustness check opens a window with every refit [171]: depth, Tc shift, rms, detrend, flip step.
+     Robustness results... opens it again.
 - S  Browse opens one level above the folder in the box; an empty box opens above the last frames folder picked, on any
      drive, also after a restart.
 - S  Loading a series no longer solves the last frames' image by itself: only when you open the Photometry page.

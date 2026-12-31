@@ -5746,7 +5746,7 @@ class RobustnessWindow:
     outcome on top, then the night as fitted and every refit, one row each. (Before, the page had only the range, the
     spread and the choice that moved it most, at the end of the notes.)"""
 
-    COLS = (("label", "What was changed", 260), ("depth", "Depth (%)", 90), ("ddepth", "Depth change", 110),
+    COLS = (("label", "What was changed", 260), ("depth", "Depth (%)", 90), ("ddepth", "Depth change (%)", 110),
             ("dtc", "Tc shift (min)", 110), ("rms", "rms (ppt)", 90), ("n", "Points", 70),
             ("detrend", "Detrend", 130), ("step", "Flip step", 80), ("note", "Note", 160))
 
@@ -5849,9 +5849,9 @@ class RobustnessWindow:
         if col == "depth":
             return f"{row['depth']:.3f}"
         if col == "ddepth":
-            return "" if row["ref"] else f"{row['ddepth']:+.3f}"
+            return "" if row["ref"] else f"{round(row['ddepth'], 3) + 0.0:+.3f}"   # + 0.0: never "-0.000"
         if col == "dtc":
-            return "" if row["ref"] else f"{row['dtc_min']:+.1f}"
+            return "" if row["ref"] else f"{round(row['dtc_min'], 1) + 0.0:+.1f}"
         if col == "rms":
             return f"{row['rms']:.2f}"
         if col == "n":

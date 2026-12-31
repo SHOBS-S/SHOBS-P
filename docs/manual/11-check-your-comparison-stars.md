@@ -33,6 +33,7 @@ Click a row in the table to highlight that star's curve.
 | **Role** | comp, spare or check |
 | **Night offset** | How far the star's nightly level moves (mag) |
 | **Scatter in night** | The star's typical scatter within a night (mag) |
+| **Drift in night** | Its steady drift from the start to the end of a night against the other stars (mag, + = fainter), a jump at a meridian flip not counted; the largest over the nights (from 2.4.0). **—** for a run under half an hour or 12 points |
 | **Flip step** | Its jump at a meridian flip |
 | **Both pier sides** | Whether it reads the same on both pier sides, over all nights with a flip |
 | **Nights** | Nights it was measured |
@@ -44,10 +45,12 @@ Click a row in the table to highlight that star's curve.
 ### Verdicts
 
 - **steady** — good. On one night: **steady tonight (one night)**.
+- **steady on each side, but steps … at the flip (one night)** — it moves by more than 10 mmag at the meridian flip, too little (or too uncertain) to call it SUSPECT (from 2.4.0; before, the verdict said *steady tonight* while the pier-side column did not). Usable, but a spare that is steady on both sides is better.
+- **SUSPECT: drifts … through the night** — one night only (from 2.4.0): it drifts steadily by more than 15 mmag from start to end, more than twice what the steadier quarter of the stars do, and by more than 4 times its own error. The scatter hardly shows this, and on a transit night it moves the depth and Tc. Often the flat or the star's color. Swap in a steady spare with **Use comps…**. With several nights loaded the drift is shown in its column but not judged: the night-to-night verdict stands.
 - **over the linear limit in 12 of 99 frames (left out of those nights)** — the star's brightest raw pixel reached the linear limit, where the camera's response bends, so it is not called steady whatever its scatter (from 2.4.0). A comp over the limit in any frame of a night is left out of that whole night (chapter 8). Without a linear limit set, the verdict reads **over the saturation level in …**. A SUSPECT verdict follows after a semicolon when the star also drifts or jumps.
 - **SUSPECT: drifts night to night** — its level moves between nights more than the others'. Replace it.
 - **SUSPECT: jumps … at the flip** — it changes at the meridian flip while the others do not. Often a flat-field problem at its position on one side of the pier.
-- **SUSPECT: noisier than the others tonight** — scatter over 10 mmag and over 1.5 × the other comps' typical scatter: perhaps a faint star, a close neighbor, or a bad pixel. From 2.4.0 the comp survey uses the same test (and compares each comp with the spare stars too) before it suggests S1–S4 (chapter 8), so Use suggested comps should not load a star that gets this verdict for noise, except when fewer than three steady comps exist (the suggestions line then says so) or, rarely, because the survey reads fewer frames than the run.
+- **SUSPECT: noisier than the others tonight** — scatter over the night's floor and over 1.5 × the other comps' typical scatter: perhaps a faint star, a close neighbor, or a bad pixel. The floor is twice the scatter of the steadier quarter of the night's stars, between 7 and 10 mmag (from 2.4.0; before, always 10, so a comp at 9 mmag beside others at 4 passed). From 2.4.0 the comp survey uses the same test (and compares each comp with the spare stars too) before it suggests S1–S4 (chapter 8), so Use suggested comps should not load a star that gets this verdict for noise, except when fewer than three steady comps exist (the suggestions line then says so) or, rarely, because the survey reads fewer frames than the run.
 - **pair drifts; add a 3rd star to tell which** — with only two stars, SHOBS-P can see that they disagree but not which one is at fault. Add a spare or a third comp. (On one night the same pair reads **one night; steady pair** or **one night; pair jumps at the flip, add a 3rd star to tell which**.)
 - **too few points** — not enough data to judge.
 
@@ -55,7 +58,7 @@ Each star is put on its own zero point before the others are averaged, and the s
 
 When a star is clearly SUSPECT, SHOBS-P leaves it out of the reference for the others and says so (**Left out of the reference so their drift does not echo in the steady stars: …**). Otherwise one bad star makes all the good ones look as if they drift the other way.
 
-On an alt-az mount there are no pier sides or flips, so **Flip step** and **Both pier sides** have nothing to show. The pier-side line under the table names the stars that read the same on both sides of the pier (good comps for a campaign with meridian flips) and those that step at the flip. If the target steps at the flip while steady comps do not, look at the field position (flat, a ghost, a bright star's halo) rather than the comps.
+On an alt-az mount there are no pier sides or flips, so **Flip step** and **Both pier sides** have nothing to show. The pier-side line under the table names the stars that read the same on both sides of the pier (good comps for a campaign with meridian flips) and those that step at the flip. A star whose verdict is SUSPECT is not named among the good ones (from 2.4.0). If the target steps at the flip while steady comps do not, look at the field position (flat, a ghost, a bright star's halo) rather than the comps.
 
 ### Watch a spare
 
