@@ -1544,6 +1544,12 @@ def _pick_choice(rows, failed, S, t_flip, gated, scale, allow_airmass, say) -> d
     near = [r for r in rows if r["bic"] <= bmin + DETREND_TIE]
     # fewest parameters among the near-equal ones; at the same count, the lower BIC
     chosen = min(near, key=lambda r: (r["k"], r["bic"], rows.index(r)))
+    # 2.4.0 (31 Dec, Fable): a refit of a fitted night (comp check, Robustness check) keeps the fit's detrend unless its
+    # own data call that one unreasonable (over ROBUST_DBIC_MAX above the best): on a night that sits between two
+    # detrends the refits would switch on noise alone, and the switch would read as the comp's doing
+    keep = next((r for r in rows if r["key"] == S.get("detrend_keep")), None)
+    if keep is not None and keep["bic"] <= bmin + ROBUST_DBIC_MAX:
+        chosen = keep
     for r in rows:
         r["dbic"] = float(r["bic"] - chosen["bic"])
     flip_test = None
@@ -1728,7 +1734,8 @@ def _flip_info(prob_s, flat, summary, best_rel: dict, chi2_s: float, setup: dict
 
 
 def _setup_and_detrend(t, flux, err, airmass, planet, detrend_airmass, detrend_time, detrend_curve, detrend_auto,
-                       after_flip, flip_step, flagged_mask, say=None, cancel=None, progress=None, tc_from=None):
+                       after_flip, flip_step, flagged_mask, say=None, cancel=None, progress=None, tc_from=None,
+                       detrend_keep=None):
     """2.4.0 (#103): _setup_fit, then the detrend: Auto (choose_detrend, the flip step tested inside each choice) or
     the given one (with the usual flip gate). Returns (S, (airmass, time, curve), flip_test, choice or None)."""
     if detrend_auto:
@@ -1746,6 +1753,7 @@ def _setup_and_detrend(t, flux, err, airmass, planet, detrend_airmass, detrend_t
                 allow, dropped = True, int((~fin).sum())
         S = _setup_fit(t, flux, err, airmass, planet, allow, after_flip, flip_step, flagged_mask, tc_from)
         S["dropped_no_airmass"] = dropped
+        S["detrend_keep"] = None if detrend_keep is None else detrend_key(detrend_keep)
         if dropped and say:
             say(f"  {_frames(dropped)} without airmass left out, so every detrend choice is fitted on the same frames")
         choice = choose_detrend(S, allow, say, cancel, progress)
@@ -1769,18 +1777,21 @@ def _setup_and_detrend(t, flux, err, airmass, planet, detrend_airmass, detrend_t
 
 def lsq_fit(t, flux, err, airmass, planet: dict, detrend_airmass=True, detrend_time=False, after_flip=None,
             flip_step=None, flagged_mask=None, detrend_curve=False, detrend_auto=False, progress=None,
-            tc_from=None, cancel=None) -> dict:
+            tc_from=None, cancel=None, detrend_keep=None) -> dict:
     """2.2.13: the fit_transit model by least squares only (no MCMC), with Jacobian errors after the same error
     rescaling (reduced chi-square and red-noise beta). For fast injection-recovery tests of the flip step.
     2.2.16 (item 6): flagged_mask (flagged frames put back, error bars doubled) as in fit_transit.
     progress (2.4.0 fit-in F2): Auto's step words, as choose_detrend gives them (j, n, label, sub).
     tc_from (2.4.0 #152): the main fit's Tc (BJD_TDB), for a refit of the same night: used as the start when the
     ephemeris is too weak to give one, instead of searching the run again. A good ephemeris is used as before.
-    cancel (2.4.0 #170): a threading.Event heard between Auto's choices; set, it raises RuntimeError("Canceled")."""
+    cancel (2.4.0 #170): a threading.Event heard between Auto's choices; set, it raises RuntimeError("Canceled").
+    detrend_keep (2.4.0 #170): with detrend_auto, the main fit's (airmass, slope, curve), kept unless this data's BIC
+    puts it more than ROBUST_DBIC_MAX above the best choice."""
     # 2.3.0 (#8): the step only when BIC wants it. 2.4.0 (#103): the detrend given, or Auto.
     S, (detrend_airmass, detrend_time, detrend_curve), flip_test, choice = _setup_and_detrend(
         t, flux, err, airmass, planet, detrend_airmass, detrend_time, detrend_curve, detrend_auto, after_flip,
-        flip_step, flagged_mask, cancel=cancel, progress=progress, tc_from=tc_from)
+        flip_step, flagged_mask, cancel=cancel, progress=progress, tc_from=tc_from,
+        detrend_keep=detrend_keep)
     t, flux, err, am = S["t"], S["flux"], S["err"], S["am"]
     prob = TransitProblem(t, flux, err, am, S["period"], S["priors"], S["free"], S["start"], detrend_airmass,
                           detrend_time, S["ld"], S["t_flip"], detrend_curve=detrend_curve)
@@ -2229,7 +2240,7 @@ def leave_one_comp_out(t, flux, err, airmass, comp_mags, names, planet: dict, ma
     each comp's removal adds by itself, and with the other comps' shifts (see COMP_LOO_*). Returns None with fewer
     than 2 comps or when no refit could be made. cancel: a threading.Event; set, it raises RuntimeError("Canceled").
     detrend_auto (2.4.0, John 31 Dec, as #170 for the Robustness check): the main fit's detrend was Auto's choice, so
-    each refit chooses its OWN by the same BIC rule; the full-ensemble reference keeps the main fit's. A detrend picked
+    a refit chooses its OWN when its BIC puts the fit's over ROBUST_DBIC_MAX above the best; the full-ensemble reference keeps the main fit's. A detrend picked
     by hand is kept in every refit. Each fit's "detrend" is the label of the one it used, and the note names the comps
     whose refit chose another one (a comp that drifts is so named even when its own detrend hides the shift)."""
     say = log or (lambda _m: None)
@@ -2248,7 +2259,8 @@ def leave_one_comp_out(t, flux, err, airmass, comp_mags, names, planet: dict, ma
               flagged_mask=flagged_mask, flip_step=None if flip_gated else flip_step, detrend_curve=detrend_curve,
               tc_from=_main_tc(main_summary))
     ref_kw = dict(kw, flip_step=flip_step)
-    kw.update(detrend_auto=bool(detrend_auto), cancel=cancel)
+    kw.update(detrend_auto=bool(detrend_auto), cancel=cancel,
+              detrend_keep=(detrend_airmass, detrend_time, detrend_curve))
     # 2.4.0 fit-in F4 (#79 item 4): the comps measured in every frame (set_ensemble), as the photometry's night
     # set; the page hands in the night's set already, so this is the plain mean.
     ens_all = set_ensemble(cm)
@@ -2337,6 +2349,8 @@ def leave_one_comp_out(t, flux, err, airmass, comp_mags, names, planet: dict, ma
         if f.get("step") != (ref.get("t_flip") is not None):   # 6c-2: say when its refit decided the step otherwise
             parts[-1] += (" (the night without it needs a flip step of its own)" if f.get("step")
                           else " (the night without it needs no flip step)")
+        if detrend_auto and f["detrend"] != detrend_label(detrend_key(ref["detrend_flags"])):   # 2.4.0 (31 Dec)
+            parts[-1] += f" (the night without it needs another detrend: {f['detrend']})"
         flags.append(("warn", f"Leaving out {f['name']} " + " and ".join(parts) + ". The comp choice moves this "
                               "result by more than its statistical error: check that comp (variable? a trend?) "
                               "before reporting."))
@@ -2522,9 +2536,9 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
     formal errors of an unmeasured transit are huge, so the spread always looks small against them: the result is
     marked "inconclusive" (no robustness flag is raised, and the note says the check says nothing about depth or Tc)
     instead of reading as a pass.
-    detrend_auto (2.4.0, #170, John 31 Dec): the main fit's detrend was Auto's choice, so every refit of other data
-    (trimmed, flagged frames, a comp left out, re-measured) chooses its OWN detrend by the same BIC rule, as 6c-2 did
-    for the flip step. Inheriting the main fit's put one refit on a detrend it would itself call unreasonable:
+    detrend_auto (2.4.0, #170, John 31 Dec): the main fit's detrend was Auto's choice, so a refit of other data
+    (trimmed, flagged frames, a comp left out, re-measured) chooses its OWN detrend when its BIC calls the fit's
+    unreasonable (over ROBUST_DBIC_MAX above the best), as 6c-2 did for the flip step. Inheriting the main fit's put one refit on a detrend it would itself call unreasonable:
     TOI-2364 b 30 Dec, aperture r 17.6 with the r 22 fit's "none" (18 BIC worse than its own time slope) moved Tc by
     9 min; with its own it moves 1.6 min. A detrend picked by hand is kept in every refit. Each row's "detrend" is
     the label of the one it used."""
@@ -2547,7 +2561,8 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
         # could not use it)
         if not detrend_auto:
             return fit(tt, ff, ee, aa, af, fm)
-        return fit(tt, ff, ee, aa if allow_airmass else None, af, fm, detrend_auto=True)
+        return fit(tt, ff, ee, aa if allow_airmass else None, af, fm, detrend_auto=True,
+                   detrend_keep=(da, dt, dq))
 
     try:   # the reference is the night as fitted: the main fit's own step decision
         ref = fit(t, flux, err, am, after_flip, flagged_mask, flip_step=flip_step)
