@@ -786,7 +786,7 @@ def drifting_pick(drift_of: dict, err_of: dict, drifts, others=(), skip=()):
     """2.4.0 (#168, John 31 Dec, TOI-2364 b): the pick that drifts steadily through the night, too much to suggest.
     drift_of / err_of: {name: mag over the night} of the picks; others: the drifts of every steady star of about the
     target's brightness (their steadier quarter is the reference, as Comp health's); drifts(d, err, ref) -> bool is
-    photometry_core.comp_drifts. Returns (name, drift, ref, n others) for the largest, or None."""
+    photometry_core.survey_drifts. Returns (name, drift, ref, n others) for the largest, or None."""
     def fin(v):
         return v is not None and math.isfinite(float(v))
     worst = None

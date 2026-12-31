@@ -21853,7 +21853,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 return w_ + (noise_factor,)
             # 2.4.0 (#168): then a pick that drifts through the night (a loaded series' comps are the record)
             w_ = cs.drifting_pick({n_: drift_of(n_)[0] for n_ in picked}, {n_: drift_of(n_)[1] for n_ in picked},
-                                  core.comp_drifts, others={n_: drift_of(n_)[0] for n_ in spares_},
+                                  core.survey_drifts, others={n_: drift_of(n_)[0] for n_ in spares_},
                                   skip=set(noise_kept) | own_)
             return None if w_ is None else w_ + (core.COMP_DRIFT_FACTOR, "drift")
 
@@ -22139,7 +22139,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 continue
             if comp_sc and core.comp_noisy(sc, float(np.median(comp_sc)) * cs.noise_margin(survey.get("frames"))):
                 continue   # #121 (Fable r2 N3): a check star noisy beside the comps is no check
-            if survey.get("drift") is not None and core.comp_drifts(
+            if survey.get("drift") is not None and core.survey_drifts(
                     float(survey["drift"][j]), float(survey["drift_err"][j]), core.steadier_quarter(
                         [abs(float(survey["drift"][survey["index"][n_]])) for n_ in win
                          if n_ in survey["index"] and n_ != name and n_ not in out])):
@@ -22760,8 +22760,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     for rr in radii:
                         whole = cs.ensemble_stats(out["mags"][rr][:, 1:], flipped)
                         st_ev = cs.ensemble_stats(out["mags"][rr][ev][:, 1:], fl_ev) if ev.sum() >= 3 else whole
-                        # 2.4.0 (#168): each star's steady drift through the night, on the evenly spread frames too
-                        d_, de_ = cs.ensemble_drift(out["mags"][rr][ev][:, 1:], out["jd"][ev], fl_ev,
+                        # 2.4.0 (#168): each star's steady drift through the night, on every frame read (a slope over
+                        # the night is not weighted by the frames at the flip as a scatter is, and gains by them)
+                        d_, de_ = cs.ensemble_drift(out["mags"][rr][:, 1:], out["jd"], flipped,
                                                     st_ev["in_ensemble"], core.night_drift)
                         out["stats"][rr] = dict(st_ev, step=whole["step"], flip=whole["flip"],
                                                 n_before=whole["n_before"], n_after=whole["n_after"],

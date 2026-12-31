@@ -13523,12 +13523,25 @@ def night_drift(jd, values, after_flip=None) -> tuple[float, float]:
     return slope * span, 1.06 * sigma / math.sqrt(sxx) * span   # 1.06: Theil-Sen's error against least squares'
 
 
-def comp_drifts(drift: float, err: float, others: float) -> bool:
+# The comp survey is stricter: leaving a star out costs nothing while three steady ones are there, and it reads a tenth
+# of the frames, so a real 20 mmag drift can measure 12 +/- 5 (TOI-2364 b's frames, resampled: Comp health's
+# limits caught it 5 to 7 times in 10).
+SURVEY_DRIFT_FLOOR = 0.010
+SURVEY_DRIFT_SIGMA = 2.5
+
+
+def comp_drifts(drift: float, err: float, others: float, floor: float = COMP_DRIFT_FLOOR,
+                sigma: float = COMP_DRIFT_SIGMA) -> bool:
     """2.4.0 (#168): True when a comp drifting `drift` (mag over the night, error `err`) is no steady comp beside
-    stars whose steadier quarter drifts `others` (mag, absolute). One rule for Comp health and the comp survey."""
+    stars whose steadier quarter drifts `others` (mag, absolute). The defaults are Comp health's."""
     d = abs(drift) if drift is not None else float("nan")
-    return bool(math.isfinite(d) and math.isfinite(err) and math.isfinite(others) and d > COMP_DRIFT_FLOOR
-                and d > COMP_DRIFT_FACTOR * others and d > COMP_DRIFT_SIGMA * err)
+    return bool(math.isfinite(d) and math.isfinite(err) and math.isfinite(others) and d > floor
+                and d > COMP_DRIFT_FACTOR * others and d > sigma * err)
+
+
+def survey_drifts(drift: float, err: float, others: float) -> bool:
+    """2.4.0 (#168): comp_drifts with the comp survey's stricter limits."""
+    return comp_drifts(drift, err, others, SURVEY_DRIFT_FLOOR, SURVEY_DRIFT_SIGMA)
 
 
 CHI2_TERM_CAP = 25.0   # one point adds at most 5 sigma squared to chi2 (a cosmic ray or hot pixel stays one point)
