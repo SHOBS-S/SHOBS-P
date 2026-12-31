@@ -308,6 +308,53 @@ class OwnDetrend(unittest.TestCase):
         self.assertIn("detrend_auto=bool(choice)", inspect.getsource(transit_ui.TransitPage._robust_start))
 
 
+class CompCheckOwnDetrend(unittest.TestCase):
+    """John 31 Dec: the comp check (the "(comps)" error) as the Robustness check."""
+
+    def setUp(self):
+        self.t, self.f, self.e, _am, _after = night(noise=0.0015)
+        self.am = 1.3 - 2.0 * (self.t - self.t[0]) + 20 * (self.t - self.t[0]) ** 2
+        x = (self.t - self.t.mean()) / np.ptp(self.t)
+        # A and B drift opposite ways and cancel in the set of three: without either, the night has a slope of its own
+        self.cm = np.column_stack([10 + 0.03 * x, 10 - 0.03 * x, np.full(self.t.size, 10.0)])
+        self.summary = {"depth": (0.01, 0.0005), "tc": (2461000.70, 0.0008)}
+
+    def _run(self, auto, **kw):
+        return tc.leave_one_comp_out(self.t, self.f, self.e, self.am, self.cm, ["A", "B", "C"], PLANET, self.summary,
+                                     detrend_airmass=False, detrend_auto=auto, **kw)
+
+    def test_each_its_own(self):
+        auto, hand = self._run(True), self._run(False)
+        self.assertEqual({f["detrend"] for f in hand["fits"]}, {"none"})
+        d = {f["name"]: f["detrend"] for f in auto["fits"]}
+        self.assertNotEqual(d["A"], "none")
+        self.assertNotEqual(d["B"], "none")
+        self.assertEqual(d["C"], "none")
+        self.assertEqual(auto["ref"]["detrend"], "none")
+        self.assertAlmostEqual(auto["ref"]["depth"], hand["ref"]["depth"])   # the reference is the fit's own
+        self.assertLess(auto["comp_err"]["tc"], hand["comp_err"]["tc"])
+        self.assertIn("Auto chose another detrend than the fit's (none) without A (", auto["note"])
+        self.assertNotIn("C (", auto["note"])
+        self.assertNotIn("Auto chose", hand["note"])
+
+    def test_cancel(self):
+        import threading
+        ev = threading.Event()
+        real = tc._choice_row
+
+        def row(*a, **k):
+            ev.set()
+            return real(*a, **k)
+        with mock.patch.object(tc, "_choice_row", side_effect=row):
+            with self.assertRaisesRegex(RuntimeError, "Canceled"):
+                self._run(True, cancel=ev)
+
+    def test_the_page_passes_autos_choice(self):
+        import transit_ui
+        self.assertIn('detrend_auto=bool(r.get("detrend_choice"))',
+                      inspect.getsource(transit_ui.TransitPage._start_comp_check))
+
+
 class EveryRefit(unittest.TestCase):
     def test_rows(self):
         t, f, e, am, _a = night(noise=0.0015)

@@ -2276,7 +2276,9 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             try:
                 loo = fit_process.call(tc.leave_one_comp_out, job["t"], job["flux"], job["err"], job["am"], job["comp_mags"],
                                             job["names"], job["planet"], summary,
-                                            # 2.4.0 (#103): the main fit's detrend (Auto's choice, not Auto again)
+                                            # 2.4.0 (#103): the main fit's detrend, for the reference (and, picked by
+                                            # hand, for every refit); with Auto each refit chooses its own (31 Dec)
+                                            detrend_auto=bool(r.get("detrend_choice")),
                                             detrend_airmass=fl_[0], detrend_time=fl_[1], detrend_curve=fl_[2],
                                             after_flip=job["after"],
                                             # 2.3.0 (#8): the main fit's flip-step decision, for every refit

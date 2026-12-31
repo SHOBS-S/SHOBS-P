@@ -2216,7 +2216,7 @@ def _main_tc(main_summary) -> float | None:
 def leave_one_comp_out(t, flux, err, airmass, comp_mags, names, planet: dict, main_summary: dict,
                        detrend_airmass=True, detrend_time=False, after_flip=None, flagged_mask=None, progress=None,
                        cancel=None, log=None, flip_step=None, detrend_curve=False,
-                       flip_gated: bool = False) -> dict | None:
+                       flip_gated: bool = False, detrend_auto: bool = False) -> dict | None:
     """2.2.16 (item 6): refit the light curve once per comp with that comp left out of the ensemble.
 
     flux/err are the main fit's data (target against the mean of all comps); comp_mags (points x comps) holds each
@@ -2227,8 +2227,11 @@ def leave_one_comp_out(t, flux, err, airmass, comp_mags, names, planet: dict, ma
     with the same planet priors, detrending, flip and flagged frames as the main fit; shifts are measured against a
     least-squares fit of the full ensemble and compared with the main fit's (MCMC) uncertainties, with the noise
     each comp's removal adds by itself, and with the other comps' shifts (see COMP_LOO_*). Returns None with fewer
-    than 2 comps or when no refit could be made. cancel: a threading.Event; set, it raises RuntimeError("Canceled")
-    between refits."""
+    than 2 comps or when no refit could be made. cancel: a threading.Event; set, it raises RuntimeError("Canceled").
+    detrend_auto (2.4.0, John 31 Dec, as #170 for the Robustness check): the main fit's detrend was Auto's choice, so
+    each refit chooses its OWN by the same BIC rule; the full-ensemble reference keeps the main fit's. A detrend picked
+    by hand is kept in every refit. Each fit's "detrend" is the label of the one it used, and the note names the comps
+    whose refit chose another one (a comp that drifts is so named even when its own detrend hides the shift)."""
     say = log or (lambda _m: None)
     cm = np.asarray(comp_mags, dtype=float)
     if cm.ndim != 2 or cm.shape[1] < 2 or cm.shape[0] != len(np.atleast_1d(flux)):
@@ -2245,6 +2248,7 @@ def leave_one_comp_out(t, flux, err, airmass, comp_mags, names, planet: dict, ma
               flagged_mask=flagged_mask, flip_step=None if flip_gated else flip_step, detrend_curve=detrend_curve,
               tc_from=_main_tc(main_summary))
     ref_kw = dict(kw, flip_step=flip_step)
+    kw.update(detrend_auto=bool(detrend_auto), cancel=cancel)
     # 2.4.0 fit-in F4 (#79 item 4): the comps measured in every frame (set_ensemble), as the photometry's night
     # set; the page hands in the night's set already, so this is the plain mean.
     ens_all = set_ensemble(cm)
@@ -2285,6 +2289,8 @@ def leave_one_comp_out(t, flux, err, airmass, comp_mags, names, planet: dict, ma
         try:
             f = lsq_fit(t, flux * factor, err * factor, airmass, planet, **kw)
         except Exception as exc:
+            if cancel is not None and cancel.is_set():   # canceled inside an Auto refit
+                raise RuntimeError("Canceled") from exc
             # No usable points (or no fit) without this comp: skipped silently on the page, noted in the log.
             skipped.append(names[j])
             say(f"  comp check: leaving out {names[j]}: no fit ({exc})")
@@ -2292,7 +2298,8 @@ def leave_one_comp_out(t, flux, err, airmass, comp_mags, names, planet: dict, ma
         fits.append({"name": names[j], "depth": float(f["depth"][0]), "tc": float(f["p"]["tc"]),
                      "d_depth": float(f["depth"][0]) - ref_depth, "d_tc": float(f["p"]["tc"]) - ref_tc,
                      "n_points": int(len(f["t"])), "exp_depth": ref_sd * ratio, "exp_tc": ref_st * ratio,
-                     "step": f.get("t_flip") is not None})   # 6c-2: this refit kept a flip step
+                     "step": f.get("t_flip") is not None,   # 6c-2: this refit kept a flip step
+                     "detrend": detrend_label(detrend_key(f["detrend_flags"]))})   # 2.4.0 (31 Dec)
     if not fits:
         return None
 
@@ -2364,11 +2371,17 @@ def leave_one_comp_out(t, flux, err, airmass, comp_mags, names, planet: dict, ma
     ref_step = ref.get("t_flip") is not None
     other = [f["name"] for f in fits if f.get("step") != ref_step]
     out["step_other"] = other
+    ref_d = detrend_label(detrend_key(ref["detrend_flags"]))
+    out["ref"]["detrend"], out["detrend_auto"] = ref_d, bool(detrend_auto)
+    own = [f for f in fits if f["detrend"] != ref_d] if detrend_auto else []
     if other:
         note += (f" Without {', '.join(other)} the night needs "
                  + ("no flip step" if ref_step else "a flip step of its own")
                  + (": that comp jumps" if len(other) == 1 else ": those comps jump")
                  + " at the meridian flip, so check it before reporting.")
+    if own:
+        note += (f" Auto chose another detrend than the fit's ({ref_d}) without "
+                 + ", ".join(f"{f['name']} ({f['detrend']})" for f in own) + ".")
     if not flags and math.isfinite(sd) and math.isfinite(st):
         note += f" No comp moves the depth or Tc by more than {COMP_LOO_SIGMA:g}σ beyond its own noise."
     out["note"] = note

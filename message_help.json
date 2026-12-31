@@ -2886,6 +2886,13 @@
   {
    "section": "Output, Transits mode",
    "patterns": [
+    "Comp choice check (…): … Auto chose another detrend than the fit's (…) without … (…)."
+   ],
+   "todo": "Look at Drift in night in Comp health; if that comp is SUSPECT, leave it out with Use comps…"
+  },
+  {
+   "section": "Output, Transits mode",
+   "patterns": [
     "Comp choice check (…): … Without … the night needs a flip step of its own: that comp jumps at the meridian flip, so check it before reporting."
    ],
    "todo": "Check that comp (Comp health) before reporting; on a flip night prefer comps steady on both pier sides."

@@ -160,7 +160,7 @@ strip; the page has no progress bar of its own.
   exoplanet report…** has saved the field image with the report, **Save field image…** reads **Field image saved ✓**
   and is grayed out (or **Fetch AAVSO chart** when only the chart is missing; chapter 19). The saves are grayed until
   there is a fit to save (**Save light-curve CSV…** also works with this session's photometry and no fit), and the
-  AAVSO report, ExoFOP package, ExoClock file and plot PNG are grayed for the few seconds the comp check runs, so their
+  AAVSO report, ExoFOP package, ExoClock file and plot PNG are grayed while the comp check runs, so their
   files carry its result (from 2.4.0).
 - Under the Results row, once the planet is looked up: the planet's **TESS TOI status** and **ExoClock priority**
   (chapter 16), for example *"TOI-2046.01 · CP (confirmed) — AAVSO / Exoplanet Watch is the right home"* and
@@ -471,14 +471,19 @@ lowest and highest depth without each one. The same line goes into the Log, the 
 error terms: …*), the fit CSV's header, the fit file and the report's NOTES. The notes also give the
 range beside the depth with all comps and the points used: *"Comp choice check (each of the 4 comps left out in turn,
 least squares): depth 1.58–1.72 % beside 1.65 % with all comps (218 points; …)"*. Each refit uses the same frames as
-the main fit, and the comps measured in every one of them: a comp missing from any frame is out of the whole night,
+the main fit, and the comps measured in every one of them. When the fit's detrend was **Auto**'s choice, each refit
+chooses its own detrend by the same BIC rule, as in the Robustness check (from 2.4.0; before, every refit took the
+fit's detrend, which could make the (comps) error too large or too small: on one night ± 2.5 min in Tc against ± 1.8). A
+detrend you picked by hand is kept in every refit. The note names the comps whose refit chose another one: *"Auto
+chose another detrend than the fit's (none) without Gaia DR4 3022690166363242880 (time slope)."* Such a comp may
+drift through the night: look at **Drift in night** in Comp health (chapter 11). A comp missing from any frame is out of the whole night,
 as in the photometry (one comp set per night, from 2.4.0; chapter 8). If a refit had to
 use fewer points (no other comp in some frames), the note says so. If leaving one comp out moves the depth or Tc by
 more than its statistical error, the notes name that comp in orange, with a link to Comp health, and a button
 **Open Use comps, untick …** (with the comp's name) appears in the Comps row (from 2.4.0). It opens **Use comps…**
 with that comp already unticked and a line saying why; nothing changes until you press **Apply** there, and the
 transit is then fitted again without it. The files also keep the older line, the *Comp-choice check
-(diagnostic)*. Wait for this check to finish (a few seconds) before saving: saves made while it runs are refused, so
+(diagnostic)*. Wait for this check to finish (a few seconds; with Auto and a meridian flip up to a minute) before saving: saves made while it runs are refused, so
 that the files carry its result.
 
 **Comp health….** Opens the same comparison-star health window as in Variables mode: each star against the others,
