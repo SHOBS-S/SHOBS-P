@@ -171,12 +171,12 @@ otherwise):
   the target's brightness that were not picked, of any color, as Comp health measures them; the steadier quarter of
   them, with four or more), so a set filled mostly with faint
   stars, each looking normal beside the others, still gives way to steadier stars. A loaded series' comps are judged
-  only beside the other comps (they are the record). When the noise test empties slots and the color bands have
+  only beside the other comps, always with the 10 mmag floor (they are the record). When the noise test empties slots and the color bands have
   nothing steady left, the slots are filled from the steadiest stars of **any color**, reaching 0.3 mag further on
   the bright side; their S line says *the stars nearer in color are noisy or drift tonight, so the steadiest of any color*,
   and the comp box notes the color difference without a ⚠. On a night where nothing is noisy, a star outside the
   color bands is still never suggested. (On a very red target, B−V 1.33, every star within 0.6 in color may be faint,
-  while the steady stars nearby are bluer.) Because the spare stars include the brighter ones, a comp fainter than the target that scatters over 10 mmag usually gives way to a steadier star, whatever its color: on such fields noise, not color, decides the faint half of the window. On a meridian-flip night the set finally chosen for its flip step is
+  while the steady stars nearby are bluer.) Because the spare stars include the brighter ones, a comp fainter than the target that scatters over the night's floor usually gives way to a steadier star, whatever its color: on such fields noise, not color, decides the faint half of the window. On a meridian-flip night the set finally chosen for its flip step is
   judged again the same way. The 3 × test above compares a star with stars of its own brightness,
   so a faint star (photon noise twice the target's) passed it; this one compares it with the comps it would sit
   beside. When leaving one more out would leave fewer than three comps, it stays, and the suggestions line says so

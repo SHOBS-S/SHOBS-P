@@ -2399,7 +2399,18 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
             return gate.BUSY_REASON
         return ""
 
+    def _close_stale_robust(self):
+        """2.4.0 (#171, Fable): the results window belongs to one fit; it goes when that fit leaves the page."""
+        w = getattr(self, "robust_window", None)
+        if w is not None and w.result is not self.result:
+            self.robust_window = None
+            try:
+                w.win.destroy()
+            except Exception:
+                pass
+
     def _update_robust_button(self):
+        self._close_stale_robust()
         _refresh_gates(self.app)
         if getattr(self.app, "gates", None) is None or not self.app.gates.is_gated(self.robust_button):
             try:
@@ -3431,6 +3442,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         if self.fig is None:
             return
         r = self.result
+        self._close_stale_robust()   # 2.4.0 (#171)
         if r is None:
             self._plot_bin = None   # 2.4.0 (#125, Fable N7): nothing held for a cleared fit
         ax, axr = self.ax, self.ax_r
@@ -5752,7 +5764,7 @@ class RobustnessWindow:
 
     def __init__(self, app, page, result):
         rob = result["robust"]
-        self.app, self.rob = app, rob
+        self.app, self.rob, self.result = app, rob, result
         self.rows = tc.robustness_rows(rob)
         self.flip = tc.robustness_has_flip(rob, result)
         win = Toplevel(app)

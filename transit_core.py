@@ -1759,17 +1759,18 @@ def _setup_and_detrend(t, flux, err, airmass, planet, detrend_airmass, detrend_t
 
 def lsq_fit(t, flux, err, airmass, planet: dict, detrend_airmass=True, detrend_time=False, after_flip=None,
             flip_step=None, flagged_mask=None, detrend_curve=False, detrend_auto=False, progress=None,
-            tc_from=None) -> dict:
+            tc_from=None, cancel=None) -> dict:
     """2.2.13: the fit_transit model by least squares only (no MCMC), with Jacobian errors after the same error
     rescaling (reduced chi-square and red-noise beta). For fast injection-recovery tests of the flip step.
     2.2.16 (item 6): flagged_mask (flagged frames put back, error bars doubled) as in fit_transit.
     progress (2.4.0 fit-in F2): Auto's step words, as choose_detrend gives them (j, n, label, sub).
     tc_from (2.4.0 #152): the main fit's Tc (BJD_TDB), for a refit of the same night: used as the start when the
-    ephemeris is too weak to give one, instead of searching the run again. A good ephemeris is used as before."""
+    ephemeris is too weak to give one, instead of searching the run again. A good ephemeris is used as before.
+    cancel (2.4.0 #170): a threading.Event heard between Auto's choices; set, it raises RuntimeError("Canceled")."""
     # 2.3.0 (#8): the step only when BIC wants it. 2.4.0 (#103): the detrend given, or Auto.
     S, (detrend_airmass, detrend_time, detrend_curve), flip_test, choice = _setup_and_detrend(
         t, flux, err, airmass, planet, detrend_airmass, detrend_time, detrend_curve, detrend_auto, after_flip,
-        flip_step, flagged_mask, progress=progress, tc_from=tc_from)
+        flip_step, flagged_mask, cancel=cancel, progress=progress, tc_from=tc_from)
     t, flux, err, am = S["t"], S["flux"], S["err"], S["am"]
     prob = TransitProblem(t, flux, err, am, S["period"], S["priors"], S["free"], S["start"], detrend_airmass,
                           detrend_time, S["ld"], S["t_flip"], detrend_curve=detrend_curve)
@@ -2510,7 +2511,7 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
     err = np.asarray(err, dtype=float)
     am = None if airmass is None else np.asarray(airmass, dtype=float)
     da, dt, dq = (bool(x) for x in detrend_flags)
-    base_kw = dict(detrend_airmass=da, detrend_time=dt, detrend_curve=dq,
+    base_kw = dict(detrend_airmass=da, detrend_time=dt, detrend_curve=dq, cancel=cancel,
                    flip_step=None if flip_gated else flip_step,   # 6c-2: each refit's own gate
                    tc_from=_main_tc(main_summary))
 
@@ -2541,8 +2542,10 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
         try:
             rows_in = (lsq_fit(t, flux, err, am, planet, after_flip=after_flip, flagged_mask=flagged_mask,
                                flip_step=flip_step, detrend_auto=True, tc_from=_main_tc(main_summary),
-                               progress=detrend_progress).get("detrend_choice") or {}).get("rows") or []
+                               progress=detrend_progress, cancel=cancel).get("detrend_choice") or {}).get("rows") or []
         except Exception as exc:
+            if cancel is not None and cancel.is_set():
+                raise RuntimeError("Canceled") from exc
             say(f"  robustness check: no BIC table for the detrend choices ({exc}); every choice is tried")
             rows_in = []
     dbic = {}
@@ -2638,6 +2641,8 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
         try:
             rows.append(row_of(group, label, job()))
         except Exception as exc:
+            if cancel is not None and cancel.is_set():   # 2.4.0 (#170): canceled inside an Auto refit
+                raise RuntimeError("Canceled") from exc
             skipped.append(label)
             say(f"  robustness check: {label}: no fit ({exc})")
     ref_row = row_of("ref", "as fitted", ref)
@@ -2814,7 +2819,8 @@ def robustness_text(rob: dict | None, ascii_only: bool = False) -> str:
                 f"{'; ...' if len(other) > 4 and ascii_only else ''})")
     # 2.4.0 (#170): with Auto each refit of other data picks its own detrend; say when some pick another one
     ref_d = rob["ref"].get("detrend")
-    own = [r_ for r_ in rob["rows"] if r_["group"] != "detrend" and r_.get("detrend", ref_d) != ref_d]
+    own = [] if not rob.get("detrend_auto") else [
+        r_ for r_ in rob["rows"] if r_["group"] != "detrend" and r_.get("detrend", ref_d) != ref_d]
     if own:
         dots = "..." if ascii_only else "…"
         n_o = sum(1 for r_ in rob["rows"] if r_["group"] != "detrend")

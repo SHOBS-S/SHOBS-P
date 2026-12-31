@@ -301,6 +301,28 @@ if HAVE_TK:
             self.assertIn("STEADY C", names)   # without the protection C (the worst) would go first
             self.assertIn("PEAKY", names)
 
+        def test_series_comp_keeps_the_fixed_floor(self):
+            # 2.4.0 (#168, Fable): the night's lower noise floor (7 to 10 mmag) never pushes a loaded series' comp out
+            app = self.app
+            box = getattr(app, f"{ca.COMP_ROLES[0]}_name")
+            old_obs, real_setup = list(app.observations), self._setup
+
+            def setup(**kw):
+                a = real_setup(observations=[object()], **kw)
+                box.set("STEADY C")
+                return a
+            sc = {"STEADY A": 0.004, "STEADY B": 0.0042, "STEADY C": 0.0085, "STEADY D": 0.0045, "PEAKY": 0.0045}
+            self._setup = setup
+            try:
+                _app, names, _v = self._run(sc)
+            finally:
+                self._setup = real_setup
+                box.set("")
+                app.observations = old_obs
+            self.assertIn("STEADY C", names)
+            _app, names, _v = self._run(sc)   # the same star on a first night gives way
+            self.assertNotIn("STEADY C", names)
+
         def test_wasp43_shape_any_colour_fill(self):
             # John 4 Dec (WASP-43 b, B-V 1.33): the colour-matched stars are faint and noisy, the steady ones are of
             # another colour (here PEAKY, 1.1 bluer: outside every colour band)

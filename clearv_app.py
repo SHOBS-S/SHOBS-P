@@ -21846,9 +21846,14 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             own_ = set(series_) | series_names
             # 2.4.0 (#168): the noise floor from the night's own stars, as Comp health takes it
             floor_ = core.comp_noise_floor([sc_of(n_) for n_ in picked] + list(spares_.values()))
-            w_ = cs.noisiest_pick({n_: sc_of(n_) for n_ in picked},
-                                  lambda sc_, ref_: core.comp_noisy(sc_, ref_, floor=floor_), n_frames=n_read,
-                                  spares=spares_, skip=set(noise_kept), own_only=own_)
+            sc_all = {n_: sc_of(n_) for n_ in picked}
+            w_ = cs.noisiest_pick(sc_all, lambda sc_, ref_: core.comp_noisy(sc_, ref_, floor=floor_),
+                                  n_frames=n_read, spares=spares_, skip=set(noise_kept) | own_)
+            if own_ & picked:   # a loaded series' comps keep the fixed floor (Fable): the night's never pushes one out
+                w_own = cs.noisiest_pick(sc_all, core.comp_noisy, n_frames=n_read, spares=spares_,
+                                         skip=set(noise_kept) | (picked - own_), own_only=own_)
+                if w_ is None or (w_own is not None and w_own[1] / w_own[2] > w_[1] / w_[2]):
+                    w_ = w_own
             if w_ is not None:
                 return w_ + (noise_factor,)
             # 2.4.0 (#168): then a pick that drifts through the night (a loaded series' comps are the record)
@@ -22137,7 +22142,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             sc = float(survey["scatter"][j])
             if not math.isfinite(sc):
                 continue
-            if comp_sc and core.comp_noisy(sc, float(np.median(comp_sc)) * cs.noise_margin(survey.get("frames"))):
+            if comp_sc and core.comp_noisy(sc, float(np.median(comp_sc)) * cs.noise_margin(survey.get("frames")),
+                                           floor=core.comp_noise_floor(comp_sc)):
                 continue   # #121 (Fable r2 N3): a check star noisy beside the comps is no check
             if survey.get("drift") is not None and core.survey_drifts(
                     float(survey["drift"][j]), float(survey["drift_err"][j]), core.steadier_quarter(

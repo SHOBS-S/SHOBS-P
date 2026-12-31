@@ -543,7 +543,7 @@ picked the detrend by hand, every refit keeps yours. Before (2.4.0 betas), every
 could show a move that is not real: on one night the fit at r 22 px needed no detrend, but the r 17.6 px curve did; without one
 its Tc moved by 9 minutes, with its own by 1.6. The note says when some refits chose otherwise: *"Detrend: Auto chose
 another one than the fit's (none) for 1 of 10 refits (aperture r 17.6 px: time slope)."* Choosing takes a second or
-three per refit.
+three per refit, up to about ten on a night with a meridian flip; **Cancel** works during it.
 
 **The results window.** When the check is done, its results open in a window laid out like the NEB check's: the outcome
 on top (**Within the formal errors**, a ⚠ that names the choice that moves the result most, or **Inconclusive**), then
@@ -560,8 +560,8 @@ a table with the night as fitted in the first row and one row per refit:
 | **Flip step** | Whether it kept a step at the flip (only on a night with one) |
 | **Note** | *moves the depth most*, *moves the Tc most*, or the fit limit it ran to |
 
-Under the table: what was not tried, and why. **Robustness results…** opens the window again for the fit on the page. The Log
-lists the same rows.
+Under the table: what was not tried, and why. **Robustness results…** opens the window again. It belongs to
+the fit on the page and closes when another fit takes its place. The Log lists the same rows.
 
 The result also goes into the notes, the Log, the report's NOTES and the settings file, for example *"Robustness check
 (12 least-squares refits: detrend choice, trim first/last 10 %, each comp left out, aperture ±20 %, sky ring

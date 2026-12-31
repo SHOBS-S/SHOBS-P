@@ -152,7 +152,8 @@ class TestOutputPages(unittest.TestCase):
         self.assertEqual(g.texts("comps")[:2], ["Comp health…", "Use comps…"])
         self.assertEqual(g.texts("analysis"), ["Nearby-binary (NEB) check…", "Multi-night…",
                                                "Fit the series' nights…",    # moved from the Results row
-                                               "Robustness check"])          # 2.4.0 step 6b (#35)
+                                               "Robustness check",           # 2.4.0 step 6b (#35)
+                                               "Robustness results…"])       # 2.4.0 (#171)
         self.assertEqual(g.group_of(tp.multinight_series_button), "analysis")
         self.assertEqual([t for t in g.texts("view") if not t.startswith("PY_VAR")], ["credible bands", "Plot bins"])
         saves = [str(b.cget("text")) for b in tp._results_box.winfo_children()]

@@ -56,6 +56,16 @@ class NightDrift(unittest.TestCase):
         self.assertFalse(np.isfinite(core.night_drift(self.t[:20], np.arange(20.0))[0]))   # 20 min
         self.assertFalse(np.isfinite(core.night_drift(self.t, np.full(200, np.nan))[0]))
 
+    def test_the_error_is_honest_on_few_points(self):   # Fable S4
+        for n, lim in ((16, 1.35), (24, 1.25), (70, 1.2), (300, 1.2)):
+            t = 2461405.65 + np.linspace(0, 0.16, n)
+            after = np.arange(n) >= n // 2
+            z = []
+            for _ in range(300):
+                d, e = core.night_drift(t, self.rng.normal(0, 0.005, n), after)
+                z.append(d / e)
+            self.assertLess(1.4826 * float(np.median(np.abs(z))), lim, n)
+
     def test_order_does_not_matter(self):
         v = 0.02 * (self.t - self.t[0]) / np.ptp(self.t) + self.rng.normal(0, 0.003, 200)
         p = self.rng.permutation(200)
@@ -88,7 +98,7 @@ class NoiseFloor(unittest.TestCase):
         self.assertEqual(core.comp_noise_floor(sc), core.COMP_NOISY_FLOOR)
 
 
-def _series(drift=None, step=None, nights=1, n=150, seed=5):
+def _series(drift=None, step=None, nights=1, n=150, seed=5, noise=0.004):
     """comp_health input: six stars at 4 mmag; star 2 drifts (mag over the night), star 4 steps at the flip."""
     rng = np.random.default_rng(seed)
     out = []
@@ -96,7 +106,7 @@ def _series(drift=None, step=None, nights=1, n=150, seed=5):
         for i in range(n):
             x = i / (n - 1)
             flip = i >= 60
-            m = 10.0 + rng.normal(0, 0.004, 6)
+            m = 10.0 + rng.normal(0, noise, 6)
             m[2] += (drift or 0.0) * x
             m[4] += (step or 0.0) * flip
             o = core.Obs(jd=2461405.65 + k + i * 90.0 / 86400, mag=12.0, merr=0.004, cmag=10.0, kmag=None, airmass=1.2,
@@ -128,7 +138,7 @@ class CompHealth(unittest.TestCase):
         self.assertTrue(all(r["verdict"] == "steady tonight (one night)" for r in rows.values()))
 
     def test_verdict_agrees_with_the_pier_column(self):
-        _h, rows = self._rows(step=0.0115)   # over the 10 mmag of "steady", under the 15 of "jumps"
+        _h, rows = self._rows(step=0.013, noise=0.006)   # over the 10 mmag of "steady", under the 15 of "jumps"
         self.assertNotEqual(rows["S5"]["pier_kind"], "steady")
         self.assertRegex(rows["S5"]["verdict"], r"^steady on each side, but steps \+0\.01\d at the flip \(one night\)$")
         for r in rows.values():
@@ -146,6 +156,30 @@ class CompHealth(unittest.TestCase):
         self.assertTrue(h["excluded"])
         for n in h["excluded"]:
             self.assertTrue(rows[n]["verdict"].startswith("SUSPECT"), (n, rows[n]["verdict"]))
+
+    def test_left_out_as_noisy_is_never_called_steady(self):   # Fable S2
+        for seed in range(25):
+            rng = np.random.default_rng(seed)
+            obs = _series(n=100, seed=seed)
+            for i, o in enumerate(obs):
+                m = [10 + rng.normal(0, 0.004), 10 + rng.normal(0, 0.004), 10 + rng.normal(0, 0.0082),
+                     10 + rng.normal(0, 0.004) + 0.045 * i / 99]
+                o.comp_insts, o.spare_insts = m, {}
+            h = core.comp_health(obs, self.NAMES)
+            for r in h["summary"]:
+                if r["label"] in h["excluded"]:
+                    self.assertTrue(r["verdict"].startswith("SUSPECT"), (seed, r["verdict"]))
+
+    def test_three_stars(self):   # Fable S3: the drifter's echo in the other two does not hide it
+        hits = 0
+        for seed in range(30):
+            obs = _series(drift=0.022, seed=seed)
+            for o in obs:
+                o.comp_insts, o.spare_insts = o.comp_insts[:3], {}
+            rows = {r["label"]: r["verdict"] for r in core.comp_health(obs, ["C1", "C2", "C3"])["summary"]}
+            hits += rows["C3"].startswith("SUSPECT: drifts")
+            self.assertFalse(rows["C1"].startswith("SUSPECT") or rows["C2"].startswith("SUSPECT"), rows)
+        self.assertGreaterEqual(hits, 28)
 
     @unittest.skipUnless(HAVE_TK, "needs a display")
     def test_no_suspect_among_the_good_comps(self):
@@ -226,6 +260,23 @@ class OwnDetrend(unittest.TestCase):
                                   measured=[("aperture", "aperture r 17.6 px", _tilted(self.t))])
         self.assertFalse(any("airmass" in r["detrend"] for r in rob["rows"]))
 
+    def test_cancel_inside_a_refit(self):   # Fable S6
+        import threading
+        ev = threading.Event()
+        real = tc._choice_row
+        n = [0]
+
+        def row(*a, **k):
+            n[0] += 1
+            if n[0] == 9:   # in the first refit, after the six of the BIC table
+                ev.set()
+            return real(*a, **k)
+        with mock.patch.object(tc, "_choice_row", side_effect=row):
+            with self.assertRaisesRegex(RuntimeError, "Canceled"):
+                tc.robustness_check(self.t, self.f, self.e, self.am, PLANET, self.summary, (False, False, False),
+                                    detrend_auto=True, cancel=ev)
+        self.assertLessEqual(n[0], 10)
+
     def test_the_page_passes_autos_choice(self):
         import transit_ui
         self.assertIn("detrend_auto=bool(choice)", inspect.getsource(transit_ui.TransitPage._robust_start))
@@ -299,6 +350,17 @@ class Window(unittest.TestCase):
         self.assertTrue(transit_ui.RobustnessWindow.verdict_text(r["robust"]).startswith("Inconclusive: no transit"))
         tp.result = None
         self.app.gates.refresh()
+
+    def test_goes_with_its_fit(self):   # Fable S5
+        tp = self.app.transit_page
+        tp.result = self._result()
+        w = tp.open_robustness_results()
+        self.app.update()
+        tp._update_robust_button()
+        self.assertTrue(w.win.winfo_exists())
+        tp.result = None
+        tp.draw(placeholder="Not fitted yet: press Fit transit.")
+        self.assertFalse(w.win.winfo_exists())
 
     def test_done_opens_it_and_logs_every_refit(self):
         tp = self.app.transit_page

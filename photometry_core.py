@@ -13476,6 +13476,7 @@ COMP_DRIFT_FACTOR = 2.0
 COMP_DRIFT_SIGMA = 4.0
 COMP_DRIFT_MIN_POINTS = 12
 COMP_DRIFT_MIN_HOURS = 0.5
+COMP_DRIFT_MIN_SIDE = 8   # on a flip night a side with fewer points says nothing about a slope (Fable)
 
 
 def night_drift(jd, values, after_flip=None) -> tuple[float, float]:
@@ -13495,14 +13496,14 @@ def night_drift(jd, values, after_flip=None) -> tuple[float, float]:
     span = float(t[-1])
     if span * 24.0 < COMP_DRIFT_MIN_HOURS:
         return nan, nan
-    slopes = []
-    for s_ in (False, True):
+    slopes, binned = [], False
+    sides = [s_ for s_ in (False, True) if int(np.sum(side == s_)) >= COMP_DRIFT_MIN_SIDE]
+    for s_ in sides:
         ts, vs = t[side == s_], v[side == s_]
-        if ts.size < 3:
-            continue
         if ts.size > 80:   # a long night in 40 time-ordered medians: the same slope, a fraction of the pairs
             ts = np.array([np.mean(x) for x in np.array_split(ts, 40)])
             vs = np.array([np.median(x) for x in np.array_split(vs, 40)])
+            binned = True
         a, b = np.triu_indices(ts.size, 1)
         dt = ts[b] - ts[a]
         keep = dt > 0.1 * span
@@ -13511,16 +13512,19 @@ def night_drift(jd, values, after_flip=None) -> tuple[float, float]:
     if not slopes:
         return nan, nan
     slope = float(np.median(np.concatenate(slopes)))
-    rest, sxx = v - slope * t, 0.0
-    for s_ in (False, True):
+    rest, sxx = [], 0.0
+    for s_ in sides:
         on = side == s_
-        if on.any():
-            rest[on] -= np.median(rest[on])
-            sxx += float(np.sum((t[on] - np.mean(t[on])) ** 2))
+        r_ = v[on] - slope * t[on]
+        rest.append(r_ - np.median(r_))
+        sxx += float(np.sum((t[on] - np.mean(t[on])) ** 2))
+    rest = np.concatenate(rest)
     if sxx <= 0:
         return nan, nan
-    sigma = 1.4826 * float(np.median(np.abs(rest)))
-    return slope * span, 1.06 * sigma / math.sqrt(sxx) * span   # 1.06: Theil-Sen's error against least squares'
+    # the scatter left after a slope and one level per side (Fable: too small on few points without this)
+    sigma = 1.4826 * float(np.median(np.abs(rest))) * math.sqrt(rest.size / (rest.size - 1.0 - len(sides)))
+    # Theil-Sen's error against least squares': 1.06, and 1.25 on medians of many points
+    return slope * span, (1.25 if binned else 1.06) * sigma / math.sqrt(sxx) * span
 
 
 # The comp survey uses the same rule with a lower significance: it reads about 70 of a flip night's frames (24 on others),
@@ -16306,6 +16310,19 @@ def comp_health(observations: list[Obs], names: list[str], check_name: str = "",
         sel = night_arr == night
         night_core[sel, :] = row_present[sel].mean(axis=0) >= 0.8
 
+    def others_drift(j, summary, core_set) -> float:
+        """2.4.0 (#168): the steadier quarter of the OTHER stars' drifts, with this star's own echo taken off them: a
+        star in the reference that drifts d makes each other star read -d / (stars in its reference). Without that, of
+        three stars the one that drifts is only just twice the other two (Fable)."""
+        out = []
+        for k, x in enumerate(summary):
+            if k == j or not math.isfinite(x["drift"]):
+                continue
+            n_ref = int(np.sum(core_set)) - int(bool(core_set[k]))
+            echo = summary[j]["drift"] / n_ref if core_set[j] and n_ref > 0 else 0.0
+            out.append(abs(x["drift"] + echo))
+        return steadier_quarter(out)
+
     def evaluate(core_set):
         resid = np.full_like(data, np.nan)
         use = night_core & np.asarray(core_set, dtype=bool)[None, :]
@@ -16351,7 +16368,7 @@ def comp_health(observations: list[Obs], names: list[str], check_name: str = "",
             meds = np.array(list(nightly[lab].values()))
             spread = float(np.max(np.abs(meds - np.median(meds)))) if meds.size >= 2 else float("nan")
             most = max(drifts, key=lambda d_: abs(d_[0])) if drifts else (float("nan"), float("nan"))
-            summary.append({"drift": most[0], "drift_err": most[1],"label": lab, "kind": kinds[j], "night_spread": spread,
+            summary.append({"drift": most[0], "drift_err": most[1], "label": lab, "kind": kinds[j], "night_spread": spread,
                             "scatter": float(np.median(within)) if within else float("nan"),
                             "flip_step": max(steps, key=abs) if steps else float("nan"),
                             "seg_scatter": float(np.median(seg_scatter)) if seg_scatter else float("nan"),
@@ -16380,8 +16397,7 @@ def comp_health(observations: list[Obs], names: list[str], check_name: str = "",
                 elif (math.isfinite(st) and abs(st) > 0.015 and abs(st) > 3.0 * sc_seg
                       and abs(st) > 2.0 * typical_step):
                     s["verdict"] = f"SUSPECT: jumps {st:+.3f} at the flip"
-                elif comp_drifts(s["drift"], s["drift_err"], steadier_quarter(
-                        [abs(x["drift"]) for k, x in enumerate(summary) if k != j])):   # 2.4.0 (#168)
+                elif comp_drifts(s["drift"], s["drift_err"], others_drift(j, summary, core_set)):   # 2.4.0 (#168)
                     s["verdict"] = f"SUSPECT: drifts {s['drift']:+.3f} through the night"
                 elif others and comp_noisy(sc, float(np.median(others)), floor=noise_floor):
                     s["verdict"] = "SUSPECT: noisier than the others tonight"
@@ -16400,7 +16416,7 @@ def comp_health(observations: list[Obs], names: list[str], check_name: str = "",
     # A drifting star in the reference makes every other star look as if it drifts the opposite way.
     # Take the suspects out of the reference and measure again, so steady stars read as steady.
     excluded = []
-    drifters = set()   # 2.4.0 (#168)
+    why_out = {}   # 2.4.0 (#168): star -> the verdict it was left out for
     for _ in range(3):
         suspects = [j for j, s in enumerate(summary) if s["verdict"].startswith("SUSPECT") and core_set[j]]
         if not suspects or int(core_set.sum()) - len(suspects) < 2:
@@ -16408,14 +16424,16 @@ def comp_health(observations: list[Obs], names: list[str], check_name: str = "",
         for j in suspects:
             core_set[j] = False
             excluded.append(labels[j])
-            if summary[j]["verdict"].endswith("through the night"):
-                drifters.add(j)
+            why_out[j] = summary[j]["verdict"]
         nightly, summary, resid = evaluate(core_set)
-    for j in drifters:
-        # 2.4.0 (#168): taking several drifters out moves the reference, so one of them can end a little under the limit:
-        # it was left out for its drift and is not called steady in the row above the line that says so
-        if summary[j]["verdict"] == "steady tonight (one night)":
-            summary[j]["verdict"] = f"SUSPECT: drifts {summary[j]['drift']:+.3f} through the night"
+    for j, why in why_out.items():
+        # 2.4.0 (#168): taking several stars out moves the reference, so one of them can end a little under its limit: it
+        # was left out, and is not called steady in the table above the line that says so (with today's number)
+        row = summary[j]
+        if row["verdict"] == "steady tonight (one night)":
+            row["verdict"] = (f"SUSPECT: drifts {row['drift']:+.3f} through the night" if "through the night" in why
+                              else f"SUSPECT: jumps {row['flip_step']:+.3f} at the flip" if "at the flip" in why
+                              else why)
     pier_verdicts(summary)   # 2.2.14 (item 20)
     for row in summary:
         # 2.4.0 (#168): never "steady" beside a pier-side column (and text) that does not call it steady
