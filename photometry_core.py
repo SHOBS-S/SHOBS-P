@@ -16313,13 +16313,13 @@ def comp_health(observations: list[Obs], names: list[str], check_name: str = "",
     def others_drift(j, summary, core_set) -> float:
         """2.4.0 (#168): the steadier quarter of the OTHER stars' drifts, with this star's own echo taken off them: a
         star in the reference that drifts d makes each other star read -d / (stars in its reference). Without that, of
-        three stars the one that drifts is only just twice the other two (Fable)."""
+        three stars the one that drifts is only just twice the other two (Fable). Only with three stars in the reference:
+        with four or more the echo is small, and of two pairs drifting apart nobody can say which one is steady."""
         out = []
         for k, x in enumerate(summary):
             if k == j or not math.isfinite(x["drift"]):
                 continue
-            n_ref = int(np.sum(core_set)) - int(bool(core_set[k]))
-            echo = summary[j]["drift"] / n_ref if core_set[j] and n_ref > 0 else 0.0
+            echo = summary[j]["drift"] / 2.0 if int(np.sum(core_set)) == 3 and core_set[j] and core_set[k] else 0.0
             out.append(abs(x["drift"] + echo))
         return steadier_quarter(out)
 

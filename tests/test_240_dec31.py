@@ -181,6 +181,16 @@ class CompHealth(unittest.TestCase):
             self.assertFalse(rows["C1"].startswith("SUSPECT") or rows["C2"].startswith("SUSPECT"), rows)
         self.assertGreaterEqual(hits, 28)
 
+    def test_two_against_two_is_not_guessed(self):   # Fable round 2 A
+        for seed in range(30):
+            obs = _series(n=100, seed=seed)
+            for i, o in enumerate(obs):
+                o.comp_insts, o.spare_insts = list(o.comp_insts), {}
+                o.comp_insts[2] += 0.027 * i / 99
+                o.comp_insts[3] += 0.027 * i / 99
+            for r in core.comp_health(obs, self.NAMES)["summary"]:
+                self.assertNotIn("through the night", r["verdict"], seed)
+
     @unittest.skipUnless(HAVE_TK, "needs a display")
     def test_no_suspect_among_the_good_comps(self):
         import clearv_app as ca
@@ -276,6 +286,22 @@ class OwnDetrend(unittest.TestCase):
                 tc.robustness_check(self.t, self.f, self.e, self.am, PLANET, self.summary, (False, False, False),
                                     detrend_auto=True, cancel=ev)
         self.assertLessEqual(n[0], 10)
+
+    def test_cancel_inside_one_fit(self):   # Fable round 2 B
+        import threading
+        ev = threading.Event()
+        real = tc.TransitProblem.residual_vector
+        n = [0]
+
+        def res(prob, x):
+            n[0] += 1
+            if n[0] == 40:
+                ev.set()
+            return real(prob, x)
+        with mock.patch.object(tc.TransitProblem, "residual_vector", res):
+            with self.assertRaisesRegex(RuntimeError, "Canceled"):
+                tc.lsq_fit(self.t, self.f, self.e, self.am, PLANET, detrend_auto=True, cancel=ev)
+        self.assertLess(n[0], 60)
 
     def test_the_page_passes_autos_choice(self):
         import transit_ui

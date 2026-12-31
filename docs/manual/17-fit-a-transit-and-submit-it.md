@@ -543,7 +543,7 @@ picked the detrend by hand, every refit keeps yours. Before (2.4.0 betas), every
 could show a move that is not real: on one night the fit at r 22 px needed no detrend, but the r 17.6 px curve did; without one
 its Tc moved by 9 minutes, with its own by 1.6. The note says when some refits chose otherwise: *"Detrend: Auto chose
 another one than the fit's (none) for 1 of 10 refits (aperture r 17.6 px: time slope)."* Choosing takes a second or
-three per refit, up to about ten on a night with a meridian flip; **Cancel** works during it.
+three per refit, longer (sometimes a quarter of a minute) on a night with a meridian flip; **Cancel** works during it.
 
 **The results window.** When the check is done, its results open in a window laid out like the NEB check's: the outcome
 on top (**Within the formal errors**, a ⚠ that names the choice that moves the result most, or **Inconclusive**), then

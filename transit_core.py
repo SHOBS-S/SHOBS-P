@@ -508,9 +508,11 @@ def bound_words(hits: list, ascii_only: bool = False) -> str:
     return txt.replace("–", "-") if ascii_only else txt
 
 
-def best_fit(problem: TransitProblem, starts: list[dict] | None = None, max_nfev: int = 4000):
+def best_fit(problem: TransitProblem, starts: list[dict] | None = None, max_nfev: int = 4000,
+             cancel=None):
     """Least-squares fit (with the Gaussian priors as extra residuals), from a few starting points.
-    Returns (x, chi2 of the light curve alone)."""
+    Returns (x, chi2 of the light curve alone). cancel (2.4.0 #170): a threading.Event heard between the starts and,
+    through the residuals, inside each; set, it raises RuntimeError("Canceled")."""
     from scipy.optimize import least_squares
 
     lo, hi = problem.bounds()
@@ -523,11 +525,19 @@ def best_fit(problem: TransitProblem, starts: list[dict] | None = None, max_nfev
                 trial[problem.free.index(name)] = value
         trials.append(trial)
     best = None
+
+    def residuals(x_):
+        if cancel is not None and cancel.is_set():
+            raise RuntimeError("Canceled")
+        return problem.residual_vector(x_)
     for trial in trials:
         x0 = np.clip(np.asarray(trial, dtype=float), np.asarray(lo) + 1e-9, np.asarray(hi) - 1e-9)
         try:
-            sol = least_squares(problem.residual_vector, x0, bounds=(lo, hi), x_scale=problem.scales(), max_nfev=max_nfev)
+            sol = least_squares(problem.residual_vector if cancel is None else residuals, x0, bounds=(lo, hi),
+                                x_scale=problem.scales(), max_nfev=max_nfev)
         except Exception:
+            if cancel is not None and cancel.is_set():
+                raise RuntimeError("Canceled") from None
             continue
         p = problem.full(sol.x)
         if p["b"] >= 1.0 + p["k"]:
@@ -1424,7 +1434,7 @@ def choose_detrend(S: dict, allow_airmass: bool, say=None, cancel=None, progress
         try:
             prob = TransitProblem(t, flux, err, am, S["period"], S["priors"], S["free"], S["start"], fa, ft_, S["ld"],
                                   t_flip, detrend_curve=fq)
-            x, chi2 = best_fit(prob, S["starts"], S.get("max_nfev", 4000))
+            x, chi2 = best_fit(prob, S["starts"], S.get("max_nfev", 4000), cancel)
             break
         except ValueError:
             prob = x = None
@@ -1445,7 +1455,7 @@ def choose_detrend(S: dict, allow_airmass: bool, say=None, cancel=None, progress
             if t_flip is not None:
                 step_words = (lambda sub, j_=j + 1, lab=label: progress(j_, len(choices), lab, sub))
         try:
-            row = _choice_row(S, key, label, (da, dt, dq), p_full, e, t_flip, forced, no_step, n, step_words)
+            row = _choice_row(S, key, label, (da, dt, dq), p_full, e, t_flip, forced, no_step, n, step_words, cancel)
         except ValueError as exc:
             failed.append(label)   # Fable S3: one choice that does not fit is left out, not the whole fit
             if say:
@@ -1457,7 +1467,7 @@ def choose_detrend(S: dict, allow_airmass: bool, say=None, cancel=None, progress
     return _pick_choice(rows, failed, S, t_flip, gated, scale, allow_airmass, say)
 
 
-def _choice_row(S, key, label, flags, p_full, e, t_flip, forced, no_step, n, step_words=None) -> dict:
+def _choice_row(S, key, label, flags, p_full, e, t_flip, forced, no_step, n, step_words=None, cancel=None) -> dict:
     """One row of choose_detrend: the choice fitted without and (on a flip night) with the step. step_words(sub)
     (2.4.0 fit-in F2): tells the busy bar which of the two fits runs."""
     t, flux, am = S["t"], S["flux"], S["am"]
@@ -1474,7 +1484,7 @@ def _choice_row(S, key, label, flags, p_full, e, t_flip, forced, no_step, n, ste
         prob_ns = TransitProblem(t, flux, e, am, S["period"], S["priors"], S["free"], st, da, dt, S["ld"], None,
                                  detrend_curve=dq)
         own = _own_starts(S, flags)   # 2.4.0 (#152)
-        x_ns, chi2_ns = best_fit(prob_ns, (own + no_step[:1]) if own else no_step[:2], S.get("max_nfev", 4000))
+        x_ns, chi2_ns = best_fit(prob_ns, (own + no_step[:1]) if own else no_step[:2], S.get("max_nfev", 4000), cancel)
         bic_ns = chi2_ns + len(prob_ns.free) * math.log(n)
     row = {"key": key, "label": label, "flags": (da, dt, dq)}
     if t_flip is not None:
@@ -1484,7 +1494,7 @@ def _choice_row(S, key, label, flags, p_full, e, t_flip, forced, no_step, n, ste
         prob_ws = TransitProblem(t, flux, e, am, S["period"], S["priors"], S["free"], st_ws, da, dt, S["ld"], t_flip,
                                  detrend_curve=dq)
         x_ws, chi2_ws = best_fit(prob_ws, [{"step": 0.02}, {"step": -0.02}] + _own_starts(S, flags),
-                                 S.get("max_nfev", 4000))   # #152
+                                 S.get("max_nfev", 4000), cancel)   # #152
         bic_ws = chi2_ws + len(prob_ws.free) * math.log(n)
         try:
             e_ws = lsq_errors(prob_ws)
