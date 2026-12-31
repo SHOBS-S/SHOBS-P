@@ -1361,6 +1361,11 @@ DETREND_AUTO_LABEL = "Auto (BIC)"
 # Choices whose BIC is within this of the lowest count as equally good, and the one with the fewest parameters is
 # taken (ΔBIC under 2: "not worth more than a bare mention", Kass & Raftery 1995), so Auto never adds a term for nothing.
 DETREND_TIE = 2.0
+# 2.4.0 (31 Dec, Fable): a refit of a fitted night (the comp check, the Robustness check) leaves the fit's detrend only
+# when its own data put it this much BIC above the best choice: strong evidence (Kass & Raftery 1995). At 2 a night that
+# sits between two detrends switched on noise alone (1 of 30 made-up nights, 8 of 30 at 0; none at 6), and the switch
+# read as a comp's doing. TOI-2364 b's r 17.6 px curve is 18 above.
+REFIT_DETREND_DBIC = 6.0
 
 
 def detrend_key(flags) -> str:
@@ -1545,10 +1550,10 @@ def _pick_choice(rows, failed, S, t_flip, gated, scale, allow_airmass, say) -> d
     # fewest parameters among the near-equal ones; at the same count, the lower BIC
     chosen = min(near, key=lambda r: (r["k"], r["bic"], rows.index(r)))
     # 2.4.0 (31 Dec, Fable): a refit of a fitted night (comp check, Robustness check) keeps the fit's detrend unless its
-    # own data call that one unreasonable (over ROBUST_DBIC_MAX above the best): on a night that sits between two
+    # own data speak strongly against that one (over REFIT_DETREND_DBIC above the best): on a night that sits between two
     # detrends the refits would switch on noise alone, and the switch would read as the comp's doing
     keep = next((r for r in rows if r["key"] == S.get("detrend_keep")), None)
-    if keep is not None and keep["bic"] <= bmin + ROBUST_DBIC_MAX:
+    if keep is not None and keep["bic"] <= bmin + REFIT_DETREND_DBIC:
         chosen = keep
     for r in rows:
         r["dbic"] = float(r["bic"] - chosen["bic"])
@@ -1786,7 +1791,7 @@ def lsq_fit(t, flux, err, airmass, planet: dict, detrend_airmass=True, detrend_t
     ephemeris is too weak to give one, instead of searching the run again. A good ephemeris is used as before.
     cancel (2.4.0 #170): a threading.Event heard between Auto's choices; set, it raises RuntimeError("Canceled").
     detrend_keep (2.4.0 #170): with detrend_auto, the main fit's (airmass, slope, curve), kept unless this data's BIC
-    puts it more than ROBUST_DBIC_MAX above the best choice."""
+    puts it more than REFIT_DETREND_DBIC above the best choice."""
     # 2.3.0 (#8): the step only when BIC wants it. 2.4.0 (#103): the detrend given, or Auto.
     S, (detrend_airmass, detrend_time, detrend_curve), flip_test, choice = _setup_and_detrend(
         t, flux, err, airmass, planet, detrend_airmass, detrend_time, detrend_curve, detrend_auto, after_flip,
@@ -2240,7 +2245,7 @@ def leave_one_comp_out(t, flux, err, airmass, comp_mags, names, planet: dict, ma
     each comp's removal adds by itself, and with the other comps' shifts (see COMP_LOO_*). Returns None with fewer
     than 2 comps or when no refit could be made. cancel: a threading.Event; set, it raises RuntimeError("Canceled").
     detrend_auto (2.4.0, John 31 Dec, as #170 for the Robustness check): the main fit's detrend was Auto's choice, so
-    a refit chooses its OWN when its BIC puts the fit's over ROBUST_DBIC_MAX above the best; the full-ensemble reference keeps the main fit's. A detrend picked
+    a refit chooses its OWN when its BIC puts the fit's over REFIT_DETREND_DBIC above the best; the full-ensemble reference keeps the main fit's. A detrend picked
     by hand is kept in every refit. Each fit's "detrend" is the label of the one it used, and the note names the comps
     whose refit chose another one (a comp that drifts is so named even when its own detrend hides the shift)."""
     say = log or (lambda _m: None)
@@ -2537,8 +2542,8 @@ def robustness_check(t, flux, err, airmass, planet: dict, main_summary: dict, de
     marked "inconclusive" (no robustness flag is raised, and the note says the check says nothing about depth or Tc)
     instead of reading as a pass.
     detrend_auto (2.4.0, #170, John 31 Dec): the main fit's detrend was Auto's choice, so a refit of other data
-    (trimmed, flagged frames, a comp left out, re-measured) chooses its OWN detrend when its BIC calls the fit's
-    unreasonable (over ROBUST_DBIC_MAX above the best), as 6c-2 did for the flip step. Inheriting the main fit's put one refit on a detrend it would itself call unreasonable:
+    (trimmed, flagged frames, a comp left out, re-measured) chooses its OWN detrend when its BIC speaks
+    strongly against the fit's (over REFIT_DETREND_DBIC above the best), as 6c-2 did for the flip step. Inheriting the main fit's put one refit on a detrend it would itself call unreasonable:
     TOI-2364 b 30 Dec, aperture r 17.6 with the r 22 fit's "none" (18 BIC worse than its own time slope) moved Tc by
     9 min; with its own it moves 1.6 min. A detrend picked by hand is kept in every refit. Each row's "detrend" is
     the label of the one it used."""

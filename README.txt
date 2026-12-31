@@ -119,9 +119,9 @@ brackets; [Fable review] = from the independent review of all four SHOBS apps, D
      Comp health calls it SUSPECT (new column: Drift in night). A comp is noisy from 7 to 10 mmag, by the night's own
      stars (it was always 10). The verdict no longer says steady where the pier-side column does not. Changes which
      comps are suggested; the photometry is the same.
-- M  Transits: with Auto detrend, each refit of the Robustness check chooses its own detrend [170]. RESULTS-CHANGING for
+- M  Transits: with Auto detrend, a refit of the Robustness check uses its own detrend when its data speak against the fit's [170]. RESULTS-CHANGING for
      the check's spread: on TOI-2364 b a refit with the wrong detrend moved Tc by 9 min; with its own, 1.6.
-- M  Transits: with Auto detrend, each refit of the comp check (each comp left out) chooses its own detrend too. RESULTS-
+- M  Transits: the same for the comp check (each comp left out). RESULTS-
      CHANGING for the (comps) error in the notes and the saved files; the fit, its depth, Tc and statistical errors are the same.
 - M  Transits: the Robustness check opens a window with every refit [171]: depth, Tc shift, rms, detrend, flip step.
      Robustness results... opens it again.

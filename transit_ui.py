@@ -2277,7 +2277,7 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                 loo = fit_process.call(tc.leave_one_comp_out, job["t"], job["flux"], job["err"], job["am"], job["comp_mags"],
                                             job["names"], job["planet"], summary,
                                             # 2.4.0 (#103): the main fit's detrend, for the reference (and, picked by
-                                            # hand, for every refit); with Auto each refit chooses its own (31 Dec)
+                                            # hand, for every refit); with Auto a refit may choose its own (31 Dec)
                                             detrend_auto=bool(r.get("detrend_choice")),
                                             detrend_airmass=fl_[0], detrend_time=fl_[1], detrend_curve=fl_[2],
                                             after_flip=job["after"],
@@ -5844,7 +5844,7 @@ class RobustnessWindow:
         """What was not tried and why, and what Auto did in the refits."""
         out = []
         if rob.get("detrend_auto"):
-            out.append("The fit's detrend was Auto's choice, so each refit of changed data chose its own the same way.")
+            out.append("The fit's detrend was Auto's choice, so a refit whose own data speak strongly against it (ΔBIC over 6) uses its own best one.")
         if rob.get("left_out"):
             out.append("Not tried (not reasonable choices here): " + "; ".join(rob["left_out"]) + ".")
         if rob.get("skipped"):

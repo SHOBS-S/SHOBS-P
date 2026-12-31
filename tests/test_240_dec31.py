@@ -337,6 +337,21 @@ class CompCheckOwnDetrend(unittest.TestCase):
         self.assertNotIn("C (", auto["note"])
         self.assertNotIn("Auto chose", hand["note"])
 
+    def test_a_night_between_two_detrends_does_not_switch(self):   # Fable: steady comps, a slope at Auto's edge
+        for seed in range(100, 106):
+            t, f, e, _a, _b = night(noise=0.002, seed=seed)
+            rng = np.random.default_rng(seed)
+            x = (t - t.mean()) / np.ptp(t)
+            cm = 10 + rng.normal(0, 0.002, (t.size, 4))
+            f = f * (1 + 0.0022 * x) * 10 ** (0.4 * (tc.set_ensemble(cm) - 10))
+            main = tc.lsq_fit(t, f, e, self.am, PLANET, detrend_auto=True)
+            da, dt, dq = main["detrend_flags"]
+            r = tc.leave_one_comp_out(t, f, e, self.am, cm, list("ABCD"), PLANET,
+                                      {"depth": main["depth"], "tc": (main["p"]["tc"], main["err"]["tc"])},
+                                      detrend_airmass=da, detrend_time=dt, detrend_curve=dq, detrend_auto=True)
+            self.assertEqual({q["detrend"] for q in r["fits"]}, {r["ref"]["detrend"]}, seed)
+            self.assertNotIn("Auto chose", r["note"])
+
     def test_cancel(self):
         import threading
         ev = threading.Event()

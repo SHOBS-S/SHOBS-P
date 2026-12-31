@@ -471,12 +471,12 @@ lowest and highest depth without each one. The same line goes into the Log, the 
 error terms: …*), the fit CSV's header, the fit file and the report's NOTES. The notes also give the
 range beside the depth with all comps and the points used: *"Comp choice check (each of the 4 comps left out in turn,
 least squares): depth 1.58–1.72 % beside 1.65 % with all comps (218 points; …)"*. Each refit uses the same frames as
-the main fit, and the comps measured in every one of them. When the fit's detrend was **Auto**'s choice, each refit
-chooses its own detrend by the same BIC rule, as in the Robustness check (from 2.4.0; before, every refit took the
+the main fit, and the comps measured in every one of them. When the fit's detrend was **Auto**'s choice, a refit
+whose own data speak strongly against it (more than 6 in BIC above its best choice) uses its best one, as in the Robustness check (from 2.4.0; before, every refit took the
 fit's detrend, which could make the (comps) error too large or too small: on one night ± 2.5 min in Tc against ± 1.8). A
-detrend you picked by hand is kept in every refit. The note names the comps whose refit chose another one: *"Auto
+detrend you picked by hand is kept in every refit. The note names the comps whose refit did so: *"Auto
 chose another detrend than the fit's (none) without Gaia DR4 3022690166363242880 (time slope)."* Such a comp may
-drift through the night: look at **Drift in night** in Comp health (chapter 11). A comp missing from any frame is out of the whole night,
+drift through the night (the ⚠ about a comp then says *the night without it needs another detrend*): look at **Drift in night** in Comp health (chapter 11). A comp missing from any frame is out of the whole night,
 as in the photometry (one comp set per night, from 2.4.0; chapter 8). If a refit had to
 use fewer points (no other comp in some frames), the note says so. If leaving one comp out moves the depth or Tc by
 more than its statistical error, the notes name that comp in orange, with a link to Comp health, and a button
@@ -543,7 +543,9 @@ BICs, *Robustness check: choosing the detrend… trying airmass (2 of 6)*). The 
   ring would run off the frame in a variation is not measured in that frame.
 
 **Which detrend the refits use.** When the fit's detrend was **Auto**'s choice, every refit of changed data (trimmed,
-flagged frames, a comp left out, another aperture or sky ring) chooses its own detrend by the same BIC rule. When you
+flagged frames, a comp left out, another aperture or sky ring) works out the same BIC table on its own data. It keeps the fit's
+detrend unless that one is more than 6 above its best choice; then it uses its best. (With a lower limit, a night that sits
+between two detrends would switch on noise alone.) When you
 picked the detrend by hand, every refit keeps yours. Before (2.4.0 betas), every refit took the fit's detrend, and that
 could show a move that is not real: on one night the fit at r 22 px needed no detrend, but the r 17.6 px curve did; without one
 its Tc moved by 9 minutes, with its own by 1.6. The note says when some refits chose otherwise: *"Detrend: Auto chose
