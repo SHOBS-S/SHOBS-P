@@ -18494,8 +18494,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self._slot_state.pop(role, None)
             self._place_finding(role, None)
             star = self._chart_pick_at(xy)
-            if star is not None and rd is not None and star_record.same_star(rd, (star.get("ra"), star.get("dec"))):
-                star = self._star_meant(rd, name, mag, self._band()) or star   # not the companion of a close double
+            star = self._not_companion(star, rd, name, mag)
             self._pick_note = ""
             # tonight's bands, colors, AAVSO sequence AUID; then the series' own back
             self._fill_from_chart(role, xy, say=False, star=star)
@@ -19821,7 +19820,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # faint neighbor cannot name a bright star), and (#72) named by star_record's order, or by the series' own
         # name when the series already knows this star by position.
         known, star = star, self._chart_pick_at(xy)
-        star = known if known is not None else star
+        if known is not None:
+            star = known
+        elif star is not None and (rec := self._series_star_at(star.get("ra"), star.get("dec"))) is not None:
+            star = self._not_companion(star, star_record.position(rec), rec["key"], rec.get("v_used"))
         note = getattr(self, "_pick_note", "")
         if note and say:
             self.log(f"{role_label(mode)} at ({xy[0]:.0f}, {xy[1]:.0f}): {note}", keep_status=star is not None)
@@ -32288,18 +32290,43 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             found.append(((key not in App._own_names(star), off, not half, d), star))
         return min(found, key=lambda t: t[0])[1] if found else None
 
-    def _companion_names(self, pos, star: dict, name: str) -> set:
-        """2.4.0 (31 Dec): the names (as name keys) of a close companion of `star`, the series star `name` at pos.
-        Only when the star is known by its own name, and only for another star of the same catalog: two entries of
-        one catalog are two stars, one of another catalog there may be this star under another name."""
-        if not star or pos is None or name_key(name) not in App._own_names(star):
-            return set()
+    def _not_companion(self, star, pos, name: str, mag=None):
+        """2.4.0 (31 Dec): the catalog star picked at a marker, or, when that is the companion of the series star
+        `name` stored at pos (the two under SAME_STAR_ARCSEC apart), the series star itself."""
+        if star is None or pos is None:
+            return star
+        meant = self._star_meant(pos, name, mag, self._band())
+        if meant is not None and star_record.same_star((star.get("ra"), star.get("dec")), (meant["ra"], meant["dec"])):
+            return meant
+        return star
+
+    def _companions(self, star: dict, name: str) -> list:
+        """2.4.0 (31 Dec): the close companions of `star`, the series star `name`, among tonight's catalog stars.
+        Only when the star is known by its own name, and only other stars of the same catalog: two entries of one
+        catalog are two stars, one of another catalog there may be this star under another name."""
+        if not star or star.get("ra") is None or name_key(name) not in App._own_names(star):
+            return []
         cats = set(star.get("sources") or {})
-        out = set()
-        for other in self._chart_stars_within(pos):
-            if other is not star and cats & set(other.get("sources") or {}):
-                out |= App._own_names(other)
-        return out - {name_key(n) for n in core.star_names(star)}
+        return [other for other in self._chart_stars_within((float(star["ra"]), float(star["dec"])))
+                if other is not star and cats & set(other.get("sources") or {})]
+
+    def _record_drop_companions(self, rec: dict, star: dict, keep: set) -> set:
+        """2.4.0 (31 Dec): take off a record what an earlier save gave it of its star's close companions: their names,
+        and a catalog's magnitude of theirs where that catalog has none for the star. `keep`: the names (as name
+        keys) the series' data uses. Returns the companions' names (as name keys)."""
+        others = self._companions(star, rec["key"])
+        names = set().union(*(App._own_names(o) for o in others)) - {name_key(n) for n in core.star_names(star or {})}
+        names -= keep
+        if names:
+            rec["names"] = [n for n in star_record.record_names(rec) if name_key(n) not in names]
+        band = rec.get("band") or "V"
+        for o in others:
+            for cat, mags in (o.get("cat_mags") or {}).items():
+                theirs, held = (mags or {}).get(band), (rec.get("v") or {}).get(cat)
+                if cat not in (star.get("cat_mags") or {}) and cat != rec.get("v_source") and None not in (theirs, held) \
+                        and abs(float(theirs) - float(held)) < 0.0005:
+                    rec["v"].pop(cat)
+        return names
 
     def _names_in_data(self) -> set:
         """Every star name (as name keys) the series' nights and slots use: comps, checks and measured spares."""
@@ -32365,9 +32392,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             companion = set()
             try:
                 star = self._chart_star_for_record(rec, xy)
-                companion = self._companion_names(star_record.position(rec), star, rec["key"]) - in_data
-                if companion:   # an earlier save gave the record its close companion's names
-                    rec["names"] = [n for n in star_record.record_names(rec) if name_key(n) not in companion]
+                companion = self._record_drop_companions(rec, star, in_data)
                 self._record_learn(rec, star)
             except Exception:
                 traceback.print_exc()

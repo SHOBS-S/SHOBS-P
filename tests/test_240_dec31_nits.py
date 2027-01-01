@@ -29,7 +29,7 @@ def tyc(name, v, dra=0.0, ddec=0.0, cat="Tycho-2", **kw):
                  "band": "V", "sources": {cat: {"auid": name}}, "cat_mags": {cat: {"V": v}}, "seq": None}, **kw)
 
 
-METHODS = ("_chart_star_for_record", "_chart_stars_within", "_companion_names", "_star_meant", "_record_learn")
+METHODS = ("_chart_star_for_record", "_chart_stars_within", "_companions", "_record_drop_companions", "_star_meant", "_record_learn")
 
 
 def app_with(*stars):
@@ -68,13 +68,22 @@ class Double(unittest.TestCase):
             self.assertIsNone(self.app._chart_star_for_record(self.rec()))
             self.assertIsNone(self.app._star_meant((RA, DEC), "x"))
 
-    def test_companion_names(self):
-        self.assertEqual(self.app._companion_names((RA, DEC), self.a, "TYC 4006-454-1"),
-                         {ca.name_key("TYC 4006-454-2")})
-        self.assertEqual(self.app._companion_names((RA, DEC), self.a, "my star"), set())   # not known by its name
+    def test_companions(self):
+        self.assertEqual(self.app._companions(self.a, "TYC 4006-454-1"), [self.b])
+        self.assertEqual(self.app._companions(self.a, "my star"), [])   # not known by its name
+        self.assertEqual(self.app._companions(None, "my star"), [])
         g = tyc("Gaia DR3 123", 9.5, 0.2, cat="Gaia DR3")   # another catalog: it may be the same star, unmerged
-        app = app_with(self.a, g)
-        self.assertEqual(app._companion_names((RA, DEC), self.a, "TYC 4006-454-1"), set())
+        self.assertEqual(app_with(self.a, g)._companions(self.a, "TYC 4006-454-1"), [])
+
+    def test_its_magnitudes_go_too(self):   # of a catalog that has none for the star itself
+        self.b["cat_mags"]["APASS DR9"] = {"V": 9.3}
+        rec = self.rec(names=["TYC 4006-454-2"], v={"APASS DR9": 9.3, "Gaia DR3": 7.15})
+        self.app._record_drop_companions(rec, self.a, set())
+        self.assertEqual(rec["names"], ["TYC 4006-454-1"])
+        self.assertEqual(rec["v"], {"Gaia DR3": 7.15, "Tycho-2": 7.109})
+        rec = self.rec(v={"APASS DR9": 8.1})   # not the companion's number: kept
+        self.app._record_drop_companions(rec, self.a, set())
+        self.assertIn("APASS DR9", rec["v"])
 
     def test_the_fainter_half_of_a_gaia_pair(self):   # Fable: it took the pair's light and lost its own TYC name
         def g(name, v, dra):
@@ -90,7 +99,7 @@ class Double(unittest.TestCase):
         rec = sr.new_record("Gaia DR3 222", ra, dec, "comp", ["TYC 4006-454-2"], {"Tycho-2": 9.11998}, 9.12, "Gaia DR3")
         star = app._chart_star_for_record(rec)
         self.assertEqual(star["auid"], "TYC 4006-454-2")
-        self.assertEqual(app._companion_names((ra, dec), star, rec["key"]), set())
+        self.assertEqual(app._record_drop_companions(rec, star, set()) & {ca.name_key("TYC 4006-454-2")}, set())
         app._record_learn(rec, star)
         self.assertEqual(rec["v"]["Tycho-2"], 9.11998)
         self.assertIn("TYC 4006-454-2", rec["names"])
@@ -100,13 +109,13 @@ class Double(unittest.TestCase):
 class PlacedAndSaved(N.PlaceBase):
     """After a solve: the marker lies nearer the companion's catalog spot (Fable: its name came back that way)."""
 
-    def _run(self, data_names=()):
+    def _run(self, data_names=(), off=0.0, click=False):
         def star(name, v):
             return {k: x for k, x in tyc(name, v, catalog="Tycho-2").items() if k not in ("ra", "dec")}
         app, _field = self._setup(extra=[(300.0, 300.0, 7.1)], chart_extra=[
             (299.7, 300.0, star("TYC 4006-454-1", 7.10865)),
             (300.1, 300.0, star("TYC 4006-454-2", 9.11998))])
-        c1, rd, one = self.ca.COMP_ROLES[0], self._rd(300.0, 300.0), "TYC 4006-454-1"
+        c1, rd, one = self.ca.COMP_ROLES[0], self._rd(300.0 - off, 300.0), "TYC 4006-454-1"
         app.series_path = os.path.join(HERE, "none.cvseries")
         app.star_records = [sr.new_record(one, rd[0], rd[1], "comp", ["TYC 4006-454-2", "my comp"],
                                           {"Tycho-2": 9.11998}, 7.109)]
@@ -116,19 +125,37 @@ class PlacedAndSaved(N.PlaceBase):
         getattr(app, f"{c1}_name").set(one)
         getattr(app, f"{c1}_mag").set("7.109")
         try:
-            _placed, lines = self._logged(app._auto_place_named_slots)
+            if click:
+                _filled, lines = self._logged(lambda: app._fill_from_chart(c1, (300.1, 300.0)))
+                self.assertEqual(getattr(app, f"{c1}_name").get(), one)
+                self.assertEqual(getattr(app, f"{c1}_mag").get(), "7.109")
+            else:
+                _placed, lines = self._logged(app._auto_place_named_slots)
             app._sync_star_records()
             return app._series_star_for(one), lines, dict(app.comp_catalog_mags), app.star_bands.get(c1)
         finally:
             app.series_path, app.night_bin = "", {}
 
-    def test_its_own_name_and_magnitude(self):
-        rec, lines, mags, bands = self._run()
+    def _check(self, **kw):
+        rec, lines, mags, bands = self._run(**kw)
         self.assertEqual(rec["names"], ["TYC 4006-454-1", "my comp"])
         self.assertEqual(rec["v"]["Tycho-2"], 7.10865)
         self.assertEqual((rec["v_used"], mags), (7.109, {"TYC 4006-454-1": 7.109}))
         self.assertFalse([t for t in lines if "454-2" in t], lines)
         self.assertAlmostEqual(bands["mags"]["V"], 7.10865)
+
+    def test_its_own_name_and_magnitude(self):
+        self._check()
+
+    def test_the_stored_position_on_the_far_side(self):   # Fable: the companion just over 1 arcsec from it
+        app, _f = self._setup(extra=[(300.0, 300.0, 7.1)])
+        px = sr.separation_arcsec(*self._rd(300.0, 300.0), *self._rd(301.0, 300.0))
+        off = 1.1 / px - 0.1   # so the companion, at 300.1, is 1.1 arcsec from the stored position
+        self.assertLess((off - 0.3) * px, 1.0)
+        self._check(off=off)
+
+    def test_a_click_on_it(self):
+        self._check(click=True)
 
     def test_a_name_a_night_uses_stays(self):
         rec, *_rest = self._run(["TYC 4006-454-2"])
