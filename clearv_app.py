@@ -18614,7 +18614,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         # 2.4.0 (31 Dec): a typed name says which star of a close double is meant
         named, there = self._chart_star_named(text), self._chart_pick_at(xy)
         if named is None or there is None or not star_record.same_star(
-                (named.get("ra"), named.get("dec")), (there.get("ra"), there.get("dec"))):
+                (named.get("ra"), named.get("dec")), (there.get("ra"), there.get("dec")), App.CLOSE_PAIR_ARCSEC):
             named = None
         filled = self._fill_from_chart(role, xy, star=named)
         if not filled or "=" not in filled:
@@ -19831,7 +19831,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         known, star = star, self._chart_pick_at(xy)
         if known is not None:
             star = known
-        if star is not None and (rec := self._series_star_at(star.get("ra"), star.get("dec"))) is not None:
+        rec = None if star is None else self._series_star_at(star.get("ra"), star.get("dec"), App.CLOSE_PAIR_ARCSEC)
+        if rec is not None:
             star = self._not_companion(star, star_record.position(rec), rec["key"], rec.get("v_used"))
         elif star is not None and known is None:
             star = self._main_star(star)
@@ -32284,16 +32285,20 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def _star_meant(self, pos, name: str, mag=None, band: str = "V"):
         """2.4.0 (31 Dec): tonight's catalog star that a series star is, by its stored position. A close double can have
-        both its stars within SAME_STAR_ARCSEC (TYC 4006-454-1, V 7.11, and -2, V 9.12): then the one with the star's
-        name, else the one of about its magnitude, else one that has the name as half of a Gaia pair, else the
-        nearest (the nearest alone gave the series star its companion's name and magnitude on some nights)."""
+        both its stars near it (TYC 4006-454-1, V 7.11, and -2, V 9.12): then the one with the star's name (within
+        CLOSE_PAIR_ARCSEC: the stored position can be its companion's); else, within SAME_STAR_ARCSEC, the one of about
+        its magnitude, else one that has the name as half of a Gaia pair, else the nearest (the nearest alone gave the
+        series star its companion's name and magnitude on some nights)."""
         key = name_key(name)
         try:
             mag = float(mag)
         except (TypeError, ValueError):
             mag = None
         found = []
-        for star in self._chart_stars_within(pos):
+        near = self._chart_stars_within(pos)
+        for star in self._chart_stars_within(pos, App.CLOSE_PAIR_ARCSEC):
+            if key not in App._own_names(star) and not any(star is s for s in near):
+                continue
             m = (star.get("mags") or {}).get(band)
             off = mag is not None and m is not None and abs(float(m) - mag) > 1.0
             half = key in {name_key(n) for n in core.star_names(star)}
@@ -32303,16 +32308,17 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
 
     def _not_companion(self, star, pos, name: str, mag=None):
         """2.4.0 (31 Dec): the catalog star picked at a marker, or, when that is the companion of the series star
-        `name` stored at pos (the two under SAME_STAR_ARCSEC apart), the series star itself."""
+        `name` stored at pos (the two under CLOSE_PAIR_ARCSEC apart), the series star itself."""
         if star is None or pos is None:
             return star
         meant = self._star_meant(pos, name, mag, self._band())
-        if meant is not None and star_record.same_star((star.get("ra"), star.get("dec")), (meant["ra"], meant["dec"])):
+        if meant is not None and star_record.same_star((star.get("ra"), star.get("dec")), (meant["ra"], meant["dec"]),
+                                                       App.CLOSE_PAIR_ARCSEC):
             return meant
         return star
 
     def _main_star(self, star: dict) -> dict:
-        """2.4.0 (31 Dec): the brightest of a close double's stars (the same catalog, under SAME_STAR_ARCSEC apart): the
+        """2.4.0 (31 Dec): the brightest of a close double's stars (the same catalog, under CLOSE_PAIR_ARCSEC apart): the
         light under a marker is mostly its. A click, or a position, cannot tell the two apart (LCO, a new series:
         TYC 4006-454-1, V 7.11, was named -2, V 9.12)."""
         pair = [star] + self._companions(star, star.get("auid"))
@@ -32325,7 +32331,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if not star or star.get("ra") is None or name_key(name) not in App._own_names(star):
             return []
         cats = set(star.get("sources") or {})
-        return [other for other in self._chart_stars_within((float(star["ra"]), float(star["dec"])))
+        pos = (float(star["ra"]), float(star["dec"]))
+        return [other for other in self._chart_stars_within(pos, App.CLOSE_PAIR_ARCSEC)
                 if other is not star and cats & set(other.get("sources") or {})]
 
     def _record_drop_companions(self, rec: dict, star: dict, keep: set) -> set:
@@ -32359,6 +32366,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         for o in self.observations or []:
             out |= {name_key(n) for n in (getattr(o, "spare_insts", None) or {})}
         return out
+
+    # two entries of one catalog this close are one close double to SHOBS-P, as for Gaia's pairs: one aperture measures
+    # both (HD 219134's comp TYC 4006-454-1: Gaia has its companion 1.1 arcsec away)
+    CLOSE_PAIR_ARCSEC = core.GAIA_PAIR_MERGE_ARCSEC
 
     def _chart_stars_within(self, pos, tol_arcsec: float = star_record.SAME_STAR_ARCSEC) -> list:
         """Tonight's catalog stars within tol_arcsec of a sky position."""

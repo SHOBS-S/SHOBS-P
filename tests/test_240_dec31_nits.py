@@ -107,13 +107,14 @@ class Double(unittest.TestCase):
 
 @unittest.skipUnless(D.HAVE_TK, "needs a display")
 class PlacedAndSaved(N.PlaceBase):
+    SEP = 0.4   # the two stars' distance, px
     """After a solve: the marker lies nearer the companion's catalog spot (Fable: its name came back that way)."""
 
     def _run(self, data_names=(), off=0.0, click=False):
         def star(name, v):
             return {k: x for k, x in tyc(name, v, catalog="Tycho-2").items() if k not in ("ra", "dec")}
         app, _field = self._setup(extra=[(300.0, 300.0, 7.1)], chart_extra=[
-            (299.7, 300.0, star("TYC 4006-454-1", 7.10865)),
+            (300.1 - self.SEP, 300.0, star("TYC 4006-454-1", 7.10865)),
             (300.1, 300.0, star("TYC 4006-454-2", 9.11998))])
         c1, rd, one = self.ca.COMP_ROLES[0], self._rd(300.0 - off, 300.0), "TYC 4006-454-1"
         app.series_path = os.path.join(HERE, "none.cvseries")
@@ -150,6 +151,8 @@ class PlacedAndSaved(N.PlaceBase):
     def test_the_stored_position_on_the_far_side(self):   # Fable: the companion just over 1 arcsec from it
         app, _f = self._setup(extra=[(300.0, 300.0, 7.1)])
         px = sr.separation_arcsec(*self._rd(300.0, 300.0), *self._rd(301.0, 300.0))
+        if self.SEP * px > 1.0:
+            return   # Wide has the two over 1 arcsec apart
         off = 1.1 / px - 0.1   # so the companion, at 300.1, is 1.1 arcsec from the stored position
         self.assertLess((off - 0.3) * px, 1.0)
         self._check(off=off)
@@ -162,7 +165,7 @@ class PlacedAndSaved(N.PlaceBase):
         def star(name, v):
             return {k: x for k, x in tyc(name, v, catalog="Tycho-2").items() if k not in ("ra", "dec")}
         app, _f = self._setup(extra=[(300.0, 300.0, 7.1)], chart_extra=[
-            (299.7, 300.0, star("TYC 4006-454-1", 7.10865)), (300.1, 300.0, star("TYC 4006-454-2", 9.11998))])
+            (300.1 - self.SEP, 300.0, star("TYC 4006-454-1", 7.10865)), (300.1, 300.0, star("TYC 4006-454-2", 9.11998))])
         app.series_path, app.star_records, app.comps_used, app.check_used = "", [], [], ""
         app.comp_coords = {n: self._rd(300.1, 300.0) for n in coords or ()}
         c1 = self.ca.COMP_ROLES[0]
@@ -197,6 +200,24 @@ class PlacedAndSaved(N.PlaceBase):
     def test_a_name_a_night_uses_stays(self):
         rec, *_rest = self._run(["TYC 4006-454-2"])
         self.assertIn("TYC 4006-454-2", rec["names"])
+
+
+class PlacedAndSavedWide(PlacedAndSaved):
+    """The same, the two 1.1 and 1.6 arcsec apart (Gaia has TYC 4006-454-1's companion at 1.1)."""
+
+    def setUp(self):
+        super().setUp()
+        self.SEP = 1.1 / sr.separation_arcsec(*self._scale())
+
+    def _scale(self):
+        self._setup(extra=[(300.0, 300.0, 7.1)])
+        return (*self._rd(300.0, 300.0), *self._rd(301.0, 300.0))
+
+
+class PlacedAndSavedWider(PlacedAndSavedWide):
+    def setUp(self):
+        super().setUp()
+        self.SEP *= 1.6 / 1.1
 
 
 class MagnitudeLabels(unittest.TestCase):
