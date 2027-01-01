@@ -192,6 +192,17 @@ class PlacedAndSaved(N.PlaceBase):
             self.assertEqual(got(), (mine, mag))
             app.star_records = []
 
+    def test_a_record_no_longer_used_does_not_win(self):   # John's sq46 file: -1 in use, the old -2 left behind
+        app, c1, got = self._new()
+        rd = self._rd(300.0, 300.0)
+        app.star_records = [sr.new_record("TYC 4006-454-2", rd[0], rd[1], "", ["TYC 4006-454-1"], v_used=7.109),
+                            sr.new_record("TYC 4006-454-1", rd[0], rd[1], "comp", v_used=7.109)]
+        app.comp_coords = {"TYC 4006-454-1": rd, "TYC 4006-454-2": rd}
+        app.comps_used = ["TYC 4006-454-1"]
+        app._fill_from_chart(c1, (300.1, 300.0))
+        self.assertEqual(got(), ("TYC 4006-454-1", "7.109"))
+        app.star_records, app.comps_used = [], []
+
     def test_clicked_in_a_new_series(self):
         app, c1, got = self._new(["TYC 4006-454-2"])
         app._fill_from_chart(c1, (300.1, 300.0))

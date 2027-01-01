@@ -135,6 +135,8 @@ brackets; [Fable review] = from the independent review of all four SHOBS apps, D
 - S  Browse opens one level above the folder in the box; an empty box opens above the last frames folder picked, on any
      drive, also after a restart.
 - S  Loading a series no longer solves the last frames' image by itself: only when you open the Photometry page.
+- S  The comp survey no longer starts while you are on the Output page (a solve could end after you had gone on): it starts
+     when you go back to the Photometry page.
 - S  "Other star inside the aperture" says how bright it is; the centering caution no longer sends you to Suggest... when
      the aperture is already as large as the suggested one.
 - S  Two telescopes on one evening [159]: the second run is stored beside the first in a series instead of replacing it.

@@ -3842,6 +3842,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 if self.mode_key == "discovery" and getattr(self, "_summary_due", False):
                     self._summary_due = False   # after a mode switch only, not on every visit
                     self._field_summary()
+                elif getattr(self, "_survey_due", None) is not None:
+                    self.after(150, self._survey_when_shown)
             elif getattr(self, "_auto_solved_for", None) != getattr(self, "_preview_token", 0):
                 self.after(150, self._auto_solve)
         for i, btn in enumerate(self.step_buttons):
@@ -19831,7 +19833,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         known, star = star, self._chart_pick_at(xy)
         if known is not None:
             star = known
-        rec = None if star is None else self._series_star_at(star.get("ra"), star.get("dec"), App.CLOSE_PAIR_ARCSEC)
+        rec = None if star is None else self._series_star_in_use(star.get("ra"), star.get("dec"))
         if rec is not None:
             star = self._not_companion(star, star_record.position(rec), rec["key"], rec.get("v_used"))
         elif star is not None and known is None:
@@ -22323,6 +22325,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             # when asked (Check comps again)
             self._survey_skipped_now = True
             return None
+        if self.current_step == STEP_OUTPUT and not getattr(self, "_run_after_survey", False):
+            # 2.4.0 (John, 31 Dec): a solve that ended after he had gone on to the Output page read the night for comps
+            # there. The survey belongs to the Photometry page: it starts when that page is shown again (show_step)
+            self._survey_due = (self.preview_path, getattr(self, "_preview_token", 0))
+            self._survey_skipped_now = True
+            return None
+        self._survey_due = None
         self._ask_defocus(lights, binning, pattern, mode)
         if self._survey_hold():
             return None   # 2.4.0 (22 Dec): a catalog is still answering: read the night once, with its stars
@@ -22508,6 +22517,21 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 return ""
             what = "reading the night" + (f", {sc['words']}" if sc.get("words") else "")
         return f"Suggested comps coming: {what}. Wait for them, or pick your own."
+
+    def _survey_when_shown(self):
+        """2.4.0 (John, 31 Dec): the comp survey put off because the Output page was open, started on the Photometry page."""
+        due, self._survey_due = getattr(self, "_survey_due", None), None
+        if due is None or due != (self.preview_path, getattr(self, "_preview_token", 0)):
+            return   # another image: its own solve asks
+        if self.current_step != STEP_PHOTO or self.busy:
+            self._survey_due = due   # left again, or a job runs: at the next visit
+            return
+        try:
+            self._suggest_comps()
+            self.update_star_panel()
+            self.refresh_preview()
+        except Exception:
+            log_to_file("Comp survey on the Photometry page: " + traceback.format_exc())
 
     def _survey_held(self) -> bool:
         """The comp survey of the image on the page is held (a catalog, or the defocus question)."""
@@ -32193,6 +32217,17 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def _series_star_for(self, name: str):
         """The series' star record that `name` is (any of its names), or None."""
         return star_record.find(getattr(self, "star_records", None) or [], name=str(name or "").strip())
+
+    def _series_star_in_use(self, ra, dec):
+        """2.4.0 (31 Dec): the series' star within CLOSE_PAIR_ARCSEC of a catalog star; one that is a comp or the check
+        before a record that is no longer used (a comp renamed from its companion's name leaves one behind)."""
+        recs = getattr(self, "star_records", None) or []
+        try:
+            year = core.pm_epoch()
+        except Exception:
+            year = None
+        return (star_record.find([r for r in recs if r.get("role")], pos=(ra, dec), tol_arcsec=App.CLOSE_PAIR_ARCSEC,
+                                 year=year) or self._series_star_at(ra, dec, App.CLOSE_PAIR_ARCSEC))
 
     def _series_star_at(self, ra, dec, tol_arcsec: float = star_record.SAME_STAR_ARCSEC):
         """The series' star record at this sky position (degrees; proper motion allowed for), or None."""

@@ -451,6 +451,9 @@ frames showed (for example *…, steady 2.1 mmag on 30 frames*). Pressing **Run 
 off. A loaded series' own comps come first when they pass tonight. When nothing passes you get *⚠ No good comp here
 tonight: …*: pick the steadiest you can by hand and check **Comp health** after the run.
 
+The survey starts on the Photometry page. When the solve ends after you have gone on to the Output page, nothing is read there: the
+survey starts when you go back.
+
 The survey only changes which stars are **suggested**; the photometry is the same, and **Use comps…** and Comp
 health (chapter 11) stay as the safety net. What a suggestion cannot know yet is how steady the star is over many
 nights: that shows in **Comp health…**. Every rule in full, with its numbers, is in
