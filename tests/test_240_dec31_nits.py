@@ -157,6 +157,31 @@ class PlacedAndSaved(N.PlaceBase):
     def test_a_click_on_it(self):
         self._check(click=True)
 
+    def _new(self, coords=None):
+        """No series: John's first night of a new camera (LCO sq46), C1 empty."""
+        def star(name, v):
+            return {k: x for k, x in tyc(name, v, catalog="Tycho-2").items() if k not in ("ra", "dec")}
+        app, _f = self._setup(extra=[(300.0, 300.0, 7.1)], chart_extra=[
+            (299.7, 300.0, star("TYC 4006-454-1", 7.10865)), (300.1, 300.0, star("TYC 4006-454-2", 9.11998))])
+        app.series_path, app.star_records, app.comps_used, app.check_used = "", [], [], ""
+        app.comp_coords = {n: self._rd(300.1, 300.0) for n in coords or ()}
+        c1 = self.ca.COMP_ROLES[0]
+        setattr(app, f"{c1}_xy", None)
+        return app, c1, lambda: (getattr(app, f"{c1}_name").get(), getattr(app, f"{c1}_mag").get())
+
+    def test_typed_into_a_new_series(self):
+        for before in ((), ("TYC 4006-454-2",)):   # also after the companion was put there once
+            for name, mag in (("TYC 4006-454-1", "7.109"), ("TYC 4006-454-2", "9.120")):
+                app, c1, got = self._new(before)
+                getattr(app, f"{c1}_name").set(name)
+                app._slot_lookup(c1)
+                self.assertEqual(got(), (name, mag), before)
+
+    def test_clicked_in_a_new_series(self):
+        app, c1, got = self._new(["TYC 4006-454-2"])
+        app._fill_from_chart(c1, (300.1, 300.0))
+        self.assertEqual(got(), ("TYC 4006-454-1", "7.109"))
+
     def test_a_name_a_night_uses_stays(self):
         rec, *_rest = self._run(["TYC 4006-454-2"])
         self.assertIn("TYC 4006-454-2", rec["names"])

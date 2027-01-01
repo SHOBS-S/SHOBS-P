@@ -17871,6 +17871,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             for n in same:
                 if n in names:
                     return n
+            if same:   # 2.4.0 (31 Dec): but not the name of its close companion, left by an earlier pick
+                other = [App._own_names(o) for o in self._companions(star, (star or {}).get("auid"))]
+                used = {name_key(n) for n in list(self.comps_used or []) + [self.check_used] if n}
+                same = [n for n in same if name_key(n) in used or not any(name_key(n) in o for o in other)]
             if same:
                 return same[0]
         return star_record.display_name(names) or str((star or {}).get("auid") or (star or {}).get("label") or "")
@@ -18607,7 +18611,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 return
         setattr(self, f"{role}_xy", (float(xy[0]), float(xy[1])))
         self._place_finding(role, None)
-        filled = self._fill_from_chart(role, xy)
+        # 2.4.0 (31 Dec): a typed name says which star of a close double is meant
+        named, there = self._chart_star_named(text), self._chart_pick_at(xy)
+        if named is None or there is None or not star_record.same_star(
+                (named.get("ra"), named.get("dec")), (there.get("ra"), there.get("dec"))):
+            named = None
+        filled = self._fill_from_chart(role, xy, star=named)
         if not filled or "=" not in filled:
             getattr(self, f"{role}_name").set(text)
         self._update_pick_label()
@@ -19824,6 +19833,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             star = known
         elif star is not None and (rec := self._series_star_at(star.get("ra"), star.get("dec"))) is not None:
             star = self._not_companion(star, star_record.position(rec), rec["key"], rec.get("v_used"))
+        elif star is not None:
+            star = self._main_star(star)
         note = getattr(self, "_pick_note", "")
         if note and say:
             self.log(f"{role_label(mode)} at ({xy[0]:.0f}, {xy[1]:.0f}): {note}", keep_status=star is not None)
@@ -32299,6 +32310,13 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if meant is not None and star_record.same_star((star.get("ra"), star.get("dec")), (meant["ra"], meant["dec"])):
             return meant
         return star
+
+    def _main_star(self, star: dict) -> dict:
+        """2.4.0 (31 Dec): the brightest of a close double's stars (the same catalog, under SAME_STAR_ARCSEC apart): the
+        light under a marker is mostly its. A click, or a position, cannot tell the two apart (LCO, a new series:
+        TYC 4006-454-1, V 7.11, was named -2, V 9.12)."""
+        pair = [star] + self._companions(star, star.get("auid"))
+        return min(pair, key=lambda s: 99.0 if s.get("mag") is None else float(s["mag"]))
 
     def _companions(self, star: dict, name: str) -> list:
         """2.4.0 (31 Dec): the close companions of `star`, the series star `name`, among tonight's catalog stars.
