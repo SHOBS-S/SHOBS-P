@@ -19831,9 +19831,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         known, star = star, self._chart_pick_at(xy)
         if known is not None:
             star = known
-        elif star is not None and (rec := self._series_star_at(star.get("ra"), star.get("dec"))) is not None:
+        if star is not None and (rec := self._series_star_at(star.get("ra"), star.get("dec"))) is not None:
             star = self._not_companion(star, star_record.position(rec), rec["key"], rec.get("v_used"))
-        elif star is not None:
+        elif star is not None and known is None:
             star = self._main_star(star)
         note = getattr(self, "_pick_note", "")
         if note and say:

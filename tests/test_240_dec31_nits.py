@@ -177,6 +177,18 @@ class PlacedAndSaved(N.PlaceBase):
                 app._slot_lookup(c1)
                 self.assertEqual(got(), (name, mag), before)
 
+    def test_the_other_half_typed_into_a_series(self):   # Fable: the series' name came with the other's magnitude
+        for mine, typed, mag in (("TYC 4006-454-1", "TYC 4006-454-2", "7.109"),
+                                 ("TYC 4006-454-2", "TYC 4006-454-1", "9.120")):
+            app, c1, got = self._new()
+            rd = self._rd(300.0, 300.0)
+            app.star_records = [sr.new_record(mine, rd[0], rd[1], "comp", v_used=float(mag))]
+            app.comp_coords = {mine: rd}
+            getattr(app, f"{c1}_name").set(typed)
+            app._slot_lookup(c1)
+            self.assertEqual(got(), (mine, mag))
+            app.star_records = []
+
     def test_clicked_in_a_new_series(self):
         app, c1, got = self._new(["TYC 4006-454-2"])
         app._fill_from_chart(c1, (300.1, 300.0))
