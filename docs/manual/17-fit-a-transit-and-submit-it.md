@@ -553,7 +553,8 @@ another one than the fit's (none) for 1 of 10 refits (aperture r 17.6 px: time s
 three per refit, longer (sometimes a quarter of a minute) on a night with a meridian flip; **Cancel** works during it.
 
 **The results window.** When the check is done, its results open in a window laid out like the NEB check's: the outcome
-on top (**Within the formal errors**, a ⚠ that names the choice that moves the result most, or **Inconclusive**), then
+on top (**Within the formal errors**, a ⚠ that names the choice that moves the result most, or **Inconclusive**). Each
+⚠ gives its own spread and formal error; a last line adds the depth's or the Tc's only when no ⚠ has given it. Then
 a table with the night as fitted in the first row and one row per refit:
 
 | Column | Meaning |
@@ -574,7 +575,8 @@ The result also goes into the notes, the Log, the report's NOTES and the setting
 (12 least-squares refits: detrend choice, trim first/last 10 %, each comp left out, aperture ±20 %, sky ring
 shifted): depth 1.37-1.73 %, ± 0.180 % across choices (formal ± 0.293 %); Tc ± 4.48 min across choices (formal
 ± 6.32 min); rms 15.53-21.00 ppt. Moves the depth most: last 10 % of the points trimmed; Tc most: aperture r 3.2
-px."* The result line adds *"Robustness: depth ± 0.180 % (formal ± 0.293 %), Tc ± 4.48 min (formal ± 6.32 min)"*.
+px."* The result line adds *"Robustness: depth ± 0.180 % (formal ± 0.293 %), Tc ± 4.48 min (formal ± 6.32 min)"*;
+a long result line wraps onto the next line.
 The **spread** is half the full range of the refits (with the fit itself), so it reads like a ± and can be held
 against the fit's formal error. The settings file also lists every refit's depth, Tc, rms, points and detrend.
 

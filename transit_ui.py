@@ -631,12 +631,17 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         # 2.2.20 (item 3, house rule): no bar on this page; the fit's and the comp check's steps and counts are the
         # words of the main window's busy bar (status strip, lower left). This row keeps the result line only.
         self.prog_text = StringVar(value="")
-        self.prog_label = ttk.Label(prog, textvariable=self.prog_text, style="Hint.TLabel")
+        self.prog_label = ttk.Label(prog, textvariable=self.prog_text, style="Hint.TLabel", wraplength=1100,
+                                    justify=LEFT)
         self.prog_label.pack(side=LEFT, padx=8)
         # 2.2.21 (#44): after a report or fit CSV is saved in a series of 2 or more nights, where the joint fit is
         self.series_hint = StringVar(value="")
         self.series_hint_label = ttk.Label(prog, textvariable=self.series_hint, style="Hint.TLabel")
         self.series_hint_label.pack(side=LEFT, padx=8)
+        # 2.4.0 (John, 31 Dec): the result line wraps in the page's width (with the comps or the robustness check
+        # added it ran off the right edge), beside the series hint when that says something
+        card.bind("<Configure>", lambda e: self._wrap_result_line(e.width), add="+")
+        self.series_hint.trace_add("write", lambda *_a: card.after_idle(self._wrap_result_line))
         self._fitting = False
         self._show_progress()
 
@@ -2216,6 +2221,19 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
                 self.prog_row.pack(fill=X, side="bottom", pady=(4, 0), before=self.results_row)
             else:
                 self.prog_row.pack_forget()
+        except Exception:
+            pass
+
+    def _wrap_result_line(self, width=None):
+        """2.4.0 (John, 31 Dec): the result line's wrap width: the card's, less the series hint beside it."""
+        try:
+            if width is not None:
+                self._card_width = int(width)
+            room = getattr(self, "_card_width", 0)
+            if room <= 1:
+                return   # not laid out yet
+            hint = self.series_hint_label.winfo_reqwidth() + 16 if self.series_hint.get() else 0
+            self.prog_label.configure(wraplength=max(room - 40 - hint, 300))
         except Exception:
             pass
 
@@ -5825,18 +5843,23 @@ class RobustnessWindow:
 
     @staticmethod
     def verdict_text(rob) -> str:
-        """The outcome in words, then the spreads beside the formal errors."""
+        """The outcome in words, then the spreads beside the formal errors. Under the cautions only the spreads they do
+        not give themselves (John, 31 Dec: the last line said both again)."""
         sp, fe = rob["spread"], rob["formal"]
-        nums = (f"Depth {tc.robust_pm('depth', sp['depth'])} across the choices (formal error "
-                f"{tc.robust_pm('depth', fe['depth'])}); Tc {tc.robust_pm('tc', sp['tc'])} (formal error "
-                f"{tc.robust_pm('tc', fe['tc'])}).")
+
+        def numbers(keys):
+            return "; ".join(f"{'Depth' if k == 'depth' else 'Tc'} {tc.robust_pm(k, sp[k])} across the choices (formal "
+                             f"error {tc.robust_pm(k, fe[k])})" for k in keys) + "."
+        nums = numbers(("depth", "tc"))
         if rob.get("inconclusive"):
             why = ("no transit was measured, so this says nothing about the depth or Tc" if rob.get("no_transit") else
                    "the fit runs to a limit, so the numbers are limits, not measurements")
             return f"Inconclusive: {why}. {nums}"
         warns = [t for lv, t in rob.get("flags") or [] if lv == "warn"]
         if warns:
-            return "\n".join("⚠ " + t for t in warns) + "\n" + nums
+            left = [k for k, what in (("depth", "depth"), ("tc", "Tc"))
+                    if not any(f"the {what} moves more across" in t for t in warns)]
+            return "\n".join("⚠ " + t for t in warns) + ("\n" + numbers(left) if left else "")
         return "Within the formal errors: the result does not depend on any one of these choices. " + nums
 
     @staticmethod

@@ -27,6 +27,7 @@ _TYC = re.compile(r"^TYC\s*\d+-\d+-\d+$", re.I)
 _GAIA = re.compile(r"^Gaia\s+DR\d\s+\d+$", re.I)
 _APASS = re.compile(r"^APASS\s+J\d", re.I)
 _POSITION = re.compile(r"^\d{1,2}[:h ]\d{1,2}[:m ]\d{1,2}(\.\d*)?s?\s+[+-]?\d{1,2}[:d° ]\d{1,2}[:' ]\d{1,2}(\.\d*)?\"?$")
+_MAG_LABEL = re.compile(r"^\d{1,2}\.\d$")           # a chart label that is a magnitude ("7.1"), never a name
 _LABEL = re.compile(r"^(AAVSO\s+)?\d{2,3}$")       # an AAVSO comparison-star label, e.g. "127" or "AAVSO 127"
 
 
@@ -46,6 +47,11 @@ def name_kind(name: str) -> str:
     if _POSITION.match(n):
         return "position"
     return "other"
+
+
+def is_mag_label(name) -> bool:
+    """True for a chart label that is a magnitude ("7.1": a star without an AAVSO sequence label)."""
+    return bool(_MAG_LABEL.match(str(name or "").strip()))
 
 
 def display_name(names) -> str:
@@ -365,7 +371,8 @@ def from_meta(meta: dict, used_names=()) -> tuple:
             if not isinstance(raw, dict) or not str(raw.get("key") or "").strip():
                 continue
             rec = new_record(str(raw["key"]).strip(), raw.get("ra"), raw.get("dec"), str(raw.get("role") or ""),
-                             raw.get("names") or (), raw.get("v") if isinstance(raw.get("v"), dict) else None,
+                             # 2.4.0 (31 Dec): builds before this saved magnitude labels ("7.1") as names
+                             [n for n in raw.get("names") or () if not is_mag_label(n)], raw.get("v") if isinstance(raw.get("v"), dict) else None,
                              pm=raw.get("pm"), epoch=raw.get("epoch"), xy=raw.get("xy"),
                              band=str(raw.get("band") or "V"))
             rec["v_used"] = _num(raw.get("v_used"))
