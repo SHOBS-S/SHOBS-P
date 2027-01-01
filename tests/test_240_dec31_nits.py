@@ -201,7 +201,17 @@ class PlacedAndSaved(N.PlaceBase):
         app.comps_used = ["TYC 4006-454-1"]
         app._fill_from_chart(c1, (300.1, 300.0))
         self.assertEqual(got(), ("TYC 4006-454-1", "7.109"))
-        app.star_records, app.comps_used = [], []
+        for order in (1, -1):   # Fable: by name the old record won, and a save made it a comp again
+            app.star_records = [sr.new_record("TYC 4006-454-2", rd[0], rd[1], "", ["TYC 4006-454-1"], v_used=7.109),
+                                sr.new_record("TYC 4006-454-1", rd[0], rd[1], "comp", v_used=7.109)][::order]
+            app.comp_catalog_mags = {"TYC 4006-454-1": 7.109}
+            self.assertEqual(app._series_star_for("TYC 4006-454-1")["key"], "TYC 4006-454-1")
+            app._sync_star_records()
+            recs = {r["key"]: r for r in app.star_records}
+            self.assertEqual((recs["TYC 4006-454-1"]["role"], recs["TYC 4006-454-2"]["role"]), ("comp", ""))
+            self.assertEqual(recs["TYC 4006-454-1"]["v_used"], 7.109)
+            self.assertEqual(recs["TYC 4006-454-2"]["names"], ["TYC 4006-454-2"])
+        app.star_records, app.comps_used, app.comp_catalog_mags = [], [], {}
 
     def test_clicked_in_a_new_series(self):
         app, c1, got = self._new(["TYC 4006-454-2"])

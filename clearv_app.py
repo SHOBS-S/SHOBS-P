@@ -22524,7 +22524,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         if due is None or due != (self.preview_path, getattr(self, "_preview_token", 0)):
             return   # another image: its own solve asks
         if self.current_step != STEP_PHOTO or self.busy:
-            self._survey_due = due   # left again, or a job runs: at the next visit
+            self._survey_due = due   # left again: at the next visit
+            if self.current_step == STEP_PHOTO:
+                self.after(500, self._survey_when_shown)   # a job runs: when it has ended
             return
         try:
             self._suggest_comps()
@@ -32468,6 +32470,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 if alias and alias != name and star_record.name_kind(alias) != "aavso_label" \
                         and name_key(alias) not in companion:
                     star_record.add_name(rec, alias)
+        # 2.4.0 (31 Dec): a record never answers to another record's key
+        keys_ = [name_key(r.get("key")) for r in records]
+        for rec, own in zip(records, keys_):
+            others = {k for k in keys_ if k != own}
+            if any(name_key(n) in others for n in star_record.record_names(rec)):
+                rec["names"] = [n for n in star_record.record_names(rec) if name_key(n) not in others]
         used = {name_key(n) for n in comp_names}
         checks = {name_key(n) for n in check_names} | ({name_key(self.check_name.get())} - {""})
         for rec in records:

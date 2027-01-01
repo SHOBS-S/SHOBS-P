@@ -275,6 +275,11 @@ def find(records, name=None, pos=None, tol_arcsec: float = SAME_STAR_ARCSEC, yea
     first. With `year`, a record with a proper motion is compared where it is in that year as well as where it was
     stored, so a fast star is still matched."""
     if name:
+        # 2.4.0 (31 Dec): a record's own key before another record's alias (a comp renamed from its close companion's
+        # name leaves a record behind that answers to both)
+        for rec in records or []:
+            if _norm(rec.get("key")) == _norm(name) != "":
+                return rec
         for rec in records or []:
             if has_name(rec, name):
                 return rec

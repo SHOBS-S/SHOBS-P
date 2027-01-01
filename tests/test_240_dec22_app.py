@@ -93,7 +93,11 @@ class TestHeldSurvey(unittest.TestCase):
             self.assertIsNone(app._survey_cache)
             self.assertEqual(app.suggested_comps, [])
             self.assertIsNotNone(app._survey_due)
+            app.busy = True                         # Fable: a job still runs: it starts when that ends
             app.show_step(ca.STEP_PHOTO)
+            self.until(app, lambda: False, 1.0)
+            self.assertIsNone(app._survey_cache)
+            app.busy = False
             self.assertTrue(self.until(app, lambda: (app._survey_cache or {}).get("state") == "done"))
             self.assertEqual(len(app.suggested_comps), 4)
             self.assertIsNone(app._survey_due)
@@ -103,7 +107,7 @@ class TestHeldSurvey(unittest.TestCase):
                 app._survey_when_shown()
             self.assertIsNone(app._survey_due)
         finally:
-            app.current_step = 0
+            app.current_step, app.busy = 0, False
 
     def test_run_waits_during_the_hold_and_then_starts(self):
         app = self.held()
