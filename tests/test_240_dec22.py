@@ -355,6 +355,7 @@ class TestWords(unittest.TestCase):
                 "mag_from": {"V": "Gaia DR3"}, "mag_notes": {"V": core.GAIA_OUT_OF_RANGE}}
         app = types.SimpleNamespace(comp_name=var(), comp_mag=var(), star_bands={}, comp_coords={}, seq_auids={}, chart_placed=[1],
                                     _chart_pick_at=lambda xy: star, _slot_name_for=lambda st: st["label"],
+                                    _series_star_at=lambda ra, dec: None, _main_star=lambda st: st,
                                     _update_chart_field=lambda: None)
         said = App._fill_from_chart(app, "comp", (1.0, 1.0))
         self.assertIn("(Gaia DR3, outside Gaia's validated range)", said)
