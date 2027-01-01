@@ -17879,6 +17879,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             if same:   # 2.4.0 (31 Dec): but not the name of its close companion, left by an earlier pick
                 other = [App._own_names(o) for o in self._companions(star, (star or {}).get("auid"))] + [set(mates)]
                 used = {name_key(n) for n in list(self.comps_used or []) + [self.check_used] if n}
+                if mates:
+                    used |= self._names_in_data()   # #173: a spare saved under that name too
                 same = [n for n in same if name_key(n) in used or not any(name_key(n) in o for o in other)]
             if same:
                 return same[0]
@@ -33285,8 +33287,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             self._v_reconciling = False
         if rec is not None:
             star_record.set_used(rec, new, d["new_source"] or star_record.TYPED)
-        src = star_record.source_words(d["new_source"])
-        was = star_record.source_words(d["series_source"])
+        src = star_record.source_in_parens(d["new_source"])
+        was = star_record.source_in_parens(d["series_source"])
         self.log(f"Series re-calibrated: {key} now uses {self._band_word()} {new:.3f}" + (f" ({src})" if src else "")
                  + f" instead of {old:.3f}" + (f" ({was})" if was else "")
                  + ("" if role == "check" and self._series_is_new() else
@@ -33365,7 +33367,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 continue
             src = ""
             if rec is not None and rec.get("v_used") is not None and abs(float(rec["v_used"]) - float(value)) <= 0.0005:
-                src = star_record.source_words(rec.get("v_source") or "")
+                src = star_record.source_in_parens(rec.get("v_source") or "")
             out.append(f"{name} {bw} {float(value):.3f}" + (f" ({src})" if src else ""))
         check = self.check_used
         text = str((getattr(self, "_series_check", None) or ("", ""))[1] or "").strip() or self.check_mag.get().strip()
@@ -33374,7 +33376,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             src = ""
             try:
                 if rec is not None and rec.get("v_used") is not None and abs(float(rec["v_used"]) - float(text)) <= 0.0005:
-                    src = star_record.source_words(rec.get("v_source") or "")
+                    src = star_record.source_in_parens(rec.get("v_source") or "")
             except ValueError:
                 pass
             out.append(f"check {check} {bw} {text}" + (f" ({src})" if src else ""))
@@ -33580,7 +33582,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         sources = {}   # 2.4.0 step 4 (#56): " (APASS DR9)" after the series' value, when its record knows
         for n in list(remag) + ([new_check] if check_mag else []):
             rec = self._series_star_for(n)
-            words = star_record.source_words((rec or {}).get("v_source") or "")
+            words = star_record.source_in_parens((rec or {}).get("v_source") or "")
             if words:
                 sources[n] = f" ({words})"
         return {"band_word": self._band_word(),   # 2.2.17 (item 1): "V", or "i′" on a Sloan run

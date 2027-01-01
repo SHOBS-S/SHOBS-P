@@ -186,6 +186,23 @@ class InTheApp(N.PlaceBase):
         self.assertAlmostEqual(rec["v"]["Tycho-2"], 7.10865, 5)
         self.assertEqual((rec["v_used"], got()), (7.109, (A, "7.109")))
 
+    def test_the_source_inside_parentheses(self):
+        pair_ = "Tycho-2 (pair counted as one)"
+        self.assertEqual(sr.v_words(sr.new_record(A, RA, DEC, v_used=6.950, v_source=pair_)),
+                         "V 6.950 (Tycho-2, pair counted as one)")
+        self.assertEqual(sr.disagreement_text(6.950, pair_, 7.006, "Gaia DR3 (pair counted as one)"),
+                         "Series uses 6.950 (Tycho-2, pair counted as one); Gaia DR3 (pair counted as one) says 7.006")
+
+    def test_a_spare_saved_under_the_other_name_keeps_it(self):
+        app, _c1, star, _got = self._page()
+        app.comp_coords = {B: self._rd(300.0, 300.0)}
+        self.assertEqual(app._slot_name_for(star), A)
+        keep, app.spare_catalog = app.spare_catalog, {B: {"mag": 9.12}}
+        try:
+            self.assertEqual(app._slot_name_for(star), B)
+        finally:
+            app.spare_catalog = keep
+
     def test_the_panel_names_the_other_star(self):
         for key, other, used in ((A, B, 7.109), (B, A, 9.120)):
             app, c1, star, got = self._page(key, used, at=float(key == B))

@@ -236,11 +236,16 @@ def source_words(source: str) -> str:
     return {"": "", TYPED: "typed", SERIES: "from the series file"}.get(source, source)
 
 
+def source_in_parens(source: str) -> str:
+    """source_words for use inside parentheses: "Tycho-2, pair counted as one" (#173)."""
+    return source_words(source).replace(" (pair counted as one)", ", pair counted as one")
+
+
 def v_words(rec: dict, band: str = "") -> str:
     """"V 8.728 (APASS DR9)" for a record, "" without a magnitude."""
     if not rec or rec.get("v_used") is None:
         return ""
-    src = source_words(rec.get("v_source") or "")
+    src = source_in_parens(rec.get("v_source") or "")
     return f"{band or rec.get('band') or 'V'} {float(rec['v_used']):.3f}" + (f" ({src})" if src else "")
 
 
@@ -262,7 +267,7 @@ def hover_text(rec: dict, shown: str = "") -> str:
 
 def disagreement_text(series_v, series_source: str, new_v, new_source: str) -> str:
     """"Series uses 8.728 (APASS DR9); Gaia DR3 says 8.704"."""
-    s = source_words(series_source)
+    s = source_in_parens(series_source)
     n = source_words(new_source)
     first = f"Series uses {float(series_v):.3f}" + (f" ({s})" if s else "")
     if n == "typed":
