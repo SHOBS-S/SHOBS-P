@@ -110,6 +110,12 @@ DR4, the pair counts as varying for the constancy check. (In that field a sugges
 of that pair, whose light together is about V 13.2.) An established series keeps the magnitudes it was saved
 with.
 
+Tycho-2 pairs closer than 2″ are counted as one star in the same way, so the sum is there on a night Gaia does not
+answer too. TYC 4006-454-1 (V 7.109) and TYC 4006-454-2 (V 9.120), about 1″ apart, are one star of V 6.950, and the
+Stars panel says *V from Tycho-2 (with TYC 4006-454-2 … away, counted as one)*. The sum from Gaia can differ by a few
+hundredths (this pair: 7.006), because each catalog has its own V. Within a series keep one value for every night. A
+pair that only one of the catalogs lists as two stars is summed in that catalog alone.
+
 ### The comp survey
 
 The rules above use the catalog and the frame on the page. SHOBS-P also measures the candidates on the

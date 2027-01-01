@@ -19254,7 +19254,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                     src = src.replace(src_cat, named, 1)   # #144 (Fable R1 M1): a DR3 value in a DR4 record
                 if band_note:
                     src = f"{src} ({band_note})"   # 2.2.17 (item 1): e.g. i′ from Gaia G and BP-RP, ±0.04
-                # 2.4.0 step 9c fix (call A): a Gaia pair (DR4 or DR3) counted as one star says so
+                # 2.4.0 step 9c fix (call A): a Gaia pair (DR4 or DR3; #173: or a Tycho-2 one) counted as one says so
                 src_rec = (star.get("sources") or {}).get(src_cat)
                 pair = (src_rec.get("pair") if isinstance(src_rec, dict) else None) or (
                     star.get("pair") if star.get("catalog") == src_cat else None)
@@ -32315,7 +32315,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     @staticmethod
     def _own_names(star: dict) -> set:
         """A catalog star's own names as name keys: not its magnitude label, nor the names of the other half of a
-        Gaia pair counted as one star."""
+        pair counted as one star (Gaia's or Tycho-2's)."""
         pair = {name_key(n) for rec in [star] + [v for v in (star.get("sources") or {}).values() if isinstance(v, dict)]
                 for n in ((rec.get("pair") or {}).get("names") or [])}
         return {name_key(n) for n in App._real_names(star)} - pair - {""}
@@ -32324,7 +32324,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         """2.4.0 (31 Dec): tonight's catalog star that a series star is, by its stored position. A close double can have
         both its stars near it (TYC 4006-454-1, V 7.11, and -2, V 9.12): then the one with the star's name (within
         CLOSE_PAIR_ARCSEC: the stored position can be its companion's); else, within SAME_STAR_ARCSEC, the one of about
-        its magnitude, else one that has the name as half of a Gaia pair, else the nearest (the nearest alone gave the
+        its magnitude, else one that has the name as half of a pair counted as one, else the nearest (the nearest alone gave the
         series star its companion's name and magnitude on some nights)."""
         key = name_key(name)
         try:
@@ -32334,11 +32334,11 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         found = []
         near = self._chart_stars_within(pos)
         for star in self._chart_stars_within(pos, App.CLOSE_PAIR_ARCSEC):
-            if key not in App._own_names(star) and not any(star is s for s in near):
+            half = key in {name_key(n) for n in core.star_names(star)}   # (its own names too)
+            if not half and not any(star is s for s in near):
                 continue
             m = (star.get("mags") or {}).get(band)
             off = mag is not None and m is not None and abs(float(m) - mag) > 1.0
-            half = key in {name_key(n) for n in core.star_names(star)}
             d = star_record.separation_arcsec(pos[0], pos[1], float(star["ra"]), float(star["dec"]))
             found.append(((key not in App._own_names(star), off, not half, d), star))
         return min(found, key=lambda t: t[0])[1] if found else None

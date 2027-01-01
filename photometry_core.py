@@ -7718,7 +7718,7 @@ def _sum_mags(values) -> float:
     return -2.5 * math.log10(sum(10.0 ** (-0.4 * float(m)) for m in values))
 
 
-def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCSEC) -> list:
+def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCSEC, ours=None) -> list:
     """2.4.0 step 9c fix (call A): Gaia stars (any release, mixed too) closer than sep_arcsec to each other merged
     into one star (groups chain: A-B and B-C are one star). Other stars, and lone ones, are kept as they are. The
     combined star keeps the brightest member's name, proper motion and record keys; its mags are the summed light of
@@ -7726,8 +7726,9 @@ def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCS
     G-light-weighted mean (pos0 moved by the same offset); its Gaia DR4 variability record is the member's that the
     constancy gate ranks worst (a varying half varies the pair; "of" names that member); "pair" names the others and
     the farthest one's separation from the brightest. The answer keeps the list's type and its incomplete /
-    var_missing notes."""
-    idx = [k for k, s_ in enumerate(stars) if is_gaia(s_.get("catalog")) and s_.get("ra") is not None
+    var_missing notes. ours: which catalogs' stars are paired (default: Gaia's; merge_close_tycho_pairs)."""
+    ours = ours or is_gaia
+    idx = [k for k, s_ in enumerate(stars) if ours(s_.get("catalog")) and s_.get("ra") is not None
            and s_.get("dec") is not None and s_.get("bright") is not None]
     if len(idx) < 2:
         return stars
@@ -7804,6 +7805,11 @@ def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCS
         mags = {}
         for band_ in (head.get("mags") or {}):
             vals = [(m.get("mags") or {}).get(band_) for m in members]
+            if band_ == "V" and vals[0] is not None and not is_gaia(head.get("catalog")):
+                # 2.4.0 #173: a Tycho-2 star without BT has no V of its own: VT with the head's V - VT (the color
+                # term is 0.09 x (BT - VT), so an unknown color moves the sum by hundredths at most)
+                vals = [v if v is not None else float(m["bright"]) + float(vals[0]) - float(head["bright"])
+                        for v, m in zip(vals, members)]
             if all(v is not None and math.isfinite(float(v)) for v in vals):
                 mags[band_] = _sum_mags(vals)
         new["mags"] = mags
@@ -7828,7 +7834,7 @@ def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCS
         # Johnson bands only.
         rank = {GAIA_SYNTH: 0, GAIA_SYNTH_OUT: 1, GAIA_FROM_G: 2}
         kinds = {}
-        for b_ in (x for x in mags if x in JOHNSON_BANDS):
+        for b_ in (x for x in mags if x in JOHNSON_BANDS and is_gaia(head.get("catalog"))):
             light = [10.0 ** (-0.4 * float(m["mags"][b_])) for m in members]
             tot = sum(light) or 1.0
             kind = gaia_mag_kind(head, b_)
@@ -7862,11 +7868,12 @@ def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCS
         n = len(others)
         # 2.4.0 #135 (Fable R2 finding 1): "V from G for part of the pair" only when that part moves the pair's V
         # (its kind is V from G while the head's own V is not)
+        who = "Gaia" if is_gaia(head.get("catalog")) else str(head.get("catalog") or "")
         v_g = not (kinds.get("V") == GAIA_FROM_G and gaia_mag_kind(head, "V") != GAIA_FROM_G)
         new["service"] = (str(head.get("service") or "")
                           + ("" if v_g else " (V from G for part of the pair)")   # Fable r1 N3
                           + f"; with {n} star{'s' if n != 1 else ''} within {widest:.1f}″ ({', '.join(others)}) "
-                          "counted as one: Gaia lists them apart, one aperture measures them together")
+                          f"counted as one: {who} lists them apart, one aperture measures them together")
         merged_at[ks[0]] = new
         drop.update(ks[1:])
     out = type(stars)() if isinstance(stars, CatalogRows) else []
@@ -7879,6 +7886,13 @@ def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCS
             continue
         out.append(merged_at.get(k, s_))
     return out
+
+
+def merge_close_tycho_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCSEC) -> list:
+    """2.4.0 #173 (John, 1 Jan): Tycho-2 stars closer than sep_arcsec to each other are one star, as Gaia's are: one
+    aperture measures both. HD 219134's LCO comp TYC 4006-454-1 (V 7.109) has TYC 4006-454-2 (V 9.120) about 1 arcsec
+    away: V 6.950 together."""
+    return merge_close_gaia_pairs(stars, sep_arcsec, ours=lambda c: c == "Tycho-2")
 
 
 def gaia_variability(star: dict | None) -> dict | None:
@@ -8214,7 +8228,9 @@ def merge_catalogs(by_catalog: dict, band: str = "V", tol_arcsec: float = MERGE_
     band = _band_for(band)
     # 2.4.0 step 9c fix (call A; Fable r1 S1/S4): Gaia stars under GAIA_PAIR_MERGE_ARCSEC apart are one star, in
     # every Gaia list (DR4, DR3, DR4 with VizieR's DR3 deep stars), whatever was cached
-    by_catalog = {c: (merge_close_gaia_pairs(v) if is_gaia(c) and v else v) for c, v in by_catalog.items()}
+    # 2.4.0 #173: and so are Tycho-2's (with Gaia down, V was the brighter star's alone)
+    by_catalog = {c: (merge_close_gaia_pairs(v) if is_gaia(c) and v else
+                      merge_close_tycho_pairs(v) if c == "Tycho-2" and v else v) for c, v in by_catalog.items()}
     merged: list[dict] = []
     order = [c for c in ("Gaia DR4", "Gaia DR3", "Tycho-2", "APASS DR9", "AAVSO sequence") if c in by_catalog]
     order += [c for c in by_catalog if c not in order]

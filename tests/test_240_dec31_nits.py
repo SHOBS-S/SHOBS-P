@@ -90,20 +90,21 @@ class Double(unittest.TestCase):
             return dict(tyc(name, v, dra, cat="Gaia DR3"), catalog="Gaia DR3", bright=v - 0.1)
 
         def t(name, v, dra):
-            return dict(tyc(name, v, dra), catalog="Tycho-2")
+            return dict(tyc(name, v, dra), catalog="Tycho-2", bright=v + 0.1)   # (as fetch_tycho2: VT)
         stars = core.merge_catalogs({"Gaia DR3": [g("Gaia DR3 111", 7.11, 0.0), g("Gaia DR3 222", 9.12, 0.8)],
                                      "Tycho-2": [t("TYC 4006-454-1", 7.10865, 0.02), t("TYC 4006-454-2", 9.11998, 0.78)]})
-        self.assertEqual(len(stars), 2)
+        self.assertEqual(len(stars), 1)   # 2.4.0 #173: Tycho-2's pair is one star too
         app = app_with(*stars)
         ra, dec = RA + 0.8 / 3600 / 0.538, DEC
         rec = sr.new_record("Gaia DR3 222", ra, dec, "comp", ["TYC 4006-454-2"], {"Tycho-2": 9.11998}, 9.12, "Gaia DR3")
         star = app._chart_star_for_record(rec)
-        self.assertEqual(star["auid"], "TYC 4006-454-2")
-        self.assertEqual(app._record_drop_companions(rec, star, set()) & {ca.name_key("TYC 4006-454-2")}, set())
+        self.assertIs(star, stars[0])
+        app._record_drop_companions(rec, star, set())
         app._record_learn(rec, star)
-        self.assertEqual(rec["v"]["Tycho-2"], 9.11998)
-        self.assertIn("TYC 4006-454-2", rec["names"])
-
+        self.assertEqual(rec["v"]["Tycho-2"], 9.11998, "its own magnitude stays")
+        self.assertAlmostEqual(rec["v"]["Tycho-2 (pair counted as one)"], 6.950, 3)
+        self.assertEqual(rec["names"], ["Gaia DR3 222", "TYC 4006-454-2"])
+        self.assertEqual(rec["v_used"], 9.12)
 
 @unittest.skipUnless(D.HAVE_TK, "needs a display")
 class PlacedAndSaved(N.PlaceBase):
