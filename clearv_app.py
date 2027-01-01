@@ -571,6 +571,8 @@ def placeholder_star_name(name) -> bool:
     return bool(re.fullmatch(r"(comp|check)\s*\d{0,2}", n) or re.fullmatch(r"watch \d+ \(.*\)", n))
 
 
+PAIR_SOURCE = " (pair counted as one)"   # after a catalog's name: its magnitude is the light of a close pair (#173)
+
 # 2.2.14 (item 14): catalog prefixes a typed name may carry or leave out ("APASS J2311…" = "J2311…").
 # 2.4.0 step 9b (review): no DR4 prefix: DR4 numbers its stars afresh, so "Gaia DR4 123" keeps "dr4" in its core
 # and never matches "Gaia DR3 123" by number
@@ -17870,11 +17872,12 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             pos = None
         if pos is not None:
             same = [n for n, rd in self.comp_coords.items() if self._stored_is(n, rd, pos)]
+            mates = App._tycho_mates(star)   # #173: the fainter star's name of a Tycho-2 pair counted as one
             for n in same:
-                if n in names:
+                if n in names and name_key(n) not in mates:
                     return n
             if same:   # 2.4.0 (31 Dec): but not the name of its close companion, left by an earlier pick
-                other = [App._own_names(o) for o in self._companions(star, (star or {}).get("auid"))]
+                other = [App._own_names(o) for o in self._companions(star, (star or {}).get("auid"))] + [set(mates)]
                 used = {name_key(n) for n in list(self.comps_used or []) + [self.check_used] if n}
                 same = [n for n in same if name_key(n) in used or not any(name_key(n) in o for o in other)]
             if same:
@@ -19259,7 +19262,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
                 pair = (src_rec.get("pair") if isinstance(src_rec, dict) else None) or (
                     star.get("pair") if star.get("catalog") == src_cat else None)
                 if pair and pair.get("names"):
-                    src = (f"{src} (with {', '.join(pair['names'])} {float(pair.get('sep') or 0.0):.1f}\u2033 away, "
+                    # #173: a slot that has the fainter star's name is counted with the brighter one, not with itself
+                    shown, head = name_key(name), str((src_rec or {}).get("auid") or "")
+                    with_ = [head if head and name_key(n) == shown else n for n in pair["names"]]
+                    src = (f"{src} (with {', '.join(with_)} {float(pair.get('sep') or 0.0):.1f}\u2033 away, "
                            "counted as one)")
                 seq = star.get("seq")
                 typed = self._slot_mag_differs(role, star)
@@ -19857,8 +19863,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         target[1].set(mag)
         self.star_bands[mode] = {"name": name, "mags": dict(star.get("mags") or {}),
                                  # #144 (Fable R1 M1): the series names a DR3 value Gaia DR3
-                                 "source": (star.get("mag_from") or {}).get(star.get("band", "V"))
-                                 or star.get("catalog", ""), "seq": star.get("seq"),
+                                 "source": App._mag_source_words(star), "seq": star.get("seq"),
                                  "colors": core.star_colors(star)}   # 2.2.14 (item 1): one catalog per color
         if star.get("ra") is not None and star.get("dec") is not None:
             pos = (float(star["ra"]), float(star["dec"]))
@@ -19874,7 +19879,8 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         seq = star.get("seq")
         note = (star.get("mag_notes") or {}).get(star.get("band", "V"))   # 2.2.17 (item 1): Gaia-transformed Sloan
         return (f"{role_label(mode)}: {name}  {core.band_label(star.get('band', 'V'))} = {mag} "
-                f"({self.star_bands[mode]['source'] or 'catalog'}{', ' + note if note else ''})"   # as the panel names it
+                f"({(self.star_bands[mode]['source'] or 'catalog').replace(PAIR_SOURCE, ', pair counted as one')}"
+                f"{', ' + note if note else ''})"   # as the panel names it
                 + (f", AAVSO sequence {seq.get('label')}" if seq else ""))
 
     def _spare_at(self, click_xy, snapped_xy=None):
@@ -32285,7 +32291,10 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         band = rec.get("band") or "V"
         for cat, mags in (star.get("cat_mags") or {}).items():
             if isinstance(mags, dict) and mags.get(band) is not None:
-                star_record.add_v(rec, f"{cat} (pair counted as one)" if cat in paired else cat, mags[band])
+                star_record.add_v(rec, cat + PAIR_SOURCE if cat in paired else cat, mags[band])
+            own = App._pair_part(rec, paired.get(cat))   # #173: and its own magnitude, for a Tycho-2 pair
+            if own and own["mags"].get(band) is not None:
+                star_record.add_v(rec, cat, own["mags"][band])
         if rec.get("constant") is None:
             # 2.4.0 Fable G-4: what Gaia DR4 said of the star when it was chosen (once; a DR3 series stays None)
             try:
@@ -32301,7 +32310,7 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             star_record.set_position(rec, star["ra"], star["dec"], year, star.get("pm"))
 
     def _chart_star_for_record(self, rec: dict, xy=None):
-        """Tonight's catalog star that is this record's star: at its sky position (within SAME_STAR_ARCSEC), or,
+        """Tonight's catalog star that is this record's star: at its sky position (_star_meant), or,
         for a record without a position, right under its marker. None when the image is not solved or no catalog
         star is there."""
         if not self.chart_placed:
@@ -32311,6 +32320,32 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
             # no saved position yet: only a catalog star right under the marker (a neighbor is another star)
             return self._chart_star_at(xy, reach=2.0) if xy is not None else None
         return self._star_meant(pos, rec["key"], rec.get("v_used"), rec.get("band") or "V")
+
+    @staticmethod
+    def _mag_source_words(star: dict) -> str:
+        """Where a catalog star's magnitude came from, as a series keeps it: the catalog, and that it is the light of
+        a close pair when it is (2.4.0 #173: "Series uses 7.109 (Tycho-2); Tycho-2 says 6.950" named one source twice)."""
+        band = star.get("band", "V")
+        src = (star.get("mag_from") or {}).get(band) or star.get("catalog", "")
+        rec = (star.get("sources") or {}).get((star.get("mag_source") or {}).get(band) or star.get("catalog"))
+        return src + PAIR_SOURCE if src and isinstance(rec, dict) and rec.get("pair") else src
+
+    @staticmethod
+    def _tycho_mates(star: dict) -> dict:
+        """2.4.0 #173: {name key: magnitudes} of the fainter stars of a Tycho-2 pair counted as one star."""
+        pair = ((((star or {}).get("sources") or {}).get("Tycho-2") or {}).get("pair") or {})
+        return {name_key(p["name"]): p["mags"] for p in (pair.get("parts") or [])[1:]}
+
+    @staticmethod
+    def _pair_part(rec: dict, pair: dict | None) -> dict | None:
+        """2.4.0 #173: which star of a pair counted as one a series record is: by its key, else by its other names;
+        None when neither tells."""
+        for names in ([rec.get("key")], star_record.record_names(rec)):
+            keys = {name_key(n) for n in names if n}
+            hits = [p for p in (pair or {}).get("parts") or [] if name_key(p["name"]) in keys]
+            if len(hits) == 1:
+                return hits[0]
+        return None
 
     @staticmethod
     def _own_names(star: dict) -> set:
@@ -32323,9 +32358,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
     def _star_meant(self, pos, name: str, mag=None, band: str = "V"):
         """2.4.0 (31 Dec): tonight's catalog star that a series star is, by its stored position. A close double can have
         both its stars near it (TYC 4006-454-1, V 7.11, and -2, V 9.12): then the one with the star's name (within
-        CLOSE_PAIR_ARCSEC: the stored position can be its companion's); else, within SAME_STAR_ARCSEC, the one of about
-        its magnitude, else one that has the name as half of a pair counted as one, else the nearest (the nearest alone gave the
-        series star its companion's name and magnitude on some nights)."""
+        CLOSE_PAIR_ARCSEC: the stored position can be its companion's); else, within SAME_STAR_ARCSEC or (#173) a pair
+        counted as one that has the name, the one of about its magnitude, else such a pair, else the nearest (the
+        nearest alone gave the series star its companion's name and magnitude on some nights)."""
         key = name_key(name)
         try:
             mag = float(mag)
@@ -32378,6 +32413,9 @@ class App(TrimMixin, NeighborsMixin, StackMixin, Tk):   # 2.3.0 (#54): StackMixi
         keys) the series' data uses. Returns the companions' names (as name keys)."""
         others = self._companions(star, rec["key"])
         names = set().union(*(App._own_names(o) for o in others)) - {name_key(n) for n in core.star_names(star or {})}
+        if star and name_key(rec["key"]) in App._own_names(star):
+            # #173: the fainter star of a Tycho-2 pair counted as one (_record_learn puts the star's own magnitude back)
+            names |= set(App._tycho_mates(star))
         names -= keep
         if names:
             rec["names"] = [n for n in star_record.record_names(rec) if name_key(n) not in names]

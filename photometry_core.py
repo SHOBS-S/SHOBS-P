@@ -7723,10 +7723,11 @@ def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCS
     into one star (groups chain: A-B and B-C are one star). Other stars, and lone ones, are kept as they are. The
     combined star keeps the brightest member's name, proper motion and record keys; its mags are the summed light of
     the bands every member has (a band one member lacks is dropped: its sum is not known); its position is the
-    G-light-weighted mean (pos0 moved by the same offset); its Gaia DR4 variability record is the member's that the
+    light-weighted mean (by "bright": Gaia's G, Tycho-2's VT; pos0 moved by the same offset); its Gaia DR4 variability record is the member's that the
     constancy gate ranks worst (a varying half varies the pair; "of" names that member); "pair" names the others and
     the farthest one's separation from the brightest. The answer keeps the list's type and its incomplete /
-    var_missing notes. ours: which catalogs' stars are paired (default: Gaia's; merge_close_tycho_pairs)."""
+    var_missing notes. ours: which catalogs' stars are paired (default: Gaia's; merge_close_tycho_pairs: Tycho-2's, where
+    "pair" also has "parts", each star's own name and magnitudes, the brightest first)."""
     ours = ours or is_gaia
     idx = [k for k, s_ in enumerate(stars) if ours(s_.get("catalog")) and s_.get("ra") is not None
            and s_.get("dec") is not None and s_.get("bright") is not None]
@@ -7754,7 +7755,7 @@ def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCS
                         if j <= k or j in dup or k in dup:
                             continue
                         a, b = stars[k], stars[j]
-                        if (a.get("catalog") == b.get("catalog")
+                        if (a.get("catalog") == b.get("catalog") and is_gaia(a.get("catalog"))
                                 and abs(float(a["bright"]) - float(b["bright"])) <= GAIA_DUPLICATE_DG
                                 and sky_separation_arcsec(a["ra"], a["dec"], b["ra"], b["dec"])
                                 <= GAIA_DUPLICATE_ARCSEC):
@@ -7805,9 +7806,9 @@ def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCS
         mags = {}
         for band_ in (head.get("mags") or {}):
             vals = [(m.get("mags") or {}).get(band_) for m in members]
-            if band_ == "V" and vals[0] is not None and not is_gaia(head.get("catalog")):
-                # 2.4.0 #173: a Tycho-2 star without BT has no V of its own: VT with the head's V - VT (the color
-                # term is 0.09 x (BT - VT), so an unknown color moves the sum by hundredths at most)
+            if vals[0] is not None and not is_gaia(head.get("catalog")):
+                # 2.4.0 #173: a Tycho-2 star without BT has no V or B of its own: taken to have the head's color (in
+                # V the color term is 0.09 x (BT - VT), so that moves the sum by hundredths at most)
                 vals = [v if v is not None else float(m["bright"]) + float(vals[0]) - float(head["bright"])
                         for v, m in zip(vals, members)]
             if all(v is not None and math.isfinite(float(v)) for v in vals):
@@ -7865,6 +7866,8 @@ def merge_close_gaia_pairs(stars: list, sep_arcsec: float = GAIA_PAIR_MERGE_ARCS
         widest = max(sky_separation_arcsec(head["ra"], head["dec"], m["ra"], m["dec"]) for m in members[1:])
         others = [str(m.get("auid") or "") for m in members[1:]]
         new["pair"] = {"names": others, "sep": widest}
+        if not is_gaia(head.get("catalog")):   # #173: each star's own magnitudes, for a series' star records
+            new["pair"]["parts"] = [{"name": str(m.get("auid") or ""), "mags": dict(m.get("mags") or {})} for m in members]
         n = len(others)
         # 2.4.0 #135 (Fable R2 finding 1): "V from G for part of the pair" only when that part moves the pair's V
         # (its kind is V from G while the head's own V is not)

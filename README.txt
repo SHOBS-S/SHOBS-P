@@ -128,7 +128,8 @@ brackets; [Fable review] = from the independent review of all four SHOBS apps, D
 - M  Transits: the result line wraps in the page; the robustness window no longer repeats its cautions' numbers.
 - S  A close double in Tycho-2 (two stars under 2" apart) counts as one star, its light added up, as Gaia's pairs are
      [173]: LCO's TYC 4006-454-1 is V 6.950 with its companion, not 7.109 (or the companion's 9.120). RESULTS-CHANGING
-     only for a new pick of such a star with Tycho-2's magnitude; a saved series keeps the magnitude it has.
+     for a new pick of such a star with Tycho-2's magnitude, and such a star is no longer turned away as crowded by its own
+     companion, so a new night can have it as a spare or in the color fit. A saved series keeps the magnitude it has.
 - S  In a series, a comp that is a close double keeps its own name and catalog magnitude (a save could
      replace them with its companion's), and a magnitude label ("7.1") is no longer kept as a name. The magnitude the series uses
      was never changed by it: every measured number is the same.

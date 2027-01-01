@@ -109,18 +109,19 @@ class Double(unittest.TestCase):
 @unittest.skipUnless(D.HAVE_TK, "needs a display")
 class PlacedAndSaved(N.PlaceBase):
     SEP = 0.4   # the two stars' distance, px
-    """After a solve: the marker lies nearer the companion's catalog spot (Fable: its name came back that way)."""
+    """Two entries of a catalog whose pairs are not counted as one (#173: Tycho-2's are, test_240_jan1_tycho_pairs).
+    After a solve: the marker lies nearer the companion's catalog spot (Fable: its name came back that way)."""
 
     def _run(self, data_names=(), off=0.0, click=False):
         def star(name, v):
-            return {k: x for k, x in tyc(name, v, catalog="Tycho-2").items() if k not in ("ra", "dec")}
+            return {k: x for k, x in tyc(name, v, cat="AAVSO sequence", catalog="AAVSO sequence").items() if k not in ("ra", "dec")}
         app, _field = self._setup(extra=[(300.0, 300.0, 7.1)], chart_extra=[
-            (300.1 - self.SEP, 300.0, star("TYC 4006-454-1", 7.10865)),
-            (300.1, 300.0, star("TYC 4006-454-2", 9.11998))])
-        c1, rd, one = self.ca.COMP_ROLES[0], self._rd(300.0 - off, 300.0), "TYC 4006-454-1"
+            (300.1 - self.SEP, 300.0, star("000-BBB-111", 7.10865)),
+            (300.1, 300.0, star("000-BBB-222", 9.11998))])
+        c1, rd, one = self.ca.COMP_ROLES[0], self._rd(300.0 - off, 300.0), "000-BBB-111"
         app.series_path = os.path.join(HERE, "none.cvseries")
-        app.star_records = [sr.new_record(one, rd[0], rd[1], "comp", ["TYC 4006-454-2", "my comp"],
-                                          {"Tycho-2": 9.11998}, 7.109)]
+        app.star_records = [sr.new_record(one, rd[0], rd[1], "comp", ["000-BBB-222", "my comp"],
+                                          {"AAVSO sequence": 9.11998}, 7.109)]
         app.comp_coords, app.comp_catalog_mags, app.comps_used = {one: rd}, {one: 7.109}, [one]
         app.night_bin = {"JD2461402": {"comps": [one, *data_names]}}
         app.star_bands.pop(c1, None)
@@ -140,10 +141,10 @@ class PlacedAndSaved(N.PlaceBase):
 
     def _check(self, **kw):
         rec, lines, mags, bands = self._run(**kw)
-        self.assertEqual(rec["names"], ["TYC 4006-454-1", "my comp"])
-        self.assertEqual(rec["v"]["Tycho-2"], 7.10865)
-        self.assertEqual((rec["v_used"], mags), (7.109, {"TYC 4006-454-1": 7.109}))
-        self.assertFalse([t for t in lines if "454-2" in t], lines)
+        self.assertEqual(rec["names"], ["000-BBB-111", "my comp"])
+        self.assertEqual(rec["v"]["AAVSO sequence"], 7.10865)
+        self.assertEqual((rec["v_used"], mags), (7.109, {"000-BBB-111": 7.109}))
+        self.assertFalse([t for t in lines if "BBB-222" in t], lines)
         self.assertAlmostEqual(bands["mags"]["V"], 7.10865)
 
     def test_its_own_name_and_magnitude(self):
@@ -164,9 +165,9 @@ class PlacedAndSaved(N.PlaceBase):
     def _new(self, coords=None):
         """No series: John's first night of a new camera (LCO sq46), C1 empty."""
         def star(name, v):
-            return {k: x for k, x in tyc(name, v, catalog="Tycho-2").items() if k not in ("ra", "dec")}
+            return {k: x for k, x in tyc(name, v, cat="AAVSO sequence", catalog="AAVSO sequence").items() if k not in ("ra", "dec")}
         app, _f = self._setup(extra=[(300.0, 300.0, 7.1)], chart_extra=[
-            (300.1 - self.SEP, 300.0, star("TYC 4006-454-1", 7.10865)), (300.1, 300.0, star("TYC 4006-454-2", 9.11998))])
+            (300.1 - self.SEP, 300.0, star("000-BBB-111", 7.10865)), (300.1, 300.0, star("000-BBB-222", 9.11998))])
         app.series_path, app.star_records, app.comps_used, app.check_used = "", [], [], ""
         app.comp_coords = {n: self._rd(300.1, 300.0) for n in coords or ()}
         c1 = self.ca.COMP_ROLES[0]
@@ -174,16 +175,16 @@ class PlacedAndSaved(N.PlaceBase):
         return app, c1, lambda: (getattr(app, f"{c1}_name").get(), getattr(app, f"{c1}_mag").get())
 
     def test_typed_into_a_new_series(self):
-        for before in ((), ("TYC 4006-454-2",)):   # also after the companion was put there once
-            for name, mag in (("TYC 4006-454-1", "7.109"), ("TYC 4006-454-2", "9.120")):
+        for before in ((), ("000-BBB-222",)):   # also after the companion was put there once
+            for name, mag in (("000-BBB-111", "7.109"), ("000-BBB-222", "9.120")):
                 app, c1, got = self._new(before)
                 getattr(app, f"{c1}_name").set(name)
                 app._slot_lookup(c1)
                 self.assertEqual(got(), (name, mag), before)
 
     def test_the_other_half_typed_into_a_series(self):   # Fable: the series' name came with the other's magnitude
-        for mine, typed, mag in (("TYC 4006-454-1", "TYC 4006-454-2", "7.109"),
-                                 ("TYC 4006-454-2", "TYC 4006-454-1", "9.120")):
+        for mine, typed, mag in (("000-BBB-111", "000-BBB-222", "7.109"),
+                                 ("000-BBB-222", "000-BBB-111", "9.120")):
             app, c1, got = self._new()
             rd = self._rd(300.0, 300.0)
             app.star_records = [sr.new_record(mine, rd[0], rd[1], "comp", v_used=float(mag))]
@@ -196,36 +197,36 @@ class PlacedAndSaved(N.PlaceBase):
     def test_a_record_no_longer_used_does_not_win(self):   # John's sq46 file: -1 in use, the old -2 left behind
         app, c1, got = self._new()
         rd = self._rd(300.0, 300.0)
-        app.star_records = [sr.new_record("TYC 4006-454-2", rd[0], rd[1], "", ["TYC 4006-454-1"], v_used=7.109),
-                            sr.new_record("TYC 4006-454-1", rd[0], rd[1], "comp", v_used=7.109)]
-        app.comp_coords = {"TYC 4006-454-1": rd, "TYC 4006-454-2": rd}
-        app.comps_used = ["TYC 4006-454-1"]
+        app.star_records = [sr.new_record("000-BBB-222", rd[0], rd[1], "", ["000-BBB-111"], v_used=7.109),
+                            sr.new_record("000-BBB-111", rd[0], rd[1], "comp", v_used=7.109)]
+        app.comp_coords = {"000-BBB-111": rd, "000-BBB-222": rd}
+        app.comps_used = ["000-BBB-111"]
         app._fill_from_chart(c1, (300.1, 300.0))
-        self.assertEqual(got(), ("TYC 4006-454-1", "7.109"))
+        self.assertEqual(got(), ("000-BBB-111", "7.109"))
         for order in (1, -1):   # Fable: by name the old record won, and a save made it a comp again
-            app.star_records = [sr.new_record("TYC 4006-454-2", rd[0], rd[1], "", ["TYC 4006-454-1"], v_used=7.109),
-                                sr.new_record("TYC 4006-454-1", rd[0], rd[1], "comp", v_used=7.109)][::order]
-            app.comp_catalog_mags = {"TYC 4006-454-1": 7.109}
-            self.assertEqual(app._series_star_for("TYC 4006-454-1")["key"], "TYC 4006-454-1")
+            app.star_records = [sr.new_record("000-BBB-222", rd[0], rd[1], "", ["000-BBB-111"], v_used=7.109),
+                                sr.new_record("000-BBB-111", rd[0], rd[1], "comp", v_used=7.109)][::order]
+            app.comp_catalog_mags = {"000-BBB-111": 7.109}
+            self.assertEqual(app._series_star_for("000-BBB-111")["key"], "000-BBB-111")
             app._sync_star_records()
             recs = {r["key"]: r for r in app.star_records}
-            self.assertEqual((recs["TYC 4006-454-1"]["role"], recs["TYC 4006-454-2"]["role"]), ("comp", ""))
-            self.assertEqual(recs["TYC 4006-454-1"]["v_used"], 7.109)
-            self.assertEqual(recs["TYC 4006-454-2"]["names"], ["TYC 4006-454-2"])
+            self.assertEqual((recs["000-BBB-111"]["role"], recs["000-BBB-222"]["role"]), ("comp", ""))
+            self.assertEqual(recs["000-BBB-111"]["v_used"], 7.109)
+            self.assertEqual(recs["000-BBB-222"]["names"], ["000-BBB-222"])
         app.star_records, app.comps_used, app.comp_catalog_mags = [], [], {}
 
     def test_clicked_in_a_new_series(self):
-        app, c1, got = self._new(["TYC 4006-454-2"])
+        app, c1, got = self._new(["000-BBB-222"])
         app._fill_from_chart(c1, (300.1, 300.0))
-        self.assertEqual(got(), ("TYC 4006-454-1", "7.109"))
+        self.assertEqual(got(), ("000-BBB-111", "7.109"))
 
     def test_a_name_a_night_uses_stays(self):
-        rec, *_rest = self._run(["TYC 4006-454-2"])
-        self.assertIn("TYC 4006-454-2", rec["names"])
+        rec, *_rest = self._run(["000-BBB-222"])
+        self.assertIn("000-BBB-222", rec["names"])
 
 
 class PlacedAndSavedWide(PlacedAndSaved):
-    """The same, the two 1.1 and 1.6 arcsec apart (Gaia has TYC 4006-454-1's companion at 1.1)."""
+    """The same, the two 1.1 and 1.6 arcsec apart (Gaia has 000-BBB-111's companion at 1.1)."""
 
     def setUp(self):
         super().setUp()
