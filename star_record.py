@@ -367,12 +367,19 @@ def from_meta(meta: dict, used_names=()) -> tuple:
     meta = meta or {}
     if is_current(meta):
         records = []
+        # 2.4.0 (31 Dec): builds before this kept magnitude labels ("7.1") as names; one the series uses stays
+        used = [meta.get(f"{r}_name") for r in ["comp", "comp2", "check"] + [f"comp{i}" for i in range(3, 11)]]
+        used += list(meta.get("comps_used") or []) + [meta.get("check_used")] + list(used_names or ())
+        used += list(meta.get("comp_catalog_mags") or {})
+        for info in (meta.get("night_binning") or {}).values():
+            used += list(info.get("comps") or []) if isinstance(info, dict) else []
+        used = {_norm(n) for n in used}
         for raw in meta[META_KEY]["records"]:
             if not isinstance(raw, dict) or not str(raw.get("key") or "").strip():
                 continue
+            names = [n for n in raw.get("names") or () if not is_mag_label(n) or _norm(n) in used]
             rec = new_record(str(raw["key"]).strip(), raw.get("ra"), raw.get("dec"), str(raw.get("role") or ""),
-                             # 2.4.0 (31 Dec): builds before this saved magnitude labels ("7.1") as names
-                             [n for n in raw.get("names") or () if not is_mag_label(n)], raw.get("v") if isinstance(raw.get("v"), dict) else None,
+                             names, raw.get("v") if isinstance(raw.get("v"), dict) else None,
                              pm=raw.get("pm"), epoch=raw.get("epoch"), xy=raw.get("xy"),
                              band=str(raw.get("band") or "V"))
             rec["v_used"] = _num(raw.get("v_used"))

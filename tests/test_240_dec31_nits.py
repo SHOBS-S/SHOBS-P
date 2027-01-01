@@ -12,8 +12,10 @@ sys.path.insert(0, HERE)
 os.environ["SHOBS_P_NO_UPDATE_CHECK"] = "1"
 
 import clearv_app as ca  # noqa: E402
+import photometry_core as core  # noqa: E402
 import star_record as sr  # noqa: E402
 import test_240_dec31 as D  # noqa: E402
+import test_240_n as N  # noqa: E402
 import transit_core as tc  # noqa: E402
 import transit_ui as tu  # noqa: E402
 
@@ -27,15 +29,23 @@ def tyc(name, v, dra=0.0, ddec=0.0, cat="Tycho-2", **kw):
                  "band": "V", "sources": {cat: {"auid": name}}, "cat_mags": {cat: {"V": v}}, "seq": None}, **kw)
 
 
+METHODS = ("_chart_star_for_record", "_chart_stars_within", "_companion_names", "_star_meant", "_record_learn")
+
+
+def app_with(*stars):
+    app = types.SimpleNamespace(chart_placed=[(k, k, s) for k, s in enumerate(stars)])
+    for n in METHODS:
+        setattr(app, n, types.MethodType(getattr(ca.App, n), app))
+    return app
+
+
 class Double(unittest.TestCase):
-    """The two halves are under 1 arcsec apart; the record's position lies nearer the companion."""
+    """The two stars are under 1 arcsec apart; the record's position lies nearer the companion."""
 
     def setUp(self):
         self.a = tyc("TYC 4006-454-1", 7.10865, 0.5)
         self.b = tyc("TYC 4006-454-2", 9.11998, 0.1)
-        self.app = types.SimpleNamespace(chart_placed=[(1, 1, self.b), (2, 2, self.a)])
-        for n in ("_chart_star_for_record", "_chart_stars_within", "_record_drop_companion", "_record_learn"):
-            setattr(self.app, n, types.MethodType(getattr(ca.App, n), self.app))
+        self.app = app_with(self.b, self.a)
 
     def rec(self, key="TYC 4006-454-1", names=(), v=None, used=7.109):
         return sr.new_record(key, RA, DEC, "comp", names, v, used, "Tycho-2" if used else "")
@@ -52,26 +62,77 @@ class Double(unittest.TestCase):
     def test_nearest_when_nothing_else_tells(self):
         self.assertIs(self.app._chart_star_for_record(self.rec("my star", used=None)), self.b)
 
-    def test_a_record_with_the_companion_in_it_is_put_right(self):   # as HD_219134_dawn.cvseries had it
-        rec = self.rec(names=["TYC 4006-454-2", "my comp"], v={"Tycho-2": 9.11998})
-        star = self.app._chart_star_for_record(rec)
-        self.app._record_drop_companion(rec, star, ["TYC 4006-454-1"])
-        self.app._record_learn(rec, star)
-        self.assertEqual(rec["names"], ["TYC 4006-454-1", "my comp"])
-        self.assertEqual(rec["v"], {"Tycho-2": 7.10865})
-        self.assertEqual(rec["v_used"], 7.109)
+    def test_no_chart(self):
+        for chart in (None, []):
+            self.app.chart_placed = chart
+            self.assertIsNone(self.app._chart_star_for_record(self.rec()))
+            self.assertIsNone(self.app._star_meant((RA, DEC), "x"))
 
-    def test_a_name_the_series_uses_stays(self):
-        rec = self.rec(names=["TYC 4006-454-2"])
-        self.app._record_drop_companion(rec, self.a, ["TYC 4006-454-1", "TYC 4006-454-2"])
+    def test_companion_names(self):
+        self.assertEqual(self.app._companion_names((RA, DEC), self.a, "TYC 4006-454-1"),
+                         {ca.name_key("TYC 4006-454-2")})
+        self.assertEqual(self.app._companion_names((RA, DEC), self.a, "my star"), set())   # not known by its name
+        g = tyc("Gaia DR3 123", 9.5, 0.2, cat="Gaia DR3")   # another catalog: it may be the same star, unmerged
+        app = app_with(self.a, g)
+        self.assertEqual(app._companion_names((RA, DEC), self.a, "TYC 4006-454-1"), set())
+
+    def test_the_fainter_half_of_a_gaia_pair(self):   # Fable: it took the pair's light and lost its own TYC name
+        def g(name, v, dra):
+            return dict(tyc(name, v, dra, cat="Gaia DR3"), catalog="Gaia DR3", bright=v - 0.1)
+
+        def t(name, v, dra):
+            return dict(tyc(name, v, dra), catalog="Tycho-2")
+        stars = core.merge_catalogs({"Gaia DR3": [g("Gaia DR3 111", 7.11, 0.0), g("Gaia DR3 222", 9.12, 0.8)],
+                                     "Tycho-2": [t("TYC 4006-454-1", 7.10865, 0.02), t("TYC 4006-454-2", 9.11998, 0.78)]})
+        self.assertEqual(len(stars), 2)
+        app = app_with(*stars)
+        ra, dec = RA + 0.8 / 3600 / 0.538, DEC
+        rec = sr.new_record("Gaia DR3 222", ra, dec, "comp", ["TYC 4006-454-2"], {"Tycho-2": 9.11998}, 9.12, "Gaia DR3")
+        star = app._chart_star_for_record(rec)
+        self.assertEqual(star["auid"], "TYC 4006-454-2")
+        self.assertEqual(app._companion_names((ra, dec), star, rec["key"]), set())
+        app._record_learn(rec, star)
+        self.assertEqual(rec["v"]["Tycho-2"], 9.11998)
         self.assertIn("TYC 4006-454-2", rec["names"])
 
-    def test_another_catalogs_name_there_stays(self):   # it may be the same star, unmerged
-        g = tyc("Gaia DR3 123", 9.5, 0.2, cat="Gaia DR3")
-        self.app.chart_placed = [(1, 1, self.a), (1, 1, g)]
-        rec = self.rec(names=["Gaia DR3 123"])
-        self.app._record_drop_companion(rec, self.a, [])
-        self.assertIn("Gaia DR3 123", rec["names"])
+
+@unittest.skipUnless(D.HAVE_TK, "needs a display")
+class PlacedAndSaved(N.PlaceBase):
+    """After a solve: the marker lies nearer the companion's catalog spot (Fable: its name came back that way)."""
+
+    def _run(self, data_names=()):
+        def star(name, v):
+            return {k: x for k, x in tyc(name, v, catalog="Tycho-2").items() if k not in ("ra", "dec")}
+        app, _field = self._setup(extra=[(300.0, 300.0, 7.1)], chart_extra=[
+            (299.7, 300.0, star("TYC 4006-454-1", 7.10865)),
+            (300.1, 300.0, star("TYC 4006-454-2", 9.11998))])
+        c1, rd, one = self.ca.COMP_ROLES[0], self._rd(300.0, 300.0), "TYC 4006-454-1"
+        app.series_path = os.path.join(HERE, "none.cvseries")
+        app.star_records = [sr.new_record(one, rd[0], rd[1], "comp", ["TYC 4006-454-2", "my comp"],
+                                          {"Tycho-2": 9.11998}, 7.109)]
+        app.comp_coords, app.comp_catalog_mags, app.comps_used = {one: rd}, {one: 7.109}, [one]
+        app.night_bin = {"JD2461402": {"comps": [one, *data_names]}}
+        app.star_bands.pop(c1, None)
+        getattr(app, f"{c1}_name").set(one)
+        getattr(app, f"{c1}_mag").set("7.109")
+        try:
+            _placed, lines = self._logged(app._auto_place_named_slots)
+            app._sync_star_records()
+            return app._series_star_for(one), lines, dict(app.comp_catalog_mags), app.star_bands.get(c1)
+        finally:
+            app.series_path, app.night_bin = "", {}
+
+    def test_its_own_name_and_magnitude(self):
+        rec, lines, mags, bands = self._run()
+        self.assertEqual(rec["names"], ["TYC 4006-454-1", "my comp"])
+        self.assertEqual(rec["v"]["Tycho-2"], 7.10865)
+        self.assertEqual((rec["v_used"], mags), (7.109, {"TYC 4006-454-1": 7.109}))
+        self.assertFalse([t for t in lines if "454-2" in t], lines)
+        self.assertAlmostEqual(bands["mags"]["V"], 7.10865)
+
+    def test_a_name_a_night_uses_stays(self):
+        rec, *_rest = self._run(["TYC 4006-454-2"])
+        self.assertIn("TYC 4006-454-2", rec["names"])
 
 
 class MagnitudeLabels(unittest.TestCase):
@@ -94,6 +155,9 @@ class MagnitudeLabels(unittest.TestCase):
         rec = sr.new_record("TYC 4006-454-1", RA, DEC, "comp", ["7.1", "Gaia DR3 5"], v_used=7.109)
         got = sr.from_meta({"stars": sr.to_meta([rec])})[0][0]
         self.assertEqual(got["names"], ["TYC 4006-454-1", "Gaia DR3 5"])
+        # a typed name of that shape that a night uses stays
+        got = sr.from_meta({"stars": sr.to_meta([rec]), "night_binning": {"n": {"comps": ["7.1"]}}})[0][0]
+        self.assertIn("7.1", got["names"])
 
 
 def flags_of(depth=(0.00058, 0.0005), tcs=(0.00137, 0.0012), **kw):
@@ -153,36 +217,40 @@ class ResultLine(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = ca.App()
-        cls.app.mode.set("transits") if hasattr(cls.app, "mode") and hasattr(cls.app.mode, "set") else None
+        cls.app.set_mode("transits")
+        cls.app.show_step(4)
         cls.app.update()
 
     @classmethod
     def tearDownClass(cls):
         cls.app.destroy()
 
-    def test_wraps_to_the_card(self):
-        tp = self.app.transit_page
-        for width in (900, 1500, 2400):
-            tp._wrap_result_line(width)
-            tp.prog_text.set(LONG)
-            self.assertLessEqual(tp.prog_label.winfo_reqwidth(), width - 20)
-        tp._wrap_result_line(900)
-        tall = tp.prog_label.winfo_reqheight()
-        tp.prog_text.set("✔ Done.")
-        self.assertLess(tp.prog_label.winfo_reqheight(), tall)
+    def _inside(self, lab):
+        right = lab.winfo_x() + max(lab.winfo_width(), lab.winfo_reqwidth())
+        self.assertLessEqual(right, lab.master.winfo_width())
 
-    def test_room_for_the_series_hint(self):
+    def test_wraps_in_the_page(self):
         tp = self.app.transit_page
         tp.prog_text.set(LONG)
-        tp._wrap_result_line(1500)
-        tp.series_hint.set("Two nights are in this series: Multi-night… fits them together.")
-        self.app.update_idletasks()
-        both = tp.prog_label.winfo_reqwidth() + tp.series_hint_label.winfo_reqwidth()
-        self.assertLessEqual(both, 1500 - 20)
+        for hint in ("", "This series has 3 transit nights; Fit the series' nights… (Analysis row) fits them together."):
+            tp.series_hint.set(hint)
+            tp._show_progress()
+            tall = []
+            for width in (1200, 1700):
+                self.app.geometry(f"{width}x900")
+                for _k in range(3):
+                    self.app.update()
+                self._inside(tp.prog_label)
+                tall.append(tp.prog_label.winfo_reqheight())
+                self.assertEqual(bool(tp.series_hint_label.winfo_manager()), bool(hint))
+                if hint:   # a line of its own: the result line keeps the full width
+                    self._inside(tp.series_hint_label)
+                    self.assertGreater(int(str(tp.prog_label.cget("wraplength"))), 0.6 * (width - 300))
+            self.assertGreaterEqual(tall[0], tall[1])
         tp.series_hint.set("")
-        self.app.update_idletasks()
-        self.assertEqual(int(str(tp.prog_label.cget("wraplength"))), 1460)
         tp.prog_text.set("")
+        tp._show_progress()
+        self.assertFalse(tp.prog_row.winfo_manager())
 
 
 if __name__ == "__main__":

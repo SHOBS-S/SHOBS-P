@@ -126,8 +126,8 @@ brackets; [Fable review] = from the independent review of all four SHOBS apps, D
 - M  Transits: the Robustness check opens a window with every refit [171]: depth, Tc shift, rms, detrend, flip step.
      Robustness results... opens it again.
 - M  Transits: the result line wraps in the page; the robustness window no longer repeats its cautions' numbers.
-- S  A comp that is a close double keeps its own name and catalog magnitude in the series (its companion's could
-     take their place on a save), and a magnitude label ("7.1") is no longer kept as a name. The magnitude the series uses
+- S  A comp that is a close double keeps its own name and catalog magnitude in the series (a save could
+     replace them with its companion's), and a magnitude label ("7.1") is no longer kept as a name. The magnitude the series uses
      was never changed by it: every measured number is the same.
 - S  Browse opens one level above the folder in the box; an empty box opens above the last frames folder picked, on any
      drive, also after a restart.

@@ -553,8 +553,8 @@ another one than the fit's (none) for 1 of 10 refits (aperture r 17.6 px: time s
 three per refit, longer (sometimes a quarter of a minute) on a night with a meridian flip; **Cancel** works during it.
 
 **The results window.** When the check is done, its results open in a window laid out like the NEB check's: the outcome
-on top (**Within the formal errors**, a ⚠ that names the choice that moves the result most, or **Inconclusive**). Each
-⚠ gives its own spread and formal error; a last line adds the depth's or the Tc's only when no ⚠ has given it. Then
+on top (**Within the formal errors**, a ⚠ that names the choice that moves the result most, or **Inconclusive**). A ⚠
+about the depth or the Tc gives that spread and its formal error; a last line adds whichever no ⚠ has given. Then
 a table with the night as fitted in the first row and one row per refit:
 
 | Column | Meaning |

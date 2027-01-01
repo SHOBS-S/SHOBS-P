@@ -637,11 +637,12 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         # 2.2.21 (#44): after a report or fit CSV is saved in a series of 2 or more nights, where the joint fit is
         self.series_hint = StringVar(value="")
         self.series_hint_label = ttk.Label(prog, textvariable=self.series_hint, style="Hint.TLabel")
-        self.series_hint_label.pack(side=LEFT, padx=8)
+        self.series_hint_label.configure(wraplength=1100, justify=LEFT)
         # 2.4.0 (John, 31 Dec): the result line wraps in the page's width (with the comps or the robustness check
-        # added it ran off the right edge), beside the series hint when that says something
-        card.bind("<Configure>", lambda e: self._wrap_result_line(e.width), add="+")
-        self.series_hint.trace_add("write", lambda *_a: card.after_idle(self._wrap_result_line))
+        # added it ran off the right edge); the series hint has a line of its own under it, only while it says something
+        for lab_ in (self.prog_label, self.series_hint_label):
+            card.bind("<Configure>", lambda e, lab=lab_: lab.configure(wraplength=max(e.width - 40, 300)), add="+")
+        self.series_hint.trace_add("write", lambda *_a: self._show_progress())
         self._fitting = False
         self._show_progress()
 
@@ -2216,24 +2217,14 @@ class TransitPage(OutlierMixin):   # 2.4.0 fit-in F3 (#117): OutlierMixin = tran
         window's busy bar shows a running fit or comp check); the row shows the result line."""
         try:
             self.prog_label.pack_forget()
+            self.series_hint_label.pack_forget()
             if self.prog_text.get():
+                if self.series_hint.get():
+                    self.series_hint_label.pack(side="bottom", anchor=W)
                 self.prog_label.pack(side=LEFT)
                 self.prog_row.pack(fill=X, side="bottom", pady=(4, 0), before=self.results_row)
             else:
                 self.prog_row.pack_forget()
-        except Exception:
-            pass
-
-    def _wrap_result_line(self, width=None):
-        """2.4.0 (John, 31 Dec): the result line's wrap width: the card's, less the series hint beside it."""
-        try:
-            if width is not None:
-                self._card_width = int(width)
-            room = getattr(self, "_card_width", 0)
-            if room <= 1:
-                return   # not laid out yet
-            hint = self.series_hint_label.winfo_reqwidth() + 16 if self.series_hint.get() else 0
-            self.prog_label.configure(wraplength=max(room - 40 - hint, 300))
         except Exception:
             pass
 
